@@ -108,7 +108,7 @@ const BOX_H = Math.max(...GRAPH_NODE_KINDS.map((k) => BOX_SIZE[k].h));
 const COL_GAP = 40;
 const ROW_GAP = 46;
 /** Outer padding around the whole diagram. */
-const PAD = 24;
+export const PAD = 24;
 /** Gutter between two connected components laid out side by side. */
 const COMPONENT_GAP = 2;
 
@@ -234,12 +234,18 @@ export interface PlacedNode extends GraphNode {
   h: number;
   /** This node's alert is suppressed under an upstream cause. */
   suppressed: boolean;
+  /** Set on a hung access point or bundle: the box id of the parent it hangs from (ADR-274 keys
+   *  where it is placed by that parent). */
+  hungFrom?: string;
 }
 
 /** An edge as pixel endpoints. Rank-adjacent edges are straight lines; everything else bows so it
  *  does not run through the boxes between its ends. */
 export interface PlacedEdge {
   id: string;
+  /** The box ids at its two ends, in no particular order (ADR-274 redraws a line whose end moved). */
+  from: string;
+  to: string;
   x1: number;
   y1: number;
   x2: number;
@@ -642,6 +648,7 @@ export function layoutGraph(input: GraphInput): GraphLayout {
     const { col, rank } = cell.get(parent)!;
     if (beside.has(parent)) put(item, cxOf(col) + besideOffset(parent), cyOf(rank));
     else put(item, cxOf(col), rowTop[rank] + CELL_H + boxSize(item).h / 2);
+    placed[placed.length - 1].hungFrom = parent;
   }
   placed.sort((a, b) => byText(a.id, b.id));
 
@@ -670,6 +677,8 @@ export function layoutGraph(input: GraphInput): GraphLayout {
       const x2 = it.cx - it.w / 2;
       edge = {
         id,
+        from: a,
+        to: b,
         x1,
         y1: p.cy,
         x2,
@@ -684,9 +693,9 @@ export function layoutGraph(input: GraphInput): GraphLayout {
       const y1 = from.cy + from.h / 2;
       const y2 = to.cy - to.h / 2;
       const chip = { x: (from.cx + to.cx) / 2, y: (y1 + y2) / 2 };
-      edge = { id, x1: from.cx, y1, x2: to.cx, y2, kind: 'line', source, count, chip, suppressed };
+      edge = { id, from: a, to: b, x1: from.cx, y1, x2: to.cx, y2, kind: 'line', source, count, chip, suppressed };
     } else {
-      edge = bowBelow(id, from, to, source, count, suppressed);
+      edge = { ...bowBelow(id, from, to, source, count, suppressed), from: a, to: b };
     }
     edges.push(box ? { ...edge, box } : edge);
   };
@@ -733,7 +742,7 @@ export function layoutGraph(input: GraphInput): GraphLayout {
 
     if (adjacent) {
       const chip = { x: (x1 + x2) / 2, y: (y1 + y2) / 2 };
-      edges.push({ id: link.id, x1, y1, x2, y2, kind: 'line', source, count, chip, suppressed });
+      edges.push({ id: link.id, from: a, to: b, x1, y1, x2, y2, kind: 'line', source, count, chip, suppressed });
     } else {
       // Bow outwards by an amount that grows with the span.
       const span = Math.max(Math.abs(x2 - x1), Math.abs(to.rank - from.rank) * CELL_H);
@@ -745,6 +754,8 @@ export function layoutGraph(input: GraphInput): GraphLayout {
       const chip = { x: 0.25 * x1 + 0.5 * mx + 0.25 * x2, y: 0.25 * y1 + 0.5 * my + 0.25 * y2 };
       edges.push({
         id: link.id,
+        from: a,
+        to: b,
         x1,
         y1,
         x2,
@@ -832,7 +843,7 @@ function bowBelow(
   source: string,
   count: number,
   suppressed: boolean,
-): PlacedEdge {
+): Omit<PlacedEdge, 'from' | 'to'> {
   const dx = to.cx - from.cx;
   const dy = to.cy - from.cy;
   const len = Math.hypot(dx, dy) || 1;

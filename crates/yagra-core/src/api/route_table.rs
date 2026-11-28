@@ -2521,6 +2521,14 @@ pub(crate) const ROUTES: &[(&str, &str, Scoping, Mcp)] = &[
         Tool("get_topology"),
     ),
     (
+        "PUT",
+        "/api/v1/topology/map/placement",
+        // A group-scoped Operator holds `manage_config` too, and may place only the levels of the
+        // folders they can see; the whole network is refused to them (ADR-274).
+        GroupFiltered,
+        NO_MCP_WRITE,
+    ),
+    (
         "GET",
         "/api/v1/topology/link-overrides",
         // Both endpoints visible, exactly as for the links themselves — a decision naming a node

@@ -2346,6 +2346,14 @@ export const api = {
   deleteLinkOverride: (id: string): Promise<void> =>
     apiDelete('/api/v1/topology/link-overrides/{id}', { path: { id } }),
 
+  /** Replace where the boxes of one map level are placed by hand (ADR-274). The whole level's
+   *  placement each time; an empty list returns it to the computed layout. */
+  putTopologyPlacement: (
+    group: string | null,
+    boxes: { box_id: string; x: number; y: number }[],
+  ): Promise<void> =>
+    apiPut('/api/v1/topology/map/placement', { query: { group: group ?? undefined }, body: { boxes } }),
+
   /** Move a poller to another pool (ADR-107 Inc.2). Takes effect immediately; nothing restarts.
    *
    *  `on_source_empty` is required **only** when the move would leave the poller's current pool

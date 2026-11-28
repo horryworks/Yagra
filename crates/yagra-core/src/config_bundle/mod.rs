@@ -52,6 +52,9 @@
 //! * **`user_dashboards` / `shared_dashboard`** — widget layouts embed references (node ids, group
 //!   ids, metric names) that the importer cannot validate, so a carried layout would render broken
 //!   widgets with no error. Held back deliberately until widgets can be validated.
+//! * **`topology_map_placements`** — where boxes were placed by hand on the network map (ADR-274).
+//!   Keyed by folder and node ids the target deployment does not share, so a carried placement
+//!   would name boxes that are not there; the map draws its own layout without it.
 //! * **`user_preferences`** — per-account WebUI chrome (ADR-058), an opaque blob nothing on this
 //!   side parses. It belongs to a *person*, not to a deployment's configuration, and carrying it
 //!   would move one operator's screen settings onto another deployment's accounts.

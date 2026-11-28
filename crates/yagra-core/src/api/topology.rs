@@ -12,7 +12,7 @@ use crate::api::extract::Admin;
 use crate::runtime::node_display::state_or_fallback;
 use axum::{
     extract::{Path, Query},
-    routing::{delete, get},
+    routing::{delete, get, put},
     Json, Router,
 };
 use serde::{Deserialize, Serialize};
@@ -27,6 +27,7 @@ use yagra_common::{
 #[openapi(paths(
     get_topology_links,
     get_topology_map,
+    put_map_placement,
     get_link_overrides,
     create_link_override,
     delete_link_override,
@@ -38,6 +39,7 @@ pub(crate) fn routes() -> Router<ApiState> {
     Router::new()
         .route("/api/v1/topology/links", get(get_topology_links))
         .route("/api/v1/topology/map", get(get_topology_map))
+        .route("/api/v1/topology/map/placement", put(put_map_placement))
         .route(
             "/api/v1/topology/link-overrides",
             get(get_link_overrides).post(create_link_override),
@@ -406,6 +408,124 @@ pub(crate) struct MapLevel {
     /// What that run observed but did not turn into a link — the same counts `/topology/links`
     /// carries, for the whole network rather than this level. All zero before the first run.
     pub summary: TopologyLinkSummary,
+    /// Where an operator placed boxes of this level by hand (ADR-274); every other box keeps the
+    /// position the map computes. Empty for a group-scoped caller's whole-network level, which is
+    /// not the level the placement was made on.
+    pub placement: Vec<MapPlacement>,
+}
+
+/// One box an operator placed by hand (ADR-274).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+pub(crate) struct MapPlacement {
+    /// The box: `node:<uuid>`, `folder:<uuid>` or `external:<uuid>`, whose `x`/`y` are its
+    /// top-left corner; or `hang:` and one of those, the access point or bundle hanging from that
+    /// box, whose `x`/`y` are the offset of its centre from the box's centre.
+    pub box_id: String,
+    pub x: i32,
+    pub y: i32,
+}
+
+/// A level's whole placement, replacing the one stored (ADR-274).
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
+pub(crate) struct MapPlacementBody {
+    /// Every placed box of the level. Empty returns the level to the computed layout.
+    pub boxes: Vec<MapPlacement>,
+}
+
+/// The box kinds a placement may name. The map's own list is `GRAPH_NODE_KINDS` in
+/// `web/src/components/TopologyMap/graphLayout.ts`; a test holds the two equal.
+pub(crate) const PLACEMENT_BOX_KINDS: [&str; 3] = ["node", "folder", "external"];
+
+/// The prefix of a placement that names what hangs from a box rather than the box.
+const HANG_PREFIX: &str = "hang:";
+
+/// The most rows one level's placement may hold.
+pub(crate) const MAX_PLACED_BOXES: usize = 5000;
+
+/// How far from the origin a placed box may be, either way, on either axis.
+pub(crate) const MAX_PLACEMENT_COORD: i32 = 100_000;
+
+/// Whether `id` is a box id a placement may name: optionally `hang:`, then a kind and a uuid.
+fn is_placement_box_id(id: &str) -> bool {
+    let rest = id.strip_prefix(HANG_PREFIX).unwrap_or(id);
+    let Some((kind, uuid)) = rest.split_once(':') else {
+        return false;
+    };
+    PLACEMENT_BOX_KINDS.contains(&kind) && Uuid::parse_str(uuid).is_ok()
+}
+
+/// The box ids this level draws, spelled as the map spells them (`graphId` in the WebUI).
+fn drawn_box_ids(level: &MapLevel) -> HashSet<String> {
+    let mut ids: HashSet<String> = HashSet::new();
+    ids.extend(level.nodes.iter().map(|n| format!("node:{}", n.id)));
+    ids.extend(level.folders.iter().map(|f| format!("folder:{}", f.id)));
+    ids.extend(level.stubs.iter().map(|s| format!("external:{}", s.id)));
+    ids
+}
+
+/// Only the rows naming a box this caller's level draws (or what hangs from one). A folder-scoped
+/// caller sees a folder without the nodes outside their scope, and a row about one of those would
+/// hand them its id.
+fn placement_for_drawn(level: &MapLevel, rows: Vec<MapPlacement>) -> Vec<MapPlacement> {
+    let drawn = drawn_box_ids(level);
+    rows.into_iter()
+        .filter(|r| drawn.contains(r.box_id.strip_prefix(HANG_PREFIX).unwrap_or(&r.box_id)))
+        .collect()
+}
+
+/// What a folder-scoped caller's save leaves stored: their rows for the boxes they are drawn, and
+/// every stored row for a box they are not drawn, untouched. A scoped caller is shown a level without
+/// what lies outside their scope, so a save that replaced the level whole would erase the places
+/// someone else gave those boxes - and a row of theirs naming a box they cannot see is dropped.
+fn merge_scoped_placement(
+    stored: Vec<MapPlacement>,
+    sent: Vec<MapPlacement>,
+    drawn: &HashSet<String>,
+) -> Vec<MapPlacement> {
+    let base = |r: &MapPlacement| -> bool {
+        drawn.contains(r.box_id.strip_prefix(HANG_PREFIX).unwrap_or(&r.box_id))
+    };
+    let mut out: Vec<MapPlacement> = stored.into_iter().filter(|r| !base(r)).collect();
+    out.extend(sent.into_iter().filter(base));
+    out
+}
+
+/// Refuse a placement the map could not draw: a malformed id, an id twice, a coordinate out of
+/// range, or more rows than a level holds.
+fn validate_placement(boxes: &[MapPlacement]) -> Result<(), ApiError> {
+    if boxes.len() > MAX_PLACED_BOXES {
+        return Err(ApiError::bad_request(
+            "too_many_boxes",
+            format!("a level holds at most {MAX_PLACED_BOXES} placed boxes"),
+        ));
+    }
+    let mut seen: HashSet<&str> = HashSet::with_capacity(boxes.len());
+    for b in boxes {
+        if !is_placement_box_id(&b.box_id) {
+            return Err(ApiError::bad_request(
+                "invalid_box_id",
+                format!("not a map box id: {}", b.box_id),
+            ));
+        }
+        if !seen.insert(b.box_id.as_str()) {
+            return Err(ApiError::bad_request(
+                "duplicate_box_id",
+                format!("{} is placed twice", b.box_id),
+            ));
+        }
+        // A range, not `abs()`: `i32::MIN.abs()` overflows, and wraps to itself in a release build.
+        let bound = -MAX_PLACEMENT_COORD..=MAX_PLACEMENT_COORD;
+        if !bound.contains(&b.x) || !bound.contains(&b.y) {
+            return Err(ApiError::bad_request(
+                "coordinate_out_of_range",
+                format!(
+                    "{} is placed further than {MAX_PLACEMENT_COORD} from the origin",
+                    b.box_id
+                ),
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// Query parameters for one map level.
@@ -608,7 +728,115 @@ pub(crate) async fn topology_map_level(
         level.derived_at = Some(run.derived_at.to_rfc3339());
         level.summary = run.summary;
     }
+    // A scoped caller's whole network is their own virtual root, not the level the placement was
+    // made on. The drawing is useful without a placement, so a failed read draws the computed one.
+    if group.is_some() || scope.is_all() {
+        let rows = admin
+            .repo
+            .map_placement(group)
+            .await
+            .unwrap_or_default()
+            .into_iter()
+            .map(|p| MapPlacement {
+                box_id: p.box_id,
+                x: p.x,
+                y: p.y,
+            })
+            .collect();
+        level.placement = placement_for_drawn(&level, rows);
+    }
     Ok(level)
+}
+
+/// Replace where an operator placed the boxes of one map level (ADR-274).
+///
+/// The body is the level's whole placement; an empty list returns the level to the computed
+/// layout. Omit `group` for the whole network, which a group-scoped caller may not place: their
+/// whole network is a level of their own, not the one everybody else sees. Placing boxes changes
+/// how the map is drawn and nothing that is monitored.
+#[utoipa::path(
+    put, path = "/api/v1/topology/map/placement", tag = "topology",
+    params(MapLevelQuery),
+    request_body = MapPlacementBody,
+    responses(
+        (status = 204, description = "The level's placement was replaced (or cleared)"),
+        (status = 400, description = "A malformed or repeated box id, a coordinate out of range, or too many boxes", body = super::error::ErrorBody),
+        (status = 401, description = "No valid bearer token", body = super::error::ErrorBody),
+        (status = 403, description = "Role lacks ManageConfig, or a group-scoped caller placing the whole network", body = super::error::ErrorBody),
+        (status = 404, description = "No folder with that id that the caller can see", body = super::error::ErrorBody),
+        (status = 503, description = "This deployment has no write side (skeleton mode)", body = super::error::ErrorBody),
+    ),
+)]
+async fn put_map_placement(
+    _guard: RequireManageConfig,
+    Scoped(scope): Scoped,
+    admin: Admin,
+    axum::extract::State(st): axum::extract::State<ApiState>,
+    Query(q): Query<MapLevelQuery>,
+    Json(body): Json<MapPlacementBody>,
+) -> ApiResult<axum::http::StatusCode> {
+    match q.group {
+        Some(g) => {
+            super::scope::require_visible_group(&scope, g)?;
+            let edges = admin.groups.cached_edges().await.map_err(|e| {
+                ApiError::from_internal(
+                    e.as_ref(),
+                    "placement group edges",
+                    "failed to place boxes",
+                )
+            })?;
+            if !edges.iter().any(|(id, _)| *id == g) {
+                return Err(ApiError::not_found(
+                    "group_not_found",
+                    format!("no group {g}"),
+                ));
+            }
+        }
+        None if !scope.is_all() => {
+            return Err(ApiError::forbidden_code(
+                "root_placement_needs_unscoped",
+                "a folder-scoped caller cannot place the whole network",
+            ));
+        }
+        None => {}
+    }
+    validate_placement(&body.boxes)?;
+    let boxes = if scope.is_all() {
+        body.boxes
+    } else {
+        let level = topology_map_level(&st, &admin, &scope, q.group).await?;
+        let stored = admin
+            .repo
+            .map_placement(q.group)
+            .await
+            .map_err(|e| {
+                ApiError::from_internal(e.as_ref(), "read map placement", "failed to place boxes")
+            })?
+            .into_iter()
+            .map(|p| MapPlacement {
+                box_id: p.box_id,
+                x: p.x,
+                y: p.y,
+            })
+            .collect();
+        merge_scoped_placement(stored, body.boxes, &drawn_box_ids(&level))
+    };
+    let rows: Vec<yagra_base::repo::StoredPlacement> = boxes
+        .into_iter()
+        .map(|b| yagra_base::repo::StoredPlacement {
+            box_id: b.box_id,
+            x: b.x,
+            y: b.y,
+        })
+        .collect();
+    admin
+        .repo
+        .replace_map_placement(q.group, &rows)
+        .await
+        .map_err(|e| {
+            ApiError::from_internal(e.as_ref(), "replace map placement", "failed to place boxes")
+        })?;
+    Ok(axum::http::StatusCode::NO_CONTENT)
 }
 
 /// One folder level of the network map: the folder's own linked nodes, each subfolder as one box
@@ -1105,5 +1333,279 @@ mod tests {
         assert!(after["derived_at"].is_string());
         assert_eq!(after["summary"]["unmatched_lldp_rows"], 2);
         assert_eq!(after["summary"]["ambiguous_mgmt_addrs"], 1);
+    }
+
+    fn placed(id: &str, x: i32, y: i32) -> MapPlacement {
+        MapPlacement {
+            box_id: id.to_owned(),
+            x,
+            y,
+        }
+    }
+
+    const A: &str = "00000000-0000-0000-0000-00000000000a";
+
+    /// Every id the map builds is accepted, with or without `hang:`; anything else is refused.
+    #[test]
+    fn a_placement_names_only_box_ids_the_map_builds() {
+        for kind in PLACEMENT_BOX_KINDS {
+            assert!(is_placement_box_id(&format!("{kind}:{A}")), "{kind}");
+            assert!(
+                is_placement_box_id(&format!("hang:{kind}:{A}")),
+                "hang {kind}"
+            );
+        }
+        for bad in [
+            String::new(),
+            "node".to_owned(),
+            "node:".to_owned(),
+            "node:not-a-uuid".to_owned(),
+            format!("apgroup:node:{A}"),
+            format!("hang:hang:node:{A}"),
+            format!("pool:{A}"),
+            format!(" node:{A}"),
+        ] {
+            assert!(!is_placement_box_id(&bad), "{bad:?} must be refused");
+        }
+    }
+
+    #[test]
+    fn a_placement_is_refused_for_a_repeat_a_far_coordinate_or_too_many_rows() {
+        let ok = vec![
+            placed(&format!("node:{A}"), 24, -48),
+            placed(&format!("hang:node:{A}"), 0, 96),
+        ];
+        assert!(validate_placement(&ok).is_ok());
+        assert!(validate_placement(&[]).is_ok(), "empty clears the level");
+
+        let twice = vec![
+            placed(&format!("node:{A}"), 0, 0),
+            placed(&format!("node:{A}"), 24, 0),
+        ];
+        assert!(validate_placement(&twice).is_err());
+
+        let edge = vec![placed(
+            &format!("node:{A}"),
+            MAX_PLACEMENT_COORD,
+            -MAX_PLACEMENT_COORD,
+        )];
+        assert!(
+            validate_placement(&edge).is_ok(),
+            "the bound itself is allowed"
+        );
+        let far = vec![placed(&format!("node:{A}"), MAX_PLACEMENT_COORD + 1, 0)];
+        assert!(validate_placement(&far).is_err());
+        // `i32::MIN.abs()` overflows; the bound must still refuse it.
+        let min = vec![placed(&format!("node:{A}"), 0, i32::MIN)];
+        assert!(validate_placement(&min).is_err());
+
+        let many: Vec<MapPlacement> = (0..=MAX_PLACED_BOXES as u128)
+            .map(|i| placed(&format!("node:{}", Uuid::from_u128(i)), 0, 0))
+            .collect();
+        assert!(validate_placement(&many).is_err());
+        assert!(validate_placement(&many[..MAX_PLACED_BOXES]).is_ok());
+    }
+
+    /// A scoped caller's save replaces only the rows for boxes they are drawn; the places someone
+    /// else gave boxes outside their scope stay, and a row of theirs naming one is dropped.
+    #[test]
+    fn a_scoped_save_keeps_the_rows_it_cannot_see() {
+        let mine = format!("node:{A}");
+        let hidden = "external:00000000-0000-0000-0000-00000000000b".to_owned();
+        let drawn: HashSet<String> = [mine.clone()].into_iter().collect();
+        let stored = vec![
+            placed(&mine, 0, 0),
+            placed(&format!("hang:{mine}"), 0, 96),
+            placed(&hidden, 240, 0),
+            placed(&format!("hang:{hidden}"), 12, 96),
+        ];
+        let sent = vec![placed(&mine, 48, 24), placed(&hidden, 0, 0)];
+        let mut out = merge_scoped_placement(stored, sent, &drawn);
+        out.sort_by(|a, b| a.box_id.cmp(&b.box_id));
+        assert_eq!(
+            out,
+            vec![
+                placed(&hidden, 240, 0),
+                placed(&format!("hang:{hidden}"), 12, 96),
+                placed(&mine, 48, 24),
+            ],
+            "their own box moved, its hung item cleared, the hidden rows untouched"
+        );
+    }
+
+    /// The kinds a placement may name are the map's own box kinds, read from the one line that
+    /// declares them in the WebUI (ADR-274).
+    #[test]
+    fn the_placement_box_kinds_are_the_maps_own() {
+        let ts = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../web/src/components/TopologyMap/graphLayout.ts"),
+        )
+        .expect("graphLayout.ts");
+        let line = ts
+            .lines()
+            .find(|l| l.contains("export const GRAPH_NODE_KINDS"))
+            .expect("GRAPH_NODE_KINDS is declared in graphLayout.ts");
+        let listed: Vec<&str> = line.split('\'').skip(1).step_by(2).collect();
+        assert_eq!(listed, PLACEMENT_BOX_KINDS.to_vec());
+    }
+
+    /// A placement is accepted, read back with the map, cleared by an empty save, refused to a
+    /// scoped caller outside its folders and on the whole network, and goes with its folder.
+    #[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn a_map_placement_is_written_in_scope_and_read_back_with_the_level(pool: sqlx::PgPool) {
+        use crate::api::tests_support::{live_state, scoped_token, send, token};
+        let st = live_state(pool.clone()).await;
+        let admin = token(&st, yagra_common::Role::Admin);
+        let id_of = |row: &serde_json::Value| -> Uuid {
+            row["id"].as_str().expect("id").parse().expect("uuid")
+        };
+        let (_, row) = send(
+            &st,
+            "POST",
+            "/api/v1/node-groups",
+            &admin,
+            Some(serde_json::json!({ "name": "Region", "group_type": "generic" })),
+        )
+        .await;
+        let region = id_of(&row);
+        let (_, row) = send(
+            &st,
+            "POST",
+            "/api/v1/node-groups",
+            &admin,
+            Some(serde_json::json!({ "name": "Mine", "group_type": "site", "parent_id": region })),
+        )
+        .await;
+        let mine = id_of(&row);
+        // The region (not a site, so not drawn flat) draws its subfolder as a box; `A` is a node it
+        // does not draw.
+        let body = serde_json::json!({ "boxes": [
+            { "box_id": format!("folder:{mine}"), "x": 24, "y": 48 },
+            { "box_id": format!("hang:folder:{mine}"), "x": 0, "y": 96 },
+            { "box_id": format!("node:{A}"), "x": 48, "y": 48 },
+        ]});
+        let placement_url = |g: Uuid| format!("/api/v1/topology/map/placement?group={g}");
+        let level_url = |g: Uuid| format!("/api/v1/topology/map?group={g}");
+
+        // Accepted, and the level reads back the rows naming boxes it draws, and no other.
+        let (status, out) = send(
+            &st,
+            "PUT",
+            &placement_url(region),
+            &admin,
+            Some(body.clone()),
+        )
+        .await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{out}");
+        let (status, level) = send(&st, "GET", &level_url(region), &admin, None).await;
+        assert_eq!(status, StatusCode::OK, "{level}");
+        let ids: Vec<&str> = level["placement"]
+            .as_array()
+            .expect("a list")
+            .iter()
+            .map(|r| r["box_id"].as_str().expect("an id"))
+            .collect();
+        let folder_box = format!("folder:{mine}");
+        let hang_box = format!("hang:folder:{mine}");
+        assert_eq!(ids, vec![folder_box.as_str(), hang_box.as_str()]);
+        assert_eq!(level["placement"][0]["x"], 24);
+
+        // The whole network has a placement of its own.
+        let (status, _) = send(
+            &st,
+            "PUT",
+            "/api/v1/topology/map/placement",
+            &admin,
+            Some(serde_json::json!({ "boxes": [{ "box_id": format!("folder:{region}"), "x": 0, "y": 0 }] })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        let (_, root) = send(&st, "GET", "/api/v1/topology/map", &admin, None).await;
+        assert_eq!(root["placement"].as_array().expect("a list").len(), 1);
+
+        // A malformed id is refused.
+        let (status, _) = send(
+            &st,
+            "PUT",
+            &placement_url(region),
+            &admin,
+            Some(serde_json::json!({ "boxes": [{ "box_id": "apgroup:x", "x": 0, "y": 0 }] })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+
+        // A scoped Operator places its own folder, not its breadcrumb, not the whole network, and
+        // does not see the whole network's placement.
+        let scoped = scoped_token(&st, &[mine]);
+        let (status, out) = send(
+            &st,
+            "PUT",
+            &placement_url(mine),
+            &scoped,
+            Some(body.clone()),
+        )
+        .await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "in scope: {out}");
+        let (status, _) = send(
+            &st,
+            "PUT",
+            &placement_url(region),
+            &scoped,
+            Some(body.clone()),
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::NOT_FOUND,
+            "a breadcrumb is not placeable"
+        );
+        let (status, _) = send(
+            &st,
+            "PUT",
+            "/api/v1/topology/map/placement",
+            &scoped,
+            Some(body.clone()),
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::FORBIDDEN,
+            "the whole network is not theirs"
+        );
+        let (_, root) = send(&st, "GET", "/api/v1/topology/map", &scoped, None).await;
+        assert_eq!(root["placement"], serde_json::json!([]));
+
+        // An empty save returns the level to the computed layout.
+        let (status, _) = send(
+            &st,
+            "PUT",
+            &placement_url(region),
+            &admin,
+            Some(serde_json::json!({ "boxes": [] })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        let (_, level) = send(&st, "GET", &level_url(region), &admin, None).await;
+        assert_eq!(level["placement"], serde_json::json!([]));
+
+        // A deleted folder takes its placement with it.
+        let (status, _) = send(
+            &st,
+            "DELETE",
+            &format!("/api/v1/node-groups/{mine}"),
+            &admin,
+            None,
+        )
+        .await;
+        assert!(status.is_success(), "{status}");
+        let left: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM topology_map_placements WHERE group_id = $1")
+                .bind(mine)
+                .fetch_one(&pool)
+                .await
+                .expect("count");
+        assert_eq!(left, 0);
     }
 }

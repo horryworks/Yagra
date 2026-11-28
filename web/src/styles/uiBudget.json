@@ -180,8 +180,8 @@
       "why": "before ADR-246"
     },
     "components/TopologyMap/TopologyMap.css": {
-      "lines": 284,
-      "why": "before ADR-246"
+      "lines": 361,
+      "why": "before ADR-246; ADR-274 adds the drag's own visuals (grid dots, landing outlines, pins, the undo line)"
     },
     "components/TopologyMap/TopologyMapSidePanel.css": {
       "lines": 180,

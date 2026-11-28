@@ -282,3 +282,80 @@
   stroke: var(--accent-color);
   stroke-width: 3.5;
 }
+
+/* ---- ADR-274: boxes placed by hand ---- */
+.topomap-ctl-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.topomap-ctl-toggle.on {
+  color: var(--accent-color);
+  border-color: var(--accent-color);
+  background: var(--bg-primary);
+}
+.topomap-ctl-gap {
+  width: var(--space-2);
+}
+/* While a box is dragged: the grid's dots, and dashed outlines where the boxes will land. */
+.topomap-grid {
+  pointer-events: none;
+}
+.topomap-grid-dot {
+  fill: var(--text-tertiary);
+  opacity: 0.55;
+}
+.topomap-ghost {
+  fill: var(--bg-secondary);
+  fill-opacity: 0.5;
+  stroke: var(--accent-color);
+  stroke-width: 2;
+  stroke-dasharray: 6 4;
+  pointer-events: none;
+}
+.topomap-pin {
+  color: var(--text-tertiary);
+  pointer-events: none;
+}
+/* What was just done and the way back, or how to place freely while dragging. Top-left: at the
+   bottom it sat over the last row of access points and caught the press meant for them. */
+.topomap-notice {
+  position: absolute;
+  top: var(--gap);
+  left: var(--gap);
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  max-width: calc(100% - 2 * var(--gap));
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-3);
+  font-family: var(--ui-font-family);
+  font-size: var(--font-sm);
+  color: var(--text-primary);
+  background: var(--bg-secondary);
+  border: var(--border-width) solid var(--border-color);
+  border-radius: var(--radius);
+  z-index: 1;
+}
+.topomap-notice-hint {
+  pointer-events: none;
+  padding: var(--space-1) var(--space-2);
+}
+.topomap-notice-undo {
+  padding: var(--space-1) var(--space-2);
+  font-family: var(--ui-font-family);
+  font-size: var(--font-sm);
+  font-weight: 600;
+  color: var(--accent-color);
+  background: transparent;
+  border: var(--border-width) solid transparent;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.topomap-notice-undo:hover,
+.topomap-notice-undo:focus {
+  border-color: var(--accent-color);
+  outline: none;
+}
+.topomap-svg.placing .topomap-node {
+  cursor: grab;
+}

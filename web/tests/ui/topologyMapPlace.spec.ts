@@ -1,0 +1,183 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Dragging boxes into place on the network map (ADR-274): a dropped box is saved on the grid, the
+// line in the top-left corner offers the way back, an access point can be moved on its own, and
+// someone who may not change the monitoring cannot drag at all.
+//
+// Why Tier1: where a box lands is unit-tested (`placement.test.ts`). What Vitest cannot run is the
+// pointer handling that tells a drag from a click and a pan, and the page that saves the result.
+//
+// The level is the generated `MapLevel`, patched — a hand-written one would be a second copy of the
+// contract (testing.md).
+
+import type { Page } from '@playwright/test';
+import { expect, test } from '../support/app';
+import { BOOTSTRAP_OVERRIDES } from '../support/bootstrap';
+import { defaultBodyFor, MOCK_PREFIX, type Json } from '../support/openapi';
+
+const FOLDER_ID = '00000000-0000-4000-8000-00000000c100';
+const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const ROUTER = id(1);
+const SW0 = id(10);
+const SW1 = id(11);
+const AP = id(20);
+const PLACEMENT = '/api/v1/topology/map/placement';
+
+/** A router with two switches, and one access point under the second. Nothing placed yet. */
+function level(url: URL): Json {
+  const body = defaultBodyFor('/api/v1/topology/map') as Record<string, unknown>;
+  const [nodeT] = body.nodes as Record<string, unknown>[];
+  const [edgeT] = body.edges as Record<string, unknown>[];
+  const node = (nid: string, name: string, role: string, accessPoint: boolean) => ({
+    ...nodeT,
+    id: nid,
+    name: `${MOCK_PREFIX}${name}`,
+    state: 'ok',
+    role,
+    access_point: accessPoint,
+    folder_path: [],
+    root_cause: null,
+  });
+  const edge = (a: string, b: string) => ({
+    ...edgeT,
+    id: `node:${a}|node:${b}`,
+    a: { kind: 'node', id: a },
+    b: { kind: 'node', id: b },
+    source: 'lldp',
+    sources: ['lldp'],
+    count: 1,
+    members: [],
+  });
+  const group = url.searchParams.get('group');
+  return {
+    ...body,
+    group: group ? { id: group, name: `${MOCK_PREFIX}site` } : null,
+    overflow: false,
+    nodes: [
+      node(ROUTER, 'router', 'edge', false),
+      node(SW0, 'sw-0', 'l2_switch', false),
+      node(SW1, 'sw-1', 'l2_switch', false),
+      node(AP, 'ap-0', 'access_point', true),
+    ],
+    edges: [edge(ROUTER, SW0), edge(ROUTER, SW1), edge(SW1, AP)],
+    folders: [],
+    stubs: [],
+    placement: [],
+  } as unknown as Json;
+}
+
+function folders(): Json {
+  const [template] = defaultBodyFor('/api/v1/node-groups') as Record<string, Json>[];
+  return [
+    { ...template, id: FOLDER_ID, name: `${MOCK_PREFIX}site`, parent_id: null, group_type: 'generic' },
+  ] as unknown as Json;
+}
+
+const overrides = {
+  ...BOOTSTRAP_OVERRIDES,
+  '/api/v1/topology/map': level,
+  '/api/v1/node-groups': folders(),
+};
+
+/** Press the middle of `selector`, move by (dx, dy) screen pixels in steps, and let go. */
+async function dragBy(page: Page, selector: string, dx: number, dy: number) {
+  const box = (await page.locator(selector).boundingBox())!;
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + dx / 4, y + dy / 4, { steps: 3 });
+  await page.mouse.move(x + dx, y + dy, { steps: 6 });
+  await page.mouse.up();
+}
+
+function boxesOf(body: string | null): { box_id: string; x: number; y: number }[] {
+  return (JSON.parse(body ?? '{}') as { boxes: { box_id: string; x: number; y: number }[] }).boxes;
+}
+
+test.describe('someone who may change the monitoring', () => {
+  test.use({ mockConfig: { overrides } });
+
+  test('a dropped box is saved on the grid, and Undo sends the level back as it was', async ({ page, errors }) => {
+    await page.goto(`/topology/map?group=${FOLDER_ID}`);
+    const sw0 = `.topomap [data-box-id="node:${SW0}"]`;
+    await expect(page.locator(sw0)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Snap' })).toHaveAttribute('aria-pressed', 'true');
+
+    const put = page.waitForRequest((r) => r.method() === 'PUT' && new URL(r.url()).pathname === PLACEMENT);
+    await dragBy(page, sw0, 150, 70);
+    const sent = await put;
+    expect(new URL(sent.url()).searchParams.get('group')).toBe(FOLDER_ID);
+    const rows = boxesOf(sent.postData());
+    expect(rows.map((r) => r.box_id)).toEqual([`node:${SW0}`]);
+    expect(Math.abs(rows[0].x % 24), 'x on the grid').toBe(0);
+    expect(Math.abs(rows[0].y % 24), 'y on the grid').toBe(0);
+
+    // The line is in the top-left corner, clear of the last row of the map.
+    const notice = page.locator('.topomap-notice');
+    await expect(notice).toContainText(`Moved ${MOCK_PREFIX}sw-0`);
+    const n = (await notice.boundingBox())!;
+    const pane = (await page.locator('.topomap').boundingBox())!;
+    expect(n.y - pane.y).toBeLessThan(40);
+    expect(n.x - pane.x).toBeLessThan(40);
+
+    // The dragged box was not opened as a selection by the release.
+    expect(new URL(page.url()).searchParams.get('sel')).toBeNull();
+
+    const undo = page.waitForRequest((r) => r.method() === 'PUT' && new URL(r.url()).pathname === PLACEMENT);
+    await notice.getByRole('button', { name: 'Undo' }).click();
+    expect(boxesOf((await undo).postData())).toEqual([]);
+
+    expect(errors.uncaught).toEqual([]);
+  });
+
+  test('an access point moves on its own and is saved by its parent, on half a cell', async ({ page, errors }) => {
+    await page.goto(`/topology/map?group=${FOLDER_ID}`);
+    const ap = `.topomap [data-box-id="node:${AP}"]`;
+    await expect(page.locator(ap)).toBeVisible();
+
+    const put = page.waitForRequest((r) => r.method() === 'PUT' && new URL(r.url()).pathname === PLACEMENT);
+    await dragBy(page, ap, -120, 30);
+    const rows = boxesOf((await put).postData());
+    expect(rows.map((r) => r.box_id)).toEqual([`hang:node:${SW1}`]);
+    expect(Math.abs(rows[0].x % 12), 'x offset on half a cell').toBe(0);
+    expect(Math.abs(rows[0].y % 12), 'y offset on half a cell').toBe(0);
+    expect(errors.uncaught).toEqual([]);
+  });
+
+  test('a press without a move still opens the box', async ({ page }) => {
+    await page.goto(`/topology/map?group=${FOLDER_ID}`);
+    const sw0 = page.locator(`.topomap [data-box-id="node:${SW0}"]`);
+    await expect(sw0).toBeVisible();
+    await sw0.click();
+    await expect.poll(() => new URL(page.url()).searchParams.get('sel')).toBe(`node:${SW0}`);
+  });
+});
+
+test.describe('someone who may not change the monitoring', () => {
+  const roles = (() => {
+    const base = BOOTSTRAP_OVERRIDES['/api/v1/roles'] as unknown as {
+      permissions: { key: string }[];
+      roles: { key: string; permissions: string[] }[];
+    };
+    return {
+      ...base,
+      roles: base.roles.map((r) => ({ ...r, permissions: r.permissions.filter((p) => p !== 'manage_config') })),
+    } as unknown as Json;
+  })();
+  test.use({ mockConfig: { overrides: { ...overrides, '/api/v1/roles': roles } } });
+
+  test('sees no Snap, and a drag pans the map instead of placing anything', async ({ page }) => {
+    let placed = 0;
+    page.on('request', (r) => {
+      if (r.method() === 'PUT' && new URL(r.url()).pathname === PLACEMENT) placed++;
+    });
+    await page.goto(`/topology/map?group=${FOLDER_ID}`);
+    const sw0 = `.topomap [data-box-id="node:${SW0}"]`;
+    await expect(page.locator(sw0)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Snap' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Auto layout' })).toHaveCount(0);
+    await dragBy(page, sw0, 150, 70);
+    await expect(page.locator('.topomap-notice')).toHaveCount(0);
+    expect(placed).toBe(0);
+  });
+});

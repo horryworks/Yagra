@@ -61,6 +61,7 @@ pub mod adjacency_settings;
 mod defaults;
 mod interfaces;
 mod listing;
+mod map_placement;
 mod migrate;
 mod nodes;
 mod pool_takeover;
@@ -105,6 +106,7 @@ pub use nodes::{
 // Re-exported for `InterfaceIdent`'s reason above, not by oversight: both are the return type of a
 // `pub` method here and no caller writes either name (the API destructures them inline). Dropping
 // them would make `list_pools` and `pool_references` unnameable from outside `repo`.
+pub use map_placement::StoredPlacement;
 #[allow(unused_imports)]
 pub use pool_takeover::{PoolTakeoverCounts, PoolTakeoverSummary};
 pub use pools::{PoolCarry, PoolRow};

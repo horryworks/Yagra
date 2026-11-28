@@ -850,6 +850,10 @@ fn changes_monitoring_config(path: &str) -> bool {
         // every drag-reorder still invalidates. That is older behaviour this decision deliberately
         // did not change; it wants deciding on its own.
         || (path.starts_with("/api/v1/node-groups/") && path.ends_with("/sort"))
+        // Where an operator placed the boxes of a network-map level (ADR-274). Real rows, read by
+        // no rebuild: the map's drawing and nothing else. Driven by dragging, so one tidying
+        // session is many saves - the dashboard's failure above, on the map.
+        || path == "/api/v1/topology/map/placement"
         // The "test this before you save it" probes. Each compiles a pattern, opens an outbound
         // connection, or asks a vendor API a question, and writes nothing — the same shape as
         // `/notification-channels/preview` above, and pressed the same way: repeatedly, while
@@ -911,11 +915,13 @@ fn changes_monitoring_config(path: &str) -> bool {
 /// Whether a write the config generation deliberately ignores still changes what the inventory
 /// tree draws, so open tabs must hear about it (ADR-019 Inc.2).
 ///
-/// Only folder sorting today: it writes `sort_order`, which no rebuild reads (hence its exemption
-/// above) and which is exactly the order the tree lists a folder's children in. An allow-list, not
-/// a deny-list like its neighbour, because the default for an exempt path is "nobody else sees it".
+/// Folder sorting writes `sort_order`, which no rebuild reads (hence its exemption above) and which
+/// is exactly the order the tree lists a folder's children in. A map level's placement (ADR-274) is
+/// the same shape for the network map: open maps re-read it on this signal. An allow-list, not a
+/// deny-list like its neighbour, because the default for an exempt path is "nobody else sees it".
 fn changes_what_the_tree_draws(path: &str) -> bool {
-    path.starts_with("/api/v1/node-groups/") && path.ends_with("/sort")
+    (path.starts_with("/api/v1/node-groups/") && path.ends_with("/sort"))
+        || path == "/api/v1/topology/map/placement"
 }
 
 /// Liveness probe for the deploy/orchestrator — no auth, no store access. Both the leader and HA
@@ -2144,6 +2150,21 @@ mod tests {
         ));
         assert!(changes_monitoring_config("/api/v1/node-groups/abc/pool"));
         assert!(changes_monitoring_config("/api/v1/node-groups/abc"));
+    }
+
+    /// Placing boxes on the network map is drawn, not monitored (ADR-274): it must not re-resolve
+    /// the fleet on every drag, and it must still tell the other open maps to re-read.
+    #[test]
+    fn placing_boxes_on_the_map_does_not_dirty_the_config_generation() {
+        assert!(!changes_monitoring_config("/api/v1/topology/map/placement"));
+        assert!(changes_what_the_tree_draws(
+            "/api/v1/topology/map/placement"
+        ));
+        // The decisions about links beside it change the graph the alert grouping reads.
+        assert!(changes_monitoring_config("/api/v1/topology/link-overrides"));
+        assert!(!changes_what_the_tree_draws(
+            "/api/v1/topology/link-overrides"
+        ));
     }
 
     /// Both integrations' "Sync now" only record a request; the sync loop that serves it bumps the

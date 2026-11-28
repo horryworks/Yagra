@@ -5829,6 +5829,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/topology/map/placement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Replace where an operator placed the boxes of one map level (ADR-274).
+         * @description The body is the level's whole placement; an empty list returns the level to the computed
+         *     layout. Omit `group` for the whole network, which a group-scoped caller may not place: their
+         *     whole network is a level of their own, not the one everybody else sees. Placing boxes changes
+         *     how the map is drawn and nothing that is monitored.
+         */
+        put: operations["put_map_placement"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/url-monitors": {
         parameters: {
             query?: never;
@@ -11220,6 +11243,12 @@ export interface components {
             nodes: components["schemas"]["MapNode"][];
             /** @description The level is too large to draw: `nodes`, `stubs` and `edges` are empty, the boxes remain. */
             overflow: boolean;
+            /**
+             * @description Where an operator placed boxes of this level by hand (ADR-274); every other box keeps the
+             *     position the map computes. Empty for a group-scoped caller's whole-network level, which is
+             *     not the level the placement was made on.
+             */
+            placement: components["schemas"]["MapPlacement"][];
             /** @description The places links leave the level for. */
             stubs: components["schemas"]["MapStub"][];
             /**
@@ -11269,6 +11298,24 @@ export interface components {
              *     walk has been recorded.
              */
             subnet_count?: number | null;
+        };
+        /** @description One box an operator placed by hand (ADR-274). */
+        MapPlacement: {
+            /**
+             * @description The box: `node:<uuid>`, `folder:<uuid>` or `external:<uuid>`, whose `x`/`y` are its
+             *     top-left corner; or `hang:` and one of those, the access point or bundle hanging from that
+             *     box, whose `x`/`y` are the offset of its centre from the box's centre.
+             */
+            box_id: string;
+            /** Format: int32 */
+            x: number;
+            /** Format: int32 */
+            y: number;
+        };
+        /** @description A level's whole placement, replacing the one stored (ADR-274). */
+        MapPlacementBody: {
+            /** @description Every placed box of the level. Empty returns the level to the computed layout. */
+            boxes: components["schemas"]["MapPlacement"][];
         };
         /**
          * @description What a node does in the network, which decides the row the map draws it in (ADR-191 Inc.6):
@@ -39951,6 +39998,76 @@ export interface operations {
                 };
             };
             /** @description Skeleton mode has no inventory to build the map from */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    put_map_placement: {
+        parameters: {
+            query?: {
+                /** @description The folder to draw. Omit for the whole network. */
+                group?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MapPlacementBody"];
+            };
+        };
+        responses: {
+            /** @description The level's placement was replaced (or cleared) */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description A malformed or repeated box id, a coordinate out of range, or too many boxes */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description No valid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Role lacks ManageConfig, or a group-scoped caller placing the whole network */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description No folder with that id that the caller can see */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description This deployment has no write side (skeleton mode) */
             503: {
                 headers: {
                     [name: string]: unknown;

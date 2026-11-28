@@ -28010,6 +28010,96 @@
         }
       }
     },
+    "/api/v1/topology/map/placement": {
+      "put": {
+        "tags": [
+          "topology"
+        ],
+        "summary": "Replace where an operator placed the boxes of one map level (ADR-274).",
+        "description": "The body is the level's whole placement; an empty list returns the level to the computed\nlayout. Omit `group` for the whole network, which a group-scoped caller may not place: their\nwhole network is a level of their own, not the one everybody else sees. Placing boxes changes\nhow the map is drawn and nothing that is monitored.",
+        "operationId": "put_map_placement",
+        "parameters": [
+          {
+            "name": "group",
+            "in": "query",
+            "description": "The folder to draw. Omit for the whole network.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MapPlacementBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "The level's placement was replaced (or cleared)"
+          },
+          "400": {
+            "description": "A malformed or repeated box id, a coordinate out of range, or too many boxes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role lacks ManageConfig, or a group-scoped caller placing the whole network",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No folder with that id that the caller can see",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "This deployment has no write side (skeleton mode)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/url-monitors": {
       "post": {
         "tags": [
@@ -40002,7 +40092,8 @@
           "flattened",
           "node_limit",
           "edge_limit",
-          "summary"
+          "summary",
+          "placement"
         ],
         "properties": {
           "breadcrumbs": {
@@ -40088,6 +40179,13 @@
             "type": "boolean",
             "description": "The level is too large to draw: `nodes`, `stubs` and `edges` are empty, the boxes remain."
           },
+          "placement": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MapPlacement"
+            },
+            "description": "Where an operator placed boxes of this level by hand (ADR-274); every other box keeps the\nposition the map computes. Empty for a group-scoped caller's whole-network level, which is\nnot the level the placement was made on."
+          },
           "stubs": {
             "type": "array",
             "items": {
@@ -40164,6 +40262,45 @@
             "format": "int32",
             "description": "How many subnets the node has an address in, from its last address walk; `null` when no\nwalk has been recorded.",
             "minimum": 0
+          }
+        }
+      },
+      "MapPlacement": {
+        "type": "object",
+        "description": "One box an operator placed by hand (ADR-274).",
+        "required": [
+          "box_id",
+          "x",
+          "y"
+        ],
+        "properties": {
+          "box_id": {
+            "type": "string",
+            "description": "The box: `node:<uuid>`, `folder:<uuid>` or `external:<uuid>`, whose `x`/`y` are its\ntop-left corner; or `hang:` and one of those, the access point or bundle hanging from that\nbox, whose `x`/`y` are the offset of its centre from the box's centre."
+          },
+          "x": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "y": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "MapPlacementBody": {
+        "type": "object",
+        "description": "A level's whole placement, replacing the one stored (ADR-274).",
+        "required": [
+          "boxes"
+        ],
+        "properties": {
+          "boxes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MapPlacement"
+            },
+            "description": "Every placed box of the level. Empty returns the level to the computed layout."
           }
         }
       },

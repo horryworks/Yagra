@@ -129,6 +129,8 @@ const TABLE_OWNERSHIP: &[(&str, &[&str])] = &[
     ),
     // The missing subnets an operator marked as intentional (ADR-170 Inc.4).
     ("prefix_gap_acks.rs", &["prefix_gap_acks"]),
+    // Where an operator placed the boxes of a network-map level by hand (ADR-274).
+    ("map_placement.rs", &["topology_map_placements"]),
     // sqlx's own bookkeeping table; no migration declares it, so `table_vocabulary` adds it by hand.
     ("migrate.rs", &["_sqlx_migrations"]),
     // 🚨 The one file that is not about a table, and the exemption is structural rather than

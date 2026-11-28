@@ -33,6 +33,15 @@ export function FunnelIcon(props: IconProps) {
   );
 }
 
+/** A field of dots — snapping to the grid on the network map (ADR-274). */
+export function GridDotsIcon(props: IconProps) {
+  return (
+    <svg {...base(props)} stroke="none" fill="currentColor">
+      {[5, 12, 19].flatMap((y) => [5, 12, 19].map((x) => <circle key={`${x}-${y}`} cx={x} cy={y} r="1.8" />))}
+    </svg>
+  );
+}
+
 /** A pushpin — a node or folder pinned on the inventory tree (ADR-146). */
 export function PinIcon(props: IconProps) {
   return (

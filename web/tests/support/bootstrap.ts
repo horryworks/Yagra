@@ -428,6 +428,8 @@ export const BOOTSTRAP_OVERRIDES: Record<string, Override> = {
   //  - **An edge's ends are the ids of boxes in the same answer.** Generated ids point nowhere, so
   //    the layout drops every line and every node with it (an unlinked node is counted, not drawn).
   //  - **`overflow` is false.** A generated `true` is the "too large to draw" notice, not a map.
+  //  - **`placement` is empty.** A generated row names a box the level does not draw, and would put
+  //    "Auto layout" (ADR-274) on every walk of the map for a placement that moves nothing.
   '/api/v1/topology/map': (url) => {
     const body = defaultBodyFor('/api/v1/topology/map') as unknown as Schemas['MapLevel'];
     const group = url.searchParams.get('group');
@@ -446,6 +448,7 @@ export const BOOTSTRAP_OVERRIDES: Record<string, Override> = {
       ];
     }
     body.stubs = [];
+    body.placement = [];
     return body as unknown as Json;
   },
 

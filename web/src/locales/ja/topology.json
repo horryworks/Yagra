@@ -12,7 +12,9 @@
       "fit": "全体表示",
       "fitToView": "全体表示に合わせる",
       "zoomIn": "拡大",
-      "zoomOut": "縮小"
+      "zoomOut": "縮小",
+      "snap": "スナップ",
+      "autoLayout": "自動配置に戻す"
     },
     "source": {
       "manual": "手動で確定",
@@ -106,7 +108,16 @@
       "undrawn_other": "（線が無く地図に無い {{count}} 台）",
       "stepHint": "Enter: 次の一致・Shift+Enter: 前の一致"
     },
-    "rows": "段（上から）"
+    "rows": "段（上から）",
+    "place": {
+      "moved": "{{name}} を移動しました",
+      "movedMany_other": "{{count}} 台を移動しました",
+      "movedAps": "{{name}} の AP を移動しました",
+      "reset": "自動配置に戻しました",
+      "undo": "元に戻す",
+      "altHint": "Alt を押す間は自由に置く",
+      "saveFailed": "配置を保存できませんでした"
+    }
   },
   "geo": {
     "title": "ジオマップ",

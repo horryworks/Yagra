@@ -90,7 +90,7 @@ const PROSE_CEILING: Record<string, [number, number]> = {
   'settings-upgrade': [3291, 1856], // the JA term sweep: one word per concept, longer in places (ADR-209, 2026-10-21)
   suppression: [697, 444], // + maintenanceForm.err.{date,time,gap,backwards}: errors shown only on a wrong date or time (ADR-261, 2026-11-20)
   system: [14178, 7939], // the sweep limit field's out-of-range error (ADR-219, 2026-10-28)
-  topology: [1811, 1051], // + the unresolved count names ports shared through a hub, which it now counts (ADR-043 Inc.5, 2026-11-11)
+  topology: [1860, 1078], // + dragging boxes into place: the moved / undo line and the Alt hint (ADR-274, 2026-11-29)
   troubleshoot: [4017, 2067], // + Investigate: question cards, the four ways to pick a target and the folder answer's counts and three state sentences (ADR-251 Inc.2, 2026-11-09)
 };
 

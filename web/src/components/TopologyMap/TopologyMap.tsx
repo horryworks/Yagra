@@ -8,8 +8,11 @@
 // Status color is the canonical palette (stateColorVar) — a node's color here is identical to its
 // dot in the table and its threshold line in a chart. Device-supplied names render as React <text>
 // children, so they're auto-escaped (no dangerouslySetInnerHTML) — device data is untrusted.
+//
+// With `placing` (ADR-274) a box can be dragged: pressing a box moves the box, pressing the
+// background still pans. Every judgement about where it lands is in `placement.ts`.
 
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { stateColorVar, stateLabel } from '../../lib/format';
 import { useStoredMapView } from '../../lib/storedMapView';
@@ -19,7 +22,21 @@ import { centerOn, clampScale, fitView, zoomFloor } from './fitView';
 import { boxEmphasis, edgeDimmed, type MapSearch } from './mapSearch';
 import { activateOnKey, fitLabel, wheelZooms } from './topologyLevel';
 import { rimArcs, troubleCounts } from './apBundle';
-import { WifiIcon } from '../ui/icons';
+import {
+  GRID,
+  arrowMove,
+  dragSet,
+  dropDelta,
+  ghostsFor,
+  isPlaced,
+  moveNodes,
+  movedWhat,
+  placeAfterDrop,
+  type MovedWhat,
+  type Placement,
+} from './placement';
+import { MOUSE_DRAG_DISTANCE_PX, TOUCH_DRAG_DELAY_MS, TOUCH_DRAG_TOLERANCE_PX } from '../ui/sortableOrder';
+import { GridDotsIcon, PinIcon, WifiIcon } from '../ui/icons';
 import './TopologyMap.css';
 
 /** How long the "hold Ctrl to zoom" hint stays up after a plain wheel turn. */
@@ -28,6 +45,18 @@ const WHEEL_HINT_MS = 1200;
 /** The accent bar and dot take this much of a box's left edge. */
 const LABEL_X = 34;
 
+/** What every drawn thing on the map takes besides its own data. */
+interface BoxProps {
+  node: PlacedNode;
+  selected: boolean;
+  title: string;
+  onActivate: (node: PlacedNode) => void;
+  /** Placed by hand (ADR-274): a pin is drawn on it. */
+  pinned: boolean;
+  /** An arrow key on a box that may be moved; true when it was taken. */
+  onArrow?: (node: PlacedNode, e: React.KeyboardEvent) => boolean;
+}
+
 function Box({
   node,
   selected,
@@ -35,11 +64,9 @@ function Box({
   onActivate,
   emphasis,
   hits,
-}: {
-  node: PlacedNode;
-  selected: boolean;
-  title: string;
-  onActivate: (node: PlacedNode) => void;
+  pinned,
+  onArrow,
+}: BoxProps & {
   /** Under a search (ADR-191 Inc.11): picked out, faded, or neither. */
   emphasis: 'match' | 'dim' | null;
   /** Under a search, how many of a bundle's access points match. */
@@ -54,24 +81,29 @@ function Box({
   ]
     .filter(Boolean)
     .join(' ');
-  if (node.bundle)
-    return <ApBundle node={node} cls={cls} selected={selected} title={title} hits={hits} onActivate={onActivate} />;
-  if (node.ap) return <AccessPoint node={node} cls={cls} selected={selected} title={title} onActivate={onActivate} />;
+  const own: BoxProps = { node, selected, title, onActivate, pinned, onArrow };
+  if (node.bundle) return <ApBundle {...own} cls={cls} hits={hits} />;
+  if (node.ap) return <AccessPoint {...own} cls={cls} />;
   const external = node.kind === 'external';
   const nameY = node.sub ? node.h / 2 - 3 : node.h / 2 + 4;
   return (
     <g
       className={cls}
       transform={`translate(${node.cx - node.w / 2}, ${node.cy - node.h / 2})`}
+      data-box-id={node.id}
       role="button"
       tabIndex={0}
       aria-label={title}
       aria-pressed={selected}
       onClick={() => onActivate(node)}
-      onKeyDown={(e) => activateOnKey(e, () => onActivate(node))}
+      onKeyDown={(e) => {
+        if (onArrow?.(node, e)) return;
+        activateOnKey(e, () => onActivate(node));
+      }}
     >
       <title>{title}</title>
       <rect className="topomap-box" width={node.w} height={node.h} rx={6} />
+      {pinned && <PinIcon className="topomap-pin" x={node.w - 18} y={4} width={13} height={13} />}
       {/* Status is carried by the left accent bar + dot, never color-alone: the <title> label
           reads the same state. A stub has no state of its own and carries neither. */}
       {!external && (
@@ -101,19 +133,8 @@ function Box({
 /** A Wi-Fi access point (ADR-191 Inc.5): a ceiling-mount disc seen from below. Its rim carries the
  *  state colour, as a box's accent bar does, and the <title> reads the same state. The name sits
  *  under the circle, cut to the pitch the layout gives it; the whole group is the click target. */
-function AccessPoint({
-  node,
-  cls,
-  selected,
-  title,
-  onActivate,
-}: {
-  node: PlacedNode;
-  cls: string;
-  selected: boolean;
-  title: string;
-  onActivate: (node: PlacedNode) => void;
-}) {
+function AccessPoint(props: BoxProps & { cls: string }) {
+  const { node, cls, selected, title, onActivate, pinned } = props;
   const r = node.w / 2;
   const color = stateColorVar(node.state);
   const nameY = r + 16;
@@ -121,12 +142,16 @@ function AccessPoint({
     <g
       className={`${cls} topomap-ap`}
       transform={`translate(${node.cx}, ${node.cy})`}
+      data-box-id={node.id}
       role="button"
       tabIndex={0}
       aria-label={title}
       aria-pressed={selected}
       onClick={() => onActivate(node)}
-      onKeyDown={(e) => activateOnKey(e, () => onActivate(node))}
+      onKeyDown={(e) => {
+        if (props.onArrow?.(node, e)) return;
+        activateOnKey(e, () => onActivate(node));
+      }}
     >
       <title>{title}</title>
       {/* Invisible, so the name under the circle is part of what can be clicked. */}
@@ -140,6 +165,7 @@ function AccessPoint({
       <circle className="topomap-ap-ring" r={r + 4} />
       <circle className="topomap-ap-disc" r={r} style={{ stroke: color }} />
       <WifiIcon x={-12} y={-13} width={24} height={24} style={{ color }} />
+      {pinned && <PinIcon className="topomap-pin" x={-r - 18} y={-r} width={13} height={13} />}
       <text className="topomap-label" textAnchor="middle" y={nameY}>
         {fitLabel(node.name, AP_PITCH, 0)}
       </text>
@@ -157,21 +183,8 @@ function AccessPoint({
  *  that state's share of the members; the Wi-Fi mark takes the worst state's colour; the count sits
  *  top right, and "N APs" with what is not ok goes underneath. The <title> reads all of it, so
  *  nothing is carried by colour alone. */
-function ApBundle({
-  node,
-  cls,
-  selected,
-  title,
-  hits,
-  onActivate,
-}: {
-  node: PlacedNode;
-  cls: string;
-  selected: boolean;
-  title: string;
-  hits?: number;
-  onActivate: (node: PlacedNode) => void;
-}) {
+function ApBundle(props: BoxProps & { cls: string; hits?: number }) {
+  const { node, cls, selected, title, hits, onActivate, pinned } = props;
   const { t } = useTranslation('topology');
   const members = node.bundle!.members;
   const r = node.w / 2;
@@ -185,12 +198,16 @@ function ApBundle({
     <g
       className={`${cls} topomap-ap topomap-bundle`}
       transform={`translate(${node.cx}, ${node.cy})`}
+      data-box-id={node.id}
       role="button"
       tabIndex={0}
       aria-label={title}
       aria-pressed={selected}
       onClick={() => onActivate(node)}
-      onKeyDown={(e) => activateOnKey(e, () => onActivate(node))}
+      onKeyDown={(e) => {
+        if (props.onArrow?.(node, e)) return;
+        activateOnKey(e, () => onActivate(node));
+      }}
     >
       <title>{title}</title>
       <rect className="topomap-ap-hit" x={-AP_PITCH / 2 + 4} y={-r - 10} width={AP_PITCH - 8} height={nameY + r + 34} />
@@ -210,6 +227,7 @@ function ApBundle({
         />
       ))}
       <WifiIcon x={-13} y={-14} width={26} height={26} style={{ color: stateColorVar(node.state) }} />
+      {pinned && <PinIcon className="topomap-pin" x={-r - 20} y={-r - 6} width={13} height={13} />}
       <g className="topomap-bundle-badge" transform={`translate(${r - 8}, ${-r - 10})`}>
         <rect width={badgeW} height={18} rx={9} />
         <text x={badgeW / 2} y={13} textAnchor="middle">
@@ -318,6 +336,46 @@ export interface TopologyMapProps {
   /** A box to bring to the middle of the pane. `seq` changes on every request, so asking for the
    *  same box twice centres it twice. */
   focus?: { id: string; seq: number } | null;
+  /** Boxes may be dragged into place (ADR-274). Absent: the map is only looked at. */
+  placing?: MapPlacing;
+  /** A line in the top-left corner: what was just done, and the way back. */
+  notice?: { text: string; onUndo?: () => void } | null;
+}
+
+/** What a map whose boxes may be dragged needs from its page (ADR-274). */
+export interface MapPlacing {
+  /** The placement `layout` was drawn with. */
+  placement: Placement;
+  /** Whether a dropped box snaps to the grid. */
+  snap: boolean;
+  onToggleSnap: () => void;
+  /** A drag or a key move was let go: the level's whole new placement, and what moved. */
+  onPlace: (next: Placement, what: MovedWhat) => void;
+  /** Return the level to the computed layout. Absent when nothing is placed. */
+  onReset?: () => void;
+}
+
+/** A press on a box that may still become a drag. */
+interface BoxPress {
+  id: string;
+  pointerId: number;
+  x: number;
+  y: number;
+  touch: boolean;
+  /** For a finger: the long press that turns it into a drag. */
+  timer?: ReturnType<typeof setTimeout>;
+  started: boolean;
+}
+
+/** A drag in flight: what moves, by how much under the pointer (`fx`/`fy`), and where it would land. */
+interface Drag {
+  ids: Set<string>;
+  lead: PlacedNode;
+  fx: number;
+  fy: number;
+  dx: number;
+  dy: number;
+  alt: boolean;
 }
 
 export function TopologyMap({
@@ -336,8 +394,28 @@ export function TopologyMap({
   touchPans = true,
   search,
   focus,
+  placing,
+  notice,
 }: TopologyMapProps) {
   const { t } = useTranslation('topology');
+  const gridId = useId();
+  // A box drag (ADR-274). `press` is a press on a box that has not yet moved far enough; `dragged`
+  // mirrors `drag` for the pointer handlers, which must not wait for a render to read it.
+  const press = useRef<BoxPress | null>(null);
+  const [boxDrag, setBoxDrag] = useState<Drag | null>(null);
+  const dragged = useRef<Drag | null>(null);
+  const showDrag = useCallback((d: Drag | null) => {
+    dragged.current = d;
+    setBoxDrag(d);
+  }, []);
+  // The click that ends a drag is not a click on the box.
+  const swallowClick = useRef(false);
+  // Boxes marked with Shift + click, which move together.
+  const [marked, setMarked] = useState<ReadonlySet<string>>(new Set());
+  const placingRef = useRef(placing);
+  useEffect(() => {
+    placingRef.current = placing;
+  }, [placing]);
   const wrapRef = useRef<HTMLDivElement | null>(null);
   // Where the operator panned and zoomed to, remembered for the session (ADR-134). The `view ===
   // null` guard below stops the refresh from re-fitting the diagram; a new level clears it.
@@ -422,11 +500,73 @@ export function TopologyMap({
     };
   }, [setView, wheelNeedsModifier, minScale]);
 
+  const endPress = useCallback(() => {
+    const pr = press.current;
+    if (pr?.timer) clearTimeout(pr.timer);
+    press.current = null;
+  }, []);
+
+  const startDrag = useCallback(
+    (pr: BoxPress) => {
+      const lead = layoutRef.current.nodes.find((n) => n.id === pr.id);
+      if (!lead) return;
+      pr.started = true;
+      swallowClick.current = true;
+      showDrag({ ids: dragSet(markedRef.current, pr.id), lead, fx: 0, fy: 0, dx: 0, dy: 0, alt: false });
+    },
+    [showDrag],
+  );
+
   const onPointerDown = useCallback(
     (e: React.PointerEvent) => {
       if (!view) return;
       // One finger scrolls the pane instead (`touch-action: pan-y`); buttons still move the map.
       if (!touchPans && e.pointerType === 'touch') return;
+      // A second finger: whatever the first was doing on a box gives way to the pinch.
+      if (press.current && pointers.current.size >= 1) {
+        endPress();
+        showDrag(null);
+      }
+      const boxEl = placingRef.current ? (e.target as Element).closest?.('[data-box-id]') : null;
+      const boxId = boxEl?.getAttribute('data-box-id') ?? null;
+      if (placingRef.current && !boxId) setMarked(new Set());
+      if (boxId && e.button === 0 && pointers.current.size === 0) {
+        if (e.shiftKey) {
+          // Shift + click marks a box to move with the others, and is not a click on it.
+          swallowClick.current = true;
+          setMarked((cur) => {
+            const next = new Set(cur);
+            if (next.has(boxId)) next.delete(boxId);
+            else next.add(boxId);
+            return next;
+          });
+          return;
+        }
+        if (!markedRef.current.has(boxId)) setMarked(new Set());
+        (e.target as Element).setPointerCapture?.(e.pointerId);
+        pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        const pr: BoxPress = {
+          id: boxId,
+          pointerId: e.pointerId,
+          x: e.clientX,
+          y: e.clientY,
+          touch: e.pointerType === 'touch',
+          started: false,
+        };
+        press.current = pr;
+        if (pr.touch) {
+          // A finger pans unless it is held still on the box first.
+          drag.current = { x: e.clientX, y: e.clientY, tx: view.tx, ty: view.ty };
+          pr.timer = setTimeout(() => {
+            if (press.current !== pr) return;
+            drag.current = null;
+            startDrag(pr);
+          }, TOUCH_DRAG_DELAY_MS);
+        } else {
+          drag.current = null;
+        }
+        return;
+      }
       // Capture on the actual target (bubbles to this SVG either way) so a box's click/keyboard
       // action keeps working.
       (e.target as Element).setPointerCapture?.(e.pointerId);
@@ -450,11 +590,35 @@ export function TopologyMap({
         drag.current = { x: e.clientX, y: e.clientY, tx: view.tx, ty: view.ty };
       }
     },
-    [view, touchPans],
+    [view, touchPans, endPress, showDrag, startDrag],
   );
   const onPointerMove = useCallback((e: React.PointerEvent) => {
     if (!pointers.current.has(e.pointerId)) return;
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const pr = press.current;
+    if (pr && pr.pointerId === e.pointerId) {
+      const far = Math.hypot(e.clientX - pr.x, e.clientY - pr.y);
+      if (!pr.started) {
+        if (pr.touch) {
+          // Moved before the long press: it was a pan after all.
+          if (far > TOUCH_DRAG_TOLERANCE_PX) endPress();
+        } else if (far >= MOUSE_DRAG_DISTANCE_PX) {
+          startDrag(pr);
+        } else {
+          return;
+        }
+      }
+      const d = dragged.current;
+      const pl = placingRef.current;
+      if (pr.started && d && pl) {
+        const scale = viewRef.current?.scale ?? 1;
+        const fx = (e.clientX - pr.x) / scale;
+        const fy = (e.clientY - pr.y) / scale;
+        const at = dropDelta(layoutRef.current.nodes, d.ids, d.lead, fx, fy, { snap: pl.snap, alt: e.altKey });
+        showDrag({ ...d, fx, fy, dx: at.dx, dy: at.dy, alt: e.altKey });
+        return;
+      }
+    }
     const p = pinch.current;
     const el = wrapRef.current;
     if (p && pointers.current.size >= 2 && el) {
@@ -480,8 +644,23 @@ export function TopologyMap({
     const d = drag.current;
     if (!d) return;
     setView((v) => (v ? { ...v, tx: d.tx + (e.clientX - d.x), ty: d.ty + (e.clientY - d.y) } : v));
-  }, [setView, minScale]);
+  }, [setView, minScale, endPress, showDrag, startDrag]);
   const onPointerUp = useCallback((e: React.PointerEvent) => {
+    const pr = press.current;
+    if (pr && pr.pointerId === e.pointerId) {
+      endPress();
+      const d = dragged.current;
+      const pl = placingRef.current;
+      if (pr.started && d && pl && (d.dx !== 0 || d.dy !== 0)) {
+        const l = layoutRef.current;
+        pl.onPlace(placeAfterDrop(l, pl.placement, d.ids, d.dx, d.dy), movedWhat(l, d.ids));
+      }
+      if (pr.started) showDrag(null);
+      // The click that follows this release is the end of the drag, not a press on the box.
+      setTimeout(() => {
+        swallowClick.current = false;
+      }, 0);
+    }
     pointers.current.delete(e.pointerId);
     (e.target as Element).releasePointerCapture?.(e.pointerId);
     if (pointers.current.size < 2) pinch.current = null;
@@ -496,7 +675,7 @@ export function TopologyMap({
     } else if (pointers.current.size === 0) {
       drag.current = null;
     }
-  }, [setView]);
+  }, [setView, endPress, showDrag]);
 
   // A line drawn for a bundle stands for several of the level's lines, so pressing it selects the
   // bundle (ADR-191 Inc.9).
@@ -522,11 +701,72 @@ export function TopologyMap({
 
   const matched = search?.matched ?? null;
 
+  const markedRef = useRef(marked);
+  const viewRef = useRef(view);
+  useEffect(() => {
+    markedRef.current = marked;
+    viewRef.current = view;
+  }, [marked, view]);
+  useEffect(() => () => endPress(), [endPress]);
+
+  const activate = useCallback(
+    (n: PlacedNode) => {
+      if (swallowClick.current) {
+        swallowClick.current = false;
+        return;
+      }
+      onActivate(n);
+    },
+    [onActivate],
+  );
+  const onArrow = useCallback(
+    (n: PlacedNode, e: React.KeyboardEvent) => {
+      const pl = placingRef.current;
+      if (!pl || e.altKey || e.ctrlKey || e.metaKey) return false;
+      const step = arrowMove(e.key, n, pl.snap);
+      if (!step) return false;
+      e.preventDefault();
+      const l = layoutRef.current;
+      const ids = dragSet(markedRef.current, n.id);
+      const at = dropDelta(l.nodes, ids, n, step.dx, step.dy, { snap: pl.snap, alt: false });
+      if (at.dx !== 0 || at.dy !== 0) pl.onPlace(placeAfterDrop(l, pl.placement, ids, at.dx, at.dy), movedWhat(l, ids));
+      return true;
+    },
+    [],
+  );
+
+  // While a drag is in flight the moved boxes follow the pointer and dashed outlines show where they
+  // land; nothing is stored until they are let go.
+  const shown = boxDrag ? moveNodes(layout, boxDrag.ids, boxDrag.fx, boxDrag.fy) : layout;
+  const ghosts =
+    boxDrag && (boxDrag.dx !== boxDrag.fx || boxDrag.dy !== boxDrag.fy)
+      ? ghostsFor(layout, boxDrag.ids, boxDrag.dx, boxDrag.dy)
+      : [];
+  const gridOn = !!boxDrag && !!placing?.snap && !boxDrag.alt;
+
   const v = view ?? { tx: 0, ty: 0, scale: 1 };
 
   return (
     <div className="topomap" ref={wrapRef}>
       <div className="topomap-controls">
+        {placing && (
+          <>
+            <button
+              className={`topomap-ctl topomap-ctl-toggle${placing.snap ? ' on' : ''}`}
+              onClick={placing.onToggleSnap}
+              aria-pressed={placing.snap}
+            >
+              <GridDotsIcon width={14} height={14} />
+              {t('map.control.snap')}
+            </button>
+            {placing.onReset && (
+              <button className="topomap-ctl" onClick={placing.onReset}>
+                {t('map.control.autoLayout')}
+              </button>
+            )}
+            <span className="topomap-ctl-gap" aria-hidden="true" />
+          </>
+        )}
         <button
           className="topomap-ctl"
           onClick={fit}
@@ -557,9 +797,25 @@ export function TopologyMap({
           {wheelHint}
         </div>
       )}
+      {boxDrag && placing?.snap ? (
+        <div className="topomap-notice topomap-notice-hint" aria-hidden="true">
+          {t('map.place.altHint')}
+        </div>
+      ) : (
+        notice && (
+          <div className="topomap-notice" role="status">
+            <span>{notice.text}</span>
+            {notice.onUndo && (
+              <button type="button" className="topomap-notice-undo" onClick={notice.onUndo}>
+                {t('map.place.undo')}
+              </button>
+            )}
+          </div>
+        )
+      )}
       <svg
         ref={svgRef}
-        className={`topomap-svg${touchPans ? '' : ' scrolls'}`}
+        className={`topomap-svg${touchPans ? '' : ' scrolls'}${placing ? ' placing' : ''}`}
         width="100%"
         height="100%"
         onPointerDown={onPointerDown}
@@ -568,8 +824,26 @@ export function TopologyMap({
         onPointerCancel={onPointerUp}
         onPointerLeave={onPointerUp}
       >
+        {placing && (
+          <defs>
+            {/* The pattern is offset by half a cell so its dots land on multiples of GRID. */}
+            <pattern id={gridId} x={-GRID / 2} y={-GRID / 2} width={GRID} height={GRID} patternUnits="userSpaceOnUse">
+              <circle className="topomap-grid-dot" cx={GRID / 2} cy={GRID / 2} r={1.3} />
+            </pattern>
+          </defs>
+        )}
         <g transform={`translate(${v.tx}, ${v.ty}) scale(${v.scale})`}>
-          {layout.edges.map((e) => (
+          {gridOn && (
+            <rect
+              className="topomap-grid"
+              x={-GRID * 400}
+              y={-GRID * 400}
+              width={shown.width + GRID * 800}
+              height={shown.height + GRID * 800}
+              fill={`url(#${gridId})`}
+            />
+          )}
+          {shown.edges.map((e) => (
             <Edge
               key={e.id}
               edge={e}
@@ -580,13 +854,22 @@ export function TopologyMap({
               onSelect={e.box ? () => selectBox(e.box!) : onSelectEdge}
             />
           ))}
-          {layout.nodes.map((n) => (
+          {ghosts.map((g) =>
+            g.round ? (
+              <circle key={g.id} className="topomap-ghost" cx={g.x + g.w / 2} cy={g.y + g.h / 2} r={g.w / 2 + 3} />
+            ) : (
+              <rect key={g.id} className="topomap-ghost" x={g.x} y={g.y} width={g.w} height={g.h} rx={6} />
+            ),
+          )}
+          {shown.nodes.map((n) => (
             <Box
               key={n.id}
               node={n}
-              selected={n.id === selectedId}
+              selected={n.id === selectedId || marked.has(n.id)}
               title={boxTitle(n)}
-              onActivate={onActivate}
+              onActivate={activate}
+              pinned={!!placing && isPlaced(placing.placement, n)}
+              onArrow={placing ? onArrow : undefined}
               emphasis={boxEmphasis(n.id, matched)}
               hits={matched ? search?.bundleHits.get(n.id) : undefined}
             />

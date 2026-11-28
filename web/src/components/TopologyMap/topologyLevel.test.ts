@@ -123,6 +123,7 @@ function level(): MapLevel {
     edge_limit: 4000,
     derived_at: null,
     summary: {},
+    placement: [],
   };
 }
 

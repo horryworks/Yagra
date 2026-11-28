@@ -539,6 +539,7 @@ fn compute_with(
         edge_limit: MAP_MAX_EDGES as i64,
         derived_at: None,
         summary: Default::default(),
+        placement: Vec::new(),
     })
 }
 

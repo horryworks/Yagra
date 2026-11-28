@@ -12,7 +12,9 @@
       "fit": "Fit",
       "fitToView": "Fit to view",
       "zoomIn": "Zoom in",
-      "zoomOut": "Zoom out"
+      "zoomOut": "Zoom out",
+      "snap": "Snap",
+      "autoLayout": "Auto layout"
     },
     "source": {
       "manual": "Confirmed by hand",
@@ -114,7 +116,17 @@
       "undrawn_other": "({{count}} not on the map: they have no line)",
       "stepHint": "Enter: next match · Shift+Enter: previous match"
     },
-    "rows": "Rows, top first"
+    "rows": "Rows, top first",
+    "place": {
+      "moved": "Moved {{name}}",
+      "movedMany_one": "Moved {{count}} node",
+      "movedMany_other": "Moved {{count}} nodes",
+      "movedAps": "Moved the APs under {{name}}",
+      "reset": "Back to auto layout",
+      "undo": "Undo",
+      "altHint": "Hold Alt to place freely",
+      "saveFailed": "Could not save the layout"
+    }
   },
   "geo": {
     "title": "Geo map",

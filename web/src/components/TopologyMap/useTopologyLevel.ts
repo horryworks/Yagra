@@ -14,6 +14,7 @@ import { useNodeStates, LIVE_RECONCILE_MS } from '../../dashboard/useNodeStates'
 import type { MapLevel } from '../../types/api';
 import { overlayBundleStates, troubleCounts } from './apBundle';
 import { layoutGraph, type GraphLayout, type PlacedEdge, type PlacedNode } from './graphLayout';
+import { EMPTY_PLACEMENT, applyPlacement, placementFrom, type Placement } from './placement';
 import {
   edgeShowsChip,
   isLevelFor,
@@ -36,8 +37,12 @@ export interface TopologyLevelView {
   /** The level the caller asked for, or null until its answer arrives. */
   level: MapLevel | null;
   error: string | null;
-  /** The laid-out level with the live states overlaid. */
+  /** The laid-out level with the live states overlaid, and the boxes placed by hand where they were
+   *  put (ADR-274). */
   layout: GraphLayout;
+  /** The placement the layout was drawn with: `pending` when one was handed in, otherwise the
+   *  level's own. */
+  placement: Placement;
   /** The selected line's id on this level, or null. */
   edge: string | null;
   /** Select a line; pressing the selected one again lets it go. */
@@ -45,8 +50,10 @@ export interface TopologyLevelView {
   clearEdge: () => void;
 }
 
-/** Fetch one level (`group` null = the whole network) and lay it out. */
-export function useTopologyLevel(group: string | null): TopologyLevelView {
+/** Fetch one level (`group` null = the whole network) and lay it out. `pending` is a placement just
+ *  saved and not yet read back (ADR-274): drawn instead of the level's own, so a box that was let go
+ *  does not jump back for the moment before the answer arrives. */
+export function useTopologyLevel(group: string | null, pending: Placement | null = null): TopologyLevelView {
   const { t } = useTranslation('topology');
   // A node added, removed or moved between folders is on the map at once, not at the next tick.
   const configChanges = useConfigChanges();
@@ -83,10 +90,13 @@ export function useTopologyLevel(group: string | null): TopologyLevelView {
 
   // The layout depends on STRUCTURE ONLY — never on live state, which publishes a fresh Map on
   // every fleet-wide flush. The state each box is drawn with is overlaid below.
-  const layout = useMemo(
+  const computed = useMemo(
     () => (level ? layoutGraph(levelToGraph(level, captions)) : EMPTY_LAYOUT),
     [level, captions],
   );
+  const stored = useMemo(() => (level ? placementFrom(level.placement) : EMPTY_PLACEMENT), [level]);
+  const placement = pending ?? stored;
+  const layout = useMemo(() => applyPlacement(computed, placement), [computed, placement]);
   const overlay = useRef<LiveOverlay<PlacedNode> | null>(null);
   const placedNodes = useMemo(() => {
     const byBox = liveByGraphId(level, live);
@@ -98,7 +108,7 @@ export function useTopologyLevel(group: string | null): TopologyLevelView {
     () => (placedNodes === layout.nodes ? layout : { ...layout, nodes: placedNodes }),
     [layout, placedNodes],
   );
-  return { level, error: error ?? null, layout: viewLayout, edge, selectEdge, clearEdge };
+  return { level, error: error ?? null, layout: viewLayout, placement, edge, selectEdge, clearEdge };
 }
 
 /** The tooltips and the chip rule every drawing of a level uses. */

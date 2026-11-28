@@ -395,6 +395,24 @@ export const useMapPaneStore = create<MapPaneStore>()(
   ),
 );
 
+// Whether a box dragged on the network map snaps to the grid (ADR-274). On unless switched off, and
+// remembered per browser like the pane height above: it is how this person likes to place boxes,
+// not something the deployment decides.
+interface MapSnapStore {
+  snap: boolean;
+  setSnap: (snap: boolean) => void;
+}
+
+export const useMapSnapStore = create<MapSnapStore>()(
+  persist(
+    (set) => ({
+      snap: true,
+      setSnap: (snap) => set({ snap }),
+    }),
+    { name: 'yagra.mapsnap' },
+  ),
+);
+
 export function alertKey(a: Pick<Alert, 'node' | 'check' | 'severity'>): string {
   return `${a.node}|${a.check}|${a.severity}`;
 }
