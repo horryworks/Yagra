@@ -74,9 +74,9 @@ pub use collection::{
     builtin_templates, is_plausible_dbm, item_publishes_per_interface, resolve_collection_set,
     resolve_scoped, table_rows_are_interfaces, BuiltinProfile, BuiltinTemplate, CollectionItem,
     CollectionKind, InterfaceField, OpticalFlavor, ScopedCollectionItem, GENERIC_SNMP_PROFILE,
-    METRIC_CISCO_TEMP_C, METRIC_IF_HC_IN_OCTETS, METRIC_IF_HC_OUT_OCTETS, METRIC_IF_OPER_STATUS,
-    METRIC_IF_RX_POWER_DBM, METRIC_IF_TX_POWER_DBM, OID_IF_HIGH_SPEED, OPTICAL_DBM_MAX,
-    OPTICAL_DBM_MIN, TEMPLATE_STANDARD_SNMP,
+    HPE_PROVISION_PROFILE, METRIC_CISCO_TEMP_C, METRIC_IF_HC_IN_OCTETS, METRIC_IF_HC_OUT_OCTETS,
+    METRIC_IF_OPER_STATUS, METRIC_IF_RX_POWER_DBM, METRIC_IF_TX_POWER_DBM, OID_IF_HIGH_SPEED,
+    OPTICAL_DBM_MAX, OPTICAL_DBM_MIN, TEMPLATE_STANDARD_SNMP,
 };
 pub use dns_check::{
     is_resolver_blocked, normalize_dns_name, validate_dns_name, DnsAnswer, DnsChain,

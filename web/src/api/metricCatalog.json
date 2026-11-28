@@ -252,6 +252,34 @@
     "source": "collected"
   },
   {
+    "family": "HPE ProVision health",
+    "metric_kind": "gauge",
+    "metric_name": "hp_cpu_usage",
+    "per_interface": false,
+    "source": "collected"
+  },
+  {
+    "family": "HPE ProVision health",
+    "metric_kind": "gauge",
+    "metric_name": "hp_mem_free",
+    "per_interface": false,
+    "source": "collected"
+  },
+  {
+    "family": "HPE ProVision health",
+    "metric_kind": "gauge",
+    "metric_name": "hp_mem_total",
+    "per_interface": false,
+    "source": "collected"
+  },
+  {
+    "family": "HPE ProVision health",
+    "metric_kind": "gauge",
+    "metric_name": "hp_sensor_state",
+    "per_interface": false,
+    "source": "collected"
+  },
+  {
     "family": "Standard SNMP",
     "metric_kind": "gauge",
     "metric_name": "hr_processor_load",

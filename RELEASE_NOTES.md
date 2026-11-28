@@ -10,6 +10,10 @@
 
 ## Unreleased
 
+### New Features
+
+- **HP ProVision switches (ProCurve / ArubaOS-Switch — the 2530, the 2920 and their kin) are recognised and monitored like Cisco and Huawei switches.** They used to match no classification rule and fell to Generic ping, with no vendor, no OS version and nothing beyond the interface counters. A new built-in profile, HPE ProVision switch, collects CPU usage, memory per slot (with its usage computed, `hp_mem_used_pct`) and the state of each power supply and fan (`hp_sensor_state`, 4 = good). Their vendor reads `HP` and their OS version is read from the banner (`YA.16.02.0012`). Port VLANs — access, trunk and its allowed list, the VLAN names — are read from Q-BRIDGE-MIB, and a configuration backup uses oxidized's `procurve` model. **A switch already being monitored keeps its profile until it is moved in Nodes ▸ Reclassify**; its vendor, OS version and VLANs fill in on their own within the hour. The 2530 answers no temperature, so none is shown, and transceiver light levels are not read on these switches.
+
 ### Improvements
 
 - **A node's page has one time range, at the right end of its tab row, and everything on the tab follows it.** The availability graph used to carry 24h/7d/30d/90d of its own, which moved only the graph, while the charts below followed a separate set of buttons — and on a Wi-Fi AP or a Meraki switch there were no such buttons, so the charts could not be moved at all. Now one control (1h, 6h, 24h, 7d, 30d, 90d and a calendar) stays on screen however far the page scrolls, and the availability graph draws the same period (24h for 1h and 6h, the shortest it keeps; the graph then names the period it drew). The per-section buttons on Overview, DNS, Meraki, the Interfaces dock, Collection and Flow are gone. 3d moved from the buttons into the calendar's quick picks, and System health offers the same six windows.
@@ -17,6 +21,7 @@
 
 ### Bug Fixes
 
+- **An empty SFP slot is no longer shown as a transceiver called "No Card".** An HP ProVision switch describes each empty slot that way, and the text was stored as the port's transceiver model; the stored values are cleared on upgrade. A pluggable in a port whose medium MAU-MIB already reports now shows its part number (`J4858C`), from ENTITY-MIB's model column.
 - **The maintenance window dialog no longer blanks the WebUI for a folder whose time zone the browser does not know.** The dialog offers the site's own clock, and a zone name the browser cannot compute made the whole page go dark when the dialog opened — from a folder, from a node in that folder, or from the tree. It now opens on your display time zone instead.
 
 ## v0.3.91 — Outage notifications that name every grouped node and update as more join, where and why each notification went, and what an SNMP request ran into

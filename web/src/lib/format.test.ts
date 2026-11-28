@@ -437,6 +437,13 @@ describe('format', () => {
       deriveMem('huawei', { huawei_mem_total: 4_000_000_000, huawei_mem_free: 1_000_000_000 }),
     ).toEqual({ usedBytes: 3_000_000_000, totalBytes: 4_000_000_000, pct: 75 });
 
+    // HP ProVision: total + free (bytes), the shape a 2530 answered (ADR-273).
+    expect(deriveMem('hp', { hp_mem_total: 67_108_864, hp_mem_free: 40_100_692 })).toEqual({
+      usedBytes: 27_008_172,
+      totalBytes: 67_108_864,
+      pct: (27_008_172 / 67_108_864) * 100,
+    });
+
     // Cisco: used + free → total = used + free.
     expect(deriveMem('cisco', { cisco_mem_used: 750, cisco_mem_free: 250 })).toEqual({
       usedBytes: 750,
@@ -776,7 +783,7 @@ describe('metric units', () => {
     const scaled = Object.keys(metricUnits.scaled);
     // A floor on what was *inspected*: an empty or renamed `scaled` group would make every
     // assertion below vacuous, and a vacuous check reads exactly like a healthy one.
-    expect(scaled.length).toBe(17);
+    expect(scaled.length).toBe(19);
 
     const unhandled = scaled.filter((m) => scalarValueFormat(m) === undefined);
     expect(unhandled).toEqual([]);

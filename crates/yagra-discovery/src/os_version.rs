@@ -566,6 +566,20 @@ static ROWS: &[Row] = &[
         )],
         chassis: None,
     },
+    // ADR-273. Not copied from LibreNMS: measured on a 2530-24G, whose sysDescr is
+    // `HP J9776A 2530-24G Switch, revision YA.16.02.0012, ROM YA.15.19 (...)`. The version is the
+    // four-part number after `revision`, and the ROM version after it is the boot loader's.
+    Row {
+        os: &["procurve"],
+        origin: "measured on a lab deployment's HP 2530 (ADR-273)",
+        when: &[Match::ObjectId(ent!("11.2.3.7.11."))],
+        unless: &[],
+        sources: &[Source::Descr(
+            r"revision (?<version>[A-Z]{2}\.\d{2}\.\d{2}\.\d{4})",
+            "${version}",
+        )],
+        chassis: None,
+    },
     Row {
         os: &["dnos"],
         origin: "resources/definitions/os_discovery/dnos.yaml",

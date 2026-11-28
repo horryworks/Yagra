@@ -13,6 +13,7 @@
 //! outrank `sysDescr`-only rules; within that, ascending `priority` wins (the first match).
 //! Device-supplied strings are untrusted — matching is read-only and never executes them.
 
+use crate::collection::HPE_PROVISION_PROFILE;
 use crate::ids::ProfileId;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -552,6 +553,20 @@ pub fn builtin_classification_rules() -> Vec<BuiltinClassificationRule> {
             "Ruckus wireless controller",
             Some("Ruckus"),
         ),
+        // ── ADR-273 ──
+        // HP ProCurve / ProVision / ArubaOS-Switch (2530, 2920, ...) answer under HP's own 11.,
+        // in the switch branch 11.2.3.7.11. (a 2530-24G reports .11.140). Until ADR-273 no rule
+        // matched 11. at all and these switches fell to "Generic ping". Comware (25506.) and
+        // AOS-CX (47196.) are other OSes and keep "Aruba/HPE switch".
+        (
+            282,
+            Some("1.3.6.1.4.1.11.2.3.7.11."),
+            None,
+            HPE_PROVISION_PROFILE,
+            // "HP", what the device calls itself — not "HPE", which the Comware rule above writes:
+            // the VLAN dialect is chosen from the vendor, and the two OSes answer different tables.
+            Some("HP"),
+        ),
     ];
     RULES
         .iter()
@@ -782,6 +797,7 @@ mod tests {
             (Some("14179."), "Cisco wireless controller"),
             (Some("705."), "Generic UPS (RFC1628)"),
             (None, "Ruckus wireless controller"),
+            (Some("11.2.3.7.11."), HPE_PROVISION_PROFILE),
         ];
         let actual: Vec<(Option<&str>, &str)> = builtin_classification_rules()
             .into_iter()

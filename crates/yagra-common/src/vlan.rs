@@ -184,6 +184,10 @@ pub enum VlanDialect {
     Cisco,
     /// HUAWEI-L2IF-MIB's port tables and HUAWEI-IF-EXT-MIB's Eth-Trunk membership.
     Huawei,
+    /// The vendor-neutral Q-BRIDGE-MIB: the configured egress and untagged port sets per VLAN,
+    /// each port's PVID, and `dot1dBasePortIfIndex` to turn a bridge port into an ifIndex
+    /// (ADR-273 decision 5). Used for HP ProVision, measured on a 2530.
+    QBridge,
     /// A dialect a newer core named. The poller sends nothing for it rather than failing the spec.
     #[serde(other)]
     Unknown,
@@ -202,6 +206,9 @@ impl VlanDialect {
             Some(Self::Cisco)
         } else if v.starts_with("huawei") {
             Some(Self::Huawei)
+        } else if v == "hp" {
+            // HP ProVision, exactly: "HPE" is Comware, whose Q-BRIDGE answers were never measured.
+            Some(Self::QBridge)
         } else {
             None
         }
@@ -356,6 +363,12 @@ mod tests {
         assert_eq!(VlanDialect::for_vendor("Huawei"), Some(VlanDialect::Huawei));
         assert_eq!(VlanDialect::for_vendor(" cisco "), Some(VlanDialect::Cisco));
         assert_eq!(VlanDialect::for_vendor("Juniper"), None);
+        assert_eq!(VlanDialect::for_vendor("HP"), Some(VlanDialect::QBridge));
+        assert_eq!(
+            VlanDialect::for_vendor("HPE"),
+            None,
+            "Comware is not measured"
+        );
     }
 
     #[test]

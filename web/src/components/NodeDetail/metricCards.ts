@@ -85,7 +85,7 @@ export const METRIC_CARDS = [
     // by the shared `max` rule below.
     id: 'cpu',
     labelKey: 'overview.cpu',
-    candidates: ['huawei_cpu_usage', 'cisco_cpu_5min', 'hr_processor_load'],
+    candidates: ['huawei_cpu_usage', 'cisco_cpu_5min', 'hp_cpu_usage', 'hr_processor_load'],
     scale: 'percent',
   },
   {
@@ -235,6 +235,8 @@ export const MEM_SPECS = [
   // cpmCPUMemory is reported in kilobytes, unlike the two byte-valued families above.
   { id: 'cisco-cpu', metrics: ['cisco_cpu_mem_used', 'cisco_cpu_mem_free'], unitToBytes: 1024 },
   { id: 'ucd', metrics: ['ucd_mem_total_kb', 'ucd_mem_avail_kb'], unitToBytes: 1024 },
+  // HP ProVision NETSWITCH-MIB, one row per slot, in bytes (ADR-273).
+  { id: 'hp', metrics: ['hp_mem_total', 'hp_mem_free'], unitToBytes: 1 },
 ] as const satisfies readonly MemSpec[];
 
 /** A memory source resolved against a node's collection set. */

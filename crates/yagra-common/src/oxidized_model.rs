@@ -34,6 +34,8 @@ pub const PROFILE_MODELS: &[(&str, &str)] = &[
     // Huawei AC6508 runs VRP 5.170, which the CloudEngine's model already reads.
     ("A10 Thunder ADC", "acos"),
     ("Huawei wireless controller", "vrp"),
+    // ADR-273 decision 6: ProVision (2530, 2920) is oxidized's `procurve`.
+    (crate::collection::HPE_PROVISION_PROFILE, "procurve"),
 ];
 
 /// A profile that holds more than one platform → (a word its `sysDescr` contains, the model for

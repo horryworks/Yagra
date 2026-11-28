@@ -657,6 +657,11 @@ pub const TEMPLATE_STANDARD_SNMP: &str = "Standard SNMP";
 /// the same constant (ADR-231), so the name is load-bearing: never rename the built-in.
 pub const GENERIC_SNMP_PROFILE: &str = "Generic SNMP";
 
+/// The built-in profile for HP's ProVision switches — ProCurve, later ArubaOS-Switch: the 2530,
+/// 2920 and their kin (ADR-273). Named here because the classification rule and the oxidized model
+/// table both point at it.
+pub const HPE_PROVISION_PROFILE: &str = "HPE ProVision switch";
+
 // Role-base (vendor-neutral).
 const T_HOST_RESOURCES: &str = "Host resources";
 const T_ENTITY_SENSORS: &str = "Entity sensors";
@@ -677,6 +682,7 @@ const T_HUAWEI: &str = "Huawei VRP health";
 const T_FORTINET: &str = "Fortinet FortiOS health";
 const T_MIKROTIK: &str = "MikroTik RouterOS health";
 const T_NETSNMP: &str = "Linux Net-SNMP (UCD)";
+const T_HPE_PROVISION: &str = "HPE ProVision health";
 
 // Role-KPI (functional).
 const T_ASA_SESSIONS: &str = "Cisco ASA sessions";
@@ -1157,6 +1163,26 @@ pub fn builtin_templates() -> Vec<BuiltinTemplate> {
         wlan_ap_template(WlanFlavor::CiscoAirespace),
         wlan_ssid_template(WlanFlavor::CiscoAirespace),
         wlan_radio_template(WlanFlavor::CiscoAirespace),
+        // ADR-273 (2026-11-29). Appended at the end: seed ids are array positions.
+        //
+        // Measured on a 2530-24G (YA.16.02): HOST-RESOURCES answers nothing, so this is the only
+        // CPU and memory such a switch has. `hpSwitchCpuStat` is a scalar percentage.
+        // NETSWITCH-MIB `hpLocalMemTable` is one row per slot (one on a standalone switch, one per
+        // member in a stack), in bytes; used = total - free. HP-ICF-CHASSIS `hpicfSensorTable` holds
+        // the power supply and the fan, named by its own `hpicfSensorDescr`. The 2530 answers no
+        // temperature table, so none is collected here.
+        BuiltinTemplate {
+            name: T_HPE_PROVISION,
+            description: "HPE ProVision (ProCurve / ArubaOS-Switch) CPU usage %, memory total and                  free bytes per slot, and the state of each power supply and fan                  (1 unknown, 2 bad, 3 warning, 4 good, 5 not present).",
+            items: vec![
+                vendor_scalar("hp_cpu_usage", "1.3.6.1.4.1.11.2.14.11.5.1.9.6.1.0"),
+                vendor_table("hp_mem_total", "1.3.6.1.4.1.11.2.14.11.5.1.1.2.1.1.1.5"),
+                vendor_table("hp_mem_free", "1.3.6.1.4.1.11.2.14.11.5.1.1.2.1.1.1.6"),
+                // The `_state` suffix is load-bearing, as on the Cisco state template: it keeps a
+                // discrete code out of anomaly detection.
+                vendor_table("hp_sensor_state", "1.3.6.1.4.1.11.2.14.11.1.2.6.1.4"),
+            ],
+        },
     ]
 }
 
@@ -1920,6 +1946,17 @@ pub fn builtin_profiles() -> Vec<BuiltinProfile> {
         // for it — so any collection set here would list metrics as `no_data` forever. It exists to
         // group AP nodes and to host rules written for them. Vendor none: the node carries its own.
         prof(WIRELESS_AP_PROFILE, C::WirelessAp, None, Vec::new()),
+        // HP ProVision switches (ADR-273). Its own profile rather than "Aruba/HPE switch": that one
+        // holds Comware and AOS-CX, which answer other MIBs and are fetched with other oxidized
+        // models. No Host resources (the 2530 answers none) and no Entity sensors (its one row is a
+        // humidity of 0 on the fan, which would read as a reading). No optical template: the light
+        // levels' scale could not be checked on a module that has DOM.
+        prof(
+            HPE_PROVISION_PROFILE,
+            C::L2Switch,
+            Some("HP"),
+            vec![TEMPLATE_STANDARD_SNMP, T_HPE_PROVISION],
+        ),
     ]
 }
 
@@ -1959,11 +1996,12 @@ mod tests {
     fn newest_builtin_profile_stays_at_the_array_end() {
         // Seed ids are Uuid::from_u128(BASE + index), so inserting a profile mid-array silently
         // re-keys every profile after it. New profiles must be appended; this pins the most
-        // recently added one (Ruckus, ADR-140) so a future insertion trips here instead of in prod.
+        // recently added one (HPE ProVision, ADR-273) so a future insertion trips here instead of
+        // in prod.
         let profiles = builtin_profiles();
         assert_eq!(
             profiles.last().map(|p| p.name),
-            Some(WIRELESS_AP_PROFILE),
+            Some(HPE_PROVISION_PROFILE),
             "append new built-in profiles; never insert mid-array"
         );
     }
@@ -2328,6 +2366,8 @@ mod tests {
             WlanFlavor::CiscoAirespace.template_name(),
             WlanFlavor::CiscoAirespace.ssid_template_name(),
             WlanFlavor::CiscoAirespace.radio_template_name(),
+            // ── ADR-273 appended from here ──
+            T_HPE_PROVISION,
         ];
         let actual: Vec<&str> = builtin_templates().iter().map(|t| t.name).collect();
         assert_eq!(

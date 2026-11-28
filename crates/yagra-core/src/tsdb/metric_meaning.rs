@@ -412,7 +412,7 @@ pub fn metrics_named_like(term: &str) -> Vec<String> {
 /// already pins this table to the collection catalogue in **both** directions, so a new metric now
 /// fails to compile until someone decides its unit. That guarantee is bought, not built — there is
 /// no separate check for units and there should not be one.
-pub const METRIC_MEANINGS: [(&str, &str, MetricUnit, AlertName); 157] = [
+pub const METRIC_MEANINGS: [(&str, &str, MetricUnit, AlertName); 162] = [
     ("__liveness__", "Did the node answer its checks at all. Carries no bounds — a node either responded or it did not — so only the breach count applies. It is the only rule covering a monitor Yagra never pings (a URL, a DNS name, a Meraki device), and the only one whose alerts roll up under a failed parent instead of paging once per affected node.", MetricUnit::None, AlertName::Flag("Node not responding")),
     ("asa_current_connections", "Connections currently held by the ASA, one row per connection statistic the firewall reports (CISCO-FIREWALL-MIB).", MetricUnit::Counted("connections"), AlertName::Value("Firewall connections")),
     ("bgp_peer_admin_status", "Whether the BGP session is administratively started. 1 = stop, 2 = start. A peer down while this reads 2 is an unplanned outage.", MetricUnit::None, AlertName::Value("BGP session admin state")),
@@ -450,6 +450,11 @@ pub const METRIC_MEANINGS: [(&str, &str, MetricUnit, AlertName); 157] = [
     ("fortinet_sessions", "Sessions currently held in the FortiGate session table.", MetricUnit::Counted("sessions"), AlertName::Value("Firewall sessions")),
     ("fortinet_sslvpn_users", "Users currently logged in over SSL VPN. One row per virtual domain.", MetricUnit::Counted("users"), AlertName::Value("SSL VPN users")),
     ("fortinet_vpn_tunnels_up", "IPsec tunnels currently up. Alert below the number you expect to be permanently established.", MetricUnit::Counted("tunnels"), AlertName::Value("IPsec tunnels up")),
+    ("hp_cpu_usage", "CPU utilisation of an HP ProVision switch, in percent (hpSwitchCpuStat).", MetricUnit::Symbol("%"), AlertName::Value("CPU usage")),
+    ("hp_mem_free", "Free memory in bytes on one slot of an HP ProVision switch (hpLocalMemFreeBytes). One row per slot or stack member.", MetricUnit::Scaled("bytes"), AlertName::Value("Free memory")),
+    ("hp_mem_total", "Installed memory in bytes on one slot of an HP ProVision switch (hpLocalMemTotalBytes).", MetricUnit::Scaled("bytes"), AlertName::Value("Installed memory")),
+    ("hp_mem_used_pct", "Percentage of a slot's memory in use on an HP ProVision switch, computed from its total and free bytes. Not collected.", MetricUnit::Symbol("%"), AlertName::Value("Memory usage (computed)")),
+    ("hp_sensor_state", "State of a power supply or fan on an HP ProVision switch (hpicfSensorStatus). 1 = unknown, 2 = bad, 3 = warning, 4 = good, 5 = not present.", MetricUnit::None, AlertName::Value("Power supply/fan state")),
     ("hr_processor_load", "Per-CPU load over the last minute, in percent (hrProcessorLoad). One row per processor; the node-level view takes the highest.", MetricUnit::Symbol("%"), AlertName::Value("CPU load")),
     ("hr_storage_size", "Total size of a storage area, in allocation units (hrStorageSize). ⚠️ Not bytes — multiply by the unit size the device reports for that row.", MetricUnit::None, AlertName::Value("Storage size")),
     ("hr_storage_used", "Used portion of a storage area, in allocation units (hrStorageUsed). Same unit caveat as the size.", MetricUnit::None, AlertName::Value("Storage used")),
@@ -1026,10 +1031,11 @@ mod tests {
         );
         assert_eq!(counts.values().sum::<usize>(), METRIC_MEANINGS.len());
 
-        // 17 is the number the WebUI's `scalarValueFormat` has to match, and the number ADR-046
-        // Inc.7 accepted as the cost of converting values (1 → 17). If this moves, the screen and
-        // the threshold rules disagree about one more metric than the ADR says they do.
-        assert_eq!(counts["scaled"], 17, "the Scaled population changed");
+        // 17 is the number ADR-046 Inc.7 accepted as the cost of converting values (1 → 17), and
+        // ADR-273 added HP ProVision's two byte columns (17 → 19). The WebUI's `scalarValueFormat`
+        // reads the generated unit table, so it follows. If this moves, the screen and the
+        // threshold rules disagree about one more metric than the ADRs say they do.
+        assert_eq!(counts["scaled"], 19, "the Scaled population changed");
         // Every scaled metric names its stored unit in words, never a symbol — the payload is what
         // a threshold author has to type in, and `B` would read as the displayed `15.6 GB`.
         for (name, _, unit, _) in METRIC_MEANINGS {

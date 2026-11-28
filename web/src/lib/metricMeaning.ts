@@ -134,6 +134,7 @@ export const DERIVED_METRICS = [
   'cisco_cemp_mem_used_pct',
   'cisco_cpu_mem_used_pct',
   'cisco_mem_used_pct',
+  'hp_mem_used_pct',
   'hr_storage_used_pct',
   'huawei_mem_used_pct',
   'poe_power_used_pct',

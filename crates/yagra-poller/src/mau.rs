@@ -263,6 +263,9 @@ pub fn entity_text(
         if sensors.contains(&ent) {
             continue;
         }
+        if is_empty_slot(&text) {
+            continue;
+        }
         if names.get(&ent).is_some_and(|n| fold(n) == fold(&text)) {
             continue;
         }
@@ -283,6 +286,80 @@ pub fn entity_text(
         }
     }
     out
+}
+
+/// Whether an entity's text says its slot is empty (ADR-273). An HP 2530 describes each empty SFP
+/// slot as `HP  No Card`: field-replaceable, so the FRU half of [`entity_text`]'s rule admits it, and
+/// it was stored as the port's transceiver model. Matched on the text's last two words, case and
+/// spacing ignored, so the vendor prefix in front does not matter.
+fn is_empty_slot(text: &str) -> bool {
+    let words: Vec<String> = text
+        .split_whitespace()
+        .map(str::to_ascii_lowercase)
+        .collect();
+    words.ends_with(&["no".to_owned(), "card".to_owned()])
+}
+
+/// The part number of each field-replaceable entity, from `entPhysicalModelName` alone (ADR-273).
+///
+/// For the ports MAU already answered: [`merge_entity_fallback`] leaves those alone (a registry
+/// designation is never replaced), so their `transceiver_model` stayed empty even when the module
+/// names itself. Only the model column is read here, never the description: an HP 2530 describes its
+/// SFP port as `HP  1000BASE-SX Port`, which is longer than the `J4858C` beside it and is the port,
+/// not the module. A model must carry a digit, as every part number measured does, and an empty slot
+/// or a sensor is never one.
+#[must_use]
+pub fn module_models(
+    rows: &[SnmpInstanceRow],
+    model_oid: &str,
+    fru_oid: &str,
+    class_oid: &str,
+) -> BTreeMap<u32, String> {
+    let int_of = |oid: &str| -> BTreeMap<u32, i64> {
+        rows.iter()
+            .filter(|r| r.oid_base == oid)
+            .filter_map(|r| match (r.instance.first(), &r.value) {
+                (Some(&ent), SnmpValue::Int(v)) => Some((ent, *v)),
+                _ => None,
+            })
+            .collect()
+    };
+    let fru = int_of(fru_oid);
+    let class = int_of(class_oid);
+    rows.iter()
+        .filter(|r| r.oid_base == model_oid)
+        .filter_map(|r| {
+            let &ent = r.instance.first()?;
+            let SnmpValue::Bytes(bytes) = &r.value else {
+                return None;
+            };
+            let text = String::from_utf8_lossy(bytes).trim().to_owned();
+            let is_part = fru.get(&ent) == Some(&1)
+                && class.get(&ent) != Some(&ENT_CLASS_SENSOR)
+                && text.chars().any(|c| c.is_ascii_digit())
+                && !is_empty_slot(&text);
+            is_part.then_some((ent, text))
+        })
+        .collect()
+}
+
+/// Give a port MAU answered the model of the module in it, when it has none (ADR-273). The medium
+/// and duplex MAU stated are left exactly as they are.
+pub fn fill_module_models(
+    out: &mut BTreeMap<u32, MediaRow>,
+    models: &BTreeMap<u32, String>,
+    mut resolve_ifindex: impl FnMut(u32) -> Option<u32>,
+) {
+    for (&ent, model) in models {
+        let Some(ifindex) = resolve_ifindex(ent) else {
+            continue;
+        };
+        if let Some(row) = out.get_mut(&ifindex) {
+            if row.transceiver_model.is_none() {
+                row.transceiver_model = Some(model.clone());
+            }
+        }
+    }
 }
 
 /// Fold ENTITY-MIB transceiver strings into rows MAU did not already answer.
@@ -421,6 +498,8 @@ mod tests {
     const FRU_OID: &str = "1.3.6.1.2.1.47.1.1.1.1.16";
     /// `entPhysicalClass` — the third yardstick.
     const CLASS_OID: &str = "1.3.6.1.2.1.47.1.1.1.1.5";
+    /// `entPhysicalDescr` — the other candidate.
+    const DESCR_OID: &str = "1.3.6.1.2.1.47.1.1.1.1.2";
 
     fn class_row(ent: u32, class: i64) -> SnmpInstanceRow {
         SnmpInstanceRow {
@@ -798,6 +877,69 @@ mod tests {
             CLASS_OID,
         );
         assert!(got.is_empty());
+    }
+
+    /// The 2530 shape (ADR-273): an SFP port whose module names itself `J4858C` in the model column
+    /// and whose description is the port's, and three empty slots that say `HP  No Card`.
+    fn hp_entity_rows() -> Vec<SnmpInstanceRow> {
+        let mut r = vec![
+            row_on(MODEL_OID, 40, "J4858C"),
+            row_on(DESCR_OID, 40, "HP  1000BASE-SX Port"),
+            row_on(NAME_OID, 40, "Port 25"),
+            fru_row(40, true),
+            class_row(40, 10),
+        ];
+        for ent in 41..=43 {
+            r.push(row_on(MODEL_OID, ent, ""));
+            r.push(row_on(DESCR_OID, ent, "HP  No Card"));
+            r.push(row_on(NAME_OID, ent, &format!("Port {}", ent - 15)));
+            r.push(fru_row(ent, true));
+            r.push(class_row(ent, 10));
+        }
+        r
+    }
+
+    #[test]
+    fn an_empty_slot_is_never_a_transceiver() {
+        let text = entity_text(&hp_entity_rows(), NAME_OID, FRU_OID, CLASS_OID);
+        assert!(text.values().all(|t| !t.contains("No Card")), "{text:?}");
+        assert!(is_empty_slot("HP  No Card"));
+        assert!(!is_empty_slot("SFP-1000BaseSX"));
+    }
+
+    #[test]
+    fn a_port_mau_answered_still_gets_the_model_of_its_module() {
+        let models = module_models(&hp_entity_rows(), MODEL_OID, FRU_OID, CLASS_OID);
+        assert_eq!(models.len(), 1, "{models:?}");
+        let mut out = BTreeMap::from([
+            (
+                25,
+                MediaRow {
+                    media: Some("1000BASE-SX".to_owned()),
+                    duplex: Some(yagra_common::Duplex::Full),
+                    transceiver_model: None,
+                },
+            ),
+            (
+                26,
+                MediaRow {
+                    media: None,
+                    duplex: None,
+                    transceiver_model: None,
+                },
+            ),
+        ]);
+        fill_module_models(&mut out, &models, |ent| Some(ent - 15));
+        assert_eq!(out[&25].transceiver_model.as_deref(), Some("J4858C"));
+        assert_eq!(
+            out[&25].media.as_deref(),
+            Some("1000BASE-SX"),
+            "MAU's medium stays"
+        );
+        assert_eq!(
+            out[&26].transceiver_model, None,
+            "an empty slot names no model"
+        );
     }
 
     #[test]

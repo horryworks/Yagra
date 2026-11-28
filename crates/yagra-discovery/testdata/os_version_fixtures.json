@@ -2508,5 +2508,17 @@
   "expected": "V600R024C00SPC100 [V600R024SPH120]",
   "note": "Not a LibreNMS recording: a real USG6530F-D read over SNMP on 2026-09-13 (ADR-138 Inc.2). Its version matches the device's own web UI.",
   "profile": "Huawei USG firewall"
+ },
+ {
+  "name": "procurve_2530",
+  "os": "procurve",
+  "lab": false,
+  "sys_object_id": "1.3.6.1.4.1.11.2.3.7.11.140",
+  "sys_descr": "HP J9776A 2530-24G Switch, revision YA.16.02.0012, ROM YA.15.19 (/ws/swbuildm/rel_spokane_qaoff/code/build/lakes(swbuildm_rel_spokane_qaoff_rel_spokane))",
+  "strings": {},
+  "integers": {},
+  "checked": true,
+  "expected": "YA.16.02.0012",
+  "profile": "HPE ProVision switch"
  }
 ]

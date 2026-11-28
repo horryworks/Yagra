@@ -64,6 +64,10 @@ pub fn identify(sysdescr: &str) -> DeviceIdentity {
             // `ac` and `airengine` are its wireless controllers (`Huawei AC6508`), which no other
             // prefix matched, so they stored no model at all (ADR-147 Inc.8 decision 33).
             (Some("Huawei"), HUAWEI_MODEL_PREFIXES)
+        } else if is_hp_provision(&d) {
+            // ADR-273: "HP J9776A 2530-24G Switch, revision YA.16.02.0012, ...". The model is the
+            // HP product number, `J` and four digits and a letter.
+            (Some("HP"), &["j"])
         } else if d.contains("cisco") || d.contains("ios") {
             (Some("Cisco"), &["ws-c", "isr", "asr", "nexus", "c"])
         } else if d.contains("juniper") || d.contains("junos") {
@@ -93,6 +97,13 @@ pub fn identify(sysdescr: &str) -> DeviceIdentity {
             .or(acos)
             .or_else(|| extract_model(sysdescr, prefixes)),
     }
+}
+
+/// Whether a lowercased `sysDescr` is an HP ProVision switch's (ADR-273): the `HP J…` banner with
+/// its `Switch, revision` (ProCurve, 2530, 2920), or the old `ProCurve` spelling. Comware says
+/// `Comware` and is not one.
+fn is_hp_provision(d: &str) -> bool {
+    (d.starts_with("hp j") && d.contains("switch, revision")) || d.contains("procurve")
 }
 
 /// What every A10 ACOS `sysDescr` puts right after the model: `… Gateway TH3040S, ACOS 4.1.4-GR1-P3,`.
@@ -452,6 +463,20 @@ Copyright (C) 2000-2022 HUAWEI TECH Co., Ltd";
         assert_eq!(identify(&long).model, None);
         assert_eq!(identify("Gateway TH\u{7}3040S, ACOS 4.1.4,").model, None);
         assert_eq!(identify("Gateway TH3040S, acos 4.1.4,").vendor, None);
+    }
+
+    #[test]
+    fn identify_reads_an_hp_provision_banner() {
+        let hp = identify(
+            "HP J9776A 2530-24G Switch, revision YA.16.02.0012, ROM YA.15.19 (/ws/swbuildm/x)",
+        );
+        assert_eq!(hp.vendor.as_deref(), Some("HP"));
+        assert_eq!(hp.model.as_deref(), Some("J9776A"));
+        // Comware is another OS, and its banner has no `Switch, revision`.
+        let comware = identify(
+            "HPE Comware Platform Software, Software Version 7.1.045, Release 3115-US HPE 5130",
+        );
+        assert_ne!(comware.vendor.as_deref(), Some("HP"));
     }
 
     #[test]

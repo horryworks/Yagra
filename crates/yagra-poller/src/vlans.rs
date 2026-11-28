@@ -42,6 +42,22 @@
 //! Eth-Trunk's `ifIndex`, and `hwTrunkMemTable` lists each member under that index. 🚨 The index is
 //! not the Eth-Trunk's number (Eth-Trunk5 is index 0 on one device walked), so the two are only ever
 //! joined through the `ifIndex`.
+//!
+//! # Q-BRIDGE (ADR-273 decision 5, HP ProVision)
+//!
+//! Read from the **static** (configured) tables, as the other two dialects read configuration:
+//! `dot1qVlanStaticEgressPorts` and `dot1qVlanStaticUntaggedPorts` per VLAN, `dot1qPvid` per port.
+//! Both port lists and the PVID are keyed by **bridge port**, which `dot1dBasePortIfIndex` turns into
+//! an `ifIndex`; a bridge port with no row there is dropped (a 2530 sets bits up to port 101 in
+//! VLAN 1's lists and maps only 28). A port is a **trunk** when it is tagged in any VLAN (native is
+//! the PVID when the port is untagged somewhere, allowed is every VLAN it is in), **access** when it
+//! is untagged in exactly one VLAN and tagged in none, and **unknown** otherwise.
+//!
+//! 🚨 HP's own word "trunk" means a LAG. A `Trk` interface is one bridge port and its members are
+//! none, so a LAG member is an `ifStackTable` pair whose **upper** layer is a bridge port and whose
+//! lower is not. The same table also stacks every VLAN interface over its ports (`VLAN20` over
+//! ports 1-28 on the 2530 walked), which this rule leaves alone because a VLAN interface is no
+//! bridge port. No LAG was configured on the device walked.
 
 use std::collections::{BTreeMap, BTreeSet};
 use yagra_common::{
@@ -76,6 +92,12 @@ const HW_HYBRID_UNTAGGED_HIGH: &str = "1.3.6.1.4.1.2011.5.25.42.1.1.1.9.1.5";
 const HW_TRUNK_IFINDEX: &str = "1.3.6.1.4.1.2011.5.25.41.1.3.3.1.4";
 const HW_TRUNK_MEMBER: &str = "1.3.6.1.4.1.2011.5.25.41.1.4.1.1.2";
 
+// ---- Q-BRIDGE ----
+const QBRIDGE_STATIC_EGRESS: &str = "1.3.6.1.2.1.17.7.1.4.3.1.2";
+const QBRIDGE_STATIC_UNTAGGED: &str = "1.3.6.1.2.1.17.7.1.4.3.1.4";
+const QBRIDGE_PVID: &str = "1.3.6.1.2.1.17.7.1.4.5.1.1";
+const BRIDGE_PORT_IFINDEX: &str = "1.3.6.1.2.1.17.1.4.1.2";
+
 /// The columns a dialect walks. An unknown dialect walks nothing.
 #[must_use]
 pub fn columns(dialect: VlanDialect) -> Vec<String> {
@@ -106,6 +128,13 @@ pub fn columns(dialect: VlanDialect) -> Vec<String> {
             HW_TRUNK_IFINDEX,
             HW_TRUNK_MEMBER,
         ],
+        VlanDialect::QBridge => &[
+            QBRIDGE_STATIC_EGRESS,
+            QBRIDGE_STATIC_UNTAGGED,
+            QBRIDGE_PVID,
+            BRIDGE_PORT_IFINDEX,
+            IF_STACK_STATUS,
+        ],
         VlanDialect::Unknown => &[],
     };
     set.iter().map(|s| (*s).to_owned()).collect()
@@ -118,8 +147,9 @@ const CISCO_VTP_VLAN_STATE: &str = "1.3.6.1.4.1.9.9.46.1.3.1.1.2";
 const CISCO_VTP_VLAN_TYPE: &str = "1.3.6.1.4.1.9.9.46.1.3.1.1.3";
 /// `vtpVlanName`.
 const CISCO_VTP_VLAN_NAME: &str = "1.3.6.1.4.1.9.9.46.1.3.1.1.4";
-/// Q-BRIDGE `dot1qVlanStaticName`, indexed by the VLAN ID. Read on Huawei only: both YunShan and
-/// VRP answered Q-BRIDGE when walked for ADR-201, and HUAWEI-L2VLAN-MIB was never measured.
+/// Q-BRIDGE `dot1qVlanStaticName`, indexed by the VLAN ID. Read on Huawei - both YunShan and VRP
+/// answered Q-BRIDGE when walked for ADR-201, and HUAWEI-L2VLAN-MIB was never measured - and by the
+/// Q-BRIDGE dialect itself (ADR-273).
 const QBRIDGE_STATIC_NAME: &str = "1.3.6.1.2.1.17.7.1.4.3.1.1";
 
 /// The longest name kept, in characters. Both tables define 32; this only bounds what a device
@@ -136,7 +166,7 @@ pub fn name_columns(dialect: VlanDialect) -> Vec<String> {
             CISCO_VTP_VLAN_TYPE,
             CISCO_VTP_VLAN_NAME,
         ],
-        VlanDialect::Huawei => &[QBRIDGE_STATIC_NAME],
+        VlanDialect::Huawei | VlanDialect::QBridge => &[QBRIDGE_STATIC_NAME],
         VlanDialect::Unknown => &[],
     };
     set.iter().map(|s| (*s).to_owned()).collect()
@@ -152,7 +182,7 @@ pub fn name_columns(dialect: VlanDialect) -> Vec<String> {
 pub fn assemble_names(dialect: VlanDialect, rows: &[SnmpInstanceRow]) -> Option<Vec<VlanName>> {
     let names = match dialect {
         VlanDialect::Cisco => cisco_names(rows),
-        VlanDialect::Huawei => qbridge_names(rows),
+        VlanDialect::Huawei | VlanDialect::QBridge => qbridge_names(rows),
         VlanDialect::Unknown => Vec::new(),
     };
     (!names.is_empty()).then_some(names)
@@ -234,6 +264,7 @@ pub fn assemble(dialect: VlanDialect, rows: &[SnmpInstanceRow]) -> VlanSnapshot 
     match dialect {
         VlanDialect::Cisco => cisco(rows),
         VlanDialect::Huawei => huawei(rows),
+        VlanDialect::QBridge => qbridge(rows),
         VlanDialect::Unknown => VlanSnapshot::default(),
     }
 }
@@ -439,6 +470,88 @@ fn huawei(rows: &[SnmpInstanceRow]) -> VlanSnapshot {
                     .entry(*member)
                     .or_insert_with(|| PortVlan::new(*member, PortMode::NotL2))
                     .lag_ifindex = Some(lag);
+            }
+        }
+    }
+    VlanSnapshot::new(ports.into_values().collect())
+}
+
+fn qbridge(rows: &[SnmpInstanceRow]) -> VlanSnapshot {
+    // Bridge port -> ifIndex. A port no row maps is no port of this device.
+    let ifindex: BTreeMap<u32, u32> = ints(rows, BRIDGE_PORT_IFINDEX)
+        .into_iter()
+        .filter_map(|(bp, ifx)| Some((bp, u32::try_from(ifx).ok().filter(|i| *i != 0)?)))
+        .collect();
+    let pvid = ints(rows, QBRIDGE_PVID);
+    let untagged_lists = bytes(rows, QBRIDGE_STATIC_UNTAGGED);
+
+    // Per bridge port: the VLANs it is untagged in, and the VLANs it is tagged in.
+    let mut untagged: BTreeMap<u32, BTreeSet<u16>> = BTreeMap::new();
+    let mut tagged: BTreeMap<u32, BTreeSet<u16>> = BTreeMap::new();
+    for (vlan, egress) in bytes(rows, QBRIDGE_STATIC_EGRESS) {
+        let Some(id) = vlan_id(Some(&i64::from(vlan))) else {
+            continue;
+        };
+        let bare: BTreeSet<u32> = untagged_lists
+            .get(&vlan)
+            .map(|b| ids_from_bitmap(b, 1).into_iter().map(u32::from).collect())
+            .unwrap_or_default();
+        for bp in ids_from_bitmap(egress, 1).into_iter().map(u32::from) {
+            if !ifindex.contains_key(&bp) {
+                continue;
+            }
+            let side = if bare.contains(&bp) {
+                &mut untagged
+            } else {
+                &mut tagged
+            };
+            side.entry(bp).or_default().insert(id);
+        }
+    }
+
+    let mut ports: BTreeMap<u32, PortVlan> = BTreeMap::new();
+    for (&bp, &ifx) in &ifindex {
+        let bare = untagged.get(&bp).cloned().unwrap_or_default();
+        let tags = tagged.get(&bp).cloned().unwrap_or_default();
+        let mode = if !tags.is_empty() {
+            PortMode::Trunk
+        } else if bare.len() == 1 {
+            PortMode::Access
+        } else {
+            PortMode::Unknown
+        };
+        let mut p = PortVlan::new(ifx, mode);
+        match mode {
+            PortMode::Trunk => {
+                // The native VLAN is the PVID only while the port sends some VLAN untagged; a port
+                // tagged in every VLAN it carries has none.
+                p.native = if bare.is_empty() {
+                    None
+                } else {
+                    vlan_id(pvid.get(&bp))
+                };
+                p.allowed = ranges_from_ids(bare.iter().chain(tags.iter()).copied());
+            }
+            PortMode::Access => p.access_vlan = bare.iter().next().copied(),
+            PortMode::Hybrid | PortMode::NotL2 | PortMode::Unknown => {}
+        }
+        ports.insert(ifx, p);
+    }
+
+    // LAG membership: the upper layer is a bridge port (the `Trk`), the lower one is not.
+    let bridge_ifindexes: BTreeSet<u32> = ifindex.values().copied().collect();
+    for inst in column(rows, IF_STACK_STATUS).keys() {
+        if let [upper, lower] = inst.as_slice() {
+            if *upper != 0
+                && *lower != 0
+                && upper != lower
+                && bridge_ifindexes.contains(upper)
+                && !bridge_ifindexes.contains(lower)
+            {
+                ports
+                    .entry(*lower)
+                    .or_insert_with(|| PortVlan::new(*lower, PortMode::NotL2))
+                    .lag_ifindex = Some(*upper);
             }
         }
     }
@@ -810,5 +923,112 @@ mod tests {
         assert!(assemble(VlanDialect::Unknown, &vrp_rows()).ports.is_empty());
         assert_eq!(columns(VlanDialect::Cisco).len(), 10);
         assert_eq!(columns(VlanDialect::Huawei).len(), 12);
+        assert_eq!(columns(VlanDialect::QBridge).len(), 5);
+    }
+
+    /// A port list as Q-BRIDGE writes one: bit 0 of byte 0 is bridge port 1.
+    fn ports(len: usize, set: &[u32]) -> Vec<u8> {
+        let mut b = vec![0u8; len];
+        for p in set {
+            let off = usize::try_from(p - 1).unwrap();
+            b[off / 8] |= 0x80 >> (off % 8);
+        }
+        b
+    }
+
+    /// The shape a 2530-24G answered (ADR-273): 28 bridge ports, each its own ifIndex. VLAN 20 is
+    /// untagged on 1-24 and tagged on the four uplinks 25-28; VLAN 1 is untagged on 25-28 and its
+    /// lists also set bits up to port 101, which no `dot1dBasePortIfIndex` row maps. The ifStack
+    /// rows stack the two VLAN interfaces (102, 121) over ports, which is not a LAG.
+    fn provision_rows() -> Vec<SnmpInstanceRow> {
+        let mut r = Vec::new();
+        for bp in 1..=28u32 {
+            r.push(int(BRIDGE_PORT_IFINDEX, &[bp], i64::from(bp)));
+            r.push(int(QBRIDGE_PVID, &[bp], if bp <= 24 { 20 } else { 1 }));
+        }
+        let vlan1: Vec<u32> = (25..=101).collect();
+        r.push(oct(QBRIDGE_STATIC_EGRESS, &[1], ports(16, &vlan1)));
+        r.push(oct(QBRIDGE_STATIC_UNTAGGED, &[1], ports(16, &vlan1)));
+        let all: Vec<u32> = (1..=28).collect();
+        let access: Vec<u32> = (1..=24).collect();
+        r.push(oct(QBRIDGE_STATIC_EGRESS, &[20], ports(16, &all)));
+        r.push(oct(QBRIDGE_STATIC_UNTAGGED, &[20], ports(16, &access)));
+        for lower in 25..=28u32 {
+            r.push(int(IF_STACK_STATUS, &[102, lower], 1));
+        }
+        for lower in 1..=28u32 {
+            r.push(int(IF_STACK_STATUS, &[121, lower], 1));
+        }
+        r
+    }
+
+    #[test]
+    fn a_provision_switch_reads_its_access_ports_and_its_tagged_uplinks() {
+        let s = assemble(VlanDialect::QBridge, &provision_rows());
+        assert_eq!(s.ports.len(), 28, "only the mapped bridge ports");
+        let access = s.port(7).unwrap();
+        assert_eq!(
+            (access.mode, access.access_vlan),
+            (PortMode::Access, Some(20))
+        );
+        let uplink = s.port(25).unwrap();
+        assert_eq!(uplink.mode, PortMode::Trunk);
+        assert_eq!(uplink.native, Some(1));
+        assert_eq!(uplink.allowed, vec![(1, 1), (20, 20)]);
+        assert!(
+            s.ports.iter().all(|p| p.lag_ifindex.is_none()),
+            "a VLAN interface stacked over ports is no LAG"
+        );
+    }
+
+    #[test]
+    fn a_trk_member_is_a_lower_layer_under_a_bridge_port() {
+        // Trk1 is bridge port 29 at ifIndex 289; its members 27 and 28 are no bridge ports.
+        let mut rows = provision_rows()
+            .into_iter()
+            .filter(|r| {
+                !(r.oid_base == BRIDGE_PORT_IFINDEX && matches!(r.instance.as_slice(), [27 | 28]))
+            })
+            .collect::<Vec<_>>();
+        rows.push(int(BRIDGE_PORT_IFINDEX, &[29], 289));
+        rows.push(int(IF_STACK_STATUS, &[289, 27], 1));
+        rows.push(int(IF_STACK_STATUS, &[289, 28], 1));
+        let s = qbridge(&rows);
+        let member = s.port(27).unwrap();
+        assert_eq!(
+            (member.mode, member.lag_ifindex),
+            (PortMode::NotL2, Some(289))
+        );
+        assert_eq!(s.port(28).unwrap().lag_ifindex, Some(289));
+        assert_eq!(s.port(26).unwrap().lag_ifindex, None);
+    }
+
+    #[test]
+    fn a_port_tagged_everywhere_has_no_native_and_a_port_in_no_vlan_is_unknown() {
+        let rows = vec![
+            int(BRIDGE_PORT_IFINDEX, &[1], 1),
+            int(BRIDGE_PORT_IFINDEX, &[2], 2),
+            int(QBRIDGE_PVID, &[1], 1),
+            int(QBRIDGE_PVID, &[2], 1),
+            oct(QBRIDGE_STATIC_EGRESS, &[30], ports(4, &[1])),
+            oct(QBRIDGE_STATIC_UNTAGGED, &[30], ports(4, &[])),
+        ];
+        let s = qbridge(&rows);
+        let tagged = s.port(1).unwrap();
+        assert_eq!((tagged.mode, tagged.native), (PortMode::Trunk, None));
+        assert_eq!(tagged.allowed, vec![(30, 30)]);
+        assert_eq!(s.port(2).unwrap().mode, PortMode::Unknown);
+    }
+
+    #[test]
+    fn a_provision_switch_names_its_vlans_from_the_static_table() {
+        let rows = vec![
+            oct(QBRIDGE_STATIC_NAME, &[1], b"DEFAULT_VLAN".to_vec()),
+            oct(QBRIDGE_STATIC_NAME, &[20], b"VLAN20".to_vec()),
+        ];
+        let names = assemble_names(VlanDialect::QBridge, &rows).unwrap();
+        assert_eq!(names.len(), 2);
+        assert_eq!(names[1].name, "VLAN20");
+        assert_eq!(names[1].state, None);
     }
 }

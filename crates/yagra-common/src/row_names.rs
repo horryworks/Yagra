@@ -129,6 +129,12 @@ const ROW_NAME_TABLES: &[(&str, RowNameSource)] = &[
         "1.3.6.1.4.1.2011.5.25.31.1.1.1.1",
         RowNameSource::Column(ENT_PHYSICAL_NAME),
     ),
+    // HP-ICF-CHASSIS hpicfSensorEntry — INDEX { hpicfSensorIndex }; hpicfSensorDescr is column 7
+    // ("Power Supply Sensor", "Fan Sensor" on a 2530, ADR-273).
+    (
+        "1.3.6.1.4.1.11.2.14.11.1.2.6.1",
+        RowNameSource::Column("1.3.6.1.4.1.11.2.14.11.1.2.6.1.7"),
+    ),
     // UCD-SNMP-MIB dskEntry — INDEX { dskIndex }; dskPath is column 2.
     (
         "1.3.6.1.4.1.2021.9.1",
@@ -169,6 +175,12 @@ const UNNAMED_TABLE_ENTRIES: &[(&str, &str)] = &[
     (
         "1.3.6.1.4.1.2011.6.122.15.1.2.1",
         "no descriptive column found",
+    ),
+    // NETSWITCH-MIB hpLocalMemEntry — INDEX { hpLocalMemSlotIndex }: one row per slot or stack
+    // member, and no descriptive column (ADR-273).
+    (
+        "1.3.6.1.4.1.11.2.14.11.5.1.1.2.1.1.1",
+        "slots are only numbered",
     ),
     // FORTINET-FORTIGATE-MIB fgVpnSslStatsEntry — INDEX { fgVdEntIndex }: one row per VDOM.
     (
