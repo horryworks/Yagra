@@ -404,7 +404,6 @@
     "urlMonitor": "URL monitor",
     "availabilityGraph": {
       "title": "Availability",
-      "period": "Period",
       "bars": "Availability per period",
       "summaryClean": "No outages",
       "summaryDown_one": "{{count}} outage · {{duration}} down",
@@ -420,7 +419,8 @@
         "down": "Down",
         "maintenance": "Maintenance",
         "noRecord": "Not recorded"
-      }
+      },
+      "showing": "Showing {{period}}"
     },
     "availability": "Availability",
     "up": "Up",

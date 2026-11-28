@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Reusable chart time-range selector — the canonical duration/range picker for the whole app.
-// A joined segmented control of presets (1h 6h 24h 3d 7d) followed by a calendar button that opens
-// a custom-range popover (quick chips + From/To). Every chart window reuses THIS component rather
-// than re-inventing a button row: NodeDetail Device health, the Interfaces dock, Metric explorer.
+// A joined segmented control of presets (1h 6h 24h 7d 30d 90d) followed by a calendar button that
+// opens a custom-range popover (quick chips + From/To). Every chart window reuses THIS component
+// rather than re-inventing a button row. Node detail draws exactly one, at the right end of its tab
+// row, and every chart and the availability graph below follow it (ADR-272).
 //
 // The range model generalizes the old "seconds back from now" to an explicit window so custom
 // (absolute) ranges work. Relative ranges re-resolve `now` on each `resolveRange` call (so a polling
@@ -25,12 +26,19 @@ export const RANGES: { label: string; secs: number }[] = [
   { label: '1h', secs: 3600 },
   { label: '6h', secs: 6 * 3600 },
   { label: '24h', secs: 24 * 3600 },
-  { label: '3d', secs: 3 * 86400 },
   { label: '7d', secs: 7 * 86400 },
+  // The availability graph's two longer periods (ADR-272 decision 2): one control drives both it
+  // and the charts, so the presets are the union of the two lists that used to sit side by side.
+  { label: '30d', secs: 30 * 86400 },
+  { label: '90d', secs: 90 * 86400 },
 ];
 
-/** Popover quick-chips — the presets plus a longer 30d relative pick. */
-const QUICK_CHIPS: { label: string; secs: number }[] = [...RANGES, { label: '30d', secs: 30 * 86400 }];
+/** Popover quick-chips — the presets plus 3d, which left the row to keep it to six buttons. */
+const QUICK_CHIPS: { label: string; secs: number }[] = [
+  ...RANGES.slice(0, 3),
+  { label: '3d', secs: 3 * 86400 },
+  ...RANGES.slice(3),
+];
 
 /** Default selection used by every consumer's initial state (the first preset, relative). */
 export const DEFAULT_RANGE: Range = { kind: 'relative', secs: RANGES[0].secs };

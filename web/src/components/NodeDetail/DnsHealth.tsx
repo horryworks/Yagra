@@ -22,7 +22,7 @@ import { Stack } from '../ui/Page';
 import { SectionHead } from '../ui/Section';
 import { ClippedText } from '../ui/ClippedText';
 import { Column, DataTable } from '../ui/DataTable';
-import { RangeControl, resolveRange } from './RangeControl';
+import { resolveRange } from './RangeControl';
 import { useRangeStore } from '../../store';
 import { useRefreshTick } from '../../lib/refreshTick';
 import { chainSummary, chainToRows, failureLabel } from './dnsChain';
@@ -45,7 +45,6 @@ export function DnsHealth({
 }) {
   const { t } = useTranslation('nodes');
   const range = useRangeStore((s) => s.range);
-  const setRange = useRangeStore((s) => s.setRange);
   const tick = useRefreshTick();
   const [up, setUp] = useState<number | null>(null);
   const [resolveMs, setResolveMs] = useState<number | null>(null);
@@ -130,12 +129,7 @@ export function DnsHealth({
     <Stack as="section" gap={8}>
       <SectionHead
         title={t('overview.dnsMonitor')}
-        actions={
-          <>
-            <RangeControl value={range} onChange={setRange} />
-            {actions}
-          </>
-        }
+        actions={actions}
       />
 
       <Stack gap={24}>

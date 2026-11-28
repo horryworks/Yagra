@@ -19,7 +19,7 @@ import { MetricChart } from '../MetricChart/MetricChart';
 import { PALETTE, SERIES_IN, SERIES_OUT } from '../MetricChart/palette';
 import { PORT_PARAM, portToSelect, readPortParam, type PortFocus } from './alertJump';
 import { operState } from './healthTone';
-import { RangeControl, resolveRange } from './RangeControl';
+import { resolveRange } from './RangeControl';
 import { useCan, useRangeStore } from '../../store';
 import { InterfaceRulesModal } from '../InterfaceRules/InterfaceRulesModal';
 import { isOpticalPort, ownRuleCount } from '../InterfaceRules/portSubjectRows';
@@ -1161,7 +1161,6 @@ function InterfaceDock({
     };
   }, [canConfig, nodeId, row.ifindex, rulesOpen]);
   const range = useRangeStore((s) => s.range);
-  const setRange = useRangeStore((s) => s.setRange);
   const throughputScale = usePrefsStore((s) => s.throughputScale);
   const setThroughputScale = usePrefsStore((s) => s.setThroughputScale);
   const rateUnit = usePrefsStore((s) => s.rateUnit);
@@ -1447,7 +1446,6 @@ function InterfaceDock({
               </>
             )}
           </span>
-          <RangeControl value={range} onChange={setRange} />
         </div>
         {/* The alert rules for THIS port (ADR-076). It lives here rather than on the row for two
             reasons: a row is itself a `<button>`, so nesting one would be invalid markup and

@@ -4,6 +4,10 @@
 // liveness alert being open, as the server decides. Every judgement — the bars, their shares, the
 // headline, the keys — is in `availability.ts`; this file draws.
 //
+// The period is not this section's own (ADR-272): it follows the one range control at the right end
+// of the node detail's tab row, through `availabilityPeriodFor`, so the bars and every chart below
+// look at the same time.
+//
 // The strip is one control rather than one button per bar: ninety three-pixel buttons are neither
 // a touch target nor a sensible Tab order. A press or hover anywhere picks the bar under it, the
 // arrow keys move along, and the line under the strip says what the picked bar was.
@@ -13,21 +17,19 @@ import { useTranslation } from 'react-i18next';
 import { api } from '../../services/api';
 import type { NodeAvailability } from '../../types/api';
 import { useRefreshTick } from '../../lib/refreshTick';
+import { useRangeStore } from '../../store';
 import { dateOnly, formatClockTime, formatDuration } from '../../lib/format';
 import { Stack } from '../ui/Page';
 import { SectionHead } from '../ui/Section';
-import { Segmented } from '../ui/Segmented';
 import {
-  AVAILABILITY_PERIODS,
   availabilityBars,
+  availabilityPeriodFor,
   barIndexAt,
   barSegments,
   barsAreDays,
-  DEFAULT_AVAILABILITY_PERIOD,
   formatAvailabilityPct,
   nextBarIndex,
   type AvailabilityBar,
-  type AvailabilityPeriod,
 } from './availability';
 import './AvailabilitySection.css';
 
@@ -41,7 +43,8 @@ const SEGMENT_CLASS = {
 export function AvailabilitySection({ nodeId }: { nodeId: string }) {
   const { t } = useTranslation('nodes');
   const tick = useRefreshTick();
-  const [period, setPeriod] = useState<AvailabilityPeriod>(DEFAULT_AVAILABILITY_PERIOD);
+  const range = useRangeStore((s) => s.range);
+  const { period, exact } = availabilityPeriodFor(range, Math.floor(Date.now() / 1000));
   const [data, setData] = useState<NodeAvailability | null>(null);
   const [failed, setFailed] = useState(false);
   const [picked, setPicked] = useState<number | null>(null);
@@ -124,14 +127,14 @@ export function AvailabilitySection({ nodeId }: { nodeId: string }) {
     <Stack as="section" gap={8} className="nd-av">
       <SectionHead
         title={t('overview.availabilityGraph.title')}
+        // Only when the graph cannot draw the window chosen above (1h, 6h, a custom window): the
+        // server has four periods, so this names the one drawn instead.
         actions={
-          <Segmented
-            size="sm"
-            ariaLabel={t('overview.availabilityGraph.period')}
-            options={AVAILABILITY_PERIODS.map((p) => ({ value: p, label: p }))}
-            value={period}
-            onChange={(v) => setPeriod(v as AvailabilityPeriod)}
-          />
+          exact ? undefined : (
+            <span className="nd-muted">
+              {t('overview.availabilityGraph.showing', { period })}
+            </span>
+          )
         }
       />
       {failed && !data ? (

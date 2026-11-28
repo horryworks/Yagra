@@ -211,6 +211,11 @@ export interface NodeDetailTabMeta {
    *  over SNMP, so it passes both of the older axes — meaning the AP tab would appear on every
    *  switch, router and firewall in the fleet if this question did not exist (ADR-064 Inc.B3). */
   needsWlanController: boolean;
+  /** True when the tab charts over the node detail's one time window, so the range control at the
+   *  right end of the tab row is drawn while it is open (ADR-272 decision 4). **Required**, like the
+   *  three above: a new tab that charts something cannot ship with no way to change its window,
+   *  which is exactly what the Wi-Fi AP Overview did before the control moved to the tab row. */
+  usesRange: boolean;
   /** Count pill after the label. Return null for "no pill" (unknown or zero). */
   badge?: (s: NodeDetailTabStats) => number | null;
   /** Warning dot after the label — the tab needs attention. */
@@ -223,6 +228,7 @@ export const NODE_DETAIL_TAB_META: Record<NodeDetailTab, NodeDetailTabMeta> = {
     kinds: ALL_KINDS,
     needsSnmp: false,
     needsWlanController: false,
+    usesRange: true,
   },
   // A wireless controller only. `kinds` and `needsSnmp` are both true of every switch in the
   // fleet, so `needsWlanController` is the one that actually decides this tab — see its doc.
@@ -233,6 +239,7 @@ export const NODE_DETAIL_TAB_META: Record<NodeDetailTab, NodeDetailTabMeta> = {
     kinds: DEVICE_ONLY,
     needsSnmp: true,
     needsWlanController: true,
+    usesRange: false,
     badge: (s) => s.wlanController?.aps_reported || null,
     // The controller saw more APs than `max_aps` allows, so the inventory is truncated and the
     // ones past the cap are invisible to Yagra — a number in the list that quietly means "and
@@ -251,6 +258,7 @@ export const NODE_DETAIL_TAB_META: Record<NodeDetailTab, NodeDetailTabMeta> = {
     kinds: INTERFACE_KINDS,
     needsSnmp: true,
     needsWlanController: false,
+    usesRange: true,
     badge: (s) => s.interfaces.length || null,
     warn: (s) => s.interfaces.some((r) => r.oper_status != null && r.oper_status !== 1),
   },
@@ -262,6 +270,7 @@ export const NODE_DETAIL_TAB_META: Record<NodeDetailTab, NodeDetailTabMeta> = {
     kinds: ['device', 'meraki'],
     needsSnmp: true,
     needsWlanController: false,
+    usesRange: false,
     badge: (s) => s.vlans.length || null,
     warn: (s) => s.vlans.some((v) => v.defined === false),
   },
@@ -274,6 +283,7 @@ export const NODE_DETAIL_TAB_META: Record<NodeDetailTab, NodeDetailTabMeta> = {
     kinds: NEIGHBOR_KINDS,
     needsSnmp: true,
     needsWlanController: false,
+    usesRange: false,
   },
   // Every kind: since ADR-046 this tab is the node's *metric inventory*, not its SNMP collection
   // set, so it is the only place a URL monitor's http_* / extracted values or a DNS monitor's
@@ -287,6 +297,7 @@ export const NODE_DETAIL_TAB_META: Record<NodeDetailTab, NodeDetailTabMeta> = {
     kinds: ALL_KINDS,
     needsSnmp: false,
     needsWlanController: false,
+    usesRange: true,
     // `|| null` per the doc above: a URL/DNS monitor's built-in profile attaches no SNMP templates,
     // and a bare `Collection 0` pill reads as a fault rather than as "not applicable".
     // ⚠️ Follow-up, deliberately not fixed here: this counts the profile's templates while the tab
@@ -318,6 +329,7 @@ export const NODE_DETAIL_TAB_META: Record<NodeDetailTab, NodeDetailTabMeta> = {
     kinds: DEVICE_ONLY,
     needsSnmp: false,
     needsWlanController: false,
+    usesRange: false,
     warn: (s) => s.configAttention,
   },
   events: {
@@ -325,12 +337,14 @@ export const NODE_DETAIL_TAB_META: Record<NodeDetailTab, NodeDetailTabMeta> = {
     kinds: ['device', 'meraki', 'wireless_ap'],
     needsSnmp: false,
     needsWlanController: false,
+    usesRange: false,
   },
   flow: {
     labelKey: 'tabs.flow',
     kinds: DEVICE_ONLY,
     needsSnmp: false,
     needsWlanController: false,
+    usesRange: true,
   },
 };
 

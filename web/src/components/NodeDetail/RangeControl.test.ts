@@ -114,38 +114,38 @@ describe('pad2', () => {
   });
 });
 
-// 🚨 Every pane that draws a range picker reads the SHARED window (ADR-134 decision 6).
+// 🚨 Every pane that charts over a window reads the SHARED one (ADR-134 decision 6), and since
+// ADR-272 only the node detail's tab row draws the control that sets it.
 //
-// The defect this exists for: `RangeControl.tsx` says in its own comment that the window "is shared
-// across the Overview / Interfaces / Flow / DNS panes", `store.ts` names the same set — and `FlowTab`
-// held its own `useState<Range>(DEFAULT_RANGE)`. Picking 24h on Overview and opening Flow snapped
-// silently back to 1h. **Two doc comments asserted it and nothing checked it.**
+// The defect the first half exists for: `FlowTab` held its own `useState<Range>(DEFAULT_RANGE)`, so
+// picking 24h on Overview and opening Flow snapped silently back to 1h. The second half's: a pane
+// with a control of its own is a pane whose window reads as its own — the availability graph had
+// one, and on a Wi-Fi AP it was the only control on the screen and moved none of the charts.
 //
 // Read as source text rather than by rendering: Vitest runs no `.tsx`, so the only way to ask "does
 // this component read the store" from a test is to read the file. What that cannot tell is whether
 // the value is then *used* — the panes' `resolveRange(range)` calls are covered by the browser walk.
-describe('every range picker reads the shared window', () => {
+describe('every node detail pane charts over the one shared window', () => {
   const DIR = join(__dirname);
-  const panes = readdirSync(DIR)
+  const files = readdirSync(DIR)
     .filter((f) => f.endsWith('.tsx') && !f.includes('.test.'))
     .map((f) => ({ file: f, src: readFileSync(join(DIR, f), 'utf8') }))
-    // The control's own module defines it; every *other* file that mentions it is a consumer.
-    .filter((p) => p.file !== 'RangeControl.tsx' && p.src.includes('<RangeControl'));
+    .filter((p) => p.file !== 'RangeControl.tsx');
+  // Every file that turns the window into a query is a consumer of it.
+  const panes = files.filter((p) => p.src.includes('resolveRange('));
 
   it('inspected the panes this product actually has', () => {
-    // A floor on what was **inspected**, not on what passed: a detector that stopped matching
-    // would otherwise report "no offenders" and be indistinguishable from a clean tree
-    // (`floor-must-count-what-was-checked`). Four panes draw one today — Overview, Interfaces,
-    // Collection and Flow — and DnsHealth renders inside Overview.
+    // A floor on what was **inspected**, not on what passed (`floor-must-count-what-was-checked`).
+    // Overview, Interfaces, Collection, Flow and DnsHealth all chart over the window today.
     expect(panes.map((p) => p.file).sort()).toContain('FlowTab.tsx');
-    expect(panes.length).toBeGreaterThanOrEqual(4);
+    expect(panes.length).toBeGreaterThanOrEqual(5);
   });
 
   it('reads useRangeStore rather than holding a local Range', () => {
     const offenders = panes.filter((p) => !p.src.includes('useRangeStore'));
     expect(
       offenders.map((p) => p.file),
-      'a pane draws a range picker over its own state, so the window it shows disagrees with every other pane',
+      'a pane charts over its own state, so the window it shows disagrees with every other pane',
     ).toEqual([]);
   });
 
@@ -154,5 +154,17 @@ describe('every range picker reads the shared window', () => {
     // `store.ts`; a pane naming it is a pane that has its own idea of "the window".
     const offenders = panes.filter((p) => p.src.includes('DEFAULT_RANGE'));
     expect(offenders.map((p) => p.file)).toEqual([]);
+  });
+
+  it('draws the control in the tab row and nowhere else', () => {
+    const drawers = files.filter((p) => p.src.includes('<RangeControl'));
+    expect(drawers.map((p) => p.file)).toEqual(['NodeDetail.tsx']);
+  });
+
+  it('gives the availability graph no period of its own', () => {
+    // It had a `Segmented` of 24h/7d/30d/90d beside the charts' control, and the two disagreed.
+    const graph = files.find((p) => p.file === 'AvailabilitySection.tsx')!;
+    expect(graph.src).toContain('useRangeStore');
+    expect(graph.src).not.toContain('<Segmented');
   });
 });

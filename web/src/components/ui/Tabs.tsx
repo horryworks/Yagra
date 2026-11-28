@@ -8,7 +8,12 @@
 //
 // `flush` is the bar of a pane whose header and body run edge to edge (node detail): no margin, the
 // pane's side padding, and the rule across the whole width.
+//
+// `end` sits at the bar's right end, outside the tablist (a control there is not a tab). Node detail
+// puts its one range control there, so it stays on screen however far the body scrolls (ADR-272).
+// On a phone the tabs keep scrolling sideways and `end` takes a line of its own under them.
 
+import type { ReactNode } from 'react';
 import { cx } from './space';
 import './Tabs.css';
 
@@ -26,15 +31,15 @@ export function Tabs<K extends string>({
   active,
   onChange,
   flush,
+  end,
 }: {
   tabs: readonly TabSpec<K>[];
   active: K;
   onChange: (key: K) => void;
   flush?: boolean;
+  end?: ReactNode;
 }) {
-  return (
-    <div className={cx('ui-tabs', flush && 'is-flush')} role="tablist">
-      {tabs.map((tb) => (
+  const list = tabs.map((tb) => (
         <button
           key={tb.key}
           type="button"
@@ -51,7 +56,20 @@ export function Tabs<K extends string>({
             </span>
           )}
         </button>
-      ))}
+      ));
+  if (end == null || end === false) {
+    return (
+      <div className={cx('ui-tabs', flush && 'is-flush')} role="tablist">
+        {list}
+      </div>
+    );
+  }
+  return (
+    <div className={cx('ui-tabs', 'has-end', flush && 'is-flush')}>
+      <div className="ui-tabs-list" role="tablist">
+        {list}
+      </div>
+      <div className="ui-tabs-end">{end}</div>
     </div>
   );
 }

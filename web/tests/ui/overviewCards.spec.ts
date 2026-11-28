@@ -210,11 +210,10 @@ test.describe('node Overview metric cards', () => {
     expect(spans().length).toBeGreaterThan(0);
     expect(spans()).not.toContain(SEVEN_DAYS);
 
-    // Inside the range control: the availability graph above it (ADR-223) has a `7d` of its own,
-    // which asks for a different thing.
+    // The tab row's control, the only one on the screen (ADR-272).
     await page
+      .locator('.ui-tabs-end')
       .getByRole('group', { name: 'Time range' })
-      .first()
       .getByRole('button', { name: '7d', exact: true })
       .click();
 
@@ -224,10 +223,12 @@ test.describe('node Overview metric cards', () => {
   // ADR-046 Inc.9, the other direction: this inventory carries no `template` (as an older core's
   // does), and the headings above still come from the catalog. The Cisco suite below carries one.
 
-  // ADR-117 decision 6. The RTT chart was a fixed 30-minute sparkline that ignored the buttons, and on
-  // an ICMP-only node it is the *only* chart — Device health and the SNMP strip both self-hide —
-  // so that node's Overview carried no range control at all.
-  test('the ICMP section carries a range control of its own', async ({ page }) => {
+  // ADR-117 decision 6 gave the ICMP section a control of its own, because on an ICMP-only node it
+  // is the only chart. ADR-272 moved every section's control to one at the tab row's right end, so
+  // the question is now that the section has none and the screen has exactly one.
+  test('the screen carries one range control, in the tab row, and the ICMP section none', async ({
+    page,
+  }) => {
     await openOverview(page);
     // The first section after the availability graph (ADR-223), which sits above everything.
     const icmp = page.locator('.nd-overview > section:not(.nd-av)').first();
@@ -235,7 +236,9 @@ test.describe('node Overview metric cards', () => {
     // and this fixture deliberately does not (ADR-046 Inc.8).
     await expect(icmp.locator('.nd-health-metric')).toHaveCount(1);
     await expect(icmp.locator('canvas')).toHaveCount(1);
-    await expect(icmp.getByRole('group', { name: 'Time range' })).toHaveCount(1);
+    await expect(icmp.getByRole('group', { name: 'Time range' })).toHaveCount(0);
+    await expect(page.getByRole('group', { name: 'Time range' })).toHaveCount(1);
+    await expect(page.locator('.ui-tabs-end').getByRole('group', { name: 'Time range' })).toHaveCount(1);
   });
 });
 

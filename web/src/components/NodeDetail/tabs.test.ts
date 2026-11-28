@@ -458,3 +458,14 @@ describe('which tab a host requests (ADR-134)', () => {
     expect(resolveNodeDetailTab(requestedNodeDetailTab('', 'interfaces'), pingOnly)).toBe('overview');
   });
 });
+
+// ADR-272 decision 4: the tab row draws the one range control only on a tab that charts over it.
+// The four that do are pinned by name, because a `true` on a tab that charts nothing is a control
+// that moves nothing — the defect this decision came from — and a `false` on one that does leaves
+// its charts with no window to change.
+describe('usesRange', () => {
+  it('is true on exactly the tabs that chart over the shared window', () => {
+    const charting = NODE_DETAIL_TABS.filter((tab) => NODE_DETAIL_TAB_META[tab].usesRange);
+    expect([...charting].sort()).toEqual(['collection', 'flow', 'interfaces', 'overview']);
+  });
+});

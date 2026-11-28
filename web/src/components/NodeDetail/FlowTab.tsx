@@ -43,7 +43,7 @@ import { ClippedText } from '../ui/ClippedText';
 import { Card } from '../ui/Card';
 import { SectionHead } from '../ui/Section';
 import { Stack } from '../ui/Page';
-import { RangeControl, resolveRange } from './RangeControl';
+import { resolveRange } from './RangeControl';
 import { FlowSankey } from './FlowSankey';
 // The protocol-series grouping is shared with the fleet-wide throughput widget — one tested
 // implementation rather than a second copy that has to be fixed twice.
@@ -66,7 +66,6 @@ export function FlowTab({ node }: { node: NodeDetail }) {
   // name Flow among the panes that share it, and this pane alone held its own `useState` — so
   // picking 24h on Overview and opening Flow silently snapped back to 1h.
   const range = useRangeStore((s) => s.range);
-  const setRange = useRangeStore((s) => s.setRange);
   // The four drill-downs, in the shared filter state (ADR-053 Inc.8). Every one of them is a
   // question for the server, so this state's only job is to become query parameters. The debounce
   // that used to live here is inside the `values` cell now, where the other kinds' already were.
@@ -262,7 +261,6 @@ export function FlowTab({ node }: { node: NodeDetail }) {
             menu
           />
         </div>
-        <RangeControl value={range} onChange={setRange} />
       </div>
       {error && <p className="nd-flow-error">{error}</p>}
 

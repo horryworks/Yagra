@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import {
   AVAILABILITY_PERIODS,
   availabilityBars,
+  availabilityPeriodFor,
   barBounds,
   barIndexAt,
   nextBarIndex,
@@ -15,6 +16,13 @@ import {
   formatAvailabilityPct,
 } from './availability';
 import type { NodeAvailability } from '../../types/api';
+import type { ChartWindow } from './availability';
+import type { Range } from './RangeControl';
+
+// `ChartWindow` is a copy of `Range` kept so this module imports no `.tsx`; the two assignments
+// fail to compile the day the shapes part.
+export const rangeIsAWindow = (r: Range): ChartWindow => r;
+export const windowIsARange = (w: ChartWindow): Range => w;
 
 const H = 3_600_000;
 // 2026-11-01 09:15 UTC.
@@ -169,5 +177,41 @@ describe('barIndexAt and nextBarIndex', () => {
     expect(nextBarIndex('ArrowRight', 29, 30)).toBe(29);
     expect(nextBarIndex('Home', 12, 30)).toBe(0);
     expect(nextBarIndex('Enter', 12, 30)).toBeNull();
+  });
+});
+
+
+describe('availabilityPeriodFor', () => {
+  const now = Math.floor(NOW / 1000);
+  const rel = (secs: number) => ({ kind: 'relative' as const, secs });
+
+  it('draws the chosen period itself when the server has it', () => {
+    expect(availabilityPeriodFor(rel(86_400), now)).toEqual({ period: '24h', exact: true });
+    expect(availabilityPeriodFor(rel(7 * 86_400), now)).toEqual({ period: '7d', exact: true });
+    expect(availabilityPeriodFor(rel(30 * 86_400), now)).toEqual({ period: '30d', exact: true });
+    expect(availabilityPeriodFor(rel(90 * 86_400), now)).toEqual({ period: '90d', exact: true });
+  });
+
+  it('draws the shortest period for a window shorter than a day, and says it is not the window', () => {
+    expect(availabilityPeriodFor(rel(3600), now)).toEqual({ period: '24h', exact: false });
+    expect(availabilityPeriodFor(rel(6 * 3600), now)).toEqual({ period: '24h', exact: false });
+  });
+
+  it('draws the period that reaches back to where a window between two periods starts', () => {
+    expect(availabilityPeriodFor(rel(3 * 86_400), now)).toEqual({ period: '7d', exact: false });
+  });
+
+  it('reaches back to the start of a custom window, however long ago it ended', () => {
+    // Ten days ago to nine days ago: the graph runs to now, so it needs 30d.
+    const w = { kind: 'absolute' as const, from: now - 10 * 86_400, to: now - 9 * 86_400 };
+    expect(availabilityPeriodFor(w, now)).toEqual({ period: '30d', exact: false });
+    // A custom window that is exactly the last 24 hours is still not the preset.
+    const day = { kind: 'absolute' as const, from: now - 86_400, to: now };
+    expect(availabilityPeriodFor(day, now)).toEqual({ period: '24h', exact: false });
+  });
+
+  it('stops at 90d for a window older than the server keeps', () => {
+    const w = { kind: 'absolute' as const, from: now - 200 * 86_400, to: now - 100 * 86_400 };
+    expect(availabilityPeriodFor(w, now)).toEqual({ period: '90d', exact: false });
   });
 });

@@ -531,7 +531,9 @@ test.describe('a Meraki access point', () => {
       '2.4 GHz non-Wi-Fi',
       '5 GHz',
     ]);
-    await expect(card.getByRole('group', { name: 'Time range' })).toContainText(/1h|Last/i);
+    // The tab row's range control moves them (ADR-272); the card carries none of its own.
+    await expect(card.getByRole('group', { name: 'Time range' })).toHaveCount(0);
+    await expect(page.locator('.ui-tabs-end').getByRole('group', { name: 'Time range' })).toContainText(/1h|Last/i);
     // Each radio's history was read back by its row key — without `row` both would be one line.
     const ranged = mock.requests
       .filter((r) => r.pathname.startsWith(`/api/v1/nodes/${NODE_ID}/metrics/wlan_radio_`) && r.pathname.endsWith('/range'))

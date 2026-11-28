@@ -12,6 +12,25 @@
   padding: 0 var(--space-4);
 }
 
+/* A bar with a control at its right end: the tabs on the left, the control centred on the bar. */
+.ui-tabs.has-end {
+  align-items: center;
+  gap: var(--space-3);
+}
+.ui-tabs-list {
+  display: flex;
+  gap: var(--space-1);
+  flex: 1;
+  min-width: 0;
+  align-self: stretch;
+}
+.ui-tabs-end {
+  flex: none;
+  display: flex;
+  align-items: center;
+  padding: var(--space-1) 0;
+}
+
 .ui-tab {
   display: inline-flex;
   align-items: center;
@@ -55,6 +74,26 @@ html[data-viewport='mobile'] .ui-tabs {
 }
 html[data-viewport='mobile'] .ui-tabs::-webkit-scrollbar {
   display: none;
+}
+/* With a control at the end, the tabs scroll and the control takes its own line under them. */
+html[data-viewport='mobile'] .ui-tabs.has-end {
+  flex-wrap: wrap;
+  overflow-x: visible;
+  gap: 0;
+  border-bottom: none;
+}
+html[data-viewport='mobile'] .ui-tabs-list {
+  flex: 1 0 100%;
+  border-bottom: var(--border-width) solid var(--border-color);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+html[data-viewport='mobile'] .ui-tabs-list::-webkit-scrollbar {
+  display: none;
+}
+html[data-viewport='mobile'] .ui-tabs-end {
+  flex: 1 0 100%;
+  padding: var(--space-2) 0;
 }
 html[data-viewport='mobile'] .ui-tab {
   flex: 0 0 auto;

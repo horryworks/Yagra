@@ -18,7 +18,8 @@ import { groupTrail } from '../../lib/nodeTree';
 import { GroupCrumbs } from './GroupCrumbs';
 import { POLL_NOW_REFRESH_MS } from './pollNowRefresh';
 import { useRefreshTick } from '../../lib/refreshTick';
-import { useNodeTabStore } from '../../store';
+import { useNodeTabStore, useRangeStore } from '../../store';
+import { RangeControl } from './RangeControl';
 import type {
   InterfaceRow,
   NodeVlan,
@@ -156,6 +157,8 @@ export function NodeDetail({
   );
   // A tab this node does not show falls back to Overview.
   const activeTab = resolveNodeDetailTab(tab, subject);
+  const range = useRangeStore((s) => s.range);
+  const setRange = useRangeStore((s) => s.setRange);
   // Written by the tab bar's onClick alone — see the comment there.
   const rememberTab = useNodeTabStore((s) => s.rememberTab);
   const [status, setStatus] = useState<NodeStatus | null>(null);
@@ -649,6 +652,13 @@ export function NodeDetail({
       <Tabs
         flush
         active={activeTab}
+        // The node's one time window (ADR-272): every chart and the availability graph on the tab
+        // follow it, and here it stays on screen however far the body scrolls.
+        end={
+          NODE_DETAIL_TAB_META[activeTab].usesRange && (
+            <RangeControl value={range} onChange={setRange} />
+          )
+        }
         tabs={visibleNodeDetailTabs(subject).map((key) => {
           const meta = NODE_DETAIL_TAB_META[key];
           return {

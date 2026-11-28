@@ -7,6 +7,8 @@
 // device shows everything. Nothing from the old detail page is dropped, only restyled.
 // The RTT chart followed the shared range control as of ADR-117; it was a fixed 30-minute sparkline
 // before that, which on an ICMP-only node was the whole reason the period buttons looked broken.
+// Since ADR-272 no section here draws that control: the node detail's tab row holds the only one,
+// and every chart below and the availability graph follow it.
 
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -107,7 +109,7 @@ import { fetchNodeMetrics } from '../../lib/metricInventoryCache';
 import { metricMeaningKey } from '../../lib/metricMeaning';
 import { availabilityColorVar, certTone, httpToneVar } from './healthTone';
 import { extractMetricKey, formatExtractedValue, metricsFromKey } from './urlExtracts';
-import { RangeControl, resolveRange, type Range } from './RangeControl';
+import { resolveRange, type Range } from './RangeControl';
 import { DnsHealth } from './DnsHealth';
 import { AvailabilitySection } from './AvailabilitySection';
 import { CheckConfigActions } from './CheckConfigActions';
@@ -318,8 +320,8 @@ function IcmpHealth({
   unreachable: boolean;
 }) {
   const { t } = useTranslation('nodes');
+  // The tab row's control sets it (ADR-272); this section only reads it.
   const range = useRangeStore((s) => s.range);
-  const setRange = useRangeStore((s) => s.setRange);
   const metric = NODE_KIND_SPEC[kind].livenessMetric;
   const [hasLoss, setHasLoss] = useState(false);
 
@@ -349,7 +351,6 @@ function IcmpHealth({
     <Stack as="section" gap={8}>
       <SectionHead
         title={t('overview.family.icmp')}
-        actions={<RangeControl value={range} onChange={setRange} />}
       />
       <div className="nd-health-metrics">
         <MetricCard
@@ -395,7 +396,6 @@ function UrlHealth({
 }) {
   const { t } = useTranslation('nodes');
   const range = useRangeStore((s) => s.range);
-  const setRange = useRangeStore((s) => s.setRange);
   const tick = useRefreshTick();
   const [up, setUp] = useState<number | null>(null);
   const [statusCode, setStatusCode] = useState<number | null>(null);
@@ -480,12 +480,7 @@ function UrlHealth({
     <Stack as="section" gap={8}>
       <SectionHead
         title={t('overview.urlMonitor')}
-        actions={
-          <>
-            <RangeControl value={range} onChange={setRange} />
-            {actions}
-          </>
-        }
+        actions={actions}
       />
       <Stack gap={12}>
         <div className="nd-fact-v mono nd-url-target">{url}</div>
@@ -628,7 +623,6 @@ function MerakiHealth({
   const { t } = useTranslation('nodes');
   const tick = useRefreshTick();
   const range = useRangeStore((s) => s.range);
-  const setRange = useRangeStore((s) => s.setRange);
   const [up, setUp] = useState<number | null>(null);
   const [uplinks, setUplinks] = useState<MerakiUplinkLine[]>([]);
   const [vpn, setVpn] = useState<MerakiVpnLine | null>(null);
@@ -793,10 +787,7 @@ function MerakiHealth({
 
   return (
     <Stack as="section" gap={8}>
-      <SectionHead
-        title="Cisco Meraki"
-        actions={(appliance || accessPoint) && <RangeControl value={range} onChange={setRange} />}
-      />
+      <SectionHead title="Cisco Meraki" />
       <Stack gap={12}>
         <div className="nd-fact-v mono nd-url-target">
           {t('overview.merakiIdentity', { productType: device.product_type, serial: device.serial })}
@@ -1228,7 +1219,6 @@ function DeviceHealth({ nodeId }: { nodeId: string }) {
   // `null` = still resolving. Once set, every card's presence is known at once.
   const [health, setHealth] = useState<ResolvedHealth | 'failed' | null>(null);
   const range = useRangeStore((s) => s.range);
-  const setRange = useRangeStore((s) => s.setRange);
 
   useEffect(() => {
     let cancelled = false;
@@ -1266,7 +1256,6 @@ function DeviceHealth({ nodeId }: { nodeId: string }) {
     <Stack as="section" gap={8}>
       <SectionHead
         title={t('overview.deviceHealth')}
-        actions={<RangeControl value={range} onChange={setRange} />}
       />
       <div className="nd-health-metrics">
         {METRIC_CARDS.map((spec) => {
@@ -1632,9 +1621,8 @@ function MemHealth({
  *
  *  The values were a `name: value` strip until ADR-046 Inc.6 — true and useless, since `60` does
  *  not say whether the temperature has been 60 all week or was 40 an hour ago. The window is the
- *  shared one (`useRangeStore`), so the range picker above drives these sections too and they
- *  carry no control of their own. The ICMP section has its own for the ICMP-only node, which hides
- *  everything else (ADR-117 decision 6); the two always agree, they read the same store.
+ *  shared one (`useRangeStore`), set by the one range control at the right end of the tab row
+ *  (ADR-272) — no section on this tab carries a control of its own.
  *
  *  Every effect on this tab reads the inventory through `fetchNodeMetrics`, which dedupes — this,
  *  `IcmpHealth` and `DeviceHealth` make one request between them. */

@@ -24,7 +24,7 @@ import { formatSi, pointsToSeries, scalarDisplay } from '../../lib/format';
 import type { CollectionTemplate, NodeDetail, NodeMetricEntry } from '../../types/api';
 import { CollectionEditor } from '../CollectionEditor/CollectionEditor';
 import { MetricChart } from '../MetricChart/MetricChart';
-import { RangeControl, resolveRange, type Range } from './RangeControl';
+import { resolveRange, type Range } from './RangeControl';
 import { FilterControls } from '../ui/ListToolbar';
 import { serverToolbarFilters } from '../../lib/listToolbar';
 import { useFilterParams } from '../../lib/useFilterParams';
@@ -188,7 +188,6 @@ export function CollectionTab({ node, canEdit }: { node: NodeDetail; canEdit: bo
   // The shared window, not a local one: an operator who picks 24h on the Interfaces pane and then
   // opens a metric here expects the same 24 hours (`store.ts` persists it across the panes).
   const range = useRangeStore((s) => s.range);
-  const setRange = useRangeStore((s) => s.setRange);
 
   useEffect(() => {
     let cancelled = false;
@@ -317,13 +316,10 @@ export function CollectionTab({ node, canEdit }: { node: NodeDetail; canEdit: bo
           <SectionHead
             title={t('collection.allMetrics')}
             actions={
-              <>
-                <FilterControls
-                  list={serverToolbarFilters(columns, { filters, setFilters }, undefined, metricCounts)}
-                  labels={metricLabels}
-                />
-                <RangeControl value={range} onChange={setRange} />
-              </>
+              <FilterControls
+                list={serverToolbarFilters(columns, { filters, setFilters }, undefined, metricCounts)}
+                labels={metricLabels}
+              />
             }
           />
           <div className="nd-coll-metrics">

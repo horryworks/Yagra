@@ -12,6 +12,7 @@
 
 ### Improvements
 
+- **A node's page has one time range, at the right end of its tab row, and everything on the tab follows it.** The availability graph used to carry 24h/7d/30d/90d of its own, which moved only the graph, while the charts below followed a separate set of buttons — and on a Wi-Fi AP or a Meraki switch there were no such buttons, so the charts could not be moved at all. Now one control (1h, 6h, 24h, 7d, 30d, 90d and a calendar) stays on screen however far the page scrolls, and the availability graph draws the same period (24h for 1h and 6h, the shortest it keeps; the graph then names the period it drew). The per-section buttons on Overview, DNS, Meraki, the Interfaces dock, Collection and Flow are gone. 3d moved from the buttons into the calendar's quick picks, and System health offers the same six windows.
 - **A folder's page has a Maintenance… button, as a node's does.** It sits beside Edit group and opens the Add maintenance window dialog for that folder and everything under it — before, a folder could be put into maintenance only from the tree's right-click menu. It is shown to anyone who may open a maintenance window, whether or not they may edit the folder.
 
 ### Bug Fixes

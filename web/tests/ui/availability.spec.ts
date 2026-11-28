@@ -15,7 +15,15 @@ test('the graph draws one bar per slice of the period and says which slice was d
   await page.goto(`/nodes/${NODE_ID}?tab=overview`);
   const strip = page.getByRole('slider', { name: 'Availability per period' });
   await expect(strip).toBeVisible({ timeout: 15_000 });
+  // The period is the tab row's (ADR-272). Its default, 1h, is shorter than any the server keeps,
+  // so the graph draws 24h and says so.
+  const section = page.locator('section.nd-av');
+  await expect(strip.locator('.nd-av-bar')).toHaveCount(48);
+  await expect(section).toContainText('Showing 24h');
+  const range = page.locator('.ui-tabs-end').getByRole('group', { name: 'Time range' });
+  await range.getByRole('button', { name: '30d', exact: true }).click();
   await expect(strip.locator('.nd-av-bar')).toHaveCount(30);
+  await expect(section).not.toContainText('Showing');
   await expect(page.locator('.nd-av-pct')).toHaveText('99.50%');
   await expect(page.locator('.nd-av-line')).toHaveText('1 outage · 1h 5m down');
   // One bar carries the outage (today's, or yesterday's just after midnight).
@@ -28,7 +36,8 @@ test('the graph draws one bar per slice of the period and says which slice was d
   await page.keyboard.press('Home');
   await expect(page.locator('.nd-av-line')).toContainText('No outage');
 
-  await page.getByRole('button', { name: '24h' }).click();
+  await range.getByRole('button', { name: '24h', exact: true }).click();
   await expect(strip.locator('.nd-av-bar')).toHaveCount(48);
+  await expect(section).not.toContainText('Showing');
   expect(errors.uncaught).toEqual([]);
 });

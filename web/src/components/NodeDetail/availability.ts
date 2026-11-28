@@ -12,7 +12,37 @@ import type { AvailabilitySpan as Span, NodeAvailability } from '../../types/api
 export const AVAILABILITY_PERIODS = ['24h', '7d', '30d', '90d'] as const satisfies readonly (RangeToken &
   NodeAvailability['period'])[];
 export type AvailabilityPeriod = (typeof AVAILABILITY_PERIODS)[number];
-export const DEFAULT_AVAILABILITY_PERIOD: AvailabilityPeriod = '30d';
+
+/** How long each period reaches back, in seconds. */
+const PERIOD_SECS: Record<AvailabilityPeriod, number> = {
+  '24h': 86_400,
+  '7d': 7 * 86_400,
+  '30d': 30 * 86_400,
+  '90d': 90 * 86_400,
+};
+
+/** The chart window as the shared range control holds it (`RangeControl.tsx`'s `Range`). Spelled
+ *  out here so this module stays free of a `.tsx` import. */
+export type ChartWindow =
+  | { kind: 'relative'; secs: number }
+  | { kind: 'absolute'; from: number; to: number };
+
+/** Which period the graph draws for the window the node detail's one range control holds
+ *  (ADR-272 decision 3), and whether that is exactly the window chosen.
+ *
+ *  The server answers only the four periods, each ending now. So the graph takes the shortest
+ *  period that reaches back as far as the window starts — 1h and 6h draw 24h, a custom window from
+ *  ten days ago draws 30d — and 90d for anything older. `exact` is false whenever the graph's
+ *  period is not the window itself, which is when the screen names the period it drew. */
+export function availabilityPeriodFor(
+  window: ChartWindow,
+  nowSecs: number,
+): { period: AvailabilityPeriod; exact: boolean } {
+  const back = window.kind === 'relative' ? window.secs : Math.max(0, nowSecs - window.from);
+  const period = AVAILABILITY_PERIODS.find((p) => PERIOD_SECS[p] >= back) ?? '90d';
+  const exact = window.kind === 'relative' && window.secs === PERIOD_SECS[period];
+  return { period, exact };
+}
 
 /** How each period is cut: `count` bars of `minutes` each, aligned to the display zone's clock. */
 const BARS: Record<AvailabilityPeriod, { count: number; minutes: number }> = {
