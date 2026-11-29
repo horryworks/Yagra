@@ -361,3 +361,22 @@
 .topomap-svg.placing .topomap-node {
   cursor: grab;
 }
+/* Edit mode (ADR-274 Inc.4): the frame takes the accent, and Done is the one filled button. */
+.topomap.editing {
+  border-color: var(--accent-color);
+}
+.topomap-ctl-primary {
+  color: var(--brand-mark);
+  background: var(--brand);
+  border-color: var(--brand);
+}
+.topomap-ctl-primary:hover {
+  color: var(--brand-mark);
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+/* Inside a scrolling pane a finger on a box moves it while editing; on the background it still
+   scrolls the page. */
+.topomap-svg.scrolls.placing .topomap-node {
+  touch-action: none;
+}

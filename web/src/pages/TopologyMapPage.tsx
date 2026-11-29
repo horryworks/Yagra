@@ -72,7 +72,7 @@ export function TopologyMapPage() {
     selectEdge,
     clearEdge: clearLine,
   } = useTopologyLevel(group, pending.here);
-  const { placing, notice: mapNotice } = useMapPlacing(group, level, placement, pending);
+  const { placing, onEdit: onEditLayout, notice: mapNotice } = useMapPlacing(group, level, placement, pending);
 
   // A bundle of access points (ADR-191 Inc.9) is selected in the page only, like a line: it names
   // something that exists on this level and nowhere else.
@@ -202,6 +202,7 @@ export function TopologyMapPage() {
                 search={search}
                 focus={focus}
                 placing={placing}
+                onEditLayout={onEditLayout}
                 notice={mapNotice}
               />
             )}

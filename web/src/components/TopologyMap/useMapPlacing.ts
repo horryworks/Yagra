@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Placing boxes on a map level by hand (ADR-274), shared by the full map and a folder's pane
-// (Inc.2): who may, saving a drop, the notice with its way back, and the placement drawn while the
-// save is on its way.
+// (Inc.2): who may, the edit mode a box is moved in (Inc.4), saving a drop, the notice with its
+// way back, and the placement drawn while the save is on its way.
 //
 // Two hooks, because the level reader needs the pending placement before the level exists:
 // `useMapPlacementPending` comes first and is handed to `useTopologyLevel`; `useMapPlacing` then
@@ -40,8 +40,10 @@ export function useMapPlacementPending(group: string | null): PlacementPending {
 }
 
 export interface MapPlacingView {
-  /** Undefined when the caller may not place boxes on this level. */
+  /** Present only while the map is in edit mode: boxes move, a click picks rather than opens. */
   placing: MapPlacing | undefined;
+  /** Enter edit mode. Undefined when the caller may not place boxes here, or is already editing. */
+  onEdit: (() => void) | undefined;
   notice: { text: string; onUndo?: () => void } | null;
 }
 
@@ -74,6 +76,10 @@ export function useMapPlacing(
   const canConfig = useCan('manage_config');
   const scope = useScope();
   const canPlace = canConfig && (group !== null || scope === 'All') && !!level && !level.overflow;
+  // Edit mode (Inc.4) is not remembered: a reload starts in view mode. It survives a move to
+  // another level of the same map, and drops whenever placing stops being allowed.
+  const [editingWanted, setEditing] = useState(false);
+  const editing = editingWanted && canPlace;
   const snap = useMapSnapStore((s) => s.snap);
   const setSnap = useMapSnapStore((s) => s.setSnap);
 
@@ -166,7 +172,7 @@ export function useMapPlacing(
           : t('map.place.movedMany', { count: what.count }),
     [t],
   );
-  const placing: MapPlacing | undefined = canPlace
+  const placing: MapPlacing | undefined = editing
     ? {
         placement,
         snap,
@@ -174,11 +180,13 @@ export function useMapPlacing(
         onPlace: (next, what, settle) => save(next, placement, movedText(what), settle),
         onReset:
           placement.size > 0 ? () => save(EMPTY_PLACEMENT, placement, t('map.place.reset')) : undefined,
+        onDone: () => setEditing(false),
       }
     : undefined;
   const undo = notice?.undo ?? null;
   return {
     placing,
+    onEdit: canPlace && !editing ? () => setEditing(true) : undefined,
     notice: notice
       ? { text: notice.text, onUndo: undo ? () => save(undo, placement, null) : undefined }
       : null,

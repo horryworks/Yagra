@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Dragging boxes into place on the network map (ADR-274): a dropped box is saved on the grid, the
-// line in the top-left corner offers the way back, an access point can be moved on its own, and
-// someone who may not change the monitoring cannot drag at all.
+// Dragging boxes into place on the network map (ADR-274): boxes move only in edit mode (Inc.4), a
+// dropped box is saved on the grid, the line in the top-left corner offers the way back, an access
+// point can be moved on its own, and someone who may not change the monitoring cannot edit at all.
 //
 // Why Tier1: where a box lands is unit-tested (`placement.test.ts`). What Vitest cannot run is the
 // pointer handling that tells a drag from a click and a pan, and the page that saves the result.
@@ -90,6 +90,12 @@ async function dragBy(page: Page, selector: string, dx: number, dy: number) {
   await page.mouse.up();
 }
 
+/** Press Edit layout on the map inside `scope`. */
+async function enterEdit(page: Page, scope = '.topomap') {
+  await page.locator(scope).getByRole('button', { name: 'Edit layout' }).click();
+  await expect(page.locator(scope).getByRole('button', { name: 'Done' })).toBeVisible();
+}
+
 function boxesOf(body: string | null): { box_id: string; x: number; y: number }[] {
   return (JSON.parse(body ?? '{}') as { boxes: { box_id: string; x: number; y: number }[] }).boxes;
 }
@@ -101,6 +107,7 @@ test.describe('someone who may change the monitoring', () => {
     await page.goto(`/topology/map?group=${FOLDER_ID}`);
     const sw0 = `.topomap [data-box-id="node:${SW0}"]`;
     await expect(page.locator(sw0)).toBeVisible();
+    await enterEdit(page);
     await expect(page.getByRole('button', { name: 'Snap' })).toHaveAttribute('aria-pressed', 'true');
 
     const put = page.waitForRequest((r) => r.method() === 'PUT' && new URL(r.url()).pathname === PLACEMENT);
@@ -134,6 +141,7 @@ test.describe('someone who may change the monitoring', () => {
     await page.goto(`/topology/map?group=${FOLDER_ID}`);
     const ap = `.topomap [data-box-id="node:${AP}"]`;
     await expect(page.locator(ap)).toBeVisible();
+    await enterEdit(page);
 
     const put = page.waitForRequest((r) => r.method() === 'PUT' && new URL(r.url()).pathname === PLACEMENT);
     await dragBy(page, ap, -120, 30);
@@ -148,6 +156,7 @@ test.describe('someone who may change the monitoring', () => {
     await page.goto(`/nodes?sel=group:${FOLDER_ID}`);
     const sw0 = `.nd-grpmap [data-box-id="node:${SW0}"]`;
     await expect(page.locator(sw0)).toBeVisible();
+    await enterEdit(page, '.nd-grpmap');
     await expect(page.locator('.nd-grpmap').getByRole('button', { name: 'Snap' })).toBeVisible();
 
     const put = page.waitForRequest((r) => r.method() === 'PUT' && new URL(r.url()).pathname === PLACEMENT);
@@ -158,7 +167,45 @@ test.describe('someone who may change the monitoring', () => {
     await expect(page.locator('.nd-grpmap .topomap-notice')).toContainText(`Moved ${MOCK_PREFIX}sw-0`);
     // The release did not select the switch in the tree.
     expect(new URL(page.url()).searchParams.get('sel')).toBe(`group:${FOLDER_ID}`);
+
+    // Escape leaves edit mode and nothing else: the folder stays selected.
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.nd-grpmap').getByRole('button', { name: 'Edit layout' })).toBeVisible();
+    expect(new URL(page.url()).searchParams.get('sel')).toBe(`group:${FOLDER_ID}`);
     expect(errors.uncaught).toEqual([]);
+  });
+
+  test('outside edit mode a drag on a box pans the map and saves nothing', async ({ page }) => {
+    let placed = 0;
+    page.on('request', (r) => {
+      if (r.method() === 'PUT' && new URL(r.url()).pathname === PLACEMENT) placed++;
+    });
+    await page.goto(`/topology/map?group=${FOLDER_ID}`);
+    const sw0 = `.topomap [data-box-id="node:${SW0}"]`;
+    const router = `.topomap [data-box-id="node:${ROUTER}"]`;
+    await expect(page.locator(sw0)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Snap' })).toHaveCount(0);
+    const before = (await page.locator(router).boundingBox())!;
+    await dragBy(page, sw0, 150, 70);
+    const after = (await page.locator(router).boundingBox())!;
+    // Every box moved with the map.
+    expect(Math.round(after.x - before.x)).toBe(150);
+    await expect(page.locator('.topomap-notice')).toHaveCount(0);
+    expect(placed).toBe(0);
+  });
+
+  test('in edit mode a click picks a box instead of opening it, and Done leaves', async ({ page }) => {
+    await page.goto(`/topology/map?group=${FOLDER_ID}`);
+    const sw0 = page.locator(`.topomap [data-box-id="node:${SW0}"]`);
+    await expect(sw0).toBeVisible();
+    await enterEdit(page);
+    await sw0.click();
+    await expect(sw0).toHaveAttribute('aria-pressed', 'true');
+    expect(new URL(page.url()).searchParams.get('sel')).toBeNull();
+    await page.getByRole('button', { name: 'Done' }).click();
+    await expect(page.getByRole('button', { name: 'Edit layout' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Snap' })).toHaveCount(0);
+    await expect(sw0).toHaveAttribute('aria-pressed', 'false');
   });
 
   test('a press without a move still opens the box', async ({ page }) => {
@@ -183,7 +230,7 @@ test.describe('someone who may not change the monitoring', () => {
   })();
   test.use({ mockConfig: { overrides: { ...overrides, '/api/v1/roles': roles } } });
 
-  test('sees no Snap, and a drag pans the map instead of placing anything', async ({ page }) => {
+  test('sees no Edit layout, and a drag pans the map instead of placing anything', async ({ page }) => {
     let placed = 0;
     page.on('request', (r) => {
       if (r.method() === 'PUT' && new URL(r.url()).pathname === PLACEMENT) placed++;
@@ -191,6 +238,7 @@ test.describe('someone who may not change the monitoring', () => {
     await page.goto(`/topology/map?group=${FOLDER_ID}`);
     const sw0 = `.topomap [data-box-id="node:${SW0}"]`;
     await expect(page.locator(sw0)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Edit layout' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Snap' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Auto layout' })).toHaveCount(0);
     await dragBy(page, sw0, 150, 70);

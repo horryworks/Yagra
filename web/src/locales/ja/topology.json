@@ -14,7 +14,9 @@
       "zoomIn": "拡大",
       "zoomOut": "縮小",
       "snap": "スナップ",
-      "autoLayout": "自動配置に戻す"
+      "autoLayout": "自動配置に戻す",
+      "editLayout": "配置を編集",
+      "done": "完了"
     },
     "source": {
       "manual": "手動で確定",

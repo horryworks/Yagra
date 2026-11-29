@@ -180,8 +180,8 @@
       "why": "before ADR-246"
     },
     "components/TopologyMap/TopologyMap.css": {
-      "lines": 363,
-      "why": "before ADR-246; ADR-274 adds the drag's own visuals (grid dots, landing outlines, pins, the undo line, its touch-sized hit area)"
+      "lines": 382,
+      "why": "before ADR-246; ADR-274 adds the drag's own visuals (grid dots, landing outlines, pins, the undo line, its touch-sized hit area); Inc.4 adds edit mode (the accent frame, the filled Done, a box a finger can move inside a scrolling pane)"
     },
     "components/TopologyMap/TopologyMapSidePanel.css": {
       "lines": 180,

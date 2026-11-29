@@ -14,7 +14,9 @@
       "zoomIn": "Zoom in",
       "zoomOut": "Zoom out",
       "snap": "Snap",
-      "autoLayout": "Auto layout"
+      "autoLayout": "Auto layout",
+      "editLayout": "Edit layout",
+      "done": "Done"
     },
     "source": {
       "manual": "Confirmed by hand",

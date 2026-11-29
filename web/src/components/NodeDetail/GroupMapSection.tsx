@@ -17,8 +17,8 @@
 // level that is too big, has no lines or failed to load — the same row shows the search still in
 // force as a chip that clears it, because "open larger" still hands it on.
 //
-// Boxes are placed here by mouse or pen exactly as on the full map (ADR-274 Inc.2); a finger keeps
-// scrolling the pane, so on a touch screen the full map is where boxes are moved.
+// Boxes are placed here exactly as on the full map, once Edit layout is pressed (ADR-274 Inc.2/4).
+// In edit mode a finger on a box moves the box; on the background it still scrolls the pane.
 
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -303,6 +303,7 @@ function GroupMapBody({
           search={search.search}
           focus={search.focus}
           placing={placing.placing}
+          onEditLayout={placing.onEdit}
           notice={placing.notice}
         />
       </div>

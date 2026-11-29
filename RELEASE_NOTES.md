@@ -10,6 +10,10 @@
 
 ## Unreleased
 
+### Improvements
+
+- **Network map boxes move only in edit mode.** A box dragged by mistake no longer moves: the map now opens for viewing, where dragging a box pans the map and clicking it opens it as before. **Edit layout** (top right of the map, for whoever may change the monitoring) turns on editing: the frame takes the accent colour, the grid dots stay on, Snap, Auto layout and Done appear, and a click picks a box instead of opening it. **Done** or Escape returns to viewing; a reload always starts there. Saving is unchanged — each drop is saved at once with Undo. The same button is on a folder's map in Nodes, where in edit mode a finger on a box now moves it (on the background it still scrolls the pane).
+
 ### Bug Fixes
 
 - **A stacked HP ProVision switch (such as two 2920s) is now recognised as one.** A stack answers with a different sysObjectID (`1.3.6.1.4.1.11.2.3.7.8.5.…`) and calls itself `HP 2920 Switch Stack` in its banner, so v0.3.92's rule missed it: it stayed on Generic ping, was not offered in Nodes ▸ Reclassify, and showed no OS version. It is now offered there for HPE ProVision switch, and its OS version (`WB.16.02.0012`) fills in within the hour. How a stack lays out its CPU, memory and sensor rows has not been measured yet.

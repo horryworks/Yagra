@@ -9,8 +9,10 @@
 // dot in the table and its threshold line in a chart. Device-supplied names render as React <text>
 // children, so they're auto-escaped (no dangerouslySetInnerHTML) — device data is untrusted.
 //
-// With `placing` (ADR-274) a box can be dragged: pressing a box moves the box, pressing the
-// background still pans. Every judgement about where it lands is in `placement.ts`.
+// With `placing` (ADR-274) the map is in edit mode and a box can be dragged: pressing a box moves
+// the box, pressing the background still pans, and a click picks a box rather than opening it.
+// Without it the map is only looked at, and `onEditLayout` draws the button that enters edit mode
+// (Inc.4). Every judgement about where a box lands is in `placement.ts`.
 
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -35,8 +37,9 @@ import {
   type MovedWhat,
   type Placement,
 } from './placement';
-import { MOUSE_DRAG_DISTANCE_PX, TOUCH_DRAG_DELAY_MS, TOUCH_DRAG_TOLERANCE_PX } from '../ui/sortableOrder';
-import { GridDotsIcon, PinIcon, WifiIcon } from '../ui/icons';
+import { MOUSE_DRAG_DISTANCE_PX } from '../ui/sortableOrder';
+import { EditIcon, GridDotsIcon, PinIcon, WifiIcon } from '../ui/icons';
+import { consumeEscape, escapeClearsSelection } from '../../lib/escapeDismiss';
 import './TopologyMap.css';
 
 /** How long the "hold Ctrl to zoom" hint stays up after a plain wheel turn. */
@@ -336,8 +339,10 @@ export interface TopologyMapProps {
   /** A box to bring to the middle of the pane. `seq` changes on every request, so asking for the
    *  same box twice centres it twice. */
   focus?: { id: string; seq: number } | null;
-  /** Boxes may be dragged into place (ADR-274). Absent: the map is only looked at. */
+  /** Edit mode: boxes may be dragged into place (ADR-274). Absent: the map is only looked at. */
   placing?: MapPlacing;
+  /** Enter edit mode (Inc.4). Absent when the caller may not place boxes, or is already editing. */
+  onEditLayout?: () => void;
   /** A line in the top-left corner: what was just done, and the way back. */
   notice?: { text: string; onUndo?: () => void } | null;
 }
@@ -354,7 +359,11 @@ export interface MapPlacing {
   onPlace: (next: Placement, what: MovedWhat, settle?: boolean) => void;
   /** Return the level to the computed layout. Absent when nothing is placed. */
   onReset?: () => void;
+  /** Leave edit mode. */
+  onDone: () => void;
 }
+
+const NO_MARKS: ReadonlySet<string> = new Set();
 
 /** A press on a box that may still become a drag. */
 interface BoxPress {
@@ -362,9 +371,6 @@ interface BoxPress {
   pointerId: number;
   x: number;
   y: number;
-  touch: boolean;
-  /** For a finger: the long press that turns it into a drag. */
-  timer?: ReturnType<typeof setTimeout>;
   started: boolean;
 }
 
@@ -396,6 +402,7 @@ export function TopologyMap({
   search,
   focus,
   placing,
+  onEditLayout,
   notice,
 }: TopologyMapProps) {
   const { t } = useTranslation('topology');
@@ -502,8 +509,6 @@ export function TopologyMap({
   }, [setView, wheelNeedsModifier, minScale]);
 
   const endPress = useCallback(() => {
-    const pr = press.current;
-    if (pr?.timer) clearTimeout(pr.timer);
     press.current = null;
   }, []);
 
@@ -521,15 +526,16 @@ export function TopologyMap({
   const onPointerDown = useCallback(
     (e: React.PointerEvent) => {
       if (!view) return;
-      // One finger scrolls the pane instead (`touch-action: pan-y`); buttons still move the map.
-      if (!touchPans && e.pointerType === 'touch') return;
+      const boxEl = placingRef.current ? (e.target as Element).closest?.('[data-box-id]') : null;
+      const boxId = boxEl?.getAttribute('data-box-id') ?? null;
+      // One finger scrolls the pane instead (`touch-action: pan-y`); buttons still move the map. In
+      // edit mode a finger on a box moves the box (`touch-action: none` on the boxes).
+      if (!touchPans && e.pointerType === 'touch' && !boxId) return;
       // A second finger: whatever the first was doing on a box gives way to the pinch.
       if (press.current && pointers.current.size >= 1) {
         endPress();
         showDrag(null);
       }
-      const boxEl = placingRef.current ? (e.target as Element).closest?.('[data-box-id]') : null;
-      const boxId = boxEl?.getAttribute('data-box-id') ?? null;
       if (placingRef.current && !boxId) setMarked(new Set());
       if (boxId && e.button === 0 && pointers.current.size === 0) {
         if (e.shiftKey) {
@@ -546,26 +552,10 @@ export function TopologyMap({
         if (!markedRef.current.has(boxId)) setMarked(new Set());
         (e.target as Element).setPointerCapture?.(e.pointerId);
         pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-        const pr: BoxPress = {
-          id: boxId,
-          pointerId: e.pointerId,
-          x: e.clientX,
-          y: e.clientY,
-          touch: e.pointerType === 'touch',
-          started: false,
-        };
-        press.current = pr;
-        if (pr.touch) {
-          // A finger pans unless it is held still on the box first.
-          drag.current = { x: e.clientX, y: e.clientY, tx: view.tx, ty: view.ty };
-          pr.timer = setTimeout(() => {
-            if (press.current !== pr) return;
-            drag.current = null;
-            startDrag(pr);
-          }, TOUCH_DRAG_DELAY_MS);
-        } else {
-          drag.current = null;
-        }
+        // Edit mode was asked for, so a finger moves the box at once, as the mouse does: no long
+        // press to tell a drag from a pan.
+        press.current = { id: boxId, pointerId: e.pointerId, x: e.clientX, y: e.clientY, started: false };
+        drag.current = null;
         return;
       }
       // Capture on the actual target (bubbles to this SVG either way) so a box's click/keyboard
@@ -591,7 +581,7 @@ export function TopologyMap({
         drag.current = { x: e.clientX, y: e.clientY, tx: view.tx, ty: view.ty };
       }
     },
-    [view, touchPans, endPress, showDrag, startDrag],
+    [view, touchPans, endPress, showDrag],
   );
   const onPointerMove = useCallback((e: React.PointerEvent) => {
     if (!pointers.current.has(e.pointerId)) return;
@@ -600,14 +590,8 @@ export function TopologyMap({
     if (pr && pr.pointerId === e.pointerId) {
       const far = Math.hypot(e.clientX - pr.x, e.clientY - pr.y);
       if (!pr.started) {
-        if (pr.touch) {
-          // Moved before the long press: it was a pan after all.
-          if (far > TOUCH_DRAG_TOLERANCE_PX) endPress();
-        } else if (far >= MOUSE_DRAG_DISTANCE_PX) {
-          startDrag(pr);
-        } else {
-          return;
-        }
+        if (far < MOUSE_DRAG_DISTANCE_PX) return;
+        startDrag(pr);
       }
       const d = dragged.current;
       const pl = placingRef.current;
@@ -645,7 +629,7 @@ export function TopologyMap({
     const d = drag.current;
     if (!d) return;
     setView((v) => (v ? { ...v, tx: d.tx + (e.clientX - d.x), ty: d.ty + (e.clientY - d.y) } : v));
-  }, [setView, minScale, endPress, showDrag, startDrag]);
+  }, [setView, minScale, showDrag, startDrag]);
   const onPointerUp = useCallback((e: React.PointerEvent) => {
     const pr = press.current;
     if (pr && pr.pointerId === e.pointerId) {
@@ -716,10 +700,34 @@ export function TopologyMap({
         swallowClick.current = false;
         return;
       }
+      // In edit mode a click picks the box to move (Shift adds more) rather than opening it.
+      if (placingRef.current) {
+        setMarked(new Set([n.id]));
+        return;
+      }
       onActivate(n);
     },
     [onActivate],
   );
+
+  // Leaving edit mode drops what was picked, so it is not picked again on the way back in.
+  const leaveEdit = useCallback(() => {
+    setMarked(new Set());
+    placingRef.current?.onDone();
+  }, []);
+  // Escape leaves edit mode. Capture phase, and marked as handled, so a page that clears its own
+  // selection on Escape (the Nodes split's `?sel=`) does not also lose the folder this map is in.
+  const editing = !!placing;
+  useEffect(() => {
+    if (!editing) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (!escapeClearsSelection(e)) return;
+      consumeEscape(e);
+      leaveEdit();
+    };
+    document.addEventListener('keydown', onKey, true);
+    return () => document.removeEventListener('keydown', onKey, true);
+  }, [editing, leaveEdit]);
   const onArrow = useCallback(
     (n: PlacedNode, e: React.KeyboardEvent) => {
       const pl = placingRef.current;
@@ -743,13 +751,25 @@ export function TopologyMap({
     boxDrag && (boxDrag.dx !== boxDrag.fx || boxDrag.dy !== boxDrag.fy)
       ? ghostsFor(layout, boxDrag.ids, boxDrag.dx, boxDrag.dy)
       : [];
-  const gridOn = !!boxDrag && !!placing?.snap && !boxDrag.alt;
+  // In edit mode the grid's dots are always there while snapping is on; holding Alt in a drag
+  // takes them away with the snap.
+  const gridOn = !!placing?.snap && !boxDrag?.alt;
+  const shownMarks = placing ? marked : NO_MARKS;
 
   const v = view ?? { tx: 0, ty: 0, scale: 1 };
 
   return (
-    <div className="topomap" ref={wrapRef}>
+    <div className={`topomap${placing ? ' editing' : ''}`} ref={wrapRef}>
       <div className="topomap-controls">
+        {onEditLayout && !placing && (
+          <>
+            <button type="button" className="topomap-ctl topomap-ctl-toggle" onClick={onEditLayout}>
+              <EditIcon width={14} height={14} />
+              {t('map.control.editLayout')}
+            </button>
+            <span className="topomap-ctl-gap" aria-hidden="true" />
+          </>
+        )}
         {placing && (
           <>
             <button
@@ -765,6 +785,9 @@ export function TopologyMap({
                 {t('map.control.autoLayout')}
               </button>
             )}
+            <button type="button" className="topomap-ctl topomap-ctl-primary" onClick={leaveEdit}>
+              {t('map.control.done')}
+            </button>
             <span className="topomap-ctl-gap" aria-hidden="true" />
           </>
         )}
@@ -866,7 +889,7 @@ export function TopologyMap({
             <Box
               key={n.id}
               node={n}
-              selected={n.id === selectedId || marked.has(n.id)}
+              selected={n.id === selectedId || shownMarks.has(n.id)}
               title={boxTitle(n)}
               onActivate={activate}
               pinned={!!placing && isPlaced(placing.placement, n)}
