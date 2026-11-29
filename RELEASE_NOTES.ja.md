@@ -10,6 +10,8 @@
 
 ## Unreleased
 
+## v0.3.92 — ネットワーク図の箱をドラッグで配置。HP ProVision スイッチの監視。ノードのページの時間範囲は 1 つに
+
 ### 新機能
 
 - **HP の ProVision スイッチ（ProCurve / ArubaOS-Switch。2530・2920 など）を、Cisco や Huawei のスイッチと同じように見分けて監視します。** これまでは分類ルールに当たらず Generic ping になり、メーカーも OS の版も無く、インターフェースのカウンタしか取れませんでした。新しい組み込みのプロファイル「HPE ProVision switch」は、CPU 使用率・スロットごとのメモリ（使用率は計算で出す `hp_mem_used_pct`）・電源とファンの状態（`hp_sensor_state`、4 = 正常）を集めます。メーカーは `HP`、OS の版はバナー（`YA.16.02.0012`）から読みます。ポートの VLAN（access・trunk と許可の一覧・VLAN の名前）は Q-BRIDGE-MIB から読み、config の回収は oxidized の `procurve` を使います。**すでに監視しているスイッチは、Nodes ▸ Reclassify で移すまで今のプロファイルのままです。** メーカー・OS の版・VLAN は 1 時間以内にひとりでに埋まります。2530 は温度を返さないので温度は出ません。光モジュールの光の強さもこのスイッチでは読みません。

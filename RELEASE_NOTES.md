@@ -10,6 +10,8 @@
 
 ## Unreleased
 
+## v0.3.92 — Boxes dragged into place on the network map, HP ProVision switches monitored, and one time range for a node's page
+
 ### New Features
 
 - **HP ProVision switches (ProCurve / ArubaOS-Switch — the 2530, the 2920 and their kin) are recognised and monitored like Cisco and Huawei switches.** They used to match no classification rule and fell to Generic ping, with no vendor, no OS version and nothing beyond the interface counters. A new built-in profile, HPE ProVision switch, collects CPU usage, memory per slot (with its usage computed, `hp_mem_used_pct`) and the state of each power supply and fan (`hp_sensor_state`, 4 = good). Their vendor reads `HP` and their OS version is read from the banner (`YA.16.02.0012`). Port VLANs — access, trunk and its allowed list, the VLAN names — are read from Q-BRIDGE-MIB, and a configuration backup uses oxidized's `procurve` model. **A switch already being monitored keeps its profile until it is moved in Nodes ▸ Reclassify**; its vendor, OS version and VLANs fill in on their own within the hour. The 2530 answers no temperature, so none is shown, and transceiver light levels are not read on these switches.
