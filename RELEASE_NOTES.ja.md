@@ -10,6 +10,10 @@
 
 ## Unreleased
 
+### バグ修正
+
+- **スタックした HP ProVision スイッチ（2920 の 2 台など）も ProVision と認識するようにしました。** スタックは別の sysObjectID（`1.3.6.1.4.1.11.2.3.7.8.5.…`）を返し、説明に `HP 2920 Switch Stack` と名乗るため、v0.3.92 のルールに当たりませんでした。Generic ping のままで、Nodes ▸ Reclassify にも出ず、OS 版も空でした。いまは Reclassify に HPE ProVision switch として出て、OS 版（`WB.16.02.0012`）は 1 時間以内に入ります。スタックで CPU・メモリ・センサーの行がどう並ぶかは、まだ測っていません。
+
 ## v0.3.92 — ネットワーク図の箱をドラッグで配置。HP ProVision スイッチの監視。ノードのページの時間範囲は 1 つに
 
 ### 新機能

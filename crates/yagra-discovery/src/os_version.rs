@@ -572,7 +572,11 @@ static ROWS: &[Row] = &[
     Row {
         os: &["procurve"],
         origin: "measured on a lab deployment's HP 2530 (ADR-273)",
-        when: &[Match::ObjectId(ent!("11.2.3.7.11."))],
+        // ADR-273 Inc.2: a stack (a 2920 pair) answers from the stacking branch, `.8.5.3`.
+        when: &[
+            Match::ObjectId(ent!("11.2.3.7.11.")),
+            Match::ObjectId(ent!("11.2.3.7.8.5.")),
+        ],
         unless: &[],
         sources: &[Source::Descr(
             r"revision (?<version>[A-Z]{2}\.\d{2}\.\d{2}\.\d{4})",

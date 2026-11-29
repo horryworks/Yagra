@@ -10,6 +10,10 @@
 
 ## Unreleased
 
+### Bug Fixes
+
+- **A stacked HP ProVision switch (such as two 2920s) is now recognised as one.** A stack answers with a different sysObjectID (`1.3.6.1.4.1.11.2.3.7.8.5.…`) and calls itself `HP 2920 Switch Stack` in its banner, so v0.3.92's rule missed it: it stayed on Generic ping, was not offered in Nodes ▸ Reclassify, and showed no OS version. It is now offered there for HPE ProVision switch, and its OS version (`WB.16.02.0012`) fills in within the hour. How a stack lays out its CPU, memory and sensor rows has not been measured yet.
+
 ## v0.3.92 — Boxes dragged into place on the network map, HP ProVision switches monitored, and one time range for a node's page
 
 ### New Features

@@ -567,6 +567,16 @@ pub fn builtin_classification_rules() -> Vec<BuiltinClassificationRule> {
             // the VLAN dialect is chosen from the vendor, and the two OSes answer different tables.
             Some("HP"),
         ),
+        // ADR-273 Inc.2: a ProVision *stack* (a 2920 pair) answers from the stacking branch
+        // 11.2.3.7.8.5. instead (measured `.8.5.3`), so the rule above never reached it. Only that
+        // branch, not all of 11.2.3.7.: other HP products live under it and none was measured.
+        (
+            283,
+            Some("1.3.6.1.4.1.11.2.3.7.8.5."),
+            None,
+            HPE_PROVISION_PROFILE,
+            Some("HP"),
+        ),
     ];
     RULES
         .iter()
@@ -798,6 +808,7 @@ mod tests {
             (Some("705."), "Generic UPS (RFC1628)"),
             (None, "Ruckus wireless controller"),
             (Some("11.2.3.7.11."), HPE_PROVISION_PROFILE),
+            (Some("11.2.3.7.8.5."), HPE_PROVISION_PROFILE),
         ];
         let actual: Vec<(Option<&str>, &str)> = builtin_classification_rules()
             .into_iter()

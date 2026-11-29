@@ -100,10 +100,12 @@ pub fn identify(sysdescr: &str) -> DeviceIdentity {
 }
 
 /// Whether a lowercased `sysDescr` is an HP ProVision switch's (ADR-273): the `HP J…` banner with
-/// its `Switch, revision` (ProCurve, 2530, 2920), or the old `ProCurve` spelling. Comware says
-/// `Comware` and is not one.
+/// its `Switch, revision` (ProCurve, 2530, 2920), a stack's `HP 2920 Switch Stack, revision`
+/// (ADR-273 Inc.2), or the old `ProCurve` spelling. Comware says `Comware` and is not one.
 fn is_hp_provision(d: &str) -> bool {
-    (d.starts_with("hp j") && d.contains("switch, revision")) || d.contains("procurve")
+    (d.starts_with("hp j") && d.contains("switch, revision"))
+        || (d.starts_with("hp ") && d.contains("switch stack, revision"))
+        || d.contains("procurve")
 }
 
 /// What every A10 ACOS `sysDescr` puts right after the model: `… Gateway TH3040S, ACOS 4.1.4-GR1-P3,`.
@@ -477,6 +479,11 @@ Copyright (C) 2000-2022 HUAWEI TECH Co., Ltd";
             "HPE Comware Platform Software, Software Version 7.1.045, Release 3115-US HPE 5130",
         );
         assert_ne!(comware.vendor.as_deref(), Some("HP"));
+        // A stack names no `J` product number in its banner (ADR-273 Inc.2); ENTITY-MIB has them.
+        let stack =
+            identify("HP 2920 Switch Stack, revision WB.16.02.0012, ROM WB.16.03 (/ws/swbuildm/x)");
+        assert_eq!(stack.vendor.as_deref(), Some("HP"));
+        assert_eq!(stack.model, None);
     }
 
     #[test]
