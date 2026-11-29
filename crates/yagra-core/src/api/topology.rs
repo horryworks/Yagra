@@ -729,13 +729,15 @@ pub(crate) async fn topology_map_level(
         level.summary = run.summary;
     }
     // A scoped caller's whole network is their own virtual root, not the level the placement was
-    // made on. The drawing is useful without a placement, so a failed read draws the computed one.
+    // made on. A failed read fails the level rather than drawing it unplaced: the WebUI saves a
+    // level's whole placement on the next drop, so an empty one read by mistake would erase every
+    // box anyone placed there.
     if group.is_some() || scope.is_all() {
         let rows = admin
             .repo
             .map_placement(group)
             .await
-            .unwrap_or_default()
+            .map_err(load("map placement"))?
             .into_iter()
             .map(|p| MapPlacement {
                 box_id: p.box_id,
@@ -819,7 +821,10 @@ async fn put_map_placement(
                 y: p.y,
             })
             .collect();
-        merge_scoped_placement(stored, body.boxes, &drawn_box_ids(&level))
+        let merged = merge_scoped_placement(stored, body.boxes, &drawn_box_ids(&level));
+        // The rows kept for boxes this caller cannot see count towards the level's cap too.
+        validate_placement(&merged)?;
+        merged
     };
     let rows: Vec<yagra_base::repo::StoredPlacement> = boxes
         .into_iter()

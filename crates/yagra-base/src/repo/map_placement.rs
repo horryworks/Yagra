@@ -45,6 +45,14 @@ impl NodeRepo {
         boxes: &[StoredPlacement],
     ) -> anyhow::Result<()> {
         let mut tx = self.pool.begin().await?;
+        // Serialise saves of one level. Two overlapping saves would otherwise both delete the old
+        // rows, and the second insert would then collide with the rows the first just committed
+        // (a 500), because a delete under READ COMMITTED does not see rows inserted after it began.
+        // The whole network is keyed by the nil uuid, which no folder carries.
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::text, 274))")
+            .bind(group.unwrap_or(Uuid::nil()))
+            .execute(&mut *tx)
+            .await?;
         sqlx::query("DELETE FROM topology_map_placements WHERE group_id IS NOT DISTINCT FROM $1")
             .bind(group)
             .execute(&mut *tx)
@@ -104,5 +112,26 @@ mod tests {
 
         repo.replace_map_placement(None, &[]).await.unwrap();
         assert!(repo.map_placement(None).await.unwrap().is_empty());
+    }
+
+    /// Saves of one level that overlap all succeed and leave exactly one of them stored. Without
+    /// the per-level lock the second insert collides with the rows the first just committed.
+    #[sqlx::test(migrator = "crate::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn overlapping_saves_of_one_level_all_succeed(pool: PgPool) {
+        let repo = std::sync::Arc::new(pgtest::repo(pool));
+        let id = "node:00000000-0000-0000-0000-000000000001";
+        let saves = (0..16).map(|i| {
+            let repo = repo.clone();
+            tokio::spawn(
+                async move { repo.replace_map_placement(None, &[at(id, i * 24, 0)]).await },
+            )
+        });
+        for save in saves.collect::<Vec<_>>() {
+            save.await.unwrap().expect("an overlapping save succeeds");
+        }
+        let stored = repo.map_placement(None).await.unwrap();
+        assert_eq!(stored.len(), 1, "{stored:?}");
+        assert_eq!(stored[0].box_id, id);
     }
 }

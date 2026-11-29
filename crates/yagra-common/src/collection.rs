@@ -1173,7 +1173,9 @@ pub fn builtin_templates() -> Vec<BuiltinTemplate> {
         // temperature table, so none is collected here.
         BuiltinTemplate {
             name: T_HPE_PROVISION,
-            description: "HPE ProVision (ProCurve / ArubaOS-Switch) CPU usage %, memory total and                  free bytes per slot, and the state of each power supply and fan                  (1 unknown, 2 bad, 3 warning, 4 good, 5 not present).",
+            description: "HPE ProVision (ProCurve / ArubaOS-Switch) CPU usage %, memory total and \
+                          free bytes per slot, and the state of each power supply and fan \
+                          (1 unknown, 2 bad, 3 warning, 4 good, 5 not present).",
             items: vec![
                 vendor_scalar("hp_cpu_usage", "1.3.6.1.4.1.11.2.14.11.5.1.9.6.1.0"),
                 vendor_table("hp_mem_total", "1.3.6.1.4.1.11.2.14.11.5.1.1.2.1.1.1.5"),
@@ -1990,6 +1992,20 @@ mod tests {
         sorted.sort_unstable();
         sorted.dedup();
         assert_eq!(sorted.len(), names.len(), "duplicate built-in profile name");
+    }
+
+    /// A description is seeded once and shown as written, so a literal that lost its `\` line
+    /// continuation shows the source's indentation in the middle of a sentence.
+    #[test]
+    fn no_builtin_template_description_carries_a_run_of_spaces() {
+        for t in builtin_templates() {
+            assert!(
+                !t.description.contains("  "),
+                "{}: {:?}",
+                t.name,
+                t.description
+            );
+        }
     }
 
     #[test]

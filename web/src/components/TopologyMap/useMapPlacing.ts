@@ -9,7 +9,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { api, errMsg } from '../../services/api';
+import { api } from '../../services/api';
 import { useCan, useMapSnapStore, useScope } from '../../store';
 import type { MapLevel } from '../../types/api';
 import {
@@ -20,6 +20,7 @@ import {
   type MovedWhat,
   type Placement,
 } from './placement';
+import { createPlacementQueue } from './placementQueue';
 import type { MapPlacing } from './TopologyMap';
 
 /** How long the notice after a move stays up. */
@@ -76,15 +77,23 @@ export function useMapPlacing(
   // A notice belongs to the level it was made on.
   useEffect(() => setNotice(null), [group]);
 
+  // One save in flight at a time, the newest waiting behind it (`placementQueue.ts`): a held arrow
+  // key sends a save per step, and two in flight could land in either order.
+  const queue = useRef(createPlacementQueue());
   const save = useCallback(
     (next: Placement, prev: Placement, text: string | null) => {
       setPending({ group, placement: next });
       if (text) say(text, prev);
       else setNotice(null);
-      api.putTopologyPlacement(group, placementRows(next)).catch((e) => {
-        setPending(null);
-        say(errMsg(e, t('map.place.saveFailed')), null);
-      });
+      const rows = placementRows(next);
+      queue.current.send(
+        () => api.putTopologyPlacement(group, rows),
+        () => {
+          setPending(null);
+          // Not the server's text: it names the box by its id.
+          say(t('map.place.saveFailed'), null);
+        },
+      );
     },
     [group, say, setPending, t],
   );
