@@ -428,7 +428,8 @@ pub(crate) struct MapPlacement {
 /// A level's whole placement, replacing the one stored (ADR-274).
 #[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
 pub(crate) struct MapPlacementBody {
-    /// Every placed box of the level. Empty returns the level to the computed layout.
+    /// Every placed box of the level. Empty returns the level to the computed layout (for a
+    /// folder-scoped caller, the boxes they are drawn).
     pub boxes: Vec<MapPlacement>,
 }
 
@@ -451,7 +452,10 @@ fn is_placement_box_id(id: &str) -> bool {
     let Some((kind, uuid)) = rest.split_once(':') else {
         return false;
     };
-    PLACEMENT_BOX_KINDS.contains(&kind) && Uuid::parse_str(uuid).is_ok()
+    // Only the spelling the map builds (lowercase, hyphenated): `parse_str` also takes braces,
+    // `urn:uuid:` and uppercase, and such a row would be stored and never match a drawn box.
+    PLACEMENT_BOX_KINDS.contains(&kind)
+        && Uuid::parse_str(uuid).is_ok_and(|u| u.hyphenated().to_string() == uuid)
 }
 
 /// The box ids this level draws, spelled as the map spells them (`graphId` in the WebUI).
@@ -753,9 +757,10 @@ pub(crate) async fn topology_map_level(
 /// Replace where an operator placed the boxes of one map level (ADR-274).
 ///
 /// The body is the level's whole placement; an empty list returns the level to the computed
-/// layout. Omit `group` for the whole network, which a group-scoped caller may not place: their
-/// whole network is a level of their own, not the one everybody else sees. Placing boxes changes
-/// how the map is drawn and nothing that is monitored.
+/// layout. A folder-scoped caller replaces only the rows for the boxes their level draws: the rows
+/// for boxes outside their folders are kept as they were. Omit `group` for the whole network, which
+/// a group-scoped caller may not place: their whole network is a level of their own, not the one
+/// everybody else sees. Placing boxes changes how the map is drawn and nothing that is monitored.
 #[utoipa::path(
     put, path = "/api/v1/topology/map/placement", tag = "topology",
     params(MapLevelQuery),
@@ -1369,6 +1374,9 @@ mod tests {
             format!("hang:hang:node:{A}"),
             format!("pool:{A}"),
             format!(" node:{A}"),
+            format!("node:{}", A.to_uppercase()),
+            format!("node:{{{A}}}"),
+            format!("node:{}", A.replace('-', "")),
         ] {
             assert!(!is_placement_box_id(&bad), "{bad:?} must be refused");
         }

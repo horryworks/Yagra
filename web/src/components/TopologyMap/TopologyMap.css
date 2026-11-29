@@ -83,6 +83,9 @@
     height: var(--touch-target);
     font-size: var(--font-md);
   }
+  .topomap-notice-undo {
+    min-height: var(--touch-target);
+  }
 }
 
 /* ---- edges ---- */
@@ -289,10 +292,9 @@
   align-items: center;
   gap: var(--space-1);
 }
-.topomap-ctl-toggle.on {
-  color: var(--accent-color);
-  border-color: var(--accent-color);
-  background: var(--bg-primary);
+.topomap-ctl-toggle[aria-pressed='true'] {
+  color: var(--text-primary);
+  background: var(--bg-tertiary);
 }
 .topomap-ctl-gap {
   width: var(--space-2);

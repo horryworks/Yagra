@@ -10,7 +10,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { localInputToIso, localInputToUnix } from '../../lib/format';
+import { AVAILABILITY_PERIODS, availabilityPeriodFor } from './availability';
 import {
+  RANGES,
   formatCompactRange,
   pad2,
   rangeInputsValid,
@@ -166,5 +168,15 @@ describe('every node detail pane charts over the one shared window', () => {
     const graph = files.find((p) => p.file === 'AvailabilitySection.tsx')!;
     expect(graph.src).toContain('useRangeStore');
     expect(graph.src).not.toContain('<Segmented');
+  });
+});
+
+// `availability.ts` spells each period's length out again, so its module stays free of a `.tsx`
+// import. Choosing a preset of the same name must therefore draw exactly that period.
+describe('the availability periods are presets of the range control', () => {
+  it.each(AVAILABILITY_PERIODS)('%s', (period) => {
+    const preset = RANGES.find((r) => r.label === period);
+    expect(preset, `no ${period} preset`).toBeDefined();
+    expect(availabilityPeriodFor({ kind: 'relative', secs: preset!.secs }, 0)).toEqual({ period, exact: true });
   });
 });

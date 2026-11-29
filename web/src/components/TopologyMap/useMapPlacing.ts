@@ -14,17 +14,18 @@ import { useCan, useMapSnapStore, useScope } from '../../store';
 import type { MapLevel } from '../../types/api';
 import {
   EMPTY_PLACEMENT,
-  placementFrom,
   placementRows,
-  samePlacement,
   type MovedWhat,
   type Placement,
 } from './placement';
-import { createPlacementQueue } from './placementQueue';
+import { createPlacementQueue, pendingSettled, type PlacementQueue } from './placementQueue';
 import type { MapPlacing } from './TopologyMap';
 
 /** How long the notice after a move stays up. */
 const NOTICE_MS = 6000;
+
+/** How long arrow keys must rest before their moves are saved. */
+const SETTLE_MS = 450;
 
 export interface PlacementPending {
   /** The placement just saved for this level and not read back yet, or null. */
@@ -53,10 +54,20 @@ export function useMapPlacing(
   const { t } = useTranslation('topology');
   const { here: pendingHere, set: setPending } = pending;
 
-  // Once the level reads back what was sent, the map draws the level's own again.
+  // Once the level reads back what was sent, or any level read after the server accepted it (a
+  // save someone else made in between would otherwise keep this one drawn forever), the map draws
+  // the level's own again.
+  const levelRef = useRef(level);
+  // The level as it was when the server accepted the last save: the next level read after it
+  // has seen that save, whatever it says (`pendingSettled`).
+  const ackedAt = useRef<{ group: string | null; level: MapLevel | null } | null>(null);
   useEffect(() => {
-    if (pendingHere && level && samePlacement(placementFrom(level.placement), pendingHere)) setPending(null);
-  }, [level, pendingHere, setPending]);
+    levelRef.current = level;
+  }, [level]);
+  useEffect(() => {
+    const acked = ackedAt.current && ackedAt.current.group === group ? ackedAt.current.level : undefined;
+    if (pendingSettled(pendingHere, level, acked)) setPending(null);
+  }, [group, level, pendingHere, setPending]);
 
   // Who may place boxes: whoever may change the monitoring, and on the whole network only someone
   // who sees all of it (a folder-scoped caller's whole network is a level of their own).
@@ -77,17 +88,23 @@ export function useMapPlacing(
   // A notice belongs to the level it was made on.
   useEffect(() => setNotice(null), [group]);
 
-  // One save in flight at a time, the newest waiting behind it (`placementQueue.ts`): a held arrow
-  // key sends a save per step, and two in flight could land in either order.
-  const queue = useRef(createPlacementQueue());
-  const save = useCallback(
-    (next: Placement, prev: Placement, text: string | null) => {
-      setPending({ group, placement: next });
-      if (text) say(text, prev);
-      else setNotice(null);
+  // One save in flight at a time per level, the newest waiting behind it (`placementQueue.ts`):
+  // two in flight could land in either order. Per level, so a save made on the next level never
+  // replaces one still waiting for the last.
+  const queues = useRef(new Map<string | null, PlacementQueue>());
+  const send = useCallback(
+    (g: string | null, next: Placement) => {
+      let q = queues.current.get(g);
+      if (!q) {
+        q = createPlacementQueue();
+        queues.current.set(g, q);
+      }
       const rows = placementRows(next);
-      queue.current.send(
-        () => api.putTopologyPlacement(group, rows),
+      q.send(
+        () =>
+          api.putTopologyPlacement(g, rows).then(() => {
+            ackedAt.current = { group: g, level: levelRef.current };
+          }),
         () => {
           setPending(null);
           // Not the server's text: it names the box by its id.
@@ -95,7 +112,50 @@ export function useMapPlacing(
         },
       );
     },
-    [group, say, setPending, t],
+    [say, setPending, t],
+  );
+  // Arrow keys move boxes on screen at once and save once the keys rest: a held key would
+  // otherwise send a save per step, and each save makes every open tab re-read.
+  const settling = useRef<{
+    group: string | null;
+    next: Placement;
+    first: Placement;
+    timer: ReturnType<typeof setTimeout>;
+  } | null>(null);
+  const flushSettling = useCallback(() => {
+    const s = settling.current;
+    if (!s) return;
+    clearTimeout(s.timer);
+    settling.current = null;
+    send(s.group, s.next);
+  }, [send]);
+  useEffect(() => flushSettling, [group, flushSettling]);
+  const save = useCallback(
+    (next: Placement, prev: Placement, text: string | null, settle = false) => {
+      setPending({ group, placement: next });
+      ackedAt.current = null;
+      const s = settling.current;
+      // A run of key presses offers the way back to where the run began.
+      const undoTo = s && s.group === group ? s.first : prev;
+      if (text) say(text, undoTo);
+      else setNotice(null);
+      if (settle) {
+        if (s) clearTimeout(s.timer);
+        settling.current = {
+          group,
+          next,
+          first: undoTo,
+          timer: setTimeout(flushSettling, SETTLE_MS),
+        };
+        return;
+      }
+      if (s) {
+        clearTimeout(s.timer);
+        settling.current = null;
+      }
+      send(group, next);
+    },
+    [group, say, setPending, send, flushSettling],
   );
   const movedText = useCallback(
     (what: MovedWhat) =>
@@ -111,7 +171,7 @@ export function useMapPlacing(
         placement,
         snap,
         onToggleSnap: () => setSnap(!snap),
-        onPlace: (next, what) => save(next, placement, movedText(what)),
+        onPlace: (next, what, settle) => save(next, placement, movedText(what), settle),
         onReset:
           placement.size > 0 ? () => save(EMPTY_PLACEMENT, placement, t('map.place.reset')) : undefined,
       }

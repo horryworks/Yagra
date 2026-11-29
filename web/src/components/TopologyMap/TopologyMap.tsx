@@ -349,8 +349,9 @@ export interface MapPlacing {
   /** Whether a dropped box snaps to the grid. */
   snap: boolean;
   onToggleSnap: () => void;
-  /** A drag or a key move was let go: the level's whole new placement, and what moved. */
-  onPlace: (next: Placement, what: MovedWhat) => void;
+  /** A drag or a key move was let go: the level's whole new placement, and what moved. `settle`
+   *  is set for a key move, which is saved once the keys rest rather than per press. */
+  onPlace: (next: Placement, what: MovedWhat, settle?: boolean) => void;
   /** Return the level to the computed layout. Absent when nothing is placed. */
   onReset?: () => void;
 }
@@ -729,7 +730,7 @@ export function TopologyMap({
       const l = layoutRef.current;
       const ids = dragSet(markedRef.current, n.id);
       const at = dropDelta(l.nodes, ids, n, step.dx, step.dy, { snap: pl.snap, alt: false });
-      if (at.dx !== 0 || at.dy !== 0) pl.onPlace(placeAfterDrop(l, pl.placement, ids, at.dx, at.dy), movedWhat(l, ids));
+      if (at.dx !== 0 || at.dy !== 0) pl.onPlace(placeAfterDrop(l, pl.placement, ids, at.dx, at.dy), movedWhat(l, ids), true);
       return true;
     },
     [],
@@ -752,7 +753,7 @@ export function TopologyMap({
         {placing && (
           <>
             <button
-              className={`topomap-ctl topomap-ctl-toggle${placing.snap ? ' on' : ''}`}
+              className="topomap-ctl topomap-ctl-toggle"
               onClick={placing.onToggleSnap}
               aria-pressed={placing.snap}
             >

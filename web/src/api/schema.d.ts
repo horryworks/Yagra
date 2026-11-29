@@ -5840,9 +5840,10 @@ export interface paths {
         /**
          * Replace where an operator placed the boxes of one map level (ADR-274).
          * @description The body is the level's whole placement; an empty list returns the level to the computed
-         *     layout. Omit `group` for the whole network, which a group-scoped caller may not place: their
-         *     whole network is a level of their own, not the one everybody else sees. Placing boxes changes
-         *     how the map is drawn and nothing that is monitored.
+         *     layout. A folder-scoped caller replaces only the rows for the boxes their level draws: the rows
+         *     for boxes outside their folders are kept as they were. Omit `group` for the whole network, which
+         *     a group-scoped caller may not place: their whole network is a level of their own, not the one
+         *     everybody else sees. Placing boxes changes how the map is drawn and nothing that is monitored.
          */
         put: operations["put_map_placement"];
         post?: never;
@@ -11314,7 +11315,10 @@ export interface components {
         };
         /** @description A level's whole placement, replacing the one stored (ADR-274). */
         MapPlacementBody: {
-            /** @description Every placed box of the level. Empty returns the level to the computed layout. */
+            /**
+             * @description Every placed box of the level. Empty returns the level to the computed layout (for a
+             *     folder-scoped caller, the boxes they are drawn).
+             */
             boxes: components["schemas"]["MapPlacement"][];
         };
         /**
