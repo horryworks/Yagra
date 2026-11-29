@@ -144,6 +144,23 @@ test.describe('someone who may change the monitoring', () => {
     expect(errors.uncaught).toEqual([]);
   });
 
+  test("a box in a folder's map is placed the same way, and the folder stays selected", async ({ page, errors }) => {
+    await page.goto(`/nodes?sel=group:${FOLDER_ID}`);
+    const sw0 = `.nd-grpmap [data-box-id="node:${SW0}"]`;
+    await expect(page.locator(sw0)).toBeVisible();
+    await expect(page.locator('.nd-grpmap').getByRole('button', { name: 'Snap' })).toBeVisible();
+
+    const put = page.waitForRequest((r) => r.method() === 'PUT' && new URL(r.url()).pathname === PLACEMENT);
+    await dragBy(page, sw0, 150, 70);
+    const sent = await put;
+    expect(new URL(sent.url()).searchParams.get('group')).toBe(FOLDER_ID);
+    expect(boxesOf(sent.postData()).map((r) => r.box_id)).toEqual([`node:${SW0}`]);
+    await expect(page.locator('.nd-grpmap .topomap-notice')).toContainText(`Moved ${MOCK_PREFIX}sw-0`);
+    // The release did not select the switch in the tree.
+    expect(new URL(page.url()).searchParams.get('sel')).toBe(`group:${FOLDER_ID}`);
+    expect(errors.uncaught).toEqual([]);
+  });
+
   test('a press without a move still opens the box', async ({ page }) => {
     await page.goto(`/topology/map?group=${FOLDER_ID}`);
     const sw0 = page.locator(`.topomap [data-box-id="node:${SW0}"]`);

@@ -21,7 +21,7 @@
 // saves the level's whole placement at once and offers the way back; until the level is read back
 // the page draws what it sent, so a box that was let go does not jump back for a moment.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { PageHeader } from '../components/ui/PageHeader';
@@ -31,17 +31,7 @@ import { TopologyMap } from '../components/TopologyMap/TopologyMap';
 import { TopologyMapSidePanel } from '../components/TopologyMap/TopologyMapSidePanel';
 import { isBundleId, type PlacedNode } from '../components/TopologyMap/graphLayout';
 import { useMapTitles, useTopologyLevel } from '../components/TopologyMap/useTopologyLevel';
-import {
-  EMPTY_PLACEMENT,
-  placementFrom,
-  placementRows,
-  samePlacement,
-  type MovedWhat,
-  type Placement,
-} from '../components/TopologyMap/placement';
-import type { MapPlacing } from '../components/TopologyMap/TopologyMap';
-import { api, errMsg } from '../services/api';
-import { useCan, useMapSnapStore, useScope } from '../store';
+import { useMapPlacementPending, useMapPlacing } from '../components/TopologyMap/useMapPlacing';
 import {
   folderHref,
   levelNodesHref,
@@ -71,9 +61,8 @@ export function TopologyMapPage() {
   const urlSel = useMemo(() => selectionFromParam(parseSelection(selParam)), [selParam]);
   // The search (ADR-191 Inc.11): the column filter's condition, held in `?q=` like a list's filter.
   const q = params.get('q') ?? '';
-  // A placement just saved and not read back yet (ADR-274), kept with the level it was made on.
-  const [pending, setPending] = useState<{ group: string | null; placement: Placement } | null>(null);
-  const pendingHere = pending && pending.group === group ? pending.placement : null;
+  // Placing boxes by hand (ADR-274): the placement sent and not read back yet is drawn meanwhile.
+  const pending = useMapPlacementPending(group);
   const {
     level,
     error,
@@ -82,69 +71,8 @@ export function TopologyMapPage() {
     edge,
     selectEdge,
     clearEdge: clearLine,
-  } = useTopologyLevel(group, pendingHere);
-
-  // Once the level reads back what was sent, the page draws the level's own again.
-  useEffect(() => {
-    if (pendingHere && level && samePlacement(placementFrom(level.placement), pendingHere)) setPending(null);
-  }, [level, pendingHere]);
-
-  // Who may place boxes: whoever may change the monitoring, and on the whole network only someone
-  // who sees all of it (a folder-scoped caller's whole network is a level of their own).
-  const canConfig = useCan('manage_config');
-  const scope = useScope();
-  const canPlace = canConfig && (group !== null || scope === 'All') && !!level && !level.overflow;
-  const snap = useMapSnapStore((s) => s.snap);
-  const setSnap = useMapSnapStore((s) => s.setSnap);
-
-  const [notice, setNotice] = useState<{ text: string; undo: Placement | null } | null>(null);
-  const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const say = useCallback((text: string, undo: Placement | null) => {
-    clearTimeout(noticeTimer.current);
-    setNotice({ text, undo });
-    noticeTimer.current = setTimeout(() => setNotice(null), 6000);
-  }, []);
-  useEffect(() => () => clearTimeout(noticeTimer.current), []);
-  // A notice belongs to the level it was made on.
-  useEffect(() => setNotice(null), [group]);
-
-  const save = useCallback(
-    (next: Placement, prev: Placement, text: string | null) => {
-      setPending({ group, placement: next });
-      if (text) say(text, prev);
-      else setNotice(null);
-      api.putTopologyPlacement(group, placementRows(next)).catch((e) => {
-        setPending(null);
-        say(errMsg(e, t('map.place.saveFailed')), null);
-      });
-    },
-    [group, say, t],
-  );
-  const movedText = useCallback(
-    (what: MovedWhat) =>
-      what.kind === 'one'
-        ? t('map.place.moved', { name: what.name })
-        : what.kind === 'aps'
-          ? t('map.place.movedAps', { name: what.parent })
-          : t('map.place.movedMany', { count: what.count }),
-    [t],
-  );
-  const placing: MapPlacing | undefined = canPlace
-    ? {
-        placement,
-        snap,
-        onToggleSnap: () => setSnap(!snap),
-        onPlace: (next, what) => save(next, placement, movedText(what)),
-        onReset:
-          placement.size > 0 ? () => save(EMPTY_PLACEMENT, placement, t('map.place.reset')) : undefined,
-      }
-    : undefined;
-  const mapNotice = notice
-    ? {
-        text: notice.text,
-        onUndo: notice.undo ? () => save(notice.undo!, placement, null) : undefined,
-      }
-    : null;
+  } = useTopologyLevel(group, pending.here);
+  const { placing, notice: mapNotice } = useMapPlacing(group, level, placement, pending);
 
   // A bundle of access points (ADR-191 Inc.9) is selected in the page only, like a line: it names
   // something that exists on this level and nowhere else.

@@ -16,6 +16,9 @@
 // larger" hands it to the full map as its `q`. Where the box is not offered — the map folded, or a
 // level that is too big, has no lines or failed to load — the same row shows the search still in
 // force as a chip that clears it, because "open larger" still hands it on.
+//
+// Boxes are placed here by mouse or pen exactly as on the full map (ADR-274 Inc.2); a finger keeps
+// scrolling the pane, so on a touch screen the full map is where boxes are moved.
 
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -36,6 +39,7 @@ import { isBundleId, type PlacedNode } from '../TopologyMap/graphLayout';
 import { MapSearchBox } from '../TopologyMap/MapSearchBox';
 import { useMapSearch, type MapSearchState } from '../TopologyMap/useMapSearch';
 import type { TopologyLevelView } from '../TopologyMap/useTopologyLevel';
+import { useMapPlacementPending, useMapPlacing, type MapPlacingView } from '../TopologyMap/useMapPlacing';
 import {
   MIN_GROUP_MAP_PX,
   groupMapCeiling,
@@ -153,7 +157,9 @@ function GroupMapOpen({
   onOpenNode,
   onOpenGroup,
 }: Props & { mq: string; writeMq: (value: string) => void; findSlot: HTMLDivElement | null }) {
-  const view = useTopologyLevel(groupId);
+  const pending = useMapPlacementPending(groupId);
+  const view = useTopologyLevel(groupId, pending.here);
+  const placing = useMapPlacing(groupId, view.level, view.placement, pending);
   const search = useMapSearch(view.level, view.layout, mq, writeMq, groupId);
   // The box is not offered over a level that says "too big", "no lines yet" or failed to load: it
   // would count hits nobody can see. It stays while the next folder's level loads, so a term being
@@ -176,6 +182,7 @@ function GroupMapOpen({
       <GroupMapBody
         groupId={groupId}
         view={view}
+        placing={placing}
         search={search}
         onOpenNode={onOpenNode}
         onOpenGroup={onOpenGroup}
@@ -187,10 +194,11 @@ function GroupMapOpen({
 function GroupMapBody({
   groupId,
   view,
+  placing,
   search,
   onOpenNode,
   onOpenGroup,
-}: Props & { view: TopologyLevelView; search: MapSearchState }) {
+}: Props & { view: TopologyLevelView; placing: MapPlacingView; search: MapSearchState }) {
   const { t } = useTranslation('nodes');
   // The map's height (ADR-191 Inc.12): the stored one, re-clamped for this window, while no drag is
   // in flight; the drag's own value while one is. The store is written once, when the drag ends.
@@ -294,6 +302,8 @@ function GroupMapBody({
           touchPans={false}
           search={search.search}
           focus={search.focus}
+          placing={placing.placing}
+          notice={placing.notice}
         />
       </div>
       {/* Drag the bottom edge to make the map taller or shorter; the size is remembered. The same

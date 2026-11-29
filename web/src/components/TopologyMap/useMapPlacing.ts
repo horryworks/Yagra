@@ -1,0 +1,117 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Placing boxes on a map level by hand (ADR-274), shared by the full map and a folder's pane
+// (Inc.2): who may, saving a drop, the notice with its way back, and the placement drawn while the
+// save is on its way.
+//
+// Two hooks, because the level reader needs the pending placement before the level exists:
+// `useMapPlacementPending` comes first and is handed to `useTopologyLevel`; `useMapPlacing` then
+// takes the level and the placement that reader drew.
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { api, errMsg } from '../../services/api';
+import { useCan, useMapSnapStore, useScope } from '../../store';
+import type { MapLevel } from '../../types/api';
+import {
+  EMPTY_PLACEMENT,
+  placementFrom,
+  placementRows,
+  samePlacement,
+  type MovedWhat,
+  type Placement,
+} from './placement';
+import type { MapPlacing } from './TopologyMap';
+
+/** How long the notice after a move stays up. */
+const NOTICE_MS = 6000;
+
+export interface PlacementPending {
+  /** The placement just saved for this level and not read back yet, or null. */
+  here: Placement | null;
+  set: (p: { group: string | null; placement: Placement } | null) => void;
+}
+
+/** The placement sent and not yet read back, kept with the level it was made on. */
+export function useMapPlacementPending(group: string | null): PlacementPending {
+  const [pending, setPending] = useState<{ group: string | null; placement: Placement } | null>(null);
+  return { here: pending && pending.group === group ? pending.placement : null, set: setPending };
+}
+
+export interface MapPlacingView {
+  /** Undefined when the caller may not place boxes on this level. */
+  placing: MapPlacing | undefined;
+  notice: { text: string; onUndo?: () => void } | null;
+}
+
+export function useMapPlacing(
+  group: string | null,
+  level: MapLevel | null,
+  placement: Placement,
+  pending: PlacementPending,
+): MapPlacingView {
+  const { t } = useTranslation('topology');
+  const { here: pendingHere, set: setPending } = pending;
+
+  // Once the level reads back what was sent, the map draws the level's own again.
+  useEffect(() => {
+    if (pendingHere && level && samePlacement(placementFrom(level.placement), pendingHere)) setPending(null);
+  }, [level, pendingHere, setPending]);
+
+  // Who may place boxes: whoever may change the monitoring, and on the whole network only someone
+  // who sees all of it (a folder-scoped caller's whole network is a level of their own).
+  const canConfig = useCan('manage_config');
+  const scope = useScope();
+  const canPlace = canConfig && (group !== null || scope === 'All') && !!level && !level.overflow;
+  const snap = useMapSnapStore((s) => s.snap);
+  const setSnap = useMapSnapStore((s) => s.setSnap);
+
+  const [notice, setNotice] = useState<{ text: string; undo: Placement | null } | null>(null);
+  const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const say = useCallback((text: string, undo: Placement | null) => {
+    clearTimeout(noticeTimer.current);
+    setNotice({ text, undo });
+    noticeTimer.current = setTimeout(() => setNotice(null), NOTICE_MS);
+  }, []);
+  useEffect(() => () => clearTimeout(noticeTimer.current), []);
+  // A notice belongs to the level it was made on.
+  useEffect(() => setNotice(null), [group]);
+
+  const save = useCallback(
+    (next: Placement, prev: Placement, text: string | null) => {
+      setPending({ group, placement: next });
+      if (text) say(text, prev);
+      else setNotice(null);
+      api.putTopologyPlacement(group, placementRows(next)).catch((e) => {
+        setPending(null);
+        say(errMsg(e, t('map.place.saveFailed')), null);
+      });
+    },
+    [group, say, setPending, t],
+  );
+  const movedText = useCallback(
+    (what: MovedWhat) =>
+      what.kind === 'one'
+        ? t('map.place.moved', { name: what.name })
+        : what.kind === 'aps'
+          ? t('map.place.movedAps', { name: what.parent })
+          : t('map.place.movedMany', { count: what.count }),
+    [t],
+  );
+  const placing: MapPlacing | undefined = canPlace
+    ? {
+        placement,
+        snap,
+        onToggleSnap: () => setSnap(!snap),
+        onPlace: (next, what) => save(next, placement, movedText(what)),
+        onReset:
+          placement.size > 0 ? () => save(EMPTY_PLACEMENT, placement, t('map.place.reset')) : undefined,
+      }
+    : undefined;
+  const undo = notice?.undo ?? null;
+  return {
+    placing,
+    notice: notice
+      ? { text: notice.text, onUndo: undo ? () => save(undo, placement, null) : undefined }
+      : null,
+  };
+}
