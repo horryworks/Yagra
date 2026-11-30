@@ -3,8 +3,8 @@
 #   https://standards-oui.ieee.org/oui/oui.csv
 #   https://standards-oui.ieee.org/oui28/mam.csv
 #   https://standards-oui.ieee.org/oui36/oui36.csv
-# fetched: 2026-11-27
-# counts: MA-L=40454 MA-L-repeats-dropped=3 MA-M=6624 MA-S=7273 withheld=3
+# fetched: 2026-11-30
+# counts: MA-L=40458 MA-L-repeats-dropped=3 MA-M=6625 MA-S=7275 withheld=3
 000000	XEROX CORPORATION
 000001	XEROX CORPORATION
 000002	XEROX CORPORATION
@@ -14660,6 +14660,7 @@
 0C45C61	Tianjin Umore Technology Co.，Ltd.
 0C45C63	ZEINDIA TECH PVT LTD
 0C45C64	Nokia
+0C45C69	Freckle Technologies, Inc
 0C45C6B	Hefei BOE Vision-electronic Technology Co.,Ltd.
 0C45C6D	Shenzhen Jingheng Digital Technology Co., Ltd.
 0C469D	MS Sedco
@@ -16365,6 +16366,7 @@
 187532	Sichuan Tianyi Comheart Telecom Co.,LTD
 187758	Audoo Limited (UK)
 1878D4	Verizon
+18797C	Fujitsu Limited
 1879A2	GMJ ELECTRIC LIMITED
 1879FD	zte corporation
 187A3B	Hewlett Packard Enterprise
@@ -20212,6 +20214,7 @@
 3478D7	Gionee Communication Equipment Co.,Ltd.
 347916	HUAWEI TECHNOLOGIES CO.,LTD
 3479DF	Dell Inc.
+347A06	Intelbras
 347A60	Commscope
 347C25	Apple, Inc.
 347D53	Juniper Networks
@@ -33437,6 +33440,7 @@
 786A89	HUAWEI TECHNOLOGIES CO.,LTD
 786BA5	Changchun Jetty Automotive Technology Co., LTD
 786C1C	Apple, Inc.
+786C77	Arista Networks
 786C84	Amazon Technologies Inc.
 786CAB	GUANGDONG OPPO MOBILE TELECOMMUNICATIONS CORP.,LTD
 786D94	Palo Alto Networks
@@ -37198,6 +37202,7 @@
 8C1F6460F	SAEL SRL
 8C1F64610	Beijing Zhongzhi Huida Technology Co., Ltd
 8C1F64611	Siemens Industry Software Inc.
+8C1F64613	Open System Solutions Limited
 8C1F64614	Instawork
 8C1F64616	DEUTA Werke GmbH
 8C1F64618	Foshan YiFeng Electric Industrial Co., ltd
@@ -37925,6 +37930,7 @@
 8C1F649F6	Vision Systems Safety Tech
 8C1F649F7	Wuxi Tongyuan Electrical Technology Co., Ltd.
 8C1F649F8	Exypnos - Creative Solutions LTD
+8C1F649F9	Sanchar Link Telecom Pvt Ltd
 8C1F649FA	METRONA-Union GmbH
 8C1F649FB	CI SYSTEMS ISRAEL LTD
 8C1F649FD	Vishay Nobel AB
@@ -50482,6 +50488,7 @@ E09806	Espressif Inc.
 E09861	Motorola Mobility LLC, a Lenovo Company
 E09971	Samsung Electronics Co.,Ltd
 E09B27	Ciena Corporation
+E09C05	Arista Networks
 E09C8D	Seakeeper, Inc.
 E09CE5	Shanghai Tricheer Technology Co.,Ltd.
 E09D13	Samsung Electronics Co.,Ltd

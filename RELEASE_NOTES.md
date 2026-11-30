@@ -17,6 +17,7 @@
 ### Improvements
 
 - **Network map boxes move only in edit mode.** A box dragged by mistake no longer moves: the map now opens for viewing, where dragging a box pans the map and clicking it opens it as before. **Edit layout** (top right of the map, for whoever may change the monitoring) turns on editing: the frame takes the accent colour, the grid dots stay on, Snap, Auto layout and Done appear, and a click picks a box instead of opening it. **Done** or Escape returns to viewing; a reload always starts there. Saving is unchanged — each drop is saved at once with Undo. The same button is on a folder's map in Nodes, where in edit mode a finger on a box now moves it (on the background it still scrolls the pane).
+- **The maker behind a MAC address knows the newest registrations.** The IEEE registry compiled into Yagra was refreshed (7 more assignments).
 
 ### Bug Fixes
 
