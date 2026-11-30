@@ -91,6 +91,13 @@ export function bodyOf(
   };
 }
 
+/** The body that switches a node off with its settings exactly as stored. The order is sent as
+ *  stored, never through `orderToSend`: a stored copy of the whole try order becomes null only when
+ *  a person saves it (ADR-240 decision 15), not as a side effect of stopping. */
+export function stopBodyOf(view: ConfigBackupView): ReturnType<typeof bodyOf> {
+  return { ...bodyOf(formOf(view), false, []), login_order: view.login_order ?? null };
+}
+
 /** Whether saving the form would change what is stored, so Save means something. The order is
  *  compared as it would be sent: a node stored with a copy of the whole try order is dirty, because
  *  saving turns that copy into null, and ticking every login of a node stored as null is not. */

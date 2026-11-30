@@ -77,7 +77,9 @@ export function useMapPlacing(
   const scope = useScope();
   const canPlace = canConfig && (group !== null || scope === 'All') && !!level && !level.overflow;
   // Edit mode (Inc.4) is not remembered: a reload starts in view mode. It survives a move to
-  // another level of the same map, and drops whenever placing stops being allowed.
+  // another level of the same map. While placing is not allowed (a level still loading, one too
+  // big to place) the map is in view mode, and it is back in edit mode once placing is allowed
+  // again, because the wish to edit is kept until Done.
   const [editingWanted, setEditing] = useState(false);
   const editing = editingWanted && canPlace;
   const snap = useMapSnapStore((s) => s.snap);

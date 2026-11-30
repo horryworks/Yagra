@@ -5,6 +5,7 @@ import {
   attemptLine,
   bodyOf,
   orderToSend,
+  stopBodyOf,
   canOfferSave,
   canStartWith,
   cardOf,
@@ -189,6 +190,13 @@ describe('starting from picked logins (ADR-240 Inc.2)', () => {
     const form = formOf(view());
     expect(bodyOf({ ...form, order: ['a', 'b', 'c'] }, true, tryOrder).login_order).toBeNull();
     expect(bodyOf({ ...form, order: ['b', 'a', 'c'] }, true, tryOrder).login_order).toEqual(['b', 'a', 'c']);
+  });
+
+  it('switches off with the order exactly as stored, a copy of the whole try order included', () => {
+    const copy = view({ enabled: true, login_order: ['a', 'b', 'c'] });
+    expect(stopBodyOf(copy)).toEqual({ ...bodyOf(formOf(copy), false, []), login_order: ['a', 'b', 'c'] });
+    expect(stopBodyOf(view({ enabled: true, login_order: null })).login_order).toBeNull();
+    expect(stopBodyOf(copy).enabled).toBe(false);
   });
 
   it('counts a stored copy of the whole try order as unsaved, and all ticked over null as saved', () => {

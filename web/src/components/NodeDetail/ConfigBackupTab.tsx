@@ -54,7 +54,7 @@ import {
   canOfferSave,
   canStartWith,
   cardOf,
-  formOf,
+  stopBodyOf,
   historyRows,
   loginMark,
   loginsEmptyText,
@@ -120,10 +120,13 @@ export function ConfigBackupTab({ node }: { node: NodeDetail }) {
     initial: null,
     enabled: available && enabled,
   });
+  // Re-read on a configuration change: the try order below decides what "every CLI login" is sent
+  // as, so a login added or moved in Credentials & secrets while this tab is open must reach it.
   const creds = useLoad(() => api.listCredentials(), [], {
     initial: [],
     enabled: canCreds,
     errorFallback: t('config.err.logins'),
+    onConfigChange: true,
   });
   const logins = useMemo(() => creds.data.filter((c) => isCliCredentialKind(c.kind)), [creds.data]);
   const names = useMemo(() => new Map(logins.map((c) => [c.id, c.name])), [logins]);
@@ -183,7 +186,7 @@ export function ConfigBackupTab({ node }: { node: NodeDetail }) {
   /** Switch off with the settings as stored: an unsaved edit in the form is not saved by stopping. */
   const stop = () => {
     const stored = view.data;
-    if (stored) act(() => api.putConfigBackup(node.id, bodyOf(formOf(stored), false, tryOrder)), t('config.err.save'));
+    if (stored) act(() => api.putConfigBackup(node.id, stopBodyOf(stored)), t('config.err.save'));
   };
   const save = () => {
     if (form) act(() => api.putConfigBackup(node.id, bodyOf(form, enabled, tryOrder)), t('config.err.save'));
