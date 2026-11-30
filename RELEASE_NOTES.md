@@ -10,6 +10,8 @@
 
 ## Unreleased
 
+## v0.3.93 — A node's alert history on its own page, network-map boxes moved only in edit mode, and stacked HP ProVision switches recognised
+
 ### New Features
 
 - **A node's page has an Alerts tab with that node's alert history.** It sits left of Events, on every kind of node, and lists what Alerts ▸ History lists — each alert fired, cleared or grouped into an outage, newest first, a row opening to what it was grouped into and what it sent — for that node alone, without the Site and Node columns. Severity, What, State, Event and When narrow it as on History, and the filters stay in the page's address (`alerts.severity=…`). Nothing changes in the API: `GET /api/v1/alerts/history?node_id=` and the MCP `get_alert_history` already answer this. What is open now is still the state badge beside the node's name.
