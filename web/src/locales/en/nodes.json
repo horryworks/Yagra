@@ -274,6 +274,7 @@
     "vlans": "VLANs",
     "neighbors": "Neighbors",
     "collection": "Collection",
+    "alerts": "Alerts",
     "events": "Events",
     "flow": "Flow",
     "config": "Config"

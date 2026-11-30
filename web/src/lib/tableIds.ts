@@ -27,6 +27,7 @@
  */
 export const TABLE_IDS = [
   // Node detail
+  'node.alerts',
   'node.dnsHealth',
   'node.events',
   'node.flows',

@@ -18,6 +18,8 @@ import {
   historyFilters,
   queryFor,
   type HistoryColumns,
+  nodeHistoryFilters,
+  NODE_HISTORY_DROPPED,
 } from './historyQuery';
 import { readScope, writeScope, type ScopeIds } from '../troubleshoot/findingsQuery';
 import { PAGE_SIZE } from './historyCursor';
@@ -273,5 +275,34 @@ describe('the filter row (ADR-053 Inc.4)', () => {
       }
     }
     expect(DEFAULTS.range).toBe('all');
+  });
+});
+
+// A node's Alerts tab (ADR-275): History's filter row fixed to one node.
+describe("one node's alert history", () => {
+  const NODE = 'aaaaaaaa-0000-0000-0000-000000000001';
+  const NODE_COLUMNS: HistoryColumns = specColumns(nodeHistoryFilters(t));
+
+  it("drops the columns about which node it was, and keeps the rest in History's order", () => {
+    const all = Object.keys(historyFilters(t, SITES));
+    expect(Object.keys(nodeHistoryFilters(t))).toEqual(
+      all.filter((k) => !NODE_HISTORY_DROPPED.includes(k)),
+    );
+    expect(Object.keys(nodeHistoryFilters(t))).toEqual(['severity', 'metric', 'state', 'phase', 'range']);
+  });
+
+  it('asks for that node only, with no site and no node-name term', () => {
+    const q = queryFor(
+      NODE_COLUMNS,
+      { ...defaultFilters(NODE_COLUMNS), severity: 'critical' },
+      { nodeId: NODE, groupId: '' },
+      null,
+      NOW,
+    );
+    expect(q.node_id).toBe(NODE);
+    expect(q.group_id).toBeUndefined();
+    expect(q.site).toBeUndefined();
+    expect(q.node_q).toBeUndefined();
+    expect(q.severity).toBe('critical');
   });
 });

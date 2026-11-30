@@ -40,11 +40,13 @@ import { VlansTab } from './VlansTab';
 import { ApTab } from './ApTab';
 import { CollectionTab } from './CollectionTab';
 import { EventsTab } from './EventsTab';
+import { AlertHistoryLog } from '../AlertHistory/AlertHistoryLog';
 import { ConfigBackupTab } from './ConfigBackupTab';
 import { needsAttention } from './configBackupForm';
 import { FlowTab } from './FlowTab';
 import {
   NODE_DETAIL_TAB_META,
+  nodeTabFilterPrefix,
   normalizeNodeDetailTab,
   resolveNodeDetailTab,
   visibleNodeDetailTabs,
@@ -536,6 +538,11 @@ export function NodeDetail({
     neighbors: <NeighborsTab node={node} />,
     collection: <CollectionTab node={node} canEdit={canEdit} />,
     config: <ConfigBackupTab node={node} />,
+    alerts: (
+      <div className="nd-ev">
+        <AlertHistoryLog nodeId={node.id} prefix={nodeTabFilterPrefix('alerts')} />
+      </div>
+    ),
     events: <EventsTab node={node} />,
     flow: <FlowTab node={node} />,
   };

@@ -29,6 +29,7 @@ describe('node-detail tabs', () => {
       'neighbors',
       'collection',
       'config',
+      'alerts',
       'events',
       'flow',
     ]);
@@ -220,19 +221,20 @@ describe('node-detail tab visibility', () => {
     expect(tabs('device', true, true, null, true)).toEqual([...NODE_DETAIL_TABS]);
     // And the AP tab is the only thing that changes — the wireless answer must not disturb the
     // SNMP one, which is the mistake a single combined flag would have made.
-    expect(tabs('device', false, true)).toEqual(['overview', 'collection', 'config', 'events', 'flow']);
+    expect(tabs('device', false, true)).toEqual(['overview', 'collection', 'config', 'alerts', 'events', 'flow']);
     // The ADR-119 case: Interfaces and Neighbors go, Events and Flow stay — they are attributed by
     // the device's address, so a ping-only node can have rows in either.
     // Config too (ADR-210 stage 2): it is read over SSH or telnet, not SNMP.
-    expect(tabs('device', false)).toEqual(['overview', 'collection', 'config', 'events', 'flow']);
-    expect(tabs('url', true)).toEqual(['overview', 'collection']);
-    expect(tabs('url', false)).toEqual(['overview', 'collection']);
-    expect(tabs('dns', false)).toEqual(['overview', 'collection']);
-    expect(tabs('meraki', false)).toEqual(['overview', 'collection', 'events']);
+    expect(tabs('device', false)).toEqual(['overview', 'collection', 'config', 'alerts', 'events', 'flow']);
+    expect(tabs('url', true)).toEqual(['overview', 'collection', 'alerts']);
+    expect(tabs('url', false)).toEqual(['overview', 'collection', 'alerts']);
+    expect(tabs('dns', false)).toEqual(['overview', 'collection', 'alerts']);
+    expect(tabs('meraki', false)).toEqual(['overview', 'collection', 'alerts', 'events']);
     expect(tabs('meraki', true, false, 'appliance')).toEqual([
       'overview',
       'neighbors',
       'collection',
+      'alerts',
       'events',
     ]);
     expect(tabs('meraki', false, false, 'switch')).toEqual([
@@ -240,6 +242,7 @@ describe('node-detail tab visibility', () => {
       'interfaces',
       'neighbors',
       'collection',
+      'alerts',
       'events',
     ]);
     // ADR-257: a Meraki switch and MX get VLANs when the server says so.
@@ -249,6 +252,7 @@ describe('node-detail tab visibility', () => {
       'vlans',
       'neighbors',
       'collection',
+      'alerts',
       'events',
     ]);
     expect(tabs('meraki', false, false, 'appliance', true)).toEqual([
@@ -256,10 +260,11 @@ describe('node-detail tab visibility', () => {
       'vlans',
       'neighbors',
       'collection',
+      'alerts',
       'events',
     ]);
     // A URL or DNS monitor never, whatever the flag says.
-    expect(tabs('url', true, false, null, true)).toEqual(['overview', 'collection']);
+    expect(tabs('url', true, false, null, true)).toEqual(['overview', 'collection', 'alerts']);
   });
 
   // The bar's order comes from NODE_DETAIL_TABS, never from a per-node list, so nothing can
@@ -407,7 +412,7 @@ describe('node-detail tab badges and warnings', () => {
   });
 
   it('leaves the plain tabs undecorated', () => {
-    for (const key of ['overview', 'events', 'flow'] as const) {
+    for (const key of ['overview', 'alerts', 'events', 'flow'] as const) {
       expect(NODE_DETAIL_TAB_META[key].badge).toBeUndefined();
       expect(NODE_DETAIL_TAB_META[key].warn).toBeUndefined();
     }
@@ -467,5 +472,30 @@ describe('usesRange', () => {
   it('is true on exactly the tabs that chart over the shared window', () => {
     const charting = NODE_DETAIL_TABS.filter((tab) => NODE_DETAIL_TAB_META[tab].usesRange);
     expect([...charting].sort()).toEqual(['collection', 'flow', 'interfaces', 'overview']);
+  });
+});
+
+// ADR-275 decision 1: every node can raise an alert, so every node has its history.
+describe('the Alerts tab', () => {
+  it('is offered on every kind, however it is polled, just left of Events', () => {
+    for (const kind of NODE_KINDS) {
+      for (const snmpConfigured of [true, false]) {
+        const tabs = visibleNodeDetailTabs({
+          kind,
+          snmpConfigured,
+          isWlanController: false,
+          merakiProductType: null,
+          vlansRead: false,
+        });
+        expect(tabs, `${kind} snmp=${snmpConfigured}`).toContain('alerts');
+      }
+    }
+    expect(NODE_DETAIL_TABS.indexOf('alerts')).toBe(NODE_DETAIL_TABS.indexOf('events') - 1);
+  });
+
+  it("carries no count and no dot, and does not use the node page's range", () => {
+    expect(NODE_DETAIL_TAB_META.alerts.badge).toBeUndefined();
+    expect(NODE_DETAIL_TAB_META.alerts.warn).toBeUndefined();
+    expect(NODE_DETAIL_TAB_META.alerts.usesRange).toBe(false);
   });
 });

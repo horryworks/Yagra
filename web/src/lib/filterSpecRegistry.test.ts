@@ -49,7 +49,7 @@ import { CREDENTIAL_GROUPS } from './credentialKinds';
 import { candidateFilters, endpointFilters } from '../pages/discoveryFilters';
 import { eventRuleFilters, eventSourceFilters } from '../pages/eventConfigFilters';
 import { forwardingFilters } from '../pages/forwardingListFilters';
-import { historyFilters } from '../pages/historyQuery';
+import { historyFilters, nodeHistoryFilters } from '../pages/historyQuery';
 import { merakiDeviceFilters } from '../pages/integrations/merakiDevices';
 import { inventoryFilterSpecs } from '../pages/inventoryFilters';
 import {
@@ -195,6 +195,12 @@ const REGISTRY: readonly Entry[] = [
     module: 'pages/historyQuery.ts',
     name: 'historyFilters',
     build: () => specColumns(historyFilters(t, [])),
+  },
+  {
+    // A node's Alerts tab (ADR-275): History's row less the columns about which node it was.
+    module: 'pages/historyQuery.ts',
+    name: 'nodeHistoryFilters',
+    build: () => specColumns(nodeHistoryFilters(t)),
   },
   {
     module: 'pages/integrations/merakiDevices.ts',
@@ -375,6 +381,11 @@ const NODE_TABS: readonly RouteTable[] = [
     entries: ['metricFilters'],
     prefix: nodeTabFilterPrefix('collection'),
     wiredIn: { file: 'components/NodeDetail/CollectionTab.tsx', spelling: "nodeTabFilterPrefix('collection')" },
+  },
+  {
+    entries: ['nodeHistoryFilters'],
+    prefix: nodeTabFilterPrefix('alerts'),
+    wiredIn: { file: 'components/NodeDetail/NodeDetail.tsx', spelling: "nodeTabFilterPrefix('alerts')" },
   },
   {
     entries: ['eventFilters (showSource: false)'],

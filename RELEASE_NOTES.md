@@ -10,6 +10,10 @@
 
 ## Unreleased
 
+### New Features
+
+- **A node's page has an Alerts tab with that node's alert history.** It sits left of Events, on every kind of node, and lists what Alerts ▸ History lists — each alert fired, cleared or grouped into an outage, newest first, a row opening to what it was grouped into and what it sent — for that node alone, without the Site and Node columns. Severity, What, State, Event and When narrow it as on History, and the filters stay in the page's address (`alerts.severity=…`). Nothing changes in the API: `GET /api/v1/alerts/history?node_id=` and the MCP `get_alert_history` already answer this. What is open now is still the state badge beside the node's name.
+
 ### Improvements
 
 - **Network map boxes move only in edit mode.** A box dragged by mistake no longer moves: the map now opens for viewing, where dragging a box pans the map and clicking it opens it as before. **Edit layout** (top right of the map, for whoever may change the monitoring) turns on editing: the frame takes the accent colour, the grid dots stay on, Snap, Auto layout and Done appear, and a click picks a box instead of opening it. **Done** or Escape returns to viewing; a reload always starts there. Saving is unchanged — each drop is saved at once with Undo. The same button is on a folder's map in Nodes, where in edit mode a finger on a box now moves it (on the background it still scrolls the pane).

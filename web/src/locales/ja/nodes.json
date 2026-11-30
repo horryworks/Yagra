@@ -274,6 +274,7 @@
     "vlans": "VLAN",
     "neighbors": "隣接",
     "collection": "収集",
+    "alerts": "アラート",
     "events": "イベント",
     "flow": "フロー",
     "config": "Config"

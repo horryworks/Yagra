@@ -52,6 +52,8 @@ export const NODE_DETAIL_TABS = [
   'neighbors',
   'collection',
   'config',
+  // Left of Events (ADR-275): what Yagra concluded about the node, beside what the node itself sent.
+  'alerts',
   'events',
   'flow',
 ] as const;
@@ -331,6 +333,18 @@ export const NODE_DETAIL_TAB_META: Record<NodeDetailTab, NodeDetailTabMeta> = {
     needsWlanController: false,
     usesRange: false,
     warn: (s) => s.configAttention,
+  },
+  // Every kind and every way of polling: each one can raise an alert, a liveness one at least
+  // (ADR-275 decision 1). No badge and no dot — counting would mean one more read per tab-bar
+  // render, and what is open NOW is the header's state badge (ADR-238).
+  alerts: {
+    labelKey: 'tabs.alerts',
+    kinds: ALL_KINDS,
+    needsSnmp: false,
+    needsWlanController: false,
+    // The window is the When column's filter, as on History: the log reaches further back than the
+    // node page's range control offers (ADR-275 decision 3).
+    usesRange: false,
   },
   events: {
     labelKey: 'tabs.events',

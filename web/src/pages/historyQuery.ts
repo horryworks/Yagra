@@ -156,6 +156,19 @@ export function historyFilters(
   };
 }
 
+/** The columns one node's history leaves out (ADR-275 decision 2): every row is that node, so a
+ *  Site and a node-name column would say the same thing on every row, and their filters could only
+ *  narrow to that node or to nothing. */
+export const NODE_HISTORY_DROPPED: readonly string[] = ['site', 'node_q'];
+
+/** The filter row of a node's Alerts tab: History's, less the columns about which node it was. */
+export function nodeHistoryFilters(t: TFunction): Record<string, ColumnFilterSpec<AlertHistoryRow>> {
+  const all = historyFilters(t, []);
+  return Object.fromEntries(
+    Object.entries(all).filter(([key]) => !NODE_HISTORY_DROPPED.includes(key)),
+  );
+}
+
 /** The custom window as RFC 3339 instants, or null when the range is on a preset. */
 export function customWindow(
   columns: HistoryColumns,
