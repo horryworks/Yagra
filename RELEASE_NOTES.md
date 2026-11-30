@@ -21,6 +21,7 @@
 ### Bug Fixes
 
 - **A stacked HP ProVision switch (such as two 2920s) is now recognised as one.** A stack answers with a different sysObjectID (`1.3.6.1.4.1.11.2.3.7.8.5.…`) and calls itself `HP 2920 Switch Stack` in its banner, so v0.3.92's rule missed it: it stayed on Generic ping, was not offered in Nodes ▸ Reclassify, and showed no OS version. It is now offered there for HPE ProVision switch, and its OS version (`WB.16.02.0012`) fills in within the hour. How a stack lays out its CPU, memory and sensor rows has not been measured yet.
+- **A node set to try every CLI login now also tries one added later.** Ticking every login on a node's Config tab, or in the Switch on dialog, saved a copy of the logins that existed at that moment: a login added to Credentials & secrets afterwards appeared at the bottom of the node's list unticked and was never tried, and reordering Credentials ▸ CLI did not change the node's order. Every login ticked in the order Credentials ▸ CLI lists them is now saved as "every CLI login", which follows that list. A node limited to some logins, or with every login in an order of its own, keeps exactly what was picked. A node started before this keeps its copy until it is saved again — its Save button is lit for that.
 
 ## v0.3.92 — Boxes dragged into place on the network map, HP ProVision switches monitored, and one time range for a node's page
 

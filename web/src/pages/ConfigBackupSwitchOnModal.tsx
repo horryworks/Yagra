@@ -17,7 +17,7 @@ import { done } from '../lib/submitState';
 import { useSubmit } from '../lib/useSubmit';
 import { useLoad } from '../lib/useLoad';
 import { isCliCredentialKind } from '../lib/credentialKinds';
-import { loginsEmptyText } from '../components/NodeDetail/configBackupForm';
+import { loginsEmptyText, orderToSend } from '../components/NodeDetail/configBackupForm';
 
 interface Props {
   ids: string[];
@@ -33,7 +33,8 @@ export function ConfigBackupSwitchOnModal({ ids, skipped, keeping, onClose, onSa
   const { t } = useTranslation('nodes');
   const [sshOnly, setSshOnly] = useState(false);
   // The logins picked, in order. Every login at once is the picker's "select all" row (ADR-256
-  // decision 9); the API's `null` (every CLI login, the try order) is no longer offered here.
+  // decision 9); ticked in the try order it is sent as the API's `null`, so the nodes follow
+  // Credentials & secrets (ADR-240 decision 15).
   const [order, setOrder] = useState<string[]>([]);
   const form = useSubmit({ errorFallback: t('config.err.save'), onDone: onSaved });
   const creds = useLoad(() => api.listCredentials(), [], {
@@ -49,7 +50,7 @@ export function ConfigBackupSwitchOnModal({ ids, skipped, keeping, onClose, onSa
         node_ids: ids,
         enabled: true,
         input: sshOnly ? 'ssh' : 'ssh_then_telnet',
-        login_order: order,
+        login_order: orderToSend(order, logins.map((c) => c.id)),
       });
       return done();
     });

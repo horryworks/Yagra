@@ -127,6 +127,8 @@ export function ConfigBackupTab({ node }: { node: NodeDetail }) {
   });
   const logins = useMemo(() => creds.data.filter((c) => isCliCredentialKind(c.kind)), [creds.data]);
   const names = useMemo(() => new Map(logins.map((c) => [c.id, c.name])), [logins]);
+  // Every CLI login in the try order: a form ticking all of them, in this order, is saved as null.
+  const tryOrder = useMemo(() => logins.map((c) => c.id), [logins]);
 
   const [form, setForm] = useState<ConfigBackupForm | null>(null);
   useEffect(() => {
@@ -175,16 +177,16 @@ export function ConfigBackupTab({ node }: { node: NodeDetail }) {
   /** Switch on with `f` and ask for the first fetch. */
   const start = (f: ConfigBackupForm) =>
     act(async () => {
-      await api.putConfigBackup(node.id, bodyOf(f, true));
+      await api.putConfigBackup(node.id, bodyOf(f, true, tryOrder));
       await fetchQuietly();
     }, t('config.err.save'));
   /** Switch off with the settings as stored: an unsaved edit in the form is not saved by stopping. */
   const stop = () => {
     const stored = view.data;
-    if (stored) act(() => api.putConfigBackup(node.id, bodyOf(formOf(stored), false)), t('config.err.save'));
+    if (stored) act(() => api.putConfigBackup(node.id, bodyOf(formOf(stored), false, tryOrder)), t('config.err.save'));
   };
   const save = () => {
-    if (form) act(() => api.putConfigBackup(node.id, bodyOf(form, enabled)), t('config.err.save'));
+    if (form) act(() => api.putConfigBackup(node.id, bodyOf(form, enabled, tryOrder)), t('config.err.save'));
   };
   const fetchNow = () => act(fetchQuietly, t('config.err.fetch'));
   const cancelFetch = () => act(() => api.cancelConfigFetch(node.id), t('config.err.cancel'));
@@ -558,7 +560,7 @@ export function ConfigBackupTab({ node }: { node: NodeDetail }) {
                   <Button
                     variant="primary"
                     onClick={save}
-                    disabled={busy || !isDirty(form, v) || !canStartWith(form, v)}
+                    disabled={busy || !isDirty(form, v, tryOrder) || !canStartWith(form, v)}
                   >
                     {t('common:actions.save')}
                   </Button>

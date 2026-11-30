@@ -4,6 +4,7 @@ import type { AttemptView, ConfigBackupView, SaveRecord } from '../../types/api'
 import {
   attemptLine,
   bodyOf,
+  orderToSend,
   canOfferSave,
   canStartWith,
   cardOf,
@@ -104,7 +105,7 @@ describe('config backup form (ADR-210)', () => {
   it('opens as what is stored and sends the default order and "from the profile" as null', () => {
     const form = formOf(view());
     expect(form).toEqual({ order: null, input: 'ssh', model: '', scanMode: 'normal' });
-    expect(bodyOf(form, true)).toEqual({
+    expect(bodyOf(form, true, [])).toEqual({
       enabled: true,
       login_order: null,
       input: 'ssh',
@@ -112,7 +113,7 @@ describe('config backup form (ADR-210)', () => {
       scan_mode: 'normal',
     });
     const picked = { ...form, order: ['c', 'a'], model: 'nxos', scanMode: 'rapid' as const };
-    expect(bodyOf(picked, false)).toEqual({
+    expect(bodyOf(picked, false, [])).toEqual({
       enabled: false,
       login_order: ['c', 'a'],
       input: 'ssh',
@@ -137,21 +138,21 @@ describe('config backup form (ADR-210)', () => {
     const telnet = formOf(view({ input: 'telnet' }));
     expect(sshOnly(telnet)).toBe(false);
     expect(withSshOnly(telnet, false).input).toBe('telnet');
-    expect(bodyOf(on, true).input).toBe('ssh');
+    expect(bodyOf(on, true, []).input).toBe('ssh');
   });
 
   it('opens a mode it does not know as the most careful one', () => {
     expect(formOf(view({ scan_mode: 'unknown' })).scanMode).toBe('slow');
     const v = view({ enabled: true, scan_mode: 'slow' });
-    expect(isDirty({ ...formOf(v), scanMode: 'rapid' }, v)).toBe(true);
+    expect(isDirty({ ...formOf(v), scanMode: 'rapid' }, v, [])).toBe(true);
   });
 
   it('is dirty only when something differs, the order included', () => {
     const v = view({ enabled: true, login_order: ['a', 'b'] });
-    expect(isDirty(formOf(v), v)).toBe(false);
-    expect(isDirty({ ...formOf(v), input: 'telnet' }, v)).toBe(true);
-    expect(isDirty({ ...formOf(v), order: ['b', 'a'] }, v)).toBe(true);
-    expect(isDirty({ ...formOf(v), order: null }, v)).toBe(true);
+    expect(isDirty(formOf(v), v, [])).toBe(false);
+    expect(isDirty({ ...formOf(v), input: 'telnet' }, v, [])).toBe(true);
+    expect(isDirty({ ...formOf(v), order: ['b', 'a'] }, v, [])).toBe(true);
+    expect(isDirty({ ...formOf(v), order: null }, v, [])).toBe(true);
   });
 
   it('ticks every candidate until the node has an order of its own', () => {
@@ -170,7 +171,34 @@ describe('starting from picked logins (ADR-240 Inc.2)', () => {
     expect(canStartWith({ ...form, order: ['b'] }, v)).toBe(true);
     // A node stored with null (every CLI login) can still start, and is sent as stored.
     expect(canStartWith({ ...form, order: null }, v)).toBe(true);
-    expect(bodyOf({ ...form, order: null }, true).login_order).toBeNull();
+    expect(bodyOf({ ...form, order: null }, true, ['a', 'b', 'c']).login_order).toBeNull();
+  });
+
+  // ADR-240 decision 15: every login ticked in the try order follows Credentials & secrets.
+  it('saves every login ticked in the try order as null, and any other order as its ids', () => {
+    const tryOrder = ['a', 'b', 'c'];
+    expect(orderToSend(['a', 'b', 'c'], tryOrder)).toBeNull();
+    // Some of them, or all of them in an order of the node's own, stay as picked.
+    expect(orderToSend(['a', 'b'], tryOrder)).toEqual(['a', 'b']);
+    expect(orderToSend(['c', 'a', 'b'], tryOrder)).toEqual(['c', 'a', 'b']);
+    expect(orderToSend([], tryOrder)).toEqual([]);
+    expect(orderToSend(null, tryOrder)).toBeNull();
+    // Before the logins are read nothing is known about the try order: nothing becomes null.
+    expect(orderToSend(['a'], [])).toEqual(['a']);
+    expect(orderToSend([], [])).toEqual([]);
+    const form = formOf(view());
+    expect(bodyOf({ ...form, order: ['a', 'b', 'c'] }, true, tryOrder).login_order).toBeNull();
+    expect(bodyOf({ ...form, order: ['b', 'a', 'c'] }, true, tryOrder).login_order).toEqual(['b', 'a', 'c']);
+  });
+
+  it('counts a stored copy of the whole try order as unsaved, and all ticked over null as saved', () => {
+    const tryOrder = ['a', 'b', 'c'];
+    const copy = view({ login_order: ['a', 'b', 'c'] });
+    expect(isDirty(formOf(copy), copy, tryOrder)).toBe(true);
+    const all = view({ login_order: null });
+    expect(isDirty({ ...formOf(all), order: ['a', 'b', 'c'] }, all, tryOrder)).toBe(false);
+    const own = view({ login_order: ['c', 'a'] });
+    expect(isDirty(formOf(own), own, tryOrder)).toBe(false);
   });
 
   it('keeps an order chosen before, and a node that is on opens as stored', () => {

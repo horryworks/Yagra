@@ -57,10 +57,24 @@ export function withSshOnly(form: ConfigBackupForm, on: boolean): ConfigBackupFo
   return { ...form, input: form.input === 'ssh' ? 'ssh_then_telnet' : form.input };
 }
 
-/** The `PUT …/config-backup` body for a form. */
+const sameOrder = (a: readonly string[] | null, b: readonly string[] | null): boolean =>
+  a === null || b === null ? a === b : a.length === b.length && a.every((id, i) => id === b[i]);
+
+/** The `login_order` a form's order is saved as (ADR-240 decision 15). Every CLI login ticked, in
+ *  the try order Credentials & secrets lists them in, is sent as null: the node then follows that
+ *  list, a login added or moved there included. Anything else is sent as the ids it names, so a node
+ *  limited to some logins is not widened and an order of the node's own is not lost. `tryOrder` is
+ *  every CLI login in the try order; while it is unknown (empty) nothing is turned into null. */
+export function orderToSend(order: string[] | null, tryOrder: readonly string[]): string[] | null {
+  if (order === null) return null;
+  return tryOrder.length > 0 && sameOrder(order, tryOrder) ? null : order;
+}
+
+/** The `PUT …/config-backup` body for a form. `tryOrder` is every CLI login in the try order. */
 export function bodyOf(
   form: ConfigBackupForm,
   enabled: boolean,
+  tryOrder: readonly string[],
 ): {
   enabled: boolean;
   login_order: string[] | null;
@@ -70,21 +84,20 @@ export function bodyOf(
 } {
   return {
     enabled,
-    login_order: form.order,
+    login_order: orderToSend(form.order, tryOrder),
     input: form.input,
     model_override: form.model === '' ? null : form.model,
     scan_mode: form.scanMode,
   };
 }
 
-const sameOrder = (a: readonly string[] | null, b: readonly string[] | null): boolean =>
-  a === null || b === null ? a === b : a.length === b.length && a.every((id, i) => id === b[i]);
-
-/** Whether the form differs from what is stored, so Save means something. */
-export function isDirty(form: ConfigBackupForm, view: ConfigBackupView): boolean {
+/** Whether saving the form would change what is stored, so Save means something. The order is
+ *  compared as it would be sent: a node stored with a copy of the whole try order is dirty, because
+ *  saving turns that copy into null, and ticking every login of a node stored as null is not. */
+export function isDirty(form: ConfigBackupForm, view: ConfigBackupView, tryOrder: readonly string[]): boolean {
   const stored = formOf(view);
   return (
-    !sameOrder(form.order, stored.order) ||
+    !sameOrder(orderToSend(form.order, tryOrder), stored.order) ||
     form.input !== stored.input ||
     form.model !== stored.model ||
     form.scanMode !== stored.scanMode
@@ -98,7 +111,8 @@ export function pickedLogins(form: ConfigBackupForm, view: ConfigBackupView): st
 
 /** The form the tab opens with. A node switched off that never had its own order opens with no
  *  login ticked: starting it tries only the logins a person picked (ADR-240 Inc.2 decision 9).
- *  "Every CLI login" stays one press away, and is still sent as `null`. */
+ *  "Every CLI login" stays one press away (the picker's select-all row), and is sent as `null`
+ *  when the rows are in the try order (`orderToSend`). */
 export function openingFormOf(view: ConfigBackupView): ConfigBackupForm {
   const form = formOf(view);
   return !view.enabled && form.order === null ? { ...form, order: [] } : form;
