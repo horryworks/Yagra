@@ -79,7 +79,9 @@ test('the dialog offers the CLI logins unticked and sends the ones picked', asyn
   expect(errors.uncaught).toEqual([]);
 });
 
-test("the dialog's select-all row sends every CLI login in the order drawn", async ({ page }) => {
+// ADR-240 decision 15: every login ticked in the try order is sent as null, so the nodes follow
+// Credentials & secrets, a login added there later included.
+test("the dialog's select-all row sends every CLI login as null", async ({ page }) => {
   await page.goto('/nodes/config-backups');
   await page.locator('.dt-head').getByRole('checkbox', { name: 'Select all' }).click();
   await page.getByRole('button', { name: 'Turn on 2' }).click();
@@ -90,5 +92,5 @@ test("the dialog's select-all row sends every CLI login in the order drawn", asy
     (r) => r.method() === 'POST' && new URL(r.url()).pathname === '/api/v1/config-backups/switch',
   );
   await dialog.getByRole('button', { name: 'Turn on 2' }).click();
-  expect((await sent).postDataJSON()).toMatchObject({ login_order: [LOGIN, SECOND] });
+  expect((await sent).postDataJSON()).toMatchObject({ login_order: null });
 });

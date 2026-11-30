@@ -180,11 +180,11 @@ test.describe('a node not backed up yet', () => {
     expect((await put).postDataJSON()).toMatchObject({ login_order: [SECOND, LOGIN] });
   });
 
-  test("the picker's select-all row ticks every login in the order drawn, and SSH only goes with it", async ({
+  test("the picker's select-all row ticks every login and sends them as null, and SSH only goes with it", async ({
     page,
   }) => {
-    // ADR-256 decision 9: the "Select all" button that sent `null` is gone; every login at once is
-    // the picker's own box, and it sends the rows as drawn.
+    // ADR-256 decision 9: the "Select all" button is gone; every login at once is the picker's own
+    // box. Ticked in the try order it is sent as null (ADR-240 decision 15).
     await page.goto(`/nodes/${NODE_ID}?tab=config`);
     await expect(page.getByRole('button', { name: 'Select all' })).toHaveCount(0);
     const all = page.locator('.cfgb-settings .cred-picker-head').getByRole('checkbox');
@@ -203,7 +203,7 @@ test.describe('a node not backed up yet', () => {
     await page.locator('.cfgb-settings').getByRole('checkbox', { name: 'SSH only' }).check();
     const put = page.waitForRequest(isPut('/config-backup'));
     await page.getByRole('button', { name: 'Start backup' }).click();
-    expect((await put).postDataJSON()).toMatchObject({ enabled: true, login_order: [LOGIN, SECOND], input: 'ssh' });
+    expect((await put).postDataJSON()).toMatchObject({ enabled: true, login_order: null, input: 'ssh' });
   });
 });
 
