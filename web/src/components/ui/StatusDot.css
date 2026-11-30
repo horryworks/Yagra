@@ -11,6 +11,36 @@
   flex: none;
 }
 
+/* `unreachable` (ADR-276): a pulled plug in the dot's place. Larger than the dot because a drawing
+   needs the room to read, and the tree's icon column is 18px, so names do not move. */
+.statusdot-plug {
+  display: inline-flex;
+  flex: none;
+}
+.statusdot-plug svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* How many nodes in a set do not answer, beside the set's name (a closed folder, ADR-276). Filled,
+   unlike a count pill, because it is the one mark there that says a node is down. */
+.statusdot-chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-0-5);
+  padding: 0 var(--space-1-5);
+  border-radius: var(--radius-pill);
+  background: var(--status-unreachable);
+  color: var(--on-status);
+  font-size: var(--font-xs);
+  font-variant-numeric: tabular-nums;
+}
+.statusdot-chip svg {
+  width: 12px;
+  height: 12px;
+}
+
 .statusdot-label {
   font-size: var(--font-sm);
   color: var(--text-secondary);

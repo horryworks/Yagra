@@ -10,6 +10,10 @@
 
 ## Unreleased
 
+### Improvements
+
+- **A node that does not answer no longer looks like one with a critical reading.** Unreachable keeps its red, but its dot is now a pulled plug — in the inventory tree, a folder's node list and the map's side panel. A folder row in the tree also shows a red plug chip with how many nodes inside do not answer, so a closed folder says it too. Alert severities do not change: an unreachable node still raises a critical alert.
+
 ## v0.3.93 — A node's alert history on its own page, network-map boxes moved only in edit mode, and stacked HP ProVision switches recognised
 
 ### New Features

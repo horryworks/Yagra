@@ -231,6 +231,22 @@ export function MoreIcon(props: IconProps) {
   );
 }
 
+/** A plug pulled out of its socket — a node that does not answer (`unreachable`, ADR-276). The
+ *  gap between the prongs and the socket is the point of the drawing, so it is three units wide:
+ *  at the tree's 14px that is still a visible gap. A heavier stroke than the outline set for the
+ *  same reason as `WifiIcon` — it is read at status-dot size. */
+export function UnplugIcon(props: IconProps) {
+  return (
+    <svg {...base(props)} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M1.5 12H3" />
+      <rect x="3" y="7.5" width="5" height="9" rx="1.5" />
+      <path d="M11 10h2.5M11 14h2.5" />
+      <rect x="13.5" y="7" width="5.5" height="10" rx="1.5" />
+      <path d="M19 12h3.5" />
+    </svg>
+  );
+}
+
 /** The Wi-Fi mark: three arcs over a dot — an access point's badge (`lib/nodeKind.ts`, user
  *  decision 2026-09-23). Drawn with butt ends and a heavier stroke than the outline set, because it
  *  is read at badge size, where the others' 1.8 would thin to a hairline. */

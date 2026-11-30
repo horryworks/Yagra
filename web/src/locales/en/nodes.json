@@ -910,6 +910,7 @@
     "pinNamed": "Pin \"{{name}}\"",
     "unpinNamed": "Unpin \"{{name}}\"",
     "pinnedMark": "Pinned",
+    "unreachableCount": "{{count}} unreachable",
     "withNodesEmpty": "Every folder is empty, so all of them are hidden.",
     "pinnedEmpty": "Nothing is pinned yet — right-click a node or folder to pin it.",
     "pinFailed": "failed to change the pin",

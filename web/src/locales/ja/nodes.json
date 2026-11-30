@@ -906,6 +906,7 @@
     "pinNamed": "「{{name}}」をピン留め",
     "unpinNamed": "「{{name}}」のピン留めを外す",
     "pinnedMark": "ピン留め中",
+    "unreachableCount": "到達不能 {{count}} 台",
     "withNodesEmpty": "すべてのグループが空のため、隠れています。",
     "pinnedEmpty": "ピン留めはまだありません（ノードかグループの右クリックで付けられます）。",
     "pinFailed": "ピン留めを変更できませんでした",

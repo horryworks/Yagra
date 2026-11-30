@@ -71,7 +71,7 @@ import {
   type SuppressionTarget,
 } from '../../lib/suppression';
 import { formatScheduleTime } from '../../lib/format';
-import { StatusDot } from '../ui/StatusDot';
+import { StatusDot, UnreachableChip } from '../ui/StatusDot';
 import { Button } from '../ui/Button';
 import { EmptyState } from '../ui/EmptyState';
 import { ActionMenu } from '../ui/ActionMenu';
@@ -80,6 +80,7 @@ import { useMenuGesture } from '../ui/menuGesture';
 import { menuPointBelow } from '../../lib/longPress';
 import { useNoHover } from '../../lib/viewport';
 import { WrenchIcon, PinIcon, ConfigFileIcon } from '../ui/icons';
+import { unreachableCount } from '../ui/statusMark';
 import { nothingPinned, type PinnedView } from '../../lib/pins';
 import type { BackupMark } from '../../lib/configBackupMarks';
 import { HealthBar } from '../HealthBar/HealthBar';
@@ -1307,6 +1308,12 @@ export function NodeTree({
             then snap back as each answer lands — the tree moving for a reason that is not the
             operator, which ADR-124 Inc.5 exists to stop. An empty pill reads as a skeleton; a `0`
             would read as an empty folder. */}
+        {/* The nodes inside that do not answer (ADR-276). The bar paints them critical's red, so on
+            a closed folder this chip is the only thing that tells them apart. Absent at zero. */}
+        <UnreachableChip
+          count={unreachableCount(tally)}
+          label={t('tree.unreachableCount', { count: unreachableCount(tally) })}
+        />
         {tally ? (
           <HealthBar tally={tally} className="ntree-health" />
         ) : (
