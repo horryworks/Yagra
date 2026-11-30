@@ -231,18 +231,15 @@ export function MoreIcon(props: IconProps) {
   );
 }
 
-/** A plug pulled out of its socket — a node that does not answer (`unreachable`, ADR-276). The
- *  gap between the prongs and the socket is the point of the drawing, so it is three units wide:
- *  at the tree's 14px that is still a visible gap. A heavier stroke than the outline set for the
- *  same reason as `WifiIcon` — it is read at status-dot size. */
+/** A plug standing on its own, prongs up — a node that does not answer (`unreachable`, ADR-276).
+ *  Upright and with a filled body on purpose: the first drawing lay on its side with an outlined
+ *  plug and socket, and at the tree's 14px the two rectangles merged into a chain. What reads at
+ *  that size is the silhouette — two prongs over a round-bottomed body — so nothing else is drawn. */
 export function UnplugIcon(props: IconProps) {
   return (
-    <svg {...base(props)} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M1.5 12H3" />
-      <rect x="3" y="7.5" width="5" height="9" rx="1.5" />
-      <path d="M11 10h2.5M11 14h2.5" />
-      <rect x="13.5" y="7" width="5.5" height="10" rx="1.5" />
-      <path d="M19 12h3.5" />
+    <svg {...base(props)} strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M9 2v5M15 2v5M12 17v5" />
+      <path d="M5.5 7h13v3.5a6.5 6.5 0 0 1-13 0z" fill="currentColor" />
     </svg>
   );
 }
