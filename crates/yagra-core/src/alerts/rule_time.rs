@@ -539,7 +539,10 @@ pub fn taken_first(
         tags.sort_unstable();
         *places.entry((n.group, tags)).or_default() += 1;
     }
-    let mut found: BTreeMap<usize, (usize, usize)> = BTreeMap::new();
+    // Per losing rule, the nodes each taker takes first. Kept apart by taker so the count reported
+    // is the named taker's own: two different rules above can each take a share of one rule's
+    // nodes, and adding them up would credit the highest-placed one with the other's.
+    let mut found: BTreeMap<usize, BTreeMap<usize, usize>> = BTreeMap::new();
     for ((group, tags), count) in places {
         let chain: Vec<Uuid> = match group {
             Some(g) => {
@@ -570,18 +573,20 @@ pub fn taken_first(
                 .copied()
                 .find(|&upper| floor(live[upper]) < floor(live[lower]) && decides(live[upper]));
             if let Some(upper) = by {
-                let entry = found.entry(lower).or_insert((upper, 0));
-                entry.0 = entry.0.min(upper);
-                entry.1 += count;
+                *found.entry(lower).or_default().entry(upper).or_default() += count;
             }
         }
     }
+    // The highest-placed taker is named (the lowest index), with the nodes it takes first.
     found
         .into_iter()
-        .map(|(lower, (upper, node_count))| TakenFirst {
-            rule_id: live[lower].id,
-            by_rule_id: live[upper].id,
-            node_count,
+        .filter_map(|(lower, takers)| {
+            let (upper, node_count) = takers.into_iter().next()?;
+            Some(TakenFirst {
+                rule_id: live[lower].id,
+                by_rule_id: live[upper].id,
+                node_count,
+            })
         })
         .collect()
 }
@@ -603,8 +608,9 @@ impl PlaceRoutes {
     /// Where a node-down alert about a node filed in `group` and carrying `tags` goes at `now`, and
     /// until when; `None` when it goes to no channel. `Unreachable`, because that is the alert a
     /// person is woken for (ADR-277 decision 7; it was `Critical` until node-down had a severity of
-    /// its own). A critical rule still answers, through [`yagra_common::Severity::routes_to`]; a
-    /// rule written for warnings only does not change what this line says.
+    /// its own). Every enabled rule answers, whatever its severity: a rule takes its severity and
+    /// every one above it ([`yagra_common::Severity::routes_to`], ADR-277 Inc.2), and `Unreachable`
+    /// is the top, so a Warning rule placed first decides this line too.
     #[must_use]
     pub fn at(&self, group: Uuid, tags: &[String], now: DateTime<Utc>) -> Option<DeliveryNow> {
         self.at_memo(group, tags, now, &mut PlaceMemo::new())
@@ -627,6 +633,8 @@ impl PlaceRoutes {
             .rules
             .iter()
             .filter(|r| {
+                // True for every rule today (`Unreachable` is the top, see `at`); asked anyway so a
+                // severity ever ranked above it is judged here rather than assumed.
                 r.enabled
                     && r.severity
                         .is_none_or(|s| s.routes_to(yagra_common::Severity::Unreachable))
@@ -1262,6 +1270,34 @@ mod tests {
         let found = taken_first(&rules, &ALL, &meet, &[]);
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].node_count, 1);
+    }
+
+    #[test]
+    fn the_count_is_the_named_takers_own_when_two_rules_above_share_the_nodes() {
+        use yagra_common::Severity::{Critical, Warning};
+        // A takes the x nodes first, B the y nodes; both sit above C, which reaches every node.
+        let a = at_severity(Some(Warning), &["x"]);
+        let b = at_severity(Some(Warning), &["y"]);
+        let c = at_severity(Some(Critical), &[]);
+        let nodes = [
+            tagged(&["x"]),
+            tagged(&["x"]),
+            tagged(&["y"]),
+            tagged(&["y"]),
+            tagged(&["y"]),
+            tagged(&["y"]),
+            tagged(&["y"]),
+        ];
+        let found = taken_first(&[a.clone(), b, c.clone()], &ALL, &nodes, &[]);
+        // A is named, as the highest-placed taker, with the two nodes it reaches, not all seven.
+        assert_eq!(
+            found,
+            vec![TakenFirst {
+                rule_id: c.id,
+                by_rule_id: a.id,
+                node_count: 2,
+            }]
+        );
     }
 
     #[test]

@@ -1566,7 +1566,8 @@ pub(super) struct RulePreviewQuery {
 /// 5).
 #[derive(Debug, Serialize, utoipa::ToSchema)]
 pub(crate) struct RulePreview {
-    /// The severity the week is drawn for: the draft's own, or critical when it names none.
+    /// The severity the week is drawn for: the draft's own, or unreachable (node-down) when it
+    /// names none.
     severity: Severity,
     /// The id the draft's stretches carry in `rule_id`: the edited rule's, or the nil id for a new
     /// rule.
@@ -1903,6 +1904,9 @@ async fn get_notification_default_route(
 #[derive(Deserialize, utoipa::ToSchema)]
 pub(super) struct CreateRule {
     name: String,
+    /// The lowest severity the rule takes: `unreachable`, `critical`, `warning` or `info`; it takes
+    /// that one and every one above it (ADR-277). Absent or null = every alert. `info` also takes
+    /// every alert, so it is stored as null and read back as null.
     severity: Option<String>,
     /// Only alerts on a node carrying at least one of these (or every one, by `tag_match`) among
     /// its effective labels (its own plus its folders', minus the ones it refuses) reach the rule's

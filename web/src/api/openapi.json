@@ -33698,7 +33698,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "The lowest severity the rule takes: `unreachable`, `critical`, `warning` or `info`; it takes\nthat one and every one above it (ADR-277). Absent or null = every alert. `info` also takes\nevery alert, so it is stored as null and read back as null."
           },
           "tag_match": {
             "oneOf": [
@@ -48362,7 +48363,7 @@
           },
           "severity": {
             "$ref": "#/components/schemas/Severity",
-            "description": "The severity the week is drawn for: the draft's own, or critical when it names none."
+            "description": "The severity the week is drawn for: the draft's own, or unreachable (node-down) when it\nnames none."
           }
         }
       },

@@ -8176,6 +8176,11 @@ export interface components {
             hold?: boolean | null;
             join?: null | components["schemas"]["Join"];
             name: string;
+            /**
+             * @description The lowest severity the rule takes: `unreachable`, `critical`, `warning` or `info`; it takes
+             *     that one and every one above it (ADR-277). Absent or null = every alert. `info` also takes
+             *     every alert, so it is stored as null and read back as null.
+             */
             severity?: string | null;
             tag_match?: null | components["schemas"]["TagMatch"];
             /**
@@ -15356,7 +15361,10 @@ export interface components {
              *     rule.
              */
             rule_id: string;
-            /** @description The severity the week is drawn for: the draft's own, or critical when it names none. */
+            /**
+             * @description The severity the week is drawn for: the draft's own, or unreachable (node-down) when it
+             *     names none.
+             */
             severity: components["schemas"]["Severity"];
         };
         /** @description One group of the nodes a draft reaches, and its week, judged every minute. */
