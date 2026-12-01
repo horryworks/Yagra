@@ -189,7 +189,16 @@ ARG TARGETARCH=amd64
 # and `apk add` fails on an air-gapped host, so the one image a deployment is guaranteed to already
 # have is the one that must carry the client. It is deliberately NOT purged with wget below — and
 # core itself never executes it. The poller stage does not install it and must not.
+#
+# `apt-get upgrade` takes the security fixes Debian has published since `debian:bookworm-slim` was
+# last rebuilt (ADR-215 Inc.4 decision 7): the weekly image scan found libpam (CVE-2025-6020) and
+# zlib1g (CVE-2026-85091) fixed in the archive and not yet in the base image. The price is that the
+# same commit built on two days can carry different packages. The two version checks below make a
+# build that did not get those fixes fail rather than ship; the poller stage carries the same pair.
 RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
+    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libpam0g)" ge 1.5.2-6+deb12u3 \
+    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' zlib1g)" ge 1:1.2.13.dfsg-1+deb12u1 \
     && apt-get install -y --no-install-recommends ca-certificates wget openssh-client \
     && ( wget -q "https://github.com/wkhtmltopdf/packaging/releases/download/${WKHTMLTOPDF_VERSION}/wkhtmltox_${WKHTMLTOPDF_VERSION}.bookworm_${TARGETARCH}.deb" -O /tmp/wkhtmltox.deb \
          && apt-get install -y --no-install-recommends /tmp/wkhtmltox.deb \
@@ -273,8 +282,13 @@ FROM debian:bookworm-slim AS poller
 # exists. This directory losing that vote is exactly how Inc.3 shipped inert: the poller (uid 10002)
 # could not mkdir inside core's 0750 10001-owned volume, degraded to stdout as designed, and every
 # other signal stayed green.
+#
+# `apt-get upgrade` and the two version checks: the same as the core stage's (ADR-215 Inc.4).
 RUN useradd -r -u 10002 yagra \
  && apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
+ && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libpam0g)" ge 1.5.2-6+deb12u3 \
+ && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' zlib1g)" ge 1:1.2.13.dfsg-1+deb12u1 \
  && apt-get install -y --no-install-recommends libcap2-bin \
  && rm -rf /var/lib/apt/lists/* \
  && install -d -o yagra -g yagra -m 0755 /var/lib/yagra/buffer \

@@ -26,6 +26,10 @@
 
 - **A node that does not answer no longer looks like one with a critical reading.** Unreachable keeps its red, but its dot is now a pulled plug — in the inventory tree, a folder's node list and the map's side panel. A folder row in the tree also shows a red plug chip with how many nodes inside do not answer, so a closed folder says it too. A down node whose SNMP alert is also open now shows as Unreachable rather than Critical.
 
+### Security
+
+- **The core and poller images take Debian's fixed libpam and zlib.** Their runtime stages now install the security updates Debian has published since its base image was last rebuilt, which clears libpam (CVE-2025-6020) and zlib (CVE-2026-85091) from the weekly image scan. The findings in the bundled nats, PostgreSQL and Redis images, whose upstream tags have no fixed build yet, were checked one by one and none is reachable from Yagra: it serves no QUIC, runs Redis and PostgreSQL without TLS and unpublished, and asks PostgreSQL for no XML.
+
 ## v0.3.93 — A node's alert history on its own page, network-map boxes moved only in edit mode, and stacked HP ProVision switches recognised
 
 ### New Features

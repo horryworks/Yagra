@@ -3270,7 +3270,7 @@ mod tests {
         // None severity ⇒ matches every alert severity.
         assert!(rule_matches_severity(None, Severity::Critical));
         assert!(rule_matches_severity(None, Severity::Warning));
-        // A specific severity matches only that one.
+        // A specific severity matches itself and every one above it, never one below.
         assert!(rule_matches_severity(
             Some(Severity::Critical),
             Severity::Critical
