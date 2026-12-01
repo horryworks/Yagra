@@ -953,6 +953,42 @@ mod tests {
             assert!(validate_event_rule(&sev).is_ok(), "{s:?} was refused");
         }
     }
+
+    /// The event-rule editor offers exactly the severities this edge accepts (ADR-277 decision 8).
+    ///
+    /// The set is a plain string on the wire, so nothing generated carries it to the WebUI, and the
+    /// WebUI keeps its own list. One the editor offered and this edge refused would be a dialog
+    /// whose Save only ever errors; one accepted and never offered is a severity nobody can pick.
+    /// Reads the TS array from ONE line, in order — the TS file says so beside it.
+    #[test]
+    fn the_event_rule_editor_offers_exactly_the_severities_a_rule_may_carry() {
+        let ts = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../web/src/pages/eventConfigFilters.ts"),
+        )
+        .expect("web/src/pages/eventConfigFilters.ts");
+        let line = ts
+            .lines()
+            .find(|l| l.contains("export const EVENT_RULE_SEVERITIES"))
+            .expect("EVENT_RULE_SEVERITIES is declared in eventConfigFilters.ts");
+        let offered: Vec<&str> = line.split('\'').skip(1).step_by(2).collect();
+        let accepted: Vec<&str> = crate::events::EVENT_RULE_SEVERITIES
+            .iter()
+            .map(|s| s.as_str())
+            .collect();
+        assert_eq!(
+            accepted,
+            vec!["info", "warning", "critical"],
+            "the accepted set"
+        );
+        assert_eq!(
+            offered, accepted,
+            "the editor offers exactly these, in this order"
+        );
+        assert!(
+            !crate::events::EVENT_RULE_SEVERITIES.contains(&yagra_common::Severity::Unreachable)
+        );
+    }
     // ── An accepted write (ADR-115) ──────────────────────────────────────────────────
 
     /// An event source is created and appears in the list.
