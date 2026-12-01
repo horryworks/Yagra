@@ -12,7 +12,7 @@ import { displayTimeZone, wallClock, zonedWallToMs } from './timeZone';
 import metricUnits from '../api/metricUnits.json';
 import { alertTitle } from './alertName';
 import type { Tone } from '../components/ui/Badge';
-import type { MetricPoint, NodeState, Severity } from '../types/api';
+import { SEVERITIES, type MetricPoint, type NodeState, type Severity } from '../types/api';
 
 /** Split time-series points into the parallel `[timestamps, values]` uPlot wants. */
 export function pointsToSeries(points: MetricPoint[]): {
@@ -26,9 +26,13 @@ export function pointsToSeries(points: MetricPoint[]): {
 }
 
 /** CSS variable holding the color for a severity. Severity maps onto the status palette
-   (critical/warning); 'info' is not a network status, so it borrows a categorical color. */
+   (unreachable/critical/warning); 'info' is not a network status, so it borrows a categorical
+   color. `unreachable` is the same red as `critical` (ADR-276 decision 2): the mark's shape tells
+   them apart (`components/ui/statusMark.ts`). */
 export function severityColorVar(severity: Severity): string {
   switch (severity) {
+    case 'unreachable':
+      return 'var(--status-unreachable)';
     case 'critical':
       return 'var(--status-critical)';
     case 'warning':
@@ -72,9 +76,10 @@ export function stateLabel(state: NodeState): string {
   return i18n.t(`format:state.${state}`);
 }
 
-/** Rank a severity for sorting (higher = worse). */
+/** Rank a severity for sorting (higher = worse): its position in `SEVERITIES`, so node-down
+ *  (`unreachable`, ADR-277) sorts above `critical` and a new severity cannot be left unranked. */
 export function severityRank(severity: Severity): number {
-  return { info: 0, warning: 1, critical: 2 }[severity];
+  return SEVERITIES.indexOf(severity);
 }
 
 /** Localized human label for an alert severity (parallels `stateLabel`). */
@@ -92,6 +97,8 @@ export function severityLabel(severity: Severity): string {
  *  informational alert looks like. `neutral` was also the tone Routing gives a rule with **no**
  *  severity, which made a rule routing only info indistinguishable from one routing everything. */
 export const SEVERITY_TONE: Record<Severity, Tone> = {
+  // Node-down shares critical's red (ADR-276 decision 2); the badge's word tells them apart.
+  unreachable: 'critical',
   critical: 'critical',
   warning: 'warning',
   info: 'info',

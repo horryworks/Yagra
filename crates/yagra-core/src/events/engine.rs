@@ -391,8 +391,11 @@ impl EventEngine {
             // fourth severity has to be decided here (and, if it is another non-alerting one, sent
             // down the same short-circuit) instead of silently inheriting Warning and paging
             // someone (coding-conventions: no wildcard over a domain enum).
+            // `Unreachable` never reaches here either: the API refuses it on an event rule and
+            // the column's CHECK forbids it (ADR-277 decision 8). Should a row ever carry it, it
+            // is the node answering, so it raises no more than a critical event would.
             let state = match rule.severity {
-                Severity::Critical => NodeState::Critical,
+                Severity::Critical | Severity::Unreachable => NodeState::Critical,
                 Severity::Warning | Severity::Info => NodeState::Warning,
             };
             let alert = Alert {

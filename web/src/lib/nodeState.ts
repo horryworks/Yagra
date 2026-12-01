@@ -13,10 +13,12 @@
 
 import type { NodeState } from '../types/api';
 
-/** Every node state, in severity order (worst first). The single enumeration of the union. */
+/** Every node state, in severity order (worst first). The single enumeration of the union.
+ *  `unreachable` leads (ADR-277 decision 6): a node that does not answer is worse than one whose
+ *  readings are bad, the same order the backend's display roll-up uses. */
 export const SEVERITY_ORDER: readonly NodeState[] = [
-  'critical',
   'unreachable',
+  'critical',
   'warning',
   'unknown',
   'maintenance',

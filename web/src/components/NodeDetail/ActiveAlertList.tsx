@@ -5,7 +5,8 @@
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { rootCause, type HasSubject } from '../../lib/alertSubject';
-import { alertWhatOf, formatTimestamp, severityColorVar, stateLabel } from '../../lib/format';
+import { alertWhatOf, formatTimestamp, stateLabel } from '../../lib/format';
+import { SeverityDot } from '../ui/StatusDot';
 import type { NodeStatus } from '../../types/api';
 import { AlertWhatText } from '../../widgets/AlertWhatText';
 import { EntityName } from '../ui/EntityName';
@@ -27,7 +28,7 @@ export function ActiveAlertList({
     <Stack gap={8}>
       {alerts.map((a) => (
         <div className="nd-alert" key={`${a.check}|${a.severity}`}>
-          <span className="nd-alert-dot" style={{ background: severityColorVar(a.severity) }} />
+          <SeverityDot severity={a.severity} className="nd-alert-dot" />
           <span className="nd-alert-state">{stateLabel(a.state)}</span>
           {/* WHY it fired - the metric, the bound it crossed and the sample that crossed it. The
               same span, on the same fact, as Alerts > Active and Alerts > History. `title` is the

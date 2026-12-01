@@ -157,7 +157,8 @@ pub struct AlertDto {
     /// The node's site: the name of the nearest folder of type Site above it (ADR-248). `null`
     /// when no folder above the node is a Site, and for an alert that is not about a node.
     pub site_name: Option<String>,
-    /// `info` / `warning` / `critical`.
+    /// `info` / `warning` / `critical` / `unreachable` (low to high; `unreachable` is a node that
+    /// does not answer at all, ADR-277).
     pub severity: String,
     /// The committed state that fired: `warning`/`critical`/`unreachable`/…
     pub state: String,

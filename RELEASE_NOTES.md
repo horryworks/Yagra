@@ -10,9 +10,20 @@
 
 ## Unreleased
 
+### Breaking changes
+
+- **A node that does not answer now raises an `unreachable` alert, not a `critical` one.** `unreachable` is a new alert severity, ranked above `critical`. Webhook bodies and notification templates now carry `"severity": "unreachable"` for node-down, and its PagerDuty dedup key / JSM alias ends in `:unreachable` — a receiver or a template that branches on `critical` no longer matches node-down. Alerts already open when you upgrade keep `critical` until they close.
+- **PagerDuty and JSM see `critical` one step lower.** Node-down is PagerDuty's `critical` and JSM's P1; a critical alert (a threshold, SNMP not responding, a pool with no poller) is now PagerDuty's `error` and JSM's P2. Warning and info are unchanged (`warning`/P3, `info`/P5). Check any PagerDuty urgency rule or JSM policy that keys on severity or priority.
+- **Alert history filtered by `severity=critical` no longer includes node-down recorded after the upgrade.** Add `unreachable` to the filter (in the UI, API and MCP) to keep both. Rows recorded before the upgrade keep `critical`.
+- **No rollback below this release.** An older core reads `unreachable` as `info` in History, as "any severity" on a routing rule, and drops a held notification carrying it, so Settings ▸ Upgrade no longer offers versions before this one.
+
+### New Features
+
+- **Unreachable is an alert severity of its own, above Critical.** The order is Unreachable > Critical > Warning > Info. Only a node that stops answering raises it. A notification rule for Critical also receives Unreachable, so an existing "critical to PagerDuty" rule keeps paging for node-down; to send node-down somewhere else, add an Unreachable rule above it. Alerts ▸ Active, History, a node's Alerts tab and the dashboard draw it with the pulled plug, and it sorts first. Event rules cannot use it — a log line or a trap means the node is answering.
+
 ### Improvements
 
-- **A node that does not answer no longer looks like one with a critical reading.** Unreachable keeps its red, but its dot is now a pulled plug — in the inventory tree, a folder's node list and the map's side panel. A folder row in the tree also shows a red plug chip with how many nodes inside do not answer, so a closed folder says it too. Alert severities do not change: an unreachable node still raises a critical alert.
+- **A node that does not answer no longer looks like one with a critical reading.** Unreachable keeps its red, but its dot is now a pulled plug — in the inventory tree, a folder's node list and the map's side panel. A folder row in the tree also shows a red plug chip with how many nodes inside do not answer, so a closed folder says it too. A down node whose SNMP alert is also open now shows as Unreachable rather than Critical.
 
 ## v0.3.93 — A node's alert history on its own page, network-map boxes moved only in edit mode, and stacked HP ProVision switches recognised
 

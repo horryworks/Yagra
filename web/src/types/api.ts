@@ -213,12 +213,14 @@ void schemaEnumPins;
  *  (`SEVERITY_ORDER`) — it is a display order, not part of the wire contract. */
 export type NodeState = components['schemas']['NodeState'];
 
-/** Every alert severity, ordered info < warning < critical. `Severity` derives from it, so the
- *  union and the runtime list can never disagree — and the i18n key-coverage test iterates the
- *  list, so a new severity without its `format:severity.*` strings fails the suite. */
-export const SEVERITIES = ['info', 'warning', 'critical'] as const;
+/** Every alert severity, ordered info < warning < critical < unreachable — the backend's order,
+ *  which an enum column's sort and its filter's options follow. `unreachable` is a node that does
+ *  not answer at all (ADR-277). `Severity` derives from it, so the union and the runtime list can
+ *  never disagree — and the i18n key-coverage test iterates the list, so a new severity without its
+ *  `format:severity.*` strings fails the suite. */
+export const SEVERITIES = ['info', 'warning', 'critical', 'unreachable'] as const;
 
-/** Alert severity, ordered info < warning < critical. Pinned to `schemas.Severity`. */
+/** Alert severity, ordered info < warning < critical < unreachable. Pinned to `schemas.Severity`. */
 export type Severity = (typeof SEVERITIES)[number];
 
 /** Latest reading for one node metric (`GET /api/v1/nodes/:id/metrics/:metric`). */

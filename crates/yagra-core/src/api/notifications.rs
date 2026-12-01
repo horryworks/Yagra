@@ -231,6 +231,12 @@ fn validate_channel_config(c: &ChannelConfig) -> Result<(), &'static str> {
     }
 }
 
+/// The severities a rule or a coverage query may name, as a sentence (`info, warning, critical or
+/// unreachable`), built from `Severity::ALL` so a new one cannot be left out of the error text.
+pub(crate) fn severity_tokens() -> String {
+    super::util::token_list(Severity::ALL.iter().map(Severity::as_str))
+}
+
 /// Parse an optional severity token (absent = any). `Err` ⇒ unknown token.
 fn parse_severity_opt(s: Option<&str>) -> Result<Option<Severity>, ()> {
     match s {
@@ -1421,7 +1427,8 @@ pub(crate) async fn place_routes(
 /// Which severity the coverage is drawn for.
 #[derive(Debug, Default, Deserialize, utoipa::IntoParams)]
 pub(super) struct CoverageQuery {
-    /// `critical` (the default), `warning` or `info`: a rule for one severity reaches only that.
+    /// `unreachable` (the default), `critical`, `warning` or `info`: a rule for one severity reaches
+    /// only that, and a `critical` rule also reaches `unreachable` (ADR-277).
     severity: Option<String>,
 }
 
@@ -1519,7 +1526,8 @@ pub(super) struct RulePreviewQuery {
     /// The rule being edited: the draft takes its place in the order. Omitted for a new rule, which
     /// lists last.
     rule_id: Option<Uuid>,
-    /// `critical`, `warning` or `info`. Omitted = any severity, and the week is drawn for critical.
+    /// `unreachable`, `critical`, `warning` or `info`. Omitted = any severity, and the week is drawn
+    /// for unreachable — node-down, the alert a person is woken for (ADR-277).
     severity: Option<String>,
     /// Tags the node must carry one of (or every one, by `tag_match`), one per line (the way
     /// `GET /node-tags` takes `reach`).
@@ -1621,7 +1629,7 @@ async fn preview_in(
     let draft_severity = parse_severity_opt(q.severity.as_deref()).map_err(|()| {
         ApiError::bad_request(
             "invalid_rule",
-            "severity must be critical|warning|info or omitted",
+            format!("severity must be {}, or omitted", severity_tokens()),
         )
     })?;
     let days = q
@@ -1671,7 +1679,8 @@ async fn preview_in(
         }
         None => rules.push(draft.clone()),
     }
-    let severity = draft_severity.unwrap_or(Severity::Critical);
+    // Node-down when the draft names none: the alert a person is woken for (ADR-277 decision 7).
+    let severity = draft_severity.unwrap_or(Severity::Unreachable);
     let (catch_all, enabled) = routing_listeners(admin).await.map_err(fail)?;
     let hears = |id: &Uuid| enabled.contains(id);
     let (nodes, edges) = coverage_nodes(admin).await.map_err(fail)?;
@@ -1757,7 +1766,7 @@ async fn preview_in(
     params(RulePreviewQuery),
     responses(
         (status = 200, description = "The nodes the draft reaches, grouped by the rules that decide for them, and where their alerts go across the week", body = RulePreview),
-        (status = 400, description = "A severity outside critical|warning|info, a tag that is empty, too long or holds a control character, a malformed id, or a window with no weekday in 1..7 or a minute outside 0..1439 (`invalid_rule`)", body = super::error::ErrorBody),
+        (status = 400, description = "A severity outside unreachable|critical|warning|info, a tag that is empty, too long or holds a control character, a malformed id, or a window with no weekday in 1..7 or a minute outside 0..1439 (`invalid_rule`)", body = super::error::ErrorBody),
         (status = 401, description = "No valid bearer token", body = super::error::ErrorBody),
         (status = 403, description = "Role lacks ManageSystem", body = super::error::ErrorBody),
         (status = 404, description = "`rule_id` names no rule (`rule_not_found`)", body = super::error::ErrorBody),
@@ -1777,7 +1786,7 @@ async fn preview_routing_rule(
     params(CoverageQuery),
     responses(
         (status = 200, description = "Every node grouped by the rules that match it, and where their alerts go across the week", body = RoutingCoverage),
-        (status = 400, description = "A severity other than critical, warning or info", body = super::error::ErrorBody),
+        (status = 400, description = "A severity other than unreachable, critical, warning or info", body = super::error::ErrorBody),
         (status = 401, description = "No valid bearer token", body = super::error::ErrorBody),
         (status = 403, description = "Role lacks ManageSystem", body = super::error::ErrorBody),
         (status = 503, description = "This core has no write side (skeleton mode)", body = super::error::ErrorBody),
@@ -1789,9 +1798,12 @@ async fn get_routing_coverage(
     Query(q): Query<CoverageQuery>,
 ) -> ApiResult<Json<RoutingCoverage>> {
     let severity = match q.severity.as_deref() {
-        None => Severity::Critical,
+        None => Severity::Unreachable,
         Some(s) => Severity::from_token(s).ok_or_else(|| {
-            ApiError::bad_request("invalid_severity", "severity must be critical|warning|info")
+            ApiError::bad_request(
+                "invalid_severity",
+                format!("severity must be {}", severity_tokens()),
+            )
         })?,
     };
     Ok(Json(coverage_in(&admin, severity).await?))
@@ -1972,7 +1984,7 @@ impl CreateRule {
         let severity = parse_severity_opt(self.severity.as_deref()).map_err(|()| {
             ApiError::bad_request(
                 "invalid_rule",
-                "severity must be critical|warning|info or null",
+                format!("severity must be {}, or null", severity_tokens()),
             )
         })?;
         let tags = self
@@ -1995,7 +2007,7 @@ impl CreateRule {
     request_body = CreateRule,
     responses(
         (status = 201, description = "Rule created", body = CreatedId),
-        (status = 400, description = "Empty name, a severity outside critical|warning|info|null, a tag that is empty, too long or holds a control character, or a `when` window with no weekday in 1..7 or a minute outside 0..1439", body = super::error::ErrorBody),
+        (status = 400, description = "Empty name, a severity outside unreachable|critical|warning|info|null, a tag that is empty, too long or holds a control character, or a `when` window with no weekday in 1..7 or a minute outside 0..1439", body = super::error::ErrorBody),
         (status = 401, description = "No valid bearer token", body = super::error::ErrorBody),
         (status = 403, description = "Role lacks ManageSystem", body = super::error::ErrorBody),
         (status = 503, description = "This core has no write side (skeleton mode)", body = super::error::ErrorBody),
@@ -2076,7 +2088,7 @@ async fn set_routing_rule_enabled(
     request_body = CreateRule,
     responses(
         (status = 204, description = "Rule replaced; its enabled switch is unchanged, and so are its tags and folders when the body omits them"),
-        (status = 400, description = "Empty name, a severity outside critical|warning|info|null, a tag that is empty, too long or holds a control character, or a `when` window with no weekday in 1..7 or a minute outside 0..1439", body = super::error::ErrorBody),
+        (status = 400, description = "Empty name, a severity outside unreachable|critical|warning|info|null, a tag that is empty, too long or holds a control character, or a `when` window with no weekday in 1..7 or a minute outside 0..1439", body = super::error::ErrorBody),
         (status = 401, description = "No valid bearer token", body = super::error::ErrorBody),
         (status = 403, description = "Role lacks ManageSystem", body = super::error::ErrorBody),
         (status = 404, description = "No such rule", body = super::error::ErrorBody),

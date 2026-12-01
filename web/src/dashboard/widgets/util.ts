@@ -4,7 +4,9 @@
 
 import {
   EVENT_KINDS,
+  SEVERITIES,
   type AlertHistoryRow,
+  type Severity,
   type CalendarBucket,
   type EventKind,
   type InterfaceTopEntry,
@@ -68,6 +70,15 @@ export function pinLook(c: StateCounts | undefined): PinLook {
 export interface HourBucket {
   t: number;
   count: number;
+}
+
+/** How many alerts are at each severity — the severity-mix donut's segments. Keyed by every
+ *  member of `SEVERITIES`, so a new severity has a count of 0 rather than none (ADR-277 added
+ *  `unreachable`, and a hand-written `{ critical, warning, info }` here counted it nowhere). */
+export function severityCounts(alerts: readonly { severity: Severity }[]): Record<Severity, number> {
+  const by = Object.fromEntries(SEVERITIES.map((s) => [s, 0])) as Record<Severity, number>;
+  for (const a of alerts) by[a.severity] += 1;
+  return by;
 }
 
 /** Bucket alert-history rows into `hours` trailing 1-hour bins by their open time, counting only

@@ -30,6 +30,7 @@ import {
   type RoutingRule,
   type Severity,
   type WhenClosed,
+  SEVERITIES,
   WHEN_CLOSED,
 } from '../types/api';
 import { channelKindOptions } from '../lib/channelKinds';
@@ -1097,9 +1098,12 @@ function RuleModal({
         <Field label={t('routing.ruleModal.severity')}>
           <Select value={severity} onChange={(e) => setSeverity(e.target.value as '' | Severity)}>
             <option value="">{t('routing.ruleModal.anySeverity')}</option>
-            <option value="critical">{severityLabel('critical')}</option>
-            <option value="warning">{severityLabel('warning')}</option>
-            <option value="info">{severityLabel('info')}</option>
+            {/* Worst first, from `SEVERITIES`, so node-down (ADR-277) can have a rule of its own. */}
+            {[...SEVERITIES].reverse().map((s) => (
+              <option key={s} value={s}>
+                {severityLabel(s)}
+              </option>
+            ))}
           </Select>
         </Field>
         {/* "Every node" is a choice the operator makes, not what an empty list happens to mean

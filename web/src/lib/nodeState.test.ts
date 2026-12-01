@@ -23,7 +23,9 @@ describe('node state vocabulary', () => {
   });
 
   it('orders severity worst-first and display best-first', () => {
-    expect(SEVERITY_ORDER[0]).toBe('critical');
+    // ADR-277: node-down outranks a critical reading, here as in the backend's roll-up.
+    expect(SEVERITY_ORDER[0]).toBe('unreachable');
+    expect(SEVERITY_ORDER[1]).toBe('critical');
     expect(SEVERITY_ORDER.at(-1)).toBe('ok');
     expect(DISPLAY_ORDER[0]).toBe('ok');
   });

@@ -8,6 +8,7 @@
     "maintenance": "Maintenance"
   },
   "severity": {
+    "unreachable": "Unreachable",
     "critical": "Critical",
     "warning": "Warning",
     "info": "Info"

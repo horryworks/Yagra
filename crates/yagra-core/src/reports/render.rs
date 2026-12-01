@@ -145,6 +145,19 @@ pub(super) fn human_bps(v: f64) -> String {
     format!("{val:.1} {}", units[i])
 }
 
+/// The "Critical fires" figure: fires at `critical` and above, from the per-severity counts.
+///
+/// Above, because node-down was a `critical` fire until ADR-277 gave it a severity of its own: a
+/// figure that kept reading the `critical` key alone would drop every node-down from the day of the
+/// upgrade, with nothing on the report saying the meaning had moved.
+pub(super) fn critical_or_worse(fires: &HashMap<String, i64>) -> i64 {
+    yagra_common::Severity::ALL
+        .iter()
+        .filter(|s| **s >= yagra_common::Severity::Critical)
+        .map(|s| fires.get(s.as_str()).copied().unwrap_or(0))
+        .sum()
+}
+
 /// Sample step that keeps a window under [`MAX_POINTS`] samples (min 60s) — the arithmetic is
 /// `yagra_common::clock::read_step`'s; the ceiling is this module's.
 pub(super) fn read_step(from_s: i64, to_s: i64) -> u64 {
@@ -402,6 +415,23 @@ table.rs-table td{padding:6px 8px;border-bottom:1px solid #eef1f6}\
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn critical_fires_count_node_down_too() {
+        let fires: std::collections::HashMap<String, i64> = [
+            ("info".to_owned(), 5),
+            ("warning".to_owned(), 4),
+            ("critical".to_owned(), 3),
+            ("unreachable".to_owned(), 2),
+        ]
+        .into_iter()
+        .collect();
+        assert_eq!(super::critical_or_worse(&fires), 5);
+        // A window with only node-downs still has critical fires to report.
+        let only_down = [("unreachable".to_owned(), 7)].into_iter().collect();
+        assert_eq!(super::critical_or_worse(&only_down), 7);
+        assert_eq!(super::critical_or_worse(&Default::default()), 0);
+    }
+
     /// The document a report is wrapped in carries no script, and device-supplied text in its
     /// header cannot add one (ADR-215 decision 1 relies on this: the PDF renderer runs with
     /// JavaScript off because nothing here needs it).

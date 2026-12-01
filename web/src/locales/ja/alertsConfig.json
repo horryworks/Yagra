@@ -196,7 +196,7 @@
         },
         "severity": {
           "label": "重大度",
-          "desc": "info・warning・critical のどれか"
+          "desc": "info・warning・critical・unreachable のどれか"
         },
         "state": {
           "label": "状態",
@@ -385,7 +385,7 @@
       "jsonKeys": {
         "node": "ノードの ID（UUID）。",
         "check": "アラートを出したチェックの ID。",
-        "severity": "info・warning・critical のどれか。",
+        "severity": "info・warning・critical・unreachable のどれか。",
         "state": "ok・warning・critical・unknown・unreachable・maintenance のどれか。",
         "at_unix_ms": "状態が変わった時刻。1970 年からのミリ秒（UTC）。",
         "root_cause": "上流の障害にまとめたときの、上流ノードの ID。それ以外は null。",

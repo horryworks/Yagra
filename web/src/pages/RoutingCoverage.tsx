@@ -45,7 +45,8 @@ export function RoutingCoverage({
   onEditCatchAll?: () => void;
 }) {
   const { t } = useTranslation('alertsConfig');
-  const [severity, setSeverity] = useState<Severity>('critical');
+  // Node-down, the alert a person is woken for (ADR-277 decision 7); a critical rule still shows.
+  const [severity, setSeverity] = useState<Severity>('unreachable');
   const load = useLoad<Coverage | null>(
     () => api.getRoutingCoverage(severity),
     [severity, rules, catchAll.join(',')],

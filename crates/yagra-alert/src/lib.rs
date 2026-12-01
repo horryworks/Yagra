@@ -209,7 +209,8 @@ mod tests {
         let alert = t
             .to_alert(Subject::Node(node), check, 0, Some(NodeId::new()))
             .unwrap();
-        assert_eq!(alert.severity, Severity::Critical);
+        // Node-down has the top severity of its own (ADR-277), not critical's.
+        assert_eq!(alert.severity, Severity::Unreachable);
         assert!(alert.root_cause.is_some());
     }
 

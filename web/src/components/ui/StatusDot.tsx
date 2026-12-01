@@ -6,10 +6,10 @@
 // `unreachable` is drawn as a pulled plug instead of a dot (ADR-276): it shares critical's red, and
 // the shape is what tells a node that does not answer from one whose readings are bad.
 
-import { stateColorVar, stateLabel } from '../../lib/format';
-import type { NodeState } from '../../types/api';
+import { severityColorVar, severityLabel, stateColorVar, stateLabel } from '../../lib/format';
+import type { NodeState, Severity } from '../../types/api';
 import { UnplugIcon } from './icons';
-import { stateMark } from './statusMark';
+import { severityMark, stateMark } from './statusMark';
 import './StatusDot.css';
 
 interface Props {
@@ -32,6 +32,28 @@ export function StatusDot({ state, withLabel = true }: Props) {
       {withLabel && <span className="statusdot-label">{label}</span>}
     </span>
   );
+}
+
+/** An alert's severity as a mark: the caller's dot, or the plug for `unreachable` (ADR-277), the
+ *  same plug `StatusDot` draws for the node state. `className` is the dot's own class — each list
+ *  sizes its dot — and the plug takes the shared 14px. No label: every caller writes the alert's
+ *  words beside it. */
+export function SeverityDot({ severity, className }: { severity: Severity; className: string }) {
+  if (severityMark(severity) === 'plug') {
+    const label = severityLabel(severity);
+    return (
+      <span
+        className="statusdot-plug"
+        role="img"
+        style={{ color: severityColorVar(severity) }}
+        title={label}
+        aria-label={label}
+      >
+        <UnplugIcon />
+      </span>
+    );
+  }
+  return <span className={className} style={{ background: severityColorVar(severity) }} />;
 }
 
 /** The plug and a count: how many nodes of a set do not answer. Draws nothing at zero. `label` is

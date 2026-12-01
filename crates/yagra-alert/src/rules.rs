@@ -1084,10 +1084,15 @@ pub fn row_check_id(node: NodeId, row: u32, metric: &str) -> CheckId {
 
 /// Severity ordering over [`NodeState`] for rolling several states up to one headline.
 /// Worse states rank higher; ties never matter (they map to the same display).
+///
+/// `Unreachable` ranks above `Critical` (ADR-277 decision 6), the same order as
+/// [`yagra_common::Severity`]. It was the other way round, and since a device that stops answering
+/// also stops answering SNMP, the `snmp_up` alert's `Critical` won every time: a down node read
+/// `critical` everywhere it was drawn, and the plug mark ADR-276 gave `unreachable` never showed.
 pub(super) fn severity_rank(state: NodeState) -> u8 {
     match state {
-        NodeState::Critical => 5,
-        NodeState::Unreachable => 4,
+        NodeState::Unreachable => 5,
+        NodeState::Critical => 4,
         NodeState::Warning => 3,
         NodeState::Unknown => 2,
         NodeState::Maintenance => 1,

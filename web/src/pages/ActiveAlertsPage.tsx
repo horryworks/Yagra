@@ -22,7 +22,8 @@ import { api } from '../services/api';
 import { alertRowKey, subjectNodeId } from '../lib/alertSubject';
 import { alertNotes, groupedCounts, groupedFor } from '../lib/alertNotes';
 import { SEVERITY_ORDER } from '../lib/nodeState';
-import { alertWhatOf, formatTimestamp, severityColorVar, severityLabel, stateLabel } from '../lib/format';
+import { alertWhatOf, formatTimestamp, severityLabel, stateLabel } from '../lib/format';
+import { SeverityDot } from '../components/ui/StatusDot';
 import { SEVERITIES, type Alert } from '../types/api';
 import { Page, Stack } from '../components/ui/Page';
 import { PageHeader } from '../components/ui/PageHeader';
@@ -177,7 +178,7 @@ export function ActiveAlertsPage() {
         width: '110px',
         render: (a) => (
           <span className="yt-status">
-            <span className="yt-status-dot" style={{ background: severityColorVar(a.severity) }} />
+            <SeverityDot severity={a.severity} className="yt-status-dot" />
             <span className="muted">{severityLabel(a.severity)}</span>
           </span>
         ),

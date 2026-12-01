@@ -46,7 +46,8 @@ function alerts(): Json {
     subject_kind: 'node',
     subject_name: null,
     severity,
-    state: severity === 'critical' ? 'unreachable' : 'warning',
+    // Node-down carries its own severity since ADR-277; each alert's state is the one it fired at.
+    state: severity === 'unreachable' ? 'unreachable' : severity === 'critical' ? 'critical' : 'warning',
     metric: `metric_${i}`,
     breach: null,
     ifindex: null,
@@ -59,7 +60,7 @@ function alerts(): Json {
     ...over,
   });
   return [
-    a(0, 'critical', { root_cause: node(1), flapping: true, notify_held_until: Date.now() + 60_000 }),
+    a(0, 'unreachable', { root_cause: node(1), flapping: true, notify_held_until: Date.now() + 60_000 }),
     a(1, 'critical'),
     // An `snmp_up` alert whose poll named the stage it failed at (ADR-268).
     a(2, 'warning', { metric: 'snmp_up', snmp_failure: 'handshake_timeout' }),
@@ -101,7 +102,10 @@ test('the table has History’s header row and funnels, and severity reads as a 
   await expect(head.locator('.hf-trigger')).toHaveCount(7);
   await expect(page.locator('.mfilt-menu')).toHaveCount(0);
   await expect(page.locator('.dt-row')).toHaveCount(4);
-  await expect(page.locator('.dt-row').first()).toContainText('Critical');
+  // Worst first: node-down (ADR-277) above critical, drawn as the plug rather than a dot.
+  await expect(page.locator('.dt-row').first()).toContainText('Unreachable');
+  await expect(page.locator('.dt-row').first().locator('.statusdot-plug')).toHaveCount(1);
+  await expect(page.locator('.dt-row').nth(1)).toContainText('Critical');
   expect(errors.uncaught).toEqual([]);
 });
 

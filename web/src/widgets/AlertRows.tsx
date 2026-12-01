@@ -20,7 +20,8 @@ import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { subjectNodeId, alertRowKey as rowKey } from '../lib/alertSubject';
 import { alertNotes, groupedCounts, groupedFor } from '../lib/alertNotes';
-import { alertWhatOf, formatTimestamp, severityColorVar } from '../lib/format';
+import { alertWhatOf, formatTimestamp } from '../lib/format';
+import { SeverityDot } from '../components/ui/StatusDot';
 import { sortedAlerts, useAlertStore } from '../store';
 import { useHeldNotifications } from './useHeldNotifications';
 import { heldFireFor } from '../pages/deliveryHours';
@@ -59,7 +60,7 @@ export function AlertRows({ limit, empty }: Props) {
     <div className="alertrows">
       {shown.map((a) => (
         <div key={rowKey(a)} className="alertrow">
-          <span className="alertrow-dot" style={{ background: severityColorVar(a.severity) }} />
+          <SeverityDot severity={a.severity} className="alertrow-dot" />
           <span className="alertrow-node">
             <AlertSubjectName alert={a} nodeName={nodeName} />
           </span>

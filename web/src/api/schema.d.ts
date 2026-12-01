@@ -15840,10 +15840,13 @@ export interface components {
         SetupBlocked: "not_a_device_address" | "end_station" | "found_outside_your_folders" | "not_listed_yet";
         /**
          * @description How serious an alert is. Variants are declared low → high so the derived
-         *     `Ord` ranks `Critical` above `Warning` above `Info`.
+         *     `Ord` ranks `Unreachable` above `Critical` above `Warning` above `Info`.
+         *
+         *     🚨 **A new variant goes at the end only if it is the new top.** The order is the ranking, the
+         *     OpenAPI enum lists the variants in this order, and the WebUI's `SEVERITIES` array mirrors it.
          * @enum {string}
          */
-        Severity: "info" | "warning" | "critical";
+        Severity: "info" | "warning" | "critical" | "unreachable";
         /**
          * @description One local port on which a node hears two or more pieces of network equipment over one protocol
          *     (ADR-043 Inc.5).
@@ -18025,8 +18028,9 @@ export interface operations {
                  */
                 until?: string;
                 /**
-                 * @description Comma-separated severities (`info`, `warning`, `critical`); empty or absent means every
-                 *     severity. An unknown token is rejected rather than ignored — a dropped token would silently
+                 * @description Comma-separated severities (`info`, `warning`, `critical`, `unreachable`); empty or absent
+                 *     means every severity. Node-down is `unreachable` since ADR-277 — rows recorded before it
+                 *     carry `critical`. An unknown token is rejected rather than ignored — a dropped token would silently
                  *     widen the answer to everything.
                  */
                 severity?: string;
@@ -36179,7 +36183,10 @@ export interface operations {
     get_routing_coverage: {
         parameters: {
             query?: {
-                /** @description `critical` (the default), `warning` or `info`: a rule for one severity reaches only that. */
+                /**
+                 * @description `unreachable` (the default), `critical`, `warning` or `info`: a rule for one severity reaches
+                 *     only that, and a `critical` rule also reaches `unreachable` (ADR-277).
+                 */
                 severity?: string | null;
             };
             header?: never;
@@ -36197,7 +36204,7 @@ export interface operations {
                     "application/json": components["schemas"]["RoutingCoverage"];
                 };
             };
-            /** @description A severity other than critical, warning or info */
+            /** @description A severity other than unreachable, critical, warning or info */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -36304,7 +36311,7 @@ export interface operations {
                     "application/json": components["schemas"]["CreatedId"];
                 };
             };
-            /** @description Empty name, a severity outside critical|warning|info|null, a tag that is empty, too long or holds a control character, or a `when` window with no weekday in 1..7 or a minute outside 0..1439 */
+            /** @description Empty name, a severity outside unreachable|critical|warning|info|null, a tag that is empty, too long or holds a control character, or a `when` window with no weekday in 1..7 or a minute outside 0..1439 */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -36417,7 +36424,10 @@ export interface operations {
                  *     lists last.
                  */
                 rule_id?: string | null;
-                /** @description `critical`, `warning` or `info`. Omitted = any severity, and the week is drawn for critical. */
+                /**
+                 * @description `unreachable`, `critical`, `warning` or `info`. Omitted = any severity, and the week is drawn
+                 *     for unreachable — node-down, the alert a person is woken for (ADR-277).
+                 */
                 severity?: string | null;
                 /**
                  * @description Tags the node must carry one of (or every one, by `tag_match`), one per line (the way
@@ -36460,7 +36470,7 @@ export interface operations {
                     "application/json": components["schemas"]["RulePreview"];
                 };
             };
-            /** @description A severity outside critical|warning|info, a tag that is empty, too long or holds a control character, a malformed id, or a window with no weekday in 1..7 or a minute outside 0..1439 (`invalid_rule`) */
+            /** @description A severity outside unreachable|critical|warning|info, a tag that is empty, too long or holds a control character, a malformed id, or a window with no weekday in 1..7 or a minute outside 0..1439 (`invalid_rule`) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -36648,7 +36658,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Empty name, a severity outside critical|warning|info|null, a tag that is empty, too long or holds a control character, or a `when` window with no weekday in 1..7 or a minute outside 0..1439 */
+            /** @description Empty name, a severity outside unreachable|critical|warning|info|null, a tag that is empty, too long or holds a control character, or a `when` window with no weekday in 1..7 or a minute outside 0..1439 */
             400: {
                 headers: {
                     [name: string]: unknown;

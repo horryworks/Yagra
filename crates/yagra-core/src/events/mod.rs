@@ -604,6 +604,14 @@ pub(crate) fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
+/// The severities an event rule may carry: every one but [`Severity::Unreachable`] (ADR-277
+/// decision 8). Unreachable means "the node does not answer at all", which only its liveness check
+/// can say; a log line or a trap is the node answering. The `event_rules.severity` CHECK (migration
+/// 0042) allows exactly these three, so the API refuses the fourth with a 400 rather than letting
+/// the insert fail with a 500.
+pub const EVENT_RULE_SEVERITIES: [Severity; 3] =
+    [Severity::Info, Severity::Warning, Severity::Critical];
+
 /// The stored `severity` of a rule. The column has a CHECK, so an unrecognised value means the row
 /// was written by a newer build; the rule still compiles, at the least alarming level.
 fn parse_severity(s: &str) -> Severity {

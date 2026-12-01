@@ -8,6 +8,7 @@
     "maintenance": "メンテナンス"
   },
   "severity": {
+    "unreachable": "到達不能",
     "critical": "重大",
     "warning": "警告",
     "info": "情報"

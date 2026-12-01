@@ -476,7 +476,7 @@ fn pagerduty_body(
         body["payload"] = serde_json::json!({
             "summary": truncate_chars(&notification.summary, 1024),
             "source": notification.dedup_key.subject.to_string(),
-            "severity": notification.severity.as_str(),
+            "severity": pagerduty_severity(notification.severity),
             "custom_details": details,
         });
         // The incident's "View in Yagra" link (ADR-260). Outside the payload, so it is added
@@ -614,6 +614,33 @@ fn jsm_note_body(notification: &Notification) -> serde_json::Value {
     })
 }
 
+/// The PagerDuty Events v2 `severity` for an alert (ADR-277 decision 4, user decision).
+///
+/// PagerDuty accepts only `critical`, `error`, `warning` and `info`, so Yagra's four rungs map
+/// onto them one to one with `Critical` moved down a step: node-down is the one PagerDuty calls
+/// `critical`. Sending `severity.as_str()` would hand it `unreachable`, which it refuses.
+#[must_use]
+fn pagerduty_severity(severity: Severity) -> &'static str {
+    match severity {
+        Severity::Unreachable => "critical",
+        Severity::Critical => "error",
+        Severity::Warning => "warning",
+        Severity::Info => "info",
+    }
+}
+
+/// The JSM priority for an alert (ADR-277 decision 4, user decision): node-down is P1 and
+/// `Critical` moved down to P2, so the two are told apart on the on-call side too.
+#[must_use]
+fn jsm_priority(severity: Severity) -> &'static str {
+    match severity {
+        Severity::Unreachable => "P1",
+        Severity::Critical => "P2",
+        Severity::Warning => "P3",
+        Severity::Info => "P5",
+    }
+}
+
 /// JSM cuts an alert's title (`message`) at this many characters. The template editor shows the cut
 /// at the same place (`web/src/pages/templateModel.ts::JSM_MESSAGE_MAX_CHARS`), which
 /// `the_editor_cuts_a_jsm_title_where_the_channel_does` pins.
@@ -621,11 +648,7 @@ pub(crate) const JSM_MESSAGE_MAX_CHARS: usize = 130;
 
 /// The JSM/Opsgenie create-alert body (pure — unit-tested against the wire contract).
 fn jsm_create_body(notification: &Notification) -> serde_json::Value {
-    let priority = match notification.severity {
-        Severity::Critical => "P1",
-        Severity::Warning => "P3",
-        Severity::Info => "P5",
-    };
+    let priority = jsm_priority(notification.severity);
     let mut body = serde_json::json!({
         "message": truncate_chars(&notification.summary, JSM_MESSAGE_MAX_CHARS),
         "alias": dedup_string(&notification.dedup_key),
@@ -2645,10 +2668,12 @@ fn for_channel(
     }
 }
 
-/// Match a routing rule's severity against an alert's (separate fn for unit testing).
+/// Match a routing rule's severity against an alert's (separate fn for unit testing). A rule with
+/// no severity takes every alert; one with a severity asks [`Severity::routes_to`], so a `Critical`
+/// rule also takes `Unreachable` (ADR-277 decision 3).
 #[must_use]
 fn rule_matches_severity(rule_severity: Option<Severity>, alert_severity: Severity) -> bool {
-    rule_severity.is_none_or(|s| s == alert_severity)
+    rule_severity.is_none_or(|s| s.routes_to(alert_severity))
 }
 
 /// Which nodes each routing rule's folders reach, by rule id (ADR-262): every node filed in one
@@ -3254,6 +3279,24 @@ mod tests {
             Some(Severity::Critical),
             Severity::Warning
         ));
+        // ADR-277 decision 3: every "critical goes to PagerDuty" rule written before node-down had
+        // a severity of its own still pages for it; an unreachable rule stays narrow.
+        assert!(rule_matches_severity(
+            Some(Severity::Critical),
+            Severity::Unreachable
+        ));
+        assert!(rule_matches_severity(
+            Some(Severity::Unreachable),
+            Severity::Unreachable
+        ));
+        assert!(!rule_matches_severity(
+            Some(Severity::Unreachable),
+            Severity::Critical
+        ));
+        assert!(!rule_matches_severity(
+            Some(Severity::Warning),
+            Severity::Unreachable
+        ));
     }
 
     #[test]
@@ -3300,6 +3343,36 @@ mod tests {
     }
 
     #[test]
+    fn every_severity_maps_onto_a_value_pagerduty_and_jsm_accept() {
+        // PagerDuty Events v2 takes exactly these four; anything else is a 400 and an unsent page.
+        const PAGERDUTY: [&str; 4] = ["critical", "error", "warning", "info"];
+        for s in Severity::ALL {
+            assert!(PAGERDUTY.contains(&pagerduty_severity(s)), "{s:?}");
+            assert!(
+                ["P1", "P2", "P3", "P4", "P5"].contains(&jsm_priority(s)),
+                "{s:?}"
+            );
+        }
+        // Node-down is the top on both sides, and the two tops differ from critical's.
+        assert_eq!(pagerduty_severity(Severity::Unreachable), "critical");
+        assert_eq!(pagerduty_severity(Severity::Critical), "error");
+        assert_eq!(jsm_priority(Severity::Unreachable), "P1");
+        assert_eq!(jsm_priority(Severity::Critical), "P2");
+        // The payload says what Yagra calls it; only PagerDuty's own field is mapped.
+        let body = pagerduty_body(
+            "rk",
+            "trigger",
+            &vendor_notification(Severity::Unreachable),
+            true,
+        );
+        assert_eq!(body["payload"]["severity"], "critical");
+        assert!(body["dedup_key"]
+            .as_str()
+            .unwrap()
+            .ends_with(":unreachable"));
+    }
+
+    #[test]
     fn pagerduty_body_matches_events_v2_contract() {
         let n = vendor_notification(Severity::Critical);
         let body = pagerduty_body("rk-secret", "trigger", &n, true);
@@ -3309,7 +3382,8 @@ mod tests {
         assert!(dedup.starts_with("yagra:"));
         assert!(dedup.ends_with(":critical"));
         assert_eq!(body["payload"]["summary"], "node down");
-        assert_eq!(body["payload"]["severity"], "critical");
+        // ADR-277 decision 4: `Critical` is PagerDuty's `error`; only node-down is its `critical`.
+        assert_eq!(body["payload"]["severity"], "error");
         // custom_details is the parsed alert JSON, not a double-encoded string.
         assert_eq!(body["payload"]["custom_details"]["metric"], "event:test");
 
@@ -3457,10 +3531,14 @@ mod tests {
             )
         );
 
-        // Severity → priority mapping extremes.
+        // Severity → priority mapping (ADR-277 decision 4): node-down is P1, critical P2.
+        assert_eq!(
+            jsm_create_body(&vendor_notification(Severity::Unreachable))["priority"],
+            "P1"
+        );
         assert_eq!(
             jsm_create_body(&vendor_notification(Severity::Critical))["priority"],
-            "P1"
+            "P2"
         );
         assert_eq!(
             jsm_create_body(&vendor_notification(Severity::Info))["priority"],

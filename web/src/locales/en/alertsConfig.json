@@ -199,7 +199,7 @@
         },
         "severity": {
           "label": "Severity",
-          "desc": "info, warning or critical"
+          "desc": "info, warning, critical, unreachable"
         },
         "state": {
           "label": "State",
@@ -388,7 +388,7 @@
       "jsonKeys": {
         "node": "The node’s ID (a UUID).",
         "check": "The ID of the check that raised the alert.",
-        "severity": "info, warning or critical.",
+        "severity": "info, warning, critical, unreachable.",
         "state": "ok, warning, critical, unknown, unreachable or maintenance.",
         "at_unix_ms": "When the state changed, in milliseconds since 1970 (UTC).",
         "root_cause": "The upstream node’s ID when the alert was rolled up under it; otherwise null.",
@@ -530,7 +530,7 @@
       "delete": "Delete schedule"
     },
     "coverage": {
-      "titleFor": "Who gets a {{severity}} alert, by day",
+      "titleFor": "Who gets {{severity}} alerts, by day",
       "rowsHead": "Nodes · rules",
       "nowhere_one": "{{count}} of {{total}} nodes reach nobody at times",
       "nowhere_other": "{{count}} of {{total}} nodes reach nobody at times",

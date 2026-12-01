@@ -95,17 +95,20 @@ impl ReportRunner {
             ("Fires in window".to_owned(), total_fires.to_string()),
             (
                 "Critical fires".to_owned(),
-                fires.get("critical").copied().unwrap_or(0).to_string(),
+                critical_or_worse(&fires).to_string(),
             ),
         ];
-        let sev_order = ["critical", "warning", "info"];
-        let rows: Vec<Vec<String>> = sev_order
+        // Worst first, and from `Severity::ALL` so a severity the history holds cannot be counted
+        // in the total and left without a row (ADR-277 added `unreachable` above `critical`).
+        let rows: Vec<Vec<String>> = yagra_common::Severity::ALL
             .iter()
+            .rev()
             .map(|s| {
+                let s = s.as_str();
                 vec![
-                    (*s).to_owned(),
-                    active_by_sev.get(*s).copied().unwrap_or(0).to_string(),
-                    fires.get(*s).copied().unwrap_or(0).to_string(),
+                    s.to_owned(),
+                    active_by_sev.get(s).copied().unwrap_or(0).to_string(),
+                    fires.get(s).copied().unwrap_or(0).to_string(),
                 ]
             })
             .collect();
@@ -385,7 +388,8 @@ mod tests {
     // ── Alert summary ────────────────────────────────────────────────────────────────────────
 
     /// 🎯 **The counts come from the store now** (ADR-112 Inc.2), so what this file is responsible
-    /// for is putting them in the right places: three KPIs and a fixed three-row table.
+    /// for is putting them in the right places: three KPIs and a fixed table, one row per severity,
+    /// worst first.
     ///
     /// ⚠️ What moved out of reach in exchange: "a resolved row is not a fire" and "a row from
     /// before the window is not a fire *in the window*" used to be assertions here, over a fold. In
@@ -394,15 +398,21 @@ mod tests {
     #[tokio::test]
     async fn the_store_counts_the_fires_and_this_file_places_them() {
         let h = harness()
-            .fires(vec![("critical".to_owned(), 3), ("warning".to_owned(), 1)])
+            .fires(vec![
+                ("unreachable".to_owned(), 2),
+                ("critical".to_owned(), 3),
+                ("warning".to_owned(), 1),
+            ])
             .build();
         let s = h.runner.render_alert_summary("a".to_owned(), 0, 60).await;
         assert_eq!(n(&h.calls.fires_by_severity), 1);
-        assert_eq!(kpi(&s, "Fires in window"), "4");
-        assert_eq!(kpi(&s, "Critical fires"), "3");
+        assert_eq!(kpi(&s, "Fires in window"), "6");
+        // Node-down was a critical fire until ADR-277; the figure keeps counting it.
+        assert_eq!(kpi(&s, "Critical fires"), "5");
         assert_eq!(
             rows(&s),
             vec![
+                vec!["unreachable".to_owned(), "0".to_owned(), "2".to_owned()],
                 vec!["critical".to_owned(), "0".to_owned(), "3".to_owned()],
                 vec!["warning".to_owned(), "0".to_owned(), "1".to_owned()],
                 vec!["info".to_owned(), "0".to_owned(), "0".to_owned()],
@@ -449,10 +459,11 @@ mod tests {
         assert_eq!(n(&h.calls.fires_by_severity), 1);
         assert_eq!(kpi(&s, "Active alerts"), "3");
         assert_eq!(kpi(&s, "Fires in window"), "1");
-        // severity, active now, fires in window — in the fixed order critical/warning/info.
+        // severity, active now, fires in window — worst first: unreachable/critical/warning/info.
         assert_eq!(
             rows(&s),
             vec![
+                vec!["unreachable".to_owned(), "0".to_owned(), "0".to_owned()],
                 vec!["critical".to_owned(), "2".to_owned(), "0".to_owned()],
                 vec!["warning".to_owned(), "1".to_owned(), "1".to_owned()],
                 vec!["info".to_owned(), "0".to_owned(), "0".to_owned()],
@@ -468,7 +479,11 @@ mod tests {
             .build();
         let s = h.runner.render_alert_summary("a".to_owned(), 0, 60).await;
         assert_eq!(kpi(&s, "Fires in window"), "0");
-        assert_eq!(rows(&s).len(), 3, "the severity rows are always present");
+        assert_eq!(
+            rows(&s).len(),
+            yagra_common::Severity::ALL.len(),
+            "the severity rows are always present"
+        );
     }
 
     // ── Top alerting nodes ───────────────────────────────────────────────────────────────────

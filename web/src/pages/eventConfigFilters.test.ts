@@ -7,7 +7,7 @@
 
 import { describe, expect, it } from 'vitest';
 import type { EventRule, EventSource } from '../types/api';
-import { eventRuleFilters, eventSourceFilters } from './eventConfigFilters';
+import { EVENT_RULE_SEVERITIES, eventRuleFilters, eventSourceFilters } from './eventConfigFilters';
 import { specColumns, type ColumnFilterSpec, type FilterState } from '../lib/columnFilter';
 import { buildPredicate } from '../lib/filterPredicate';
 import { encodeCondition } from '../lib/filterCondition';
@@ -45,7 +45,7 @@ const rule = (over: Partial<EventRule> = {}): EventRule => ({
 });
 
 const sourceSpecs = eventSourceFilters(t, ['syslog', 'trap']);
-const ruleSpecs = eventRuleFilters(t, ['info', 'warning', 'critical'], (r) =>
+const ruleSpecs = eventRuleFilters(t, EVENT_RULE_SEVERITIES, (r) =>
   r.node_id ? `node ${r.node_id}` : 'All nodes',
 );
 
@@ -120,7 +120,9 @@ describe('event rules', () => {
   it('names the severities the way the rest of the app names them', () => {
     const spec = ruleSpecs.severity as Extract<ColumnFilterSpec<EventRule>, { kind: 'enum' }>;
     const labels = spec.options.map((o) => o.label);
-    expect(labels).toEqual(['info', 'warning', 'critical'].map((v) => severityLabel(v as never)));
+    expect(labels).toEqual(EVENT_RULE_SEVERITIES.map((v) => severityLabel(v)));
+    // ADR-277 decision 8: node-down is the liveness check's alone, so no rule offers it.
+    expect(spec.options.map((o) => o.value)).not.toContain('unreachable');
     expect(labels.some((l) => l.startsWith('severity.'))).toBe(false);
   });
 

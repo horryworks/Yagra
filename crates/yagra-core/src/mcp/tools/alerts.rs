@@ -29,7 +29,8 @@ use super::*;
 pub(super) struct ActiveAlertsParams {
     /// Restrict to this node's alerts (UUID).
     node_id: Option<Uuid>,
-    /// Minimum severity: info, warning, or critical.
+    /// Minimum severity: info, warning, critical or unreachable (low to high; `unreachable` is a
+    /// node that does not answer at all, so `critical` includes it).
     min_severity: Option<String>,
     /// Max alerts to return (1–500, default 100).
     limit: Option<usize>,
@@ -49,8 +50,9 @@ pub(crate) struct AlertHistoryParams {
     since: Option<String>,
     /// Only transitions recorded at or before this RFC 3339 timestamp.
     until: Option<String>,
-    /// Severities to include, comma-separated: `info` | `warning` | `critical`. Omit for all. An
-    /// unknown token is an error rather than being ignored.
+    /// Severities to include, comma-separated: `info` | `warning` | `critical` | `unreachable`
+    /// (node-down; rows recorded before ADR-277 carry `critical`). Omit for all. An unknown token
+    /// is an error rather than being ignored.
     severity: Option<String>,
     /// Node states to include, comma-separated, e.g. `critical,unreachable`. Omit for all.
     state: Option<String>,
@@ -110,7 +112,7 @@ pub(super) struct OpenMaintenanceParams {
 impl YagraMcp {
     #[tool(
         description = "Currently active alerts, newest first. Optional `node_id` filters to one node; \
-                       `min_severity` is info|warning|critical; `limit` is 1–500 (default 100). Node \
+                       `min_severity` is info|warning|critical|unreachable, low to high; `limit` is 1–500 (default 100). Node \
                        names are resolved when available."
     )]
     async fn get_active_alerts(
@@ -143,9 +145,19 @@ impl YagraMcp {
             // values instead of ranking their spellings. The rank helper this replaces took a
             // `&str` with a `_ => 0` fallback: an unparseable `min_severity` scored below `info`,
             // so the filter matched everything and the model reasoned from a full list believing
-            // it had been narrowed. Refusing names the three valid values.
+            // it had been narrowed. Refusing names the valid values.
             let Some(min) = parse_severity(min) else {
-                return tool_bad_params(TOOL, "`min_severity` must be info, warning, or critical");
+                return tool_bad_params(
+                    TOOL,
+                    &format!(
+                        "`min_severity` must be {}",
+                        crate::api::util::token_list(
+                            yagra_common::Severity::ALL
+                                .iter()
+                                .map(yagra_common::Severity::as_str)
+                        )
+                    ),
+                );
             };
             alerts.retain(|a| a.severity >= min);
         }

@@ -82,13 +82,16 @@ impl NodeState {
 
     /// The alert severity implied by this state, if any.
     ///
-    /// `Unreachable` maps to `Critical` (the node is down). States that do not
-    /// warrant an alert return `None`.
+    /// `Unreachable` maps to `Unreachable`, the top severity (ADR-277; it mapped to `Critical`
+    /// before, which put a node that stopped answering on the same rung as a breached threshold).
+    /// This is the one line that decides it: only the liveness check ever feeds the state machine
+    /// `Unreachable`. States that do not warrant an alert return `None`.
     #[must_use]
     pub const fn severity(&self) -> Option<Severity> {
         match self {
             NodeState::Warning => Some(Severity::Warning),
-            NodeState::Critical | NodeState::Unreachable => Some(Severity::Critical),
+            NodeState::Critical => Some(Severity::Critical),
+            NodeState::Unreachable => Some(Severity::Unreachable),
             NodeState::Ok | NodeState::Unknown | NodeState::Maintenance => None,
         }
     }
@@ -117,7 +120,11 @@ mod tests {
 
     #[test]
     fn severity_mapping() {
-        assert_eq!(NodeState::Unreachable.severity(), Some(Severity::Critical));
+        assert_eq!(
+            NodeState::Unreachable.severity(),
+            Some(Severity::Unreachable)
+        );
+        assert_eq!(NodeState::Critical.severity(), Some(Severity::Critical));
         assert_eq!(NodeState::Warning.severity(), Some(Severity::Warning));
         assert_eq!(NodeState::Ok.severity(), None);
         assert_eq!(NodeState::Maintenance.severity(), None);

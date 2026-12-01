@@ -15,6 +15,12 @@ import type { ColumnFilterSpec } from '../lib/columnFilter';
 import { severityLabel } from '../lib/format';
 import type { EventRule, EventSource, Severity } from '../types/api';
 
+/** The severities an event rule may carry, low to high: every one but `unreachable`, which only a
+ *  node's liveness check can say (ADR-277 decision 8; core refuses it with a 400 and the column's
+ *  CHECK forbids it). The editor offers these and the Severity filter lists these.
+ *  ⚠️ Kept on ONE line: `api/events.rs` reads it and compares it with core's `EVENT_RULE_SEVERITIES`. */
+export const EVENT_RULE_SEVERITIES = ['info', 'warning', 'critical'] as const satisfies readonly Severity[];
+
 /**
  * The enabled/disabled column, shared by all three screens.
  *

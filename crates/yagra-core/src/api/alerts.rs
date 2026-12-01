@@ -312,8 +312,9 @@ pub(crate) struct HistoryQuery {
     /// Only transitions recorded at or before this RFC 3339 timestamp. Bounds `recorded_at`; see
     /// `since`.
     pub until: Option<String>,
-    /// Comma-separated severities (`info`, `warning`, `critical`); empty or absent means every
-    /// severity. An unknown token is rejected rather than ignored — a dropped token would silently
+    /// Comma-separated severities (`info`, `warning`, `critical`, `unreachable`); empty or absent
+    /// means every severity. Node-down is `unreachable` since ADR-277 — rows recorded before it
+    /// carry `critical`. An unknown token is rejected rather than ignored — a dropped token would silently
     /// widen the answer to everything.
     pub severity: Option<String>,
     /// Comma-separated node states; empty or absent means every state.
@@ -471,7 +472,7 @@ pub(crate) async fn history_page(
     let severity = super::util::parse_set(
         "severity",
         input.severity,
-        "info, warning or critical",
+        &super::util::token_list(Severity::ALL.iter().map(Severity::as_str)),
         Severity::from_token,
     )?;
     let state = super::util::parse_set(

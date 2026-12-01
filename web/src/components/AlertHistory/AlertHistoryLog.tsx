@@ -14,7 +14,6 @@ import { useTranslation } from 'react-i18next';
 import {
   alertWhat,
   formatTimestamp,
-  severityColorVar,
   severityLabel,
   stateLabel,
 } from '../../lib/format';
@@ -23,6 +22,7 @@ import { type AlertHistoryRow } from '../../types/api';
 import { LoadGate } from '../ui/LoadGate';
 import { useLoad } from '../../lib/useLoad';
 import { Badge } from '../ui/Badge';
+import { SeverityDot } from '../ui/StatusDot';
 import { ACTION_TONE } from '../EventLog/eventTone';
 import { useCan } from '../../store';
 import { HistoryRowDetail } from '../../pages/HistoryRowDetail';
@@ -92,7 +92,7 @@ export function AlertHistoryLog({
         width: '110px',
         render: (r) => (
           <span className="yt-status">
-            <span className="yt-status-dot" style={{ background: severityColorVar(r.severity) }} />
+            <SeverityDot severity={r.severity} className="yt-status-dot" />
             <span className="muted">{severityLabel(r.severity)}</span>
           </span>
         ),

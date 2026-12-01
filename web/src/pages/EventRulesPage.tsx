@@ -4,7 +4,6 @@ import { Trans, useTranslation } from 'react-i18next';
 import { api, errMsg } from '../services/api';
 import { useCan } from '../store';
 import {
-  SEVERITIES,
   type EventRule,
   type EventRuleInput,
   type EventSource,
@@ -42,7 +41,7 @@ import { columnLabels } from '../lib/listToolbar';
 import { DataTable, type Column } from '../components/ui/DataTable';
 import { useClientFilters } from '../lib/useClientFilters';
 import { useClientSort } from '../lib/useClientSort';
-import { eventRuleFilters } from './eventConfigFilters';
+import { EVENT_RULE_SEVERITIES, eventRuleFilters } from './eventConfigFilters';
 import { EditIcon, TrashIcon, PowerIcon } from '../components/ui/icons';
 import { SEVERITY_TONE, severityLabel } from '../lib/format';
 import './EventRulesPage.css';
@@ -114,7 +113,7 @@ export function EventRulesPage() {
           return `${t('eventRules.tabs.node')}: ${id ? nodeName(id) : ''}`;
       }
     };
-    const specs = eventRuleFilters(t, SEVERITIES, scopeLabel);
+    const specs = eventRuleFilters(t, EVENT_RULE_SEVERITIES, scopeLabel);
     const cols: Column<EventRule>[] = [
       { key: 'name', header: t('eventRules.cols.name'), width: '1.4fr', render: (r) => <ClippedText text={r.name} /> },
       {
@@ -452,11 +451,13 @@ function RuleModal({
           </Field>
           <Field label={t('eventRules.modal.severity')}>
             <Select value={severity} onChange={(e) => setSeverity(e.target.value as Severity)}>
-              <option value="critical">{severityLabel('critical')}</option>
-              <option value="warning">{severityLabel('warning')}</option>
-              <option value="info">
-                {t('eventRules.modal.severityInfo', { label: severityLabel('info') })}
-              </option>
+              {[...EVENT_RULE_SEVERITIES].reverse().map((s) => (
+                <option key={s} value={s}>
+                  {s === 'info'
+                    ? t('eventRules.modal.severityInfo', { label: severityLabel(s) })
+                    : severityLabel(s)}
+                </option>
+              ))}
             </Select>
           </Field>
         </FieldRow>

@@ -396,8 +396,9 @@ pub(super) struct ConfigParams {
     /// Row cap (kind=thresholds 1–500 default 500; mib_catalog 1–2000 default 100;
     /// discovery_candidates 1–50 default 10).
     limit: Option<i64>,
-    /// The severity the week is drawn for (kind=routing_coverage): `critical` (the default),
-    /// `warning` or `info`. A rule for one severity reaches only that one.
+    /// The severity the week is drawn for (kind=routing_coverage): `unreachable` (the default,
+    /// node-down), `critical`, `warning` or `info`. A rule for one severity reaches only that one,
+    /// except that a `critical` rule also reaches `unreachable` (ADR-277).
     severity: Option<String>,
 }
 
@@ -927,7 +928,7 @@ impl YagraMcp {
                        them), routing_catch_all (the channels an alert \
                        goes to when no open rule that matches it decides — a holding rule \
                        keeps it from the catch-all too; empty = it is held until one \
-                       opens if a rule matches, and reaches no channel if none does), routing_coverage (every node grouped by the rules of one `severity`, critical unless asked, \
+                       opens if a rule matches, and reaches no channel if none does), routing_coverage (every node grouped by the rules of one `severity`, unreachable unless asked, \
                        that match it and the zone it keeps time in, with where its alerts go across \
                        the week in stretches of minutes from Monday 00:00 local: to the rules' \
                        channels, the catch-all, held, or nowhere, each with the `rule_id` that \
@@ -1160,15 +1161,21 @@ impl YagraMcp {
                     Err(e) => tool_api_error(TOOL, &e),
                 }
             }
-            // Critical unless asked: the alert a person is woken for. The same three the REST
-            // edge and the WebUI's switch offer.
+            // Unreachable unless asked: node-down, the alert a person is woken for (ADR-277). The
+            // same severities the REST edge and the WebUI's switch offer.
             ConfigKind::RoutingCoverage => {
                 let severity = match p.severity.as_deref() {
-                    None => yagra_common::Severity::Critical,
+                    None => yagra_common::Severity::Unreachable,
                     Some(s) => match yagra_common::Severity::from_token(s) {
                         Some(v) => v,
                         None => {
-                            return tool_bad_params(TOOL, "severity must be critical|warning|info");
+                            return tool_bad_params(
+                                TOOL,
+                                &format!(
+                                    "severity must be {}",
+                                    crate::api::notifications::severity_tokens()
+                                ),
+                            );
                         }
                     },
                 };

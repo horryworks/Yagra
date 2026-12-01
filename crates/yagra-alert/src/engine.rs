@@ -3664,7 +3664,9 @@ impl AlertManager {
 /// (`AlertManager::refresh_breached_side`) cannot name different bounds for the same sample.
 fn breach_for(severity: Severity, ev: ThresholdEval) -> Breach {
     let threshold = match severity {
-        Severity::Critical => ev.critical,
+        // A threshold has two levels and never raises `Unreachable` (that is the liveness alert,
+        // which has no bound to describe); if one ever did, the critical bound is the nearest.
+        Severity::Critical | Severity::Unreachable => ev.critical,
         Severity::Warning => ev.warning,
         Severity::Info => ev.warning.or(ev.critical),
     };

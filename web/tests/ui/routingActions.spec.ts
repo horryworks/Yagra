@@ -187,10 +187,11 @@ test('the catch-all row sets the channels an alert goes to when no other rule se
 test('the coverage week draws its rows and redraws for another severity', async ({ page }) => {
   const first = page.waitForRequest((r) => r.url().includes('/api/v1/routing-coverage'));
   await page.goto('/alerts/routing');
-  expect(new URL((await first).url()).searchParams.get('severity')).toBe('critical');
+  // Node-down first: the alert a person is woken for (ADR-277 decision 7).
+  expect(new URL((await first).url()).searchParams.get('severity')).toBe('unreachable');
   const coverage = page.locator('.routing-coverage');
   // Its title says what it draws, for the severity picked (ADR-262 decision 12).
-  await expect(coverage.locator('.ui-section-title')).toHaveText('Who gets a Critical alert, by day');
+  await expect(coverage.locator('.ui-section-title')).toHaveText('Who gets Unreachable alerts, by day');
   await expect(coverage.locator('.coverage-day').first()).toBeVisible();
   expect(await coverage.locator('.coverage-row').count()).toBeGreaterThan(1);
   const again = page.waitForRequest(
@@ -198,5 +199,5 @@ test('the coverage week draws its rows and redraws for another severity', async 
   );
   await coverage.getByRole('button', { name: 'Warning', exact: true }).click();
   await again;
-  await expect(coverage.locator('.ui-section-title')).toHaveText('Who gets a Warning alert, by day');
+  await expect(coverage.locator('.ui-section-title')).toHaveText('Who gets Warning alerts, by day');
 });

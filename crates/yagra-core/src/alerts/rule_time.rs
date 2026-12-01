@@ -442,7 +442,7 @@ pub fn coverage_in_slots(
 ) -> Vec<CoverageRow> {
     let live: Vec<&RoutingRule> = rules
         .iter()
-        .filter(|r| r.enabled && r.severity.is_none_or(|s| s == severity))
+        .filter(|r| r.enabled && r.severity.is_none_or(|s| s.routes_to(severity)))
         .collect();
     let mut chains: HashMap<Uuid, Vec<Uuid>> = HashMap::new();
     let mut groups: BTreeMap<(Vec<Uuid>, Option<String>), Vec<Uuid>> = BTreeMap::new();
@@ -510,9 +510,11 @@ pub struct PlaceRoutes {
 }
 
 impl PlaceRoutes {
-    /// Where a critical alert about a node filed in `group` and carrying `tags` goes at `now`, and
-    /// until when; `None` when it goes to no channel. Critical, because that is the alert a person
-    /// is woken for: a rule written for warnings only does not change what this line says.
+    /// Where a node-down alert about a node filed in `group` and carrying `tags` goes at `now`, and
+    /// until when; `None` when it goes to no channel. `Unreachable`, because that is the alert a
+    /// person is woken for (ADR-277 decision 7; it was `Critical` until node-down had a severity of
+    /// its own). A critical rule still answers, through [`yagra_common::Severity::routes_to`]; a
+    /// rule written for warnings only does not change what this line says.
     #[must_use]
     pub fn at(&self, group: Uuid, tags: &[String], now: DateTime<Utc>) -> Option<DeliveryNow> {
         self.at_memo(group, tags, now, &mut PlaceMemo::new())
@@ -537,7 +539,7 @@ impl PlaceRoutes {
             .filter(|r| {
                 r.enabled
                     && r.severity
-                        .is_none_or(|s| s == yagra_common::Severity::Critical)
+                        .is_none_or(|s| s.routes_to(yagra_common::Severity::Unreachable))
                     && crate::alerts::applies_to::reaches_chain(
                         &r.group_ids,
                         &r.tags,

@@ -554,7 +554,7 @@
           {
             "name": "severity",
             "in": "query",
-            "description": "Comma-separated severities (`info`, `warning`, `critical`); empty or absent means every\nseverity. An unknown token is rejected rather than ignored — a dropped token would silently\nwiden the answer to everything.",
+            "description": "Comma-separated severities (`info`, `warning`, `critical`, `unreachable`); empty or absent\nmeans every severity. Node-down is `unreachable` since ADR-277 — rows recorded before it\ncarry `critical`. An unknown token is rejected rather than ignored — a dropped token would silently\nwiden the answer to everything.",
             "required": false,
             "schema": {
               "type": "string"
@@ -23465,7 +23465,7 @@
           {
             "name": "severity",
             "in": "query",
-            "description": "`critical` (the default), `warning` or `info`: a rule for one severity reaches only that.",
+            "description": "`unreachable` (the default), `critical`, `warning` or `info`: a rule for one severity reaches\nonly that, and a `critical` rule also reaches `unreachable` (ADR-277).",
             "required": false,
             "schema": {
               "type": [
@@ -23487,7 +23487,7 @@
             }
           },
           "400": {
-            "description": "A severity other than critical, warning or info",
+            "description": "A severity other than unreachable, critical, warning or info",
             "content": {
               "application/json": {
                 "schema": {
@@ -23608,7 +23608,7 @@
             }
           },
           "400": {
-            "description": "Empty name, a severity outside critical|warning|info|null, a tag that is empty, too long or holds a control character, or a `when` window with no weekday in 1..7 or a minute outside 0..1439",
+            "description": "Empty name, a severity outside unreachable|critical|warning|info|null, a tag that is empty, too long or holds a control character, or a `when` window with no weekday in 1..7 or a minute outside 0..1439",
             "content": {
               "application/json": {
                 "schema": {
@@ -23750,7 +23750,7 @@
           {
             "name": "severity",
             "in": "query",
-            "description": "`critical`, `warning` or `info`. Omitted = any severity, and the week is drawn for critical.",
+            "description": "`unreachable`, `critical`, `warning` or `info`. Omitted = any severity, and the week is drawn\nfor unreachable — node-down, the alert a person is woken for (ADR-277).",
             "required": false,
             "schema": {
               "type": [
@@ -23924,7 +23924,7 @@
             }
           },
           "400": {
-            "description": "A severity outside critical|warning|info, a tag that is empty, too long or holds a control character, a malformed id, or a window with no weekday in 1..7 or a minute outside 0..1439 (`invalid_rule`)",
+            "description": "A severity outside unreachable|critical|warning|info, a tag that is empty, too long or holds a control character, a malformed id, or a window with no weekday in 1..7 or a minute outside 0..1439 (`invalid_rule`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -24148,7 +24148,7 @@
             "description": "Rule replaced; its enabled switch is unchanged, and so are its tags and folders when the body omits them"
           },
           "400": {
-            "description": "Empty name, a severity outside critical|warning|info|null, a tag that is empty, too long or holds a control character, or a `when` window with no weekday in 1..7 or a minute outside 0..1439",
+            "description": "Empty name, a severity outside unreachable|critical|warning|info|null, a tag that is empty, too long or holds a control character, or a `when` window with no weekday in 1..7 or a minute outside 0..1439",
             "content": {
               "application/json": {
                 "schema": {
@@ -49419,11 +49419,12 @@
       },
       "Severity": {
         "type": "string",
-        "description": "How serious an alert is. Variants are declared low → high so the derived\n`Ord` ranks `Critical` above `Warning` above `Info`.",
+        "description": "How serious an alert is. Variants are declared low → high so the derived\n`Ord` ranks `Unreachable` above `Critical` above `Warning` above `Info`.\n\n🚨 **A new variant goes at the end only if it is the new top.** The order is the ranking, the\nOpenAPI enum lists the variants in this order, and the WebUI's `SEVERITIES` array mirrors it.",
         "enum": [
           "info",
           "warning",
-          "critical"
+          "critical",
+          "unreachable"
         ]
       },
       "SharedPort": {

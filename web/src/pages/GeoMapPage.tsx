@@ -31,7 +31,6 @@ import { TEST_IDS } from '../testIds';
 import {
   alertWhatOf,
   relativeTimeMs,
-  severityColorVar,
   stateColorVar,
   stateLabel,
 } from '../lib/format';
@@ -81,6 +80,7 @@ import { RELIEF_LEGEND, reliefLayers, useGeoRelief, type ReliefLayer } from './g
 import { nodeHref, nodesPageHref, topologyMapHref } from '../lib/entityHref';
 import { AnchoredPopover } from '../components/ui/AnchoredPopover';
 import { AlertWhatText } from '../widgets/AlertWhatText';
+import { SeverityDot } from '../components/ui/StatusDot';
 import type { NodeGroup } from '../types/api';
 import type { StateCounts } from '../dashboard/widgets/util';
 import {
@@ -1135,10 +1135,7 @@ function PinBubble({
               className="geopage-bubble-go geopage-bubble-row"
               onClick={() => onOpen(nodeHref(r.nodeId))}
             >
-              <span
-                className="geopage-bubble-dot"
-                style={{ background: severityColorVar(r.worst.severity) }}
-              />
+              <SeverityDot severity={r.worst.severity} className="geopage-bubble-dot" />
               <span className="geopage-bubble-what">
                 <span className="mono">{r.name}</span>{' '}
                 <AlertWhatText what={alertWhatOf(r.worst)} />

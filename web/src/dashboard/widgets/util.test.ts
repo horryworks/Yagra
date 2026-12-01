@@ -27,6 +27,7 @@ import {
   flowTrendSeries,
   pinLook,
   pinRollupFromCounts,
+  severityCounts,
   type StateCounts,
   topLevelRollup,
   topLevelRollupFromCounts,
@@ -78,6 +79,18 @@ describe('state roll-ups', () => {
     expect(worstState([])).toBe('ok');
   });
 
+});
+
+describe('severityCounts (ADR-277)', () => {
+  it('counts every severity, node-down included, and zero for the absent ones', () => {
+    const by = severityCounts([
+      { severity: 'unreachable' },
+      { severity: 'unreachable' },
+      { severity: 'critical' },
+      { severity: 'info' },
+    ]);
+    expect(by).toEqual({ info: 1, warning: 0, critical: 1, unreachable: 2 });
+  });
 });
 
 describe('bucketAlertsByHour', () => {

@@ -22,9 +22,11 @@ import { Donut } from '../primitives/Donut';
 import { Heatmap } from '../primitives/Heatmap';
 import { RankedBars } from '../primitives/RankedBars';
 import { DrillLink } from '../../components/ui/DrillLink';
+import { SeverityDot } from '../../components/ui/StatusDot';
 import { usePolled } from '../usePolled';
 import { alertHistoryHourDrill, alertsDrill, nodeDrill } from './drill';
-import { bucketAlertsByHour, calendarMatrix } from './util';
+import { bucketAlertsByHour, calendarMatrix, severityCounts } from './util';
+import { SEVERITIES } from '../../types/api';
 
 const HOUR_LABELS = Array.from({ length: 24 }, (_, h) => (h % 6 === 0 ? String(h) : ''));
 
@@ -39,28 +41,18 @@ export function SeverityMixWidget() {
   const alerts = useAlertStore((s) => s.alerts);
   const list = Object.values(alerts);
   if (list.length === 0) return <p className="muted">{t('widgets.severityMix.empty')}</p>;
-  const by = { critical: 0, warning: 0, info: 0 };
-  for (const a of list) by[a.severity] += 1;
-  const segments = [
-    {
-      label: severityLabel('critical'),
-      value: by.critical,
-      color: severityColorVar('critical'),
-      href: alertsDrill({ severity: 'critical' }),
-    },
-    {
-      label: severityLabel('warning'),
-      value: by.warning,
-      color: severityColorVar('warning'),
-      href: alertsDrill({ severity: 'warning' }),
-    },
-    {
-      label: severityLabel('info'),
-      value: by.info,
-      color: severityColorVar('info'),
-      href: alertsDrill({ severity: 'info' }),
-    },
-  ].filter((s) => s.value > 0);
+  const by = severityCounts(list);
+  // Worst first, from `SEVERITIES`, so node-down (ADR-277) has a segment rather than being counted
+  // in the centre and drawn nowhere.
+  const segments = [...SEVERITIES]
+    .reverse()
+    .map((s) => ({
+      label: severityLabel(s),
+      value: by[s],
+      color: severityColorVar(s),
+      href: alertsDrill({ severity: s }),
+    }))
+    .filter((s) => s.value > 0);
   return (
     <Donut segments={segments} centerValue={String(list.length)} centerSub={t('widgets.severityMix.active')} />
   );
@@ -80,7 +72,7 @@ export function FlappingWatchlistWidget() {
     <ul className="dwl">
       {flapping.map((a) => (
         <li className="dwl-row" key={`${a.node}|${a.check}|${a.severity}`}>
-          <span className="dwl-dot" style={{ background: severityColorVar(a.severity) }} />
+          <SeverityDot severity={a.severity} className="dwl-dot" />
           <span className="dwl-name">
             {/* Was `nodeName(a.node)`, which reads the subject id without asking what kind it is.
                 For a poller-pool alert that is `pool:<name>`, so the row rendered a broken-looking
@@ -174,14 +166,11 @@ export function RecentStateChangesWidget() {
     <ul className="dwl">
       {(data ?? []).map((row, i) => (
         <li className="dwl-row" key={`${row.node_id}-${row.at_unix_ms}-${i}`}>
-          <span
-            className="dwl-dot"
-            style={{
-              background: row.resolved
-                ? stateColorVar('ok')
-                : severityColorVar(row.severity),
-            }}
-          />
+          {row.resolved ? (
+            <span className="dwl-dot" style={{ background: stateColorVar('ok') }} />
+          ) : (
+            <SeverityDot severity={row.severity} className="dwl-dot" />
+          )}
           <DrillLink to={nodeDrill(row.node_id)} className="dwl-name">
             {row.name}
           </DrillLink>

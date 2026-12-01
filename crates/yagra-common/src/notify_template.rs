@@ -173,7 +173,8 @@ pub const TEMPLATE_VARIABLES: &[TemplateVariable] = &[
     },
     TemplateVariable {
         name: "severity",
-        description: "How serious the alert is: info, warning, or critical.",
+        description: "How serious the alert is: info, warning, critical, or unreachable (the node \
+                      does not answer at all).",
         always_present: true,
     },
     TemplateVariable {
@@ -325,7 +326,7 @@ pub struct AlertFacts {
     pub check_id: String,
     /// Stable alert identity, shared with the vendor dedup key / alias.
     pub dedup_key: String,
-    /// `info` / `warning` / `critical`.
+    /// `info` / `warning` / `critical` / `unreachable`.
     pub severity: String,
     /// `ok` / `warning` / `critical` / `unknown` / `unreachable` / `maintenance`.
     pub state: String,
@@ -590,6 +591,12 @@ impl PreviewSample {
 pub fn liveness_sample_facts(event: NotifyEvent) -> AlertFacts {
     AlertFacts {
         state: "unreachable".to_owned(),
+        // Node-down is the one alert with the top severity (ADR-277), so its preview shows it and
+        // the dedup key it really sends.
+        severity: "unreachable".to_owned(),
+        dedup_key: "yagra:6f1c9d2a-0b3e-4a71-9c8d-2e5f7a1b4c60:\
+                    b2a7e4c1-5d38-4f96-8a02-1c7d9e3b6f45:unreachable"
+            .to_owned(),
         metric: None,
         // An up/down alert has no metric but does have a name.
         title: Some("Node not responding".to_owned()),

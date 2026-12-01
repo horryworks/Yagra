@@ -506,9 +506,12 @@ fn validate_event_rule(body: &EventRuleBody) -> Result<crate::events::RuleParams
     if body.node_id.is_some() && body.group_id.is_some() {
         return Err(bad("a rule targets a node or a folder, not both".to_owned()));
     }
-    if yagra_common::Severity::from_token(&body.severity).is_none() {
-        let allowed =
-            super::util::token_list(yagra_common::Severity::ALL.iter().map(|s| s.as_str()));
+    // Not `Severity::ALL`: `unreachable` is the liveness check's alone (ADR-277 decision 8).
+    let rule_severities = crate::events::EVENT_RULE_SEVERITIES;
+    if !yagra_common::Severity::from_token(&body.severity)
+        .is_some_and(|s| rule_severities.contains(&s))
+    {
+        let allowed = super::util::token_list(rule_severities.iter().map(|s| s.as_str()));
         return Err(bad(format!("severity must be one of: {allowed}")));
     }
     if let Some(kind) = body.source_kind.as_deref() {
@@ -937,6 +940,18 @@ mod tests {
             validate_event_rule(&sev).unwrap_err().code(),
             "invalid_rule"
         );
+        // A real severity, but the liveness check's alone (ADR-277 decision 8) — and one the
+        // column's CHECK would refuse with a 500 if it got that far.
+        sev.severity = "unreachable".to_owned();
+        assert_eq!(
+            validate_event_rule(&sev).unwrap_err().code(),
+            "invalid_rule"
+        );
+        // Every severity a rule may carry is accepted, so the refusal above is not a refuse-all.
+        for s in crate::events::EVENT_RULE_SEVERITIES {
+            sev.severity = s.as_str().to_owned();
+            assert!(validate_event_rule(&sev).is_ok(), "{s:?} was refused");
+        }
     }
     // ── An accepted write (ADR-115) ──────────────────────────────────────────────────
 
