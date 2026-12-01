@@ -10,6 +10,8 @@
 
 ## Unreleased
 
+## v0.3.94 — Unreachable becomes an alert severity above Critical, a routing rule takes its severity and above, and a down node is drawn as a pulled plug
+
 ### Breaking changes
 
 - **A node that does not answer now raises an `unreachable` alert, not a `critical` one.** `unreachable` is a new alert severity, ranked above `critical`. Webhook bodies and notification templates now carry `"severity": "unreachable"` for node-down, and its PagerDuty dedup key / JSM alias ends in `:unreachable` — a receiver or a template that branches on `critical` no longer matches node-down. Alerts already open when you upgrade keep `critical` until they close.
@@ -25,6 +27,7 @@
 ### Improvements
 
 - **A node that does not answer no longer looks like one with a critical reading.** Unreachable keeps its red, but its dot is now a pulled plug — in the inventory tree, a folder's node list and the map's side panel. A folder row in the tree also shows a red plug chip with how many nodes inside do not answer, so a closed folder says it too. A down node whose SNMP alert is also open now shows as Unreachable rather than Critical.
+- **The maker behind a MAC address knows the newest registrations.** The IEEE registry compiled into Yagra was refreshed (38 more assignments).
 
 ### Security
 

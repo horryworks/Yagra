@@ -28,7 +28,7 @@ polling**. Users access it through the WebUI.
 > smaller the deployment the worse it is, so a first installation is hit hardest. v0.2.6 fixed it;
 > see [RELEASE_NOTES.md](RELEASE_NOTES.md) for the full explanation.
 
-> Status: **v0.3.93 — A node's alert history on its own page, network-map boxes moved only in edit mode, and stacked HP ProVision switches recognised**
+> Status: **v0.3.94 — Unreachable becomes an alert severity above Critical, a routing rule takes its severity and above, and a down node is drawn as a pulled plug**
 > A functional stack (ICMP / SNMP v2c+v3 / URL monitoring / DNS monitoring / Cisco Meraki via
 > the read-only Dashboard API, a folder tree pulled read-only from NetBox, passive event
 > monitoring, discovery & classification, alerting, dashboards, and reports) over PostgreSQL,
