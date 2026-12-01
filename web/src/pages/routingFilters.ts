@@ -11,6 +11,7 @@
 // are gone. What stayed is the one thing that is genuinely per-column, plus the one rule below that
 // is genuinely per-*domain*.
 
+import { ruleTakes } from './ruleSeverity';
 import type { TFunction } from 'i18next';
 import type { ColumnFilterSpec } from '../lib/columnFilter';
 import { channelKindLabel } from '../lib/channelKinds';
@@ -97,15 +98,16 @@ export function routingRuleFilters(
       containsSemantics: 'substring',
       placeholder: t('routing.rules.cols.name'),
     },
-    // ⚠️ **A rule with no severity of its own routes *every* severity, so it must match whichever
-    // severity is selected rather than be hidden by it.** The question an operator asks here is
-    // "what would page me for a critical", and answering it while omitting the rules that always
-    // page would be worse than not offering the filter. `readValue` returning an array is the
-    // mechanism — a row may legitimately carry several values, and this row carries all of them.
+    // ⚠️ **The options are alert severities, and a rule carries every one it takes.** A rule takes
+    // its severity and every one above it (ADR-277 Inc.2), and one with none takes them all, so
+    // "Critical" keeps the Critical-or-above, Warning-or-above and any-severity rules. The question
+    // an operator asks here is "what would page me for a critical", and answering it while
+    // omitting the rules that would page would be worse than not offering the filter. `readValue`
+    // returning an array is the mechanism — a row may legitimately carry several values.
     severity: {
       kind: 'enum',
       options: SEVERITIES.map((s) => ({ value: s, label: severityLabel(s) })),
-      readValue: (r) => r.severity ?? SEVERITIES,
+      readValue: (r) => SEVERITIES.filter((a) => ruleTakes(r.severity, a)),
       allLabel: t('routing.rules.allSeverities'),
       counts: 'client',
     },

@@ -13,13 +13,14 @@
 ### Breaking changes
 
 - **A node that does not answer now raises an `unreachable` alert, not a `critical` one.** `unreachable` is a new alert severity, ranked above `critical`. Webhook bodies and notification templates now carry `"severity": "unreachable"` for node-down, and its PagerDuty dedup key / JSM alias ends in `:unreachable` — a receiver or a template that branches on `critical` no longer matches node-down. Alerts already open when you upgrade keep `critical` until they close.
+- **A notification rule now takes its severity and every one above it.** A Warning rule also receives critical and unreachable alerts, and a Critical rule receives unreachable ones; an Unreachable rule receives node-down alone. Rules are still first-match, so a lower rule placed above a higher one that shares its nodes now takes the higher one's alerts first — the rule list marks that rule "Taken first", and pressing the mark names the rule above. The editor no longer offers Info, which takes every alert; a rule saved with `info` is stored as any severity. The list shows "Critical or above", "Warning or above".
 - **PagerDuty and JSM see `critical` one step lower.** Node-down is PagerDuty's `critical` and JSM's P1; a critical alert (a threshold, SNMP not responding, a pool with no poller) is now PagerDuty's `error` and JSM's P2. Warning and info are unchanged (`warning`/P3, `info`/P5). Check any PagerDuty urgency rule or JSM policy that keys on severity or priority.
 - **Alert history filtered by `severity=critical` no longer includes node-down recorded after the upgrade.** Add `unreachable` to the filter (in the UI, API and MCP) to keep both. Rows recorded before the upgrade keep `critical`.
 - **No rollback below this release.** An older core reads `unreachable` as `info` in History, as "any severity" on a routing rule, and drops a held notification carrying it, so Settings ▸ Upgrade no longer offers versions before this one.
 
 ### New Features
 
-- **Unreachable is an alert severity of its own, above Critical.** The order is Unreachable > Critical > Warning > Info. Only a node that stops answering raises it. A notification rule for Critical also receives Unreachable, so an existing "critical to PagerDuty" rule keeps paging for node-down; to send node-down somewhere else, add an Unreachable rule above it. Alerts ▸ Active, History, a node's Alerts tab and the dashboard draw it with the pulled plug, and it sorts first. Event rules cannot use it — a log line or a trap means the node is answering.
+- **Unreachable is an alert severity of its own, above Critical.** The order is Unreachable > Critical > Warning > Info. Only a node that stops answering raises it. A notification rule takes its severity and above, so an existing "critical to PagerDuty" rule keeps paging for node-down; to send node-down somewhere else, add an Unreachable rule above it. Alerts ▸ Active, History, a node's Alerts tab and the dashboard draw it with the pulled plug, and it sorts first. Event rules cannot use it — a log line or a trap means the node is answering.
 
 ### Improvements
 

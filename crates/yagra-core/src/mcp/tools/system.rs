@@ -397,8 +397,8 @@ pub(super) struct ConfigParams {
     /// discovery_candidates 1–50 default 10).
     limit: Option<i64>,
     /// The severity the week is drawn for (kind=routing_coverage): `unreachable` (the default,
-    /// node-down), `critical`, `warning` or `info`. A rule for one severity reaches only that one,
-    /// except that a `critical` rule also reaches `unreachable` (ADR-277).
+    /// node-down), `critical`, `warning` or `info`. A rule reaches alerts at its own severity and
+    /// above, so a `warning` rule also takes `critical` and `unreachable` (ADR-277).
     severity: Option<String>,
 }
 
@@ -910,7 +910,8 @@ impl YagraMcp {
                        `scope_level` / `direction` / `scope_id`), event_rules (with `node_id`, only the \
                        rules that reach that node: every-node rules, rules on its folders, and \
                        rules on the node itself), event_sources, \
-                       notification_channels, routing_rules (each with the `group_ids` a node \
+                       notification_channels, routing_rules (each with its `severity`, the lowest it takes \
+                       (that one and every one above; null = all), the `group_ids` a node \
                        must be inside and the `tags` it must carry one of (or every one when \
                        `tag_match` is `all`), joined by `join` \
                        (`or`: either is enough, `and`: both); both empty = every node; and `when`: `always`, or `during` / `outside` a weekly window of ISO \
@@ -932,7 +933,9 @@ impl YagraMcp {
                        that match it and the zone it keeps time in, with where its alerts go across \
                        the week in stretches of minutes from Monday 00:00 local: to the rules' \
                        channels, the catch-all, held, or nowhere, each with the `rule_id` that \
-                       decides it, null when no rule does), notification_default_route (the \
+                       decides it, null when no rule does; and `taken_first`, the rules whose alerts a \
+                       lower-severity rule placed above them takes first on the nodes both \
+                       reach), notification_default_route (the \
                        route set by the core's environment, which every alert is sent to whatever \
                        the routing rules say: whether it is configured and which kinds of channel \
                        — webhook, email — it sends to, never where), delivery_hours (the \

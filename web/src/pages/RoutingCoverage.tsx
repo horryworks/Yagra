@@ -5,7 +5,7 @@
 // When some nodes reach nobody (or are held), one line above the week says how many and offers the
 // catch-all. The server draws the week; this paints it. The judgement is in `coverageWeek.ts`.
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api } from '../services/api';
 import {
@@ -14,6 +14,7 @@ import {
   type RoutingCoverage as Coverage,
   type RoutingRule,
   type Severity,
+  type TakenFirst,
 } from '../types/api';
 import { useLoad } from '../lib/useLoad';
 import { severityLabel } from '../lib/format';
@@ -37,12 +38,17 @@ export function RoutingCoverage({
   channels,
   catchAll,
   onEditCatchAll,
+  onTakenFirst,
 }: {
   rules: RoutingRule[];
   channels: NotificationChannel[];
   catchAll: string[];
   /** Opens the catch-all's channels; absent for a caller who may not change them. */
   onEditCatchAll?: () => void;
+  /** Hands up the rules a lower rule above takes first (ADR-277 Inc.2), which the coverage
+   *  answers whatever severity it was drawn for, so the rule list can mark them without a read of
+   *  its own. */
+  onTakenFirst?: (found: TakenFirst[]) => void;
 }) {
   const { t } = useTranslation('alertsConfig');
   // Node-down, the alert a person is woken for (ADR-277 decision 7); a critical rule still shows.
@@ -53,6 +59,9 @@ export function RoutingCoverage({
     { initial: null },
   );
   const cov = load.data;
+  useEffect(() => {
+    if (cov) onTakenFirst?.(cov.taken_first);
+  }, [cov, onTakenFirst]);
   const ruleName = (id: string) => rules.find((r) => r.id === id)?.name;
   const channelName = (id: string) => channels.find((c) => c.id === id)?.name ?? id;
   const painted = cov ? paintedChannels(cov.rows) : [];

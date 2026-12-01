@@ -15271,11 +15271,16 @@ export interface components {
             rows: components["schemas"]["CoverageRow"][];
             /** @description The severity it was drawn for. */
             severity: components["schemas"]["Severity"];
+            /**
+             * @description Rules whose alerts a lower-severity rule placed above them takes first, on the nodes both
+             *     reach (ADR-277 Inc.2). The same whatever `severity` was asked; empty when the order is safe.
+             */
+            taken_first: components["schemas"]["TakenFirst"][];
         };
         /**
-         * @description A routing rule: enabled alerts of `severity` (None = any) whose node is inside one of
-         *     `group_ids` and/or carries one or all of `tags` (`tag_match`, then `join`; both empty = every
-         *     node) fan out to `channel_ids`.
+         * @description A routing rule: enabled alerts at `severity` or above (None = any; ADR-277 Inc.2) whose node
+         *     is inside one of `group_ids` and/or carries one or all of `tags` (`tag_match`, then `join`;
+         *     both empty = every node) fan out to `channel_ids`.
          */
         RoutingRule: {
             channel_ids: string[];
@@ -16419,6 +16424,24 @@ export interface components {
         TakeOverPoolRequest: {
             /** @description The pool to point them at — one that has a live poller, usually the co-located one. */
             to: string;
+        };
+        /**
+         * @description A routing rule whose alerts a rule placed above it takes first, for some of its nodes (ADR-277
+         *     Inc.2 decision 14).
+         */
+        TakenFirst: {
+            /**
+             * Format: uuid
+             * @description The rule above it that takes them: the highest-placed one when several do.
+             */
+            by_rule_id: string;
+            /** @description How many nodes both rules reach. */
+            node_count: number;
+            /**
+             * Format: uuid
+             * @description The rule that loses the alerts.
+             */
+            rule_id: string;
         };
         /** @description Where to send this deployment. */
         TargetSpec: {
@@ -36184,8 +36207,8 @@ export interface operations {
         parameters: {
             query?: {
                 /**
-                 * @description `unreachable` (the default), `critical`, `warning` or `info`: a rule for one severity reaches
-                 *     only that, and a `critical` rule also reaches `unreachable` (ADR-277).
+                 * @description `unreachable` (the default), `critical`, `warning` or `info`: the severity of the alert
+                 *     whose week is drawn. A rule reaches alerts at its own severity and above (ADR-277).
                  */
                 severity?: string | null;
             };

@@ -496,6 +496,96 @@ pub fn coverage_in_slots(
     rows
 }
 
+/// A routing rule whose alerts a rule placed above it takes first, for some of its nodes (ADR-277
+/// Inc.2 decision 14).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, utoipa::ToSchema)]
+pub struct TakenFirst {
+    /// The rule that loses the alerts.
+    pub rule_id: Uuid,
+    /// The rule above it that takes them: the highest-placed one when several do.
+    pub by_rule_id: Uuid,
+    /// How many nodes both rules reach.
+    pub node_count: usize,
+}
+
+/// Every enabled rule that an enabled rule placed above it, with a **lower** severity, reaches on
+/// at least one node — so the upper rule takes the lower one's alerts first wherever both reach
+/// (ADR-277 Inc.2 decision 14). A rule takes its severity and above, and rules are first-match: a
+/// Warning rule above a Critical rule takes the critical alerts of the nodes they share, and if it
+/// holds outside office hours it holds a node-down page until morning.
+///
+/// No severity counts as the lowest (it takes everything), the same as `info`. A rule above with
+/// the **same** severity is not reported: that pair has meant "the first one decides" since before
+/// severities were ranked, and ordering it is the operator's whole intent. An upper rule that can
+/// decide nothing (it sends to no channel that hears, and does not hold) is not reported either.
+///
+/// Judged on the nodes, not on the rules' definitions, so two rules naming different tags are
+/// reported only if some node carries both. The upper rule's hours are not read: it takes the
+/// alerts first while it is open, which is what the mark says.
+#[must_use]
+pub fn taken_first(
+    rules: &[RoutingRule],
+    hears: Hears<'_>,
+    nodes: &[CoverageNode],
+    edges: &[(Uuid, Option<Uuid>)],
+) -> Vec<TakenFirst> {
+    let live: Vec<&RoutingRule> = rules.iter().filter(|r| r.enabled).collect();
+    let floor = |r: &RoutingRule| r.severity.map_or(0, |s| s as u8);
+    let decides = |r: &RoutingRule| r.hold || sends_to_someone(r, hears);
+    // Nodes in the same folder carrying the same tags are reached by the same rules.
+    let mut places: HashMap<(Option<Uuid>, Vec<String>), usize> = HashMap::new();
+    for n in nodes {
+        let mut tags = n.tags.clone();
+        tags.sort_unstable();
+        *places.entry((n.group, tags)).or_default() += 1;
+    }
+    let mut found: BTreeMap<usize, (usize, usize)> = BTreeMap::new();
+    for ((group, tags), count) in places {
+        let chain: Vec<Uuid> = match group {
+            Some(g) => {
+                let mut c = vec![g];
+                c.extend(yagra_base::groups::group_ancestors(edges, g));
+                c
+            }
+            None => Vec::new(),
+        };
+        let reaching: Vec<usize> = live
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| {
+                crate::alerts::applies_to::reaches_chain(
+                    &r.group_ids,
+                    &r.tags,
+                    r.join,
+                    r.tag_match,
+                    &chain,
+                    &tags,
+                )
+            })
+            .map(|(i, _)| i)
+            .collect();
+        for (k, &lower) in reaching.iter().enumerate() {
+            let by = reaching[..k]
+                .iter()
+                .copied()
+                .find(|&upper| floor(live[upper]) < floor(live[lower]) && decides(live[upper]));
+            if let Some(upper) = by {
+                let entry = found.entry(lower).or_insert((upper, 0));
+                entry.0 = entry.0.min(upper);
+                entry.1 += count;
+            }
+        }
+    }
+    found
+        .into_iter()
+        .map(|(lower, (upper, node_count))| TakenFirst {
+            rule_id: live[lower].id,
+            by_rule_id: live[upper].id,
+            node_count,
+        })
+        .collect()
+}
+
 /// What the screens need to say where an alert about one place goes now (ADR-262 decision 9),
 /// read once per request: every rule (`at_memo` keeps the enabled ones), the catch-all, the channels' names, the folder tree
 /// and the zones.
@@ -1100,5 +1190,110 @@ mod tests {
         // 01:00 UTC Monday is 10:00 in Tokyo: open there, closed in UTC.
         assert!(clock.is_open(&day, Some(node), at(23, 1, 0)));
         assert!(!clock.is_open(&day, None, at(23, 1, 0)));
+    }
+
+    // ── taken_first (ADR-277 Inc.2 decision 14) ─────────────────────────────────────────────────
+
+    fn at_severity(sev: Option<yagra_common::Severity>, tags: &[&str]) -> RoutingRule {
+        RoutingRule {
+            severity: sev,
+            tags: tags.iter().map(|t| (*t).to_owned()).collect(),
+            ..rule(Uuid::new_v4(), WhenMode::Always)
+        }
+    }
+
+    fn tagged(tags: &[&str]) -> CoverageNode {
+        CoverageNode {
+            id: Uuid::new_v4(),
+            group: None,
+            tags: tags.iter().map(|t| (*t).to_owned()).collect(),
+            zone: None,
+        }
+    }
+
+    #[test]
+    fn a_lower_rule_above_a_higher_one_takes_its_alerts_first() {
+        use yagra_common::Severity::{Critical, Unreachable, Warning};
+        let warning = at_severity(Some(Warning), &[]);
+        let critical = at_severity(Some(Critical), &[]);
+        let nodes = [tagged(&[]), tagged(&[]), tagged(&["x"])];
+        let found = taken_first(&[warning.clone(), critical.clone()], &ALL, &nodes, &[]);
+        assert_eq!(
+            found,
+            vec![TakenFirst {
+                rule_id: critical.id,
+                by_rule_id: warning.id,
+                node_count: 3,
+            }]
+        );
+        // The same two the right way round: nothing to report.
+        assert!(taken_first(&[critical.clone(), warning.clone()], &ALL, &nodes, &[]).is_empty());
+        // No severity is the lowest of all, and the highest-placed taker is the one named.
+        let any = at_severity(None, &[]);
+        let unreachable = at_severity(Some(Unreachable), &[]);
+        let found = taken_first(
+            &[any.clone(), warning.clone(), unreachable.clone()],
+            &ALL,
+            &nodes,
+            &[],
+        );
+        assert_eq!(found.len(), 2);
+        assert!(found.iter().all(|t| t.by_rule_id == any.id));
+    }
+
+    #[test]
+    fn rules_of_the_same_severity_are_ordered_by_intent_and_not_reported() {
+        let first = at_severity(Some(yagra_common::Severity::Critical), &[]);
+        let second = at_severity(Some(yagra_common::Severity::Critical), &[]);
+        assert!(taken_first(&[first, second], &ALL, &[tagged(&[])], &[]).is_empty());
+    }
+
+    #[test]
+    fn only_nodes_both_rules_reach_count() {
+        use yagra_common::Severity::{Critical, Warning};
+        let warning = at_severity(Some(Warning), &["tokyo"]);
+        let critical = at_severity(Some(Critical), &["osaka"]);
+        let rules = [warning.clone(), critical.clone()];
+        // No node carries both tags: the two never meet.
+        let apart = [tagged(&["tokyo"]), tagged(&["osaka"])];
+        assert!(taken_first(&rules, &ALL, &apart, &[]).is_empty());
+        // One that does is the one counted.
+        let meet = [tagged(&["tokyo"]), tagged(&["osaka", "tokyo"])];
+        let found = taken_first(&rules, &ALL, &meet, &[]);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].node_count, 1);
+    }
+
+    #[test]
+    fn an_upper_rule_that_decides_nothing_takes_nothing() {
+        use yagra_common::Severity::{Critical, Warning};
+        let nodes = [tagged(&[])];
+        let critical = at_severity(Some(Critical), &[]);
+        // Its only channel does not hear, and it does not hold: alerts pass it by.
+        let deaf = at_severity(Some(Warning), &[]);
+        let none: fn(&Uuid) -> bool = |_| false;
+        let hears_critical = |id: &Uuid| critical.channel_ids.contains(id);
+        assert!(taken_first(
+            &[deaf.clone(), critical.clone()],
+            &hears_critical,
+            &nodes,
+            &[]
+        )
+        .is_empty());
+        // A holding rule hears nothing and still decides: it keeps the alert back.
+        let holding = RoutingRule {
+            hold: true,
+            ..deaf.clone()
+        };
+        assert_eq!(
+            taken_first(&[holding, critical.clone()], &none, &nodes, &[]).len(),
+            1
+        );
+        // A switched-off rule takes nothing.
+        let off = RoutingRule {
+            enabled: false,
+            ..deaf
+        };
+        assert!(taken_first(&[off, critical], &ALL, &nodes, &[]).is_empty());
     }
 }

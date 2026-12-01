@@ -852,6 +852,8 @@ export type RulePreviewRow = components['schemas']['RulePreviewRow'];
 export type RoutingCatchAll = components['schemas']['RoutingCatchAll'];
 /** Where alerts go across the week, by the set of rules that reach each node (ADR-262). */
 export type RoutingCoverage = components['schemas']['RoutingCoverage'];
+/** A rule whose alerts a lower-severity rule placed above it takes first (ADR-277 Inc.2). */
+export type TakenFirst = components['schemas']['TakenFirst'];
 export type CoverageRow = components['schemas']['CoverageRow'];
 export type CoverageSegment = components['schemas']['CoverageSegment'];
 /** Where an alert goes in one stretch of the coverage week, as the strip and its legend name it. */

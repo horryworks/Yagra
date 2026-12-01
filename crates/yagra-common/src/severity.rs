@@ -66,25 +66,21 @@ impl Severity {
         }
     }
 
-    /// Whether a notification routing rule naming `self` takes an alert of `alert` severity
-    /// (ADR-277 decision 3, user decision).
+    /// Whether a notification routing rule naming `self` takes an alert of `alert` severity: a
+    /// rule takes its own severity **and every one above it** (ADR-277 Inc.2 decision 12, user
+    /// decision). A `Warning` rule takes warning, critical and unreachable; an `Unreachable` rule
+    /// takes node-down alone; an `Info` rule takes everything, the same as naming none.
     ///
-    /// A rule takes its own severity, and a `Critical` rule also takes `Unreachable`: before
-    /// ADR-277 a node that stopped answering raised a `Critical` alert, so every "critical goes to
-    /// PagerDuty" rule written until then was written to page for it. An `Unreachable` rule takes
-    /// only `Unreachable`, so an operator who wants node-down somewhere else puts that rule above
-    /// the critical one (rules are first-match). `Warning` and `Info` take only themselves.
+    /// ⚠️ Rules are first-match (ADR-262 decision 14), so a lower rule placed above a higher one
+    /// whose nodes it shares takes the higher one's alerts first. `alerts/rule_time.rs::taken_first`
+    /// finds those pairs and the rule list marks them.
     ///
     /// The one place this is decided: delivery, the held-notification release and the coverage
     /// preview all ask it, so the three cannot disagree about where an alert goes.
     #[must_use]
     pub const fn routes_to(&self, alert: Severity) -> bool {
-        match self {
-            Severity::Critical => matches!(alert, Severity::Critical | Severity::Unreachable),
-            Severity::Info => matches!(alert, Severity::Info),
-            Severity::Warning => matches!(alert, Severity::Warning),
-            Severity::Unreachable => matches!(alert, Severity::Unreachable),
-        }
+        // `as u8` follows the declaration order, which is the rank (`ALL` pins it).
+        alert as u8 >= *self as u8
     }
 
     /// The inverse of [`Self::as_str`]: an exact token, or `None`.
@@ -135,19 +131,53 @@ mod tests {
     }
 
     #[test]
-    fn a_critical_rule_also_takes_unreachable_and_nothing_else_widens() {
-        // Accepted side first: a `routes_to` that refused everything would pass the refusals.
-        assert!(Severity::Critical.routes_to(Severity::Critical));
-        assert!(Severity::Critical.routes_to(Severity::Unreachable));
-        assert!(Severity::Unreachable.routes_to(Severity::Unreachable));
-        assert!(Severity::Warning.routes_to(Severity::Warning));
-        assert!(Severity::Info.routes_to(Severity::Info));
-        // An unreachable rule is narrow, and nothing below critical reaches up or down.
-        assert!(!Severity::Unreachable.routes_to(Severity::Critical));
-        assert!(!Severity::Critical.routes_to(Severity::Warning));
-        assert!(!Severity::Warning.routes_to(Severity::Critical));
-        assert!(!Severity::Warning.routes_to(Severity::Unreachable));
-        assert!(!Severity::Info.routes_to(Severity::Warning));
+    fn a_rule_takes_its_severity_and_every_one_above_it() {
+        // ADR-277 Inc.2 decision 12. Written out pair by pair rather than as `a >= r`, which
+        // would only restate the implementation.
+        let takes = |rule: Severity| -> Vec<&str> {
+            Severity::ALL
+                .into_iter()
+                .filter(|a| rule.routes_to(*a))
+                .map(|a| a.as_str())
+                .collect()
+        };
+        assert_eq!(takes(Severity::Unreachable), ["unreachable"]);
+        assert_eq!(takes(Severity::Critical), ["critical", "unreachable"]);
+        assert_eq!(
+            takes(Severity::Warning),
+            ["warning", "critical", "unreachable"]
+        );
+        assert_eq!(
+            takes(Severity::Info),
+            ["info", "warning", "critical", "unreachable"]
+        );
+    }
+
+    /// Core and the WebUI's routing filter (`web/src/pages/ruleSeverity.ts::ruleTakes`) answer
+    /// one case table, so the list's "which rules take a critical alert" cannot drift from where
+    /// the notifier sends one. A new case goes in the JSON, never in one test.
+    #[test]
+    fn routes_to_answers_the_case_table_the_webui_filter_shares() {
+        let text = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../web/src/pages/fixtures/ruleSeverity.cases.json"),
+        )
+        .expect("web/src/pages/fixtures/ruleSeverity.cases.json");
+        let doc: serde_json::Value = serde_json::from_str(&text).expect("the case table is JSON");
+        let cases = doc["cases"].as_array().expect("a `cases` array");
+        assert!(cases.len() >= 20, "only {} cases were read", cases.len());
+        for c in cases {
+            let alert = Severity::from_token(c["alert"].as_str().expect("an alert token"))
+                .expect("a known alert severity");
+            let takes = c["takes"].as_bool().expect("`takes` is a bool");
+            let answer = match c["rule"].as_str() {
+                None => true,
+                Some(t) => Severity::from_token(t)
+                    .expect("a known rule severity")
+                    .routes_to(alert),
+            };
+            assert_eq!(answer, takes, "{c}");
+        }
     }
 
     #[test]

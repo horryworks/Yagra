@@ -23465,7 +23465,7 @@
           {
             "name": "severity",
             "in": "query",
-            "description": "`unreachable` (the default), `critical`, `warning` or `info`: a rule for one severity reaches\nonly that, and a `critical` rule also reaches `unreachable` (ADR-277).",
+            "description": "`unreachable` (the default), `critical`, `warning` or `info`: the severity of the alert\nwhose week is drawn. A rule reaches alerts at its own severity and above (ADR-277).",
             "required": false,
             "schema": {
               "type": [
@@ -48200,7 +48200,8 @@
         "required": [
           "severity",
           "catch_all",
-          "rows"
+          "rows",
+          "taken_first"
         ],
         "properties": {
           "catch_all": {
@@ -48221,12 +48222,19 @@
           "severity": {
             "$ref": "#/components/schemas/Severity",
             "description": "The severity it was drawn for."
+          },
+          "taken_first": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TakenFirst"
+            },
+            "description": "Rules whose alerts a lower-severity rule placed above them takes first, on the nodes both\nreach (ADR-277 Inc.2). The same whatever `severity` was asked; empty when the order is safe."
           }
         }
       },
       "RoutingRule": {
         "type": "object",
-        "description": "A routing rule: enabled alerts of `severity` (None = any) whose node is inside one of\n`group_ids` and/or carries one or all of `tags` (`tag_match`, then `join`; both empty = every\nnode) fan out to `channel_ids`.",
+        "description": "A routing rule: enabled alerts at `severity` or above (None = any; ADR-277 Inc.2) whose node\nis inside one of `group_ids` and/or carries one or all of `tags` (`tag_match`, then `join`;\nboth empty = every node) fan out to `channel_ids`.",
         "required": [
           "id",
           "name",
@@ -48274,7 +48282,8 @@
                 "type": "null"
               },
               {
-                "$ref": "#/components/schemas/Severity"
+                "$ref": "#/components/schemas/Severity",
+                "description": "The lowest severity the rule takes: it takes this one and every one above it (`warning`\ntakes warning, critical and unreachable). `null` = every alert. Rules are first-match, so a\nlower rule above a higher one that shares its nodes takes the higher one's alerts first —\n`GET /routing-coverage` names those pairs in `taken_first`."
               }
             ]
           },
@@ -50547,6 +50556,32 @@
           "to": {
             "type": "string",
             "description": "The pool to point them at — one that has a live poller, usually the co-located one."
+          }
+        }
+      },
+      "TakenFirst": {
+        "type": "object",
+        "description": "A routing rule whose alerts a rule placed above it takes first, for some of its nodes (ADR-277\nInc.2 decision 14).",
+        "required": [
+          "rule_id",
+          "by_rule_id",
+          "node_count"
+        ],
+        "properties": {
+          "by_rule_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The rule above it that takes them: the highest-placed one when several do."
+          },
+          "node_count": {
+            "type": "integer",
+            "description": "How many nodes both rules reach.",
+            "minimum": 0
+          },
+          "rule_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The rule that loses the alerts."
           }
         }
       },

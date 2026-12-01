@@ -1,0 +1,25 @@
+{
+  "about": "Whether a routing rule set to `rule` (null = any) takes an alert of `alert` - that severity and every one above it (ADR-277 Inc.2): crates/yagra-common/src/severity.rs::Severity::routes_to and web/src/pages/ruleSeverity.ts::ruleTakes both run every case.",
+  "cases": [
+    { "rule": null, "alert": "info", "takes": true },
+    { "rule": null, "alert": "warning", "takes": true },
+    { "rule": null, "alert": "critical", "takes": true },
+    { "rule": null, "alert": "unreachable", "takes": true },
+    { "rule": "info", "alert": "info", "takes": true },
+    { "rule": "info", "alert": "warning", "takes": true },
+    { "rule": "info", "alert": "critical", "takes": true },
+    { "rule": "info", "alert": "unreachable", "takes": true },
+    { "rule": "warning", "alert": "info", "takes": false },
+    { "rule": "warning", "alert": "warning", "takes": true },
+    { "rule": "warning", "alert": "critical", "takes": true },
+    { "rule": "warning", "alert": "unreachable", "takes": true },
+    { "rule": "critical", "alert": "info", "takes": false },
+    { "rule": "critical", "alert": "warning", "takes": false },
+    { "rule": "critical", "alert": "critical", "takes": true },
+    { "rule": "critical", "alert": "unreachable", "takes": true },
+    { "rule": "unreachable", "alert": "info", "takes": false },
+    { "rule": "unreachable", "alert": "warning", "takes": false },
+    { "rule": "unreachable", "alert": "critical", "takes": false },
+    { "rule": "unreachable", "alert": "unreachable", "takes": true }
+  ]
+}

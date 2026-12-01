@@ -119,14 +119,18 @@ pub struct OpenChannel {
     pub template: ChannelTemplate,
 }
 
-/// A routing rule: enabled alerts of `severity` (None = any) whose node is inside one of
-/// `group_ids` and/or carries one or all of `tags` (`tag_match`, then `join`; both empty = every
-/// node) fan out to `channel_ids`.
+/// A routing rule: enabled alerts at `severity` or above (None = any; ADR-277 Inc.2) whose node
+/// is inside one of `group_ids` and/or carries one or all of `tags` (`tag_match`, then `join`;
+/// both empty = every node) fan out to `channel_ids`.
 #[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
 pub struct RoutingRule {
     pub id: Uuid,
     pub name: String,
     pub enabled: bool,
+    /// The lowest severity the rule takes: it takes this one and every one above it (`warning`
+    /// takes warning, critical and unreachable). `null` = every alert. Rules are first-match, so a
+    /// lower rule above a higher one that shares its nodes takes the higher one's alerts first —
+    /// `GET /routing-coverage` names those pairs in `taken_first`.
     pub severity: Option<Severity>,
     /// The node must carry one of these (or every one, by `tag_match`) among its effective labels -
     /// its own plus the ones its folders supply, minus the ones it refuses (ADR-259). Empty means
@@ -579,7 +583,8 @@ impl NotificationRepo {
             .collect()
     }
 
-    /// Create a routing rule. `severity` None ⇒ matches all severities; a target naming no tag
+    /// Create a routing rule. `severity` None ⇒ matches all severities, otherwise that one and
+    /// above; a target naming no tag
     /// and no folder ⇒ every node. `holding` says whether it keeps alerts back rather than
     /// sending them while open (ADR-262 decision 14) and while its hours are closed (ADR-266). It
     /// lists last: its position comes from a sequence.

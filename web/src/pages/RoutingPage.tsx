@@ -28,9 +28,8 @@ import {
   type NodeGroup,
   type NodeTags,
   type RoutingRule,
-  type Severity,
   type WhenClosed,
-  SEVERITIES,
+  type TakenFirst,
   WHEN_CLOSED,
 } from '../types/api';
 import { channelKindOptions } from '../lib/channelKinds';
@@ -68,7 +67,16 @@ import {
 } from './routingFilters';
 import { DragGrip } from '../components/ui/Sortable';
 import { TrashIcon, PowerIcon, EditIcon, BellIcon, SearchIcon } from '../components/ui/icons';
-import { SEVERITY_TONE, severityLabel } from '../lib/format';
+import { severityLabel } from '../lib/format';
+import { InfoPress } from '../components/ui/InfoTip';
+import {
+  RULE_SEVERITIES,
+  ruleSeverityLabel,
+  ruleSeverityTone,
+  ruleSeverityValue,
+  takenFirstBy,
+  type RuleSeverity,
+} from './ruleSeverity';
 import { ChannelTemplateModal } from './ChannelTemplateModal';
 import { hasTemplate } from './channelTemplate';
 import { useLoad } from '../lib/useLoad';
@@ -161,6 +169,8 @@ export function RoutingPage() {
     initial: { channel_ids: [] as string[] },
   });
   const [editingCatchAll, setEditingCatchAll] = useState(false);
+  // What the coverage card found about the rules' order (ADR-277 Inc.2), for the rule list's marks.
+  const [takenFirst, setTakenFirst] = useState<TakenFirst[]>([]);
 
   // A channel row opens the delivery log narrowed to that channel (ADR-262 decision 7).
   const navigate = useNavigate();
@@ -195,12 +205,14 @@ export function RoutingPage() {
           loading={loading}
           onChange={load}
           onError={setError}
+          takenFirst={takenFirst}
         />
         <RoutingCoverage
           rules={rules}
           channels={channels}
           catchAll={catchAll.data.channel_ids}
           onEditCatchAll={canSystem ? () => setEditingCatchAll(true) : undefined}
+          onTakenFirst={setTakenFirst}
         />
         <AlertGroupingSection canSystem={canSystem} onError={setError} />
         {editingCatchAll && (
@@ -667,6 +679,7 @@ function RulesSection({
   loading,
   onChange,
   onError,
+  takenFirst,
 }: {
   rules: RoutingRule[];
   nodeTags: NodeTags | null;
@@ -679,6 +692,7 @@ function RulesSection({
   loading: boolean;
   onChange: () => void;
   onError: (m: string) => void;
+  takenFirst: TakenFirst[];
 }) {
   const { t } = useTranslation('alertsConfig');
   const [adding, setAdding] = useState(false);
@@ -739,17 +753,31 @@ function RulesSection({
         key: 'name',
         header: t('routing.rules.cols.name'),
         width: '1.4fr',
-        render: (r) => <ClippedText className="yt-name-txt" text={r.name} />,
+        render: (r) => {
+          // ADR-277 Inc.2: a lower rule above that shares nodes with this one takes its alerts
+          // first; the mark says which, and pressing it says what to do.
+          const by = takenFirstBy(takenFirst, rules, r.id);
+          return (
+            <Inline gap={6}>
+              <ClippedText className="yt-name-txt" text={r.name} />
+              {by && (
+                <InfoPress
+                  infoKey="alertsConfig:routing.rules.takenFirst.info"
+                  values={{ rule: by.rule.name, count: by.nodes }}
+                  className="badge badge-warning"
+                >
+                  {t('routing.rules.takenFirst.label')}
+                </InfoPress>
+              )}
+            </Inline>
+          );
+        },
       },
       {
         key: 'severity',
         header: t('routing.rules.cols.severity'),
-        width: '130px',
-        render: (r) => (
-          <Badge tone={r.severity ? SEVERITY_TONE[r.severity] : 'neutral'}>
-            {r.severity ? severityLabel(r.severity) : t('routing.rules.any')}
-          </Badge>
-        ),
+        width: '150px',
+        render: (r) => <Badge tone={ruleSeverityTone(r.severity)}>{ruleSeverityLabel(r.severity)}</Badge>,
       },
       {
         key: 'target',
@@ -1007,7 +1035,7 @@ function RuleModal({
 }) {
   const { t } = useTranslation('alertsConfig');
   const [name, setName] = useState(rule?.name ?? '');
-  const [severity, setSeverity] = useState<'' | Severity>(rule?.severity ?? '');
+  const [severity, setSeverity] = useState<'' | RuleSeverity>(ruleSeverityValue(rule?.severity));
   // Built once from the rule as it was opened, so a row unticked under the pointer stays put.
   const [initial] = useState<AppliesTo>(() =>
     appliesToFrom(rule?.group_ids ?? [], rule?.tags ?? [], rule?.join, rule?.tag_match),
@@ -1096,12 +1124,13 @@ function RuleModal({
           <TextInput value={name} onChange={(e) => setName(e.target.value)} autoFocus />
         </Field>
         <Field label={t('routing.ruleModal.severity')}>
-          <Select value={severity} onChange={(e) => setSeverity(e.target.value as '' | Severity)}>
+          <Select value={severity} onChange={(e) => setSeverity(e.target.value as '' | RuleSeverity)}>
             <option value="">{t('routing.ruleModal.anySeverity')}</option>
-            {/* Worst first, from `SEVERITIES`, so node-down (ADR-277) can have a rule of its own. */}
-            {[...SEVERITIES].reverse().map((s) => (
+            {/* Worst first; a rule takes its severity and above, so Info would be the same as any
+                (ADR-277 Inc.2). */}
+            {RULE_SEVERITIES.map((s) => (
               <option key={s} value={s}>
-                {severityLabel(s)}
+                {ruleSeverityLabel(s)}
               </option>
             ))}
           </Select>

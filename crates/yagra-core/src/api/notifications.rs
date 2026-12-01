@@ -237,13 +237,21 @@ pub(crate) fn severity_tokens() -> String {
     super::util::token_list(Severity::ALL.iter().map(Severity::as_str))
 }
 
-/// Parse an optional severity token (absent = any). `Err` ⇒ unknown token.
+/// Parse a routing rule's optional severity (absent = any). `Err` ⇒ unknown token.
+///
+/// A rule takes its severity and every one above it (ADR-277 Inc.2), so `info` takes every alert —
+/// the same as naming none — and is stored as none (decision 13): one spelling for "every alert",
+/// and the editor, which no longer offers Info, can show the rule as it is.
 fn parse_severity_opt(s: Option<&str>) -> Result<Option<Severity>, ()> {
     match s {
         None => Ok(None),
         // Operator input: an unrecognised value is a rejection, never a silent default — a routing
         // rule that quietly matched a different severity than the one typed is a missed page.
-        Some(raw) => Severity::from_token(raw).map(Some).ok_or(()),
+        Some(raw) => match Severity::from_token(raw) {
+            Some(Severity::Info) => Ok(None),
+            Some(s) => Ok(Some(s)),
+            None => Err(()),
+        },
     }
 }
 
@@ -1427,8 +1435,8 @@ pub(crate) async fn place_routes(
 /// Which severity the coverage is drawn for.
 #[derive(Debug, Default, Deserialize, utoipa::IntoParams)]
 pub(super) struct CoverageQuery {
-    /// `unreachable` (the default), `critical`, `warning` or `info`: a rule for one severity reaches
-    /// only that, and a `critical` rule also reaches `unreachable` (ADR-277).
+    /// `unreachable` (the default), `critical`, `warning` or `info`: the severity of the alert
+    /// whose week is drawn. A rule reaches alerts at its own severity and above (ADR-277).
     severity: Option<String>,
 }
 
@@ -1441,6 +1449,9 @@ pub(crate) struct RoutingCoverage {
     pub(crate) catch_all: Vec<Uuid>,
     /// One per set of matching rules and zone, the most nodes first.
     pub(crate) rows: Vec<crate::alerts::rule_time::CoverageRow>,
+    /// Rules whose alerts a lower-severity rule placed above them takes first, on the nodes both
+    /// reach (ADR-277 Inc.2). The same whatever `severity` was asked; empty when the order is safe.
+    pub(crate) taken_first: Vec<crate::alerts::rule_time::TakenFirst>,
 }
 
 /// What `GET /api/v1/routing-coverage` answers, shared with MCP `get_config(kind=routing_coverage)`.
@@ -1459,16 +1470,13 @@ pub(crate) async fn coverage_in(
     let rules = admin.notifications.list_rules().await.map_err(fail)?;
     let (catch_all, enabled) = routing_listeners(admin).await.map_err(fail)?;
     let (nodes, edges) = coverage_nodes(admin).await.map_err(fail)?;
+    let hears = |id: &Uuid| enabled.contains(id);
     Ok(RoutingCoverage {
         severity,
         rows: crate::alerts::rule_time::coverage(
-            &rules,
-            &catch_all,
-            &|id: &Uuid| enabled.contains(id),
-            severity,
-            &nodes,
-            &edges,
+            &rules, &catch_all, &hears, severity, &nodes, &edges,
         ),
+        taken_first: crate::alerts::rule_time::taken_first(&rules, &hears, &nodes, &edges),
         catch_all,
     })
 }
@@ -2968,7 +2976,7 @@ at 2026-08-04T09:41:07+00:00"
     }
 
     #[test]
-    fn severity_filter_accepts_only_the_three_tokens_or_none() {
+    fn a_rule_severity_accepts_only_a_known_token_or_none() {
         assert_eq!(parse_severity_opt(None), Ok(None));
         assert_eq!(
             parse_severity_opt(Some("critical")),
@@ -2978,7 +2986,13 @@ at 2026-08-04T09:41:07+00:00"
             parse_severity_opt(Some("warning")),
             Ok(Some(Severity::Warning))
         );
-        assert_eq!(parse_severity_opt(Some("info")), Ok(Some(Severity::Info)));
+        // `info` takes every alert once a rule takes its severity and above (ADR-277 Inc.2), so it
+        // is stored as the one spelling of "every alert".
+        assert_eq!(parse_severity_opt(Some("info")), Ok(None));
+        assert_eq!(
+            parse_severity_opt(Some("unreachable")),
+            Ok(Some(Severity::Unreachable))
+        );
         // An unknown token is rejected rather than silently meaning "any" — a typo'd filter that
         // widened to every severity would page people for everything.
         assert_eq!(parse_severity_opt(Some("CRITICAL")), Err(()));

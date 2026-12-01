@@ -56,7 +56,11 @@
       "deleteTitle": "Delete routing rule",
       "deleteBody": "Delete rule <strong>{{name}}</strong>? Its channels stop receiving matching alerts.",
       "allSeverities": "All severities",
-      "edit": "Edit rule"
+      "edit": "Edit rule",
+      "takenFirst": {
+        "label": "Taken first",
+        "info": "{{rule}} sits above this rule and takes its alerts first on the {{count}} nodes both reach. Drag this rule above it to receive them."
+      }
     },
     "channelModal": {
       "title": "Add notification channel",
@@ -556,7 +560,8 @@
       "held": "Held until a rule sends it",
       "heldUntil": "held until {{when}}",
       "now": "Now ({{when}}, {{zone}})"
-    }
+    },
+    "orAbove": "{{label}} or above"
   },
   "appliesTo": {
     "title": "Applies to",

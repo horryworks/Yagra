@@ -53,7 +53,11 @@
       "deleteTitle": "ルーティングルールを削除",
       "deleteBody": "ルール <strong>{{name}}</strong> を削除しますか？このルールのチャネルには届かなくなります。",
       "allSeverities": "すべての重大度",
-      "edit": "ルールを編集"
+      "edit": "ルールを編集",
+      "takenFirst": {
+        "label": "先に取られる",
+        "info": "上にある {{rule}} が、両方が当たる {{count}} 台のノードで、このルールのアラートを先に受けます。受けるには、このルールをその上へドラッグします。"
+      }
     },
     "channelModal": {
       "title": "通知チャネルを追加",
@@ -553,7 +557,8 @@
       "held": "送るルールの時間まで保留",
       "heldUntil": "{{when}} まで保留",
       "now": "いま（{{when}}、{{zone}}）"
-    }
+    },
+    "orAbove": "{{label}}以上"
   },
   "appliesTo": {
     "title": "対象",

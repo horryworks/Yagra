@@ -2669,8 +2669,8 @@ fn for_channel(
 }
 
 /// Match a routing rule's severity against an alert's (separate fn for unit testing). A rule with
-/// no severity takes every alert; one with a severity asks [`Severity::routes_to`], so a `Critical`
-/// rule also takes `Unreachable` (ADR-277 decision 3).
+/// no severity takes every alert; one with a severity takes that severity and every one above it
+/// ([`Severity::routes_to`], ADR-277 Inc.2).
 #[must_use]
 fn rule_matches_severity(rule_severity: Option<Severity>, alert_severity: Severity) -> bool {
     rule_severity.is_none_or(|s| s.routes_to(alert_severity))
@@ -3279,10 +3279,15 @@ mod tests {
             Some(Severity::Critical),
             Severity::Warning
         ));
-        // ADR-277 decision 3: every "critical goes to PagerDuty" rule written before node-down had
-        // a severity of its own still pages for it; an unreachable rule stays narrow.
+        // ADR-277 Inc.2: a rule takes its severity and every one above it, so every "critical
+        // goes to PagerDuty" rule written before node-down had a severity of its own still pages
+        // for it, and an unreachable rule stays narrow.
         assert!(rule_matches_severity(
             Some(Severity::Critical),
+            Severity::Unreachable
+        ));
+        assert!(rule_matches_severity(
+            Some(Severity::Warning),
             Severity::Unreachable
         ));
         assert!(rule_matches_severity(
@@ -3292,10 +3297,6 @@ mod tests {
         assert!(!rule_matches_severity(
             Some(Severity::Unreachable),
             Severity::Critical
-        ));
-        assert!(!rule_matches_severity(
-            Some(Severity::Warning),
-            Severity::Unreachable
         ));
     }
 
@@ -4287,7 +4288,12 @@ mod delivery_tests {
                 built(OFFICE, Recorder(office.clone())),
                 built(NIGHT, Recorder(other.clone())),
             ],
-            vec![office_rule(OFFICE), rule(NIGHT, Some(Severity::Info))],
+            // Node-down alone: a rule takes its severity and above (ADR-277 Inc.2), so this is the
+            // one rule a critical alert does not match.
+            vec![
+                office_rule(OFFICE),
+                rule(NIGHT, Some(Severity::Unreachable)),
+            ],
         );
         let a = alert(node, Severity::Critical, None);
         n.handle_at(NotifyAction::Resolve(a), evening()).await;
@@ -4299,7 +4305,7 @@ mod delivery_tests {
         assert_eq!(
             other.lock().unwrap().count("close"),
             0,
-            "an info-only rule does not match a critical alert"
+            "a node-down rule does not match a critical alert"
         );
     }
 
@@ -4738,7 +4744,8 @@ mod delivery_tests {
         n.install_routing(
             vec![named(a, "a", &a_log), named(catch, "catch", &c_log)],
             vec![RoutingRule {
-                severity: Some(Severity::Warning),
+                // Raised to node-down alone, so it no longer takes this critical alert.
+                severity: Some(Severity::Unreachable),
                 ..critical.clone()
             }],
         );
