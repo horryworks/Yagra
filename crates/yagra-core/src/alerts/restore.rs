@@ -24,10 +24,11 @@
 //! have re-fired it. `run_live` awaits it while it is still building handles, before `LeaderTasks`
 //! spawns anything.
 
+use std::collections::HashMap;
 use std::time::Instant;
 
 use yagra_alert::{Alert, Breach};
-use yagra_common::IfIndex;
+use yagra_common::{IfIndex, NodeId};
 
 use crate::alerts::history::{AlertHistoryRow, AlertHistoryStore};
 
@@ -66,7 +67,9 @@ pub(crate) async fn restore(mgr: &AlertManager, history: &AlertHistoryStore) {
     let Some(rows) = read(history.open_alerts(RESTORE_MAX).await, "open alerts") else {
         return;
     };
-    let taken = mgr.restore(rows.into_iter().filter_map(alert_from_row).collect());
+    let mut alerts: Vec<Alert> = rows.into_iter().filter_map(alert_from_row).collect();
+    read_back_roll_ups(&mut alerts, history).await;
+    let taken = mgr.restore(alerts);
     tracing::info!(
         restored = taken,
         elapsed_ms = started.elapsed().as_millis() as u64,
@@ -92,6 +95,71 @@ pub(crate) async fn restore(mgr: &AlertManager, history: &AlertHistoryStore) {
         "alerts about nodes the inventory no longer holds were read back so the deleted-node \
          sweep can close them (ADR-097 Inc.5); they are not counted in any fleet total"
     );
+}
+
+/// Put back the outage each open liveness alert was grouped under (ADR-236), before the engine
+/// sees it.
+///
+/// 🚨 **Without this every restart re-announced every roll-up.** The engine cannot work the
+/// attribution out at restore time - the config has not loaded, so the grouping is empty - and it
+/// used to bring every member back ungrouped. The first config load's `regroup` then judged each as
+/// newly rolled up and sent its close again: on the PoC's 2026-12-01 upgrade, 22 deliveries to JSM
+/// and 11 History rows, and a burst like it after every upgrade since 2026-11-21. With the recorded
+/// attribution in place, that `regroup` acts only on what changed while core was down.
+///
+/// A failed read is logged and skipped, which lands on exactly that old behaviour - a repeat close
+/// of incidents already closed, never a missed page.
+async fn read_back_roll_ups(alerts: &mut [Alert], history: &AlertHistoryStore) {
+    let checks: Vec<uuid::Uuid> = alerts
+        .iter()
+        .filter(|a| a.metric == LIVENESS && a.node().is_some())
+        .map(|a| a.check.as_uuid())
+        .collect();
+    if checks.is_empty() {
+        return;
+    }
+    match history.last_roll_ups(&checks).await {
+        Ok(rows) => {
+            let by_check: HashMap<uuid::Uuid, Option<uuid::Uuid>> = rows.into_iter().collect();
+            let grouped = apply_roll_ups(alerts, &by_check);
+            tracing::info!(
+                grouped,
+                "read back which outage each open liveness alert was grouped under (ADR-236)"
+            );
+        }
+        Err(e) => tracing::warn!(
+            error = %e,
+            "reading the recorded roll-ups failed; the first config load will close the incidents \
+             of grouped alerts again"
+        ),
+    }
+}
+
+/// Set each liveness alert's `root_cause` to the outage `by_check` recorded for it. Returns how many
+/// came back inside an outage.
+///
+/// Only liveness alerts: a down node's other alerts belong to its own outage, which the engine
+/// derives from the restored down set without the config (ADR-087). A recorded outage naming the
+/// alert's own node is ignored - a border is not inside itself, and no writer records that.
+fn apply_roll_ups(
+    alerts: &mut [Alert],
+    by_check: &HashMap<uuid::Uuid, Option<uuid::Uuid>>,
+) -> usize {
+    let mut grouped = 0;
+    for a in alerts.iter_mut().filter(|a| a.metric == LIVENESS) {
+        let Some(own) = a.node() else { continue };
+        let border = by_check
+            .get(&a.check.as_uuid())
+            .copied()
+            .flatten()
+            .map(NodeId::from)
+            .filter(|b| *b != own);
+        if border.is_some() {
+            grouped += 1;
+        }
+        a.root_cause = border;
+    }
+    grouped
 }
 
 /// Load what each vendor-table row is called into the engine (ADR-143 decision 3).
@@ -159,9 +227,10 @@ fn read(
 ///
 /// Two fields are re-derived rather than read back, and one is not stored at all:
 ///
-/// - **`root_cause`** — stored since migration 0193, but deliberately not read back:
-///   [`AlertManager::restore`] re-derives it from the restored down set, because it needs every
-///   liveness row before it can answer for any one alert, and the grouping may have changed.
+/// - **`root_cause`** — stored since migration 0193, but not read from this row: the row this one
+///   is picked by `at_unix_ms`, where a fire and the roll-ups after it tie and fall to a random
+///   id. A liveness alert's is filled in afterwards by [`read_back_roll_ups`], in written order;
+///   the engine derives every other alert's from the restored down set.
 /// - **`snmp_failure`** — not stored; a restored alert carries none.
 /// - **`flapping`** — starts `false`. The flap detector's window is a property of the running
 ///   process, and a restart genuinely has no flap history to carry.
@@ -321,5 +390,66 @@ mod tests {
                  while core was stopped would stay open forever (ADR-097 Inc.5)"
             );
         }
+    }
+
+    /// The same blind spot for the roll-ups (ADR-236): dropping the read leaves every test green
+    /// and brings back the restart that closes every grouped member's incident again. The read must
+    /// also come **before** the engine is seeded - `restore` keeps a liveness alert's attribution as
+    /// it is handed in, so attaching it afterwards would attach it to nothing.
+    #[test]
+    fn the_startup_restore_reads_the_roll_ups_back_before_seeding_the_engine() {
+        let src = production_source();
+        let read = src
+            .find("read_back_roll_ups(&mut alerts, history)")
+            .expect("the startup restore no longer reads the roll-ups back");
+        let seed = src
+            .find("mgr.restore(alerts)")
+            .expect("the startup restore no longer seeds the engine with the alerts it read");
+        assert!(
+            read < seed,
+            "the roll-ups are read back after the engine was seeded"
+        );
+        assert!(src.contains("history.last_roll_ups("));
+    }
+
+    fn liveness(node: NodeId) -> Alert {
+        alert_from_row(row(node, Some(LIVENESS), NodeState::Unreachable)).expect("convertible")
+    }
+
+    /// The accepting side first: a liveness alert comes back inside the outage it was recorded in.
+    #[test]
+    fn a_recorded_roll_up_is_put_back_on_its_liveness_alert() {
+        let member = NodeId::new();
+        let border = NodeId::new();
+        let standalone = NodeId::new();
+        let unasked = NodeId::new();
+        let mut alerts = vec![liveness(member), liveness(standalone), liveness(unasked)];
+        let by_check = HashMap::from([
+            (alerts[0].check.as_uuid(), Some(border.as_uuid())),
+            (alerts[1].check.as_uuid(), None),
+        ]);
+        assert_eq!(apply_roll_ups(&mut alerts, &by_check), 1);
+        assert_eq!(alerts[0].root_cause, Some(border));
+        assert_eq!(alerts[1].root_cause, None, "it last paged on its own");
+        assert_eq!(alerts[2].root_cause, None, "no recorded row, no outage");
+    }
+
+    /// What is not a liveness alert's to carry: another metric's alert belongs to its own node's
+    /// outage, which the engine derives, and a border is never inside itself.
+    #[test]
+    fn a_roll_up_is_put_back_only_where_one_can_be() {
+        let node = NodeId::new();
+        let border = NodeId::new();
+        let mut alerts = vec![
+            alert_from_row(row(node, Some("snmp_up"), NodeState::Critical)).expect("convertible"),
+            liveness(border),
+        ];
+        let by_check = HashMap::from([
+            (alerts[0].check.as_uuid(), Some(border.as_uuid())),
+            (alerts[1].check.as_uuid(), Some(border.as_uuid())),
+        ]);
+        assert_eq!(apply_roll_ups(&mut alerts, &by_check), 0);
+        assert_eq!(alerts[0].root_cause, None, "left to the engine");
+        assert_eq!(alerts[1].root_cause, None, "a border is not inside itself");
     }
 }

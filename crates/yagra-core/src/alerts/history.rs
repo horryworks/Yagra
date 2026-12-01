@@ -904,6 +904,37 @@ impl AlertHistoryStore {
         self.open_alerts_where(limit, false).await
     }
 
+    /// The outage each of `checks` was last recorded as grouped under (ADR-236; the column is
+    /// migration 0193's): per check, `root_cause` of its most recently **written** row that is not a
+    /// clear, or `None` when that row named no outage. A check with no such row is left out.
+    ///
+    /// 🚨 **Written order, not the restore's "latest transition".** [`Self::open_alerts`] picks a
+    /// check's row by `at_unix_ms`, and a roll-up row carries the alert's own fire time, so a fire
+    /// and the roll-ups that followed it tie there and fall to `id` - a random UUID. Which of them
+    /// the restore read was a coin toss, so the attribution is read here by `recorded_at` instead.
+    /// Rows written in one batch share it, and then `id` decides; the worst outcome of that tie is
+    /// one more close of an incident already closed, which is what every restart did before.
+    pub async fn last_roll_ups(
+        &self,
+        checks: &[Uuid],
+    ) -> anyhow::Result<Vec<(Uuid, Option<Uuid>)>> {
+        if checks.is_empty() {
+            return Ok(Vec::new());
+        }
+        let rows = sqlx::query(
+            "SELECT DISTINCT ON (check_id) check_id, root_cause \
+             FROM alert_history \
+             WHERE check_id = ANY($1) AND NOT resolved \
+             ORDER BY check_id, recorded_at DESC, id DESC",
+        )
+        .bind(checks)
+        .fetch_all(&self.pool)
+        .await?;
+        rows.iter()
+            .map(|r| Ok((r.try_get("check_id")?, r.try_get("root_cause")?)))
+            .collect()
+    }
+
     /// One reader for both sides, so the projection and the row interpretation cannot diverge.
     async fn open_alerts_where(
         &self,
@@ -1594,6 +1625,77 @@ mod tests {
             base + 11 * H,
             "the clear's own recorded time"
         );
+    }
+
+    /// What the restart reads to put each open liveness alert back inside its outage (ADR-236):
+    /// the attribution of the check's most recently **written** row that is not a clear. A roll-up
+    /// row carries its alert's own fire time, so the restore's `at_unix_ms` order ties it with the
+    /// fire and falls to a random id - the ids below are chosen so that order would pick the fire,
+    /// and the written order has to win anyway.
+    #[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn the_last_roll_up_is_read_in_written_order(pool: sqlx::PgPool) {
+        let border = yagra_base::pgtest::node(&pool, "sw-01", 1, None).await;
+        let member = yagra_base::pgtest::node(&pool, "ap-01", 2, None).await;
+        let freed = yagra_base::pgtest::node(&pool, "ap-02", 3, None).await;
+        let closed = yagra_base::pgtest::node(&pool, "ap-03", 4, None).await;
+        let unasked = yagra_base::pgtest::node(&pool, "ap-04", 5, None).await;
+        let store = AlertHistoryStore::new(pool.clone());
+        let liveness = |node: Uuid, root: Option<Uuid>| Alert {
+            check: yagra_alert::rules::check_id(NodeId::from(node), yagra_alert::rules::LIVENESS),
+            metric: yagra_alert::rules::LIVENESS.to_owned(),
+            root_cause: root.map(NodeId::from),
+            ..fire(node, Severity::Critical, 1_700_000_000_000)
+        };
+        // Each check's rows in the order they were written; every row of one alert shares its fire
+        // time, as the engine writes them.
+        let written: [(Uuid, Option<Uuid>, HistoryEvent); 7] = [
+            // Paged on its own, then was rolled up: inside the outage.
+            (member, None, HistoryEvent::Fire),
+            (member, Some(border), HistoryEvent::RolledUp),
+            // Rolled up from the start, then its border came back: on its own again.
+            (freed, Some(border), HistoryEvent::Fire),
+            (freed, None, HistoryEvent::Fire),
+            // A clear is not an attribution: the fire before it is what was last recorded.
+            (closed, Some(border), HistoryEvent::Fire),
+            (closed, None, HistoryEvent::Resolve),
+            (unasked, Some(border), HistoryEvent::Fire),
+        ];
+        for (i, (node, root, event)) in written.iter().enumerate() {
+            store
+                .record(&liveness(*node, *root), *event)
+                .await
+                .expect("record");
+            // Written order is `recorded_at`; the id runs the other way, so that `id DESC` - the
+            // restore's tie-break - would pick each check's first row. The row just recorded is
+            // the only one still stamped with today's `now()`.
+            sqlx::query(
+                "UPDATE alert_history SET recorded_at = to_timestamp(1700000000 + $1), id = $2 \
+                  WHERE recorded_at > to_timestamp(1700001000)",
+            )
+            .bind(i as f64)
+            .bind(Uuid::from_u128(u128::MAX - i as u128))
+            .execute(&pool)
+            .await
+            .expect("stamp");
+        }
+
+        let check = |node: Uuid| {
+            yagra_alert::rules::check_id(NodeId::from(node), yagra_alert::rules::LIVENESS).as_uuid()
+        };
+        let mut got = store
+            .last_roll_ups(&[check(member), check(freed), check(closed)])
+            .await
+            .expect("read");
+        got.sort();
+        let mut want = vec![
+            (check(member), Some(border)),
+            (check(freed), None),
+            (check(closed), Some(border)),
+        ];
+        want.sort();
+        assert_eq!(got, want, "and nothing about a check that was not asked");
+        assert!(store.last_roll_ups(&[]).await.expect("read").is_empty());
     }
 
     /// ADR-270: an outage's members are the other nodes' liveness rows grouped under its border

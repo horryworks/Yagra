@@ -430,6 +430,12 @@ impl AlertManager {
     /// from the rule on the very first observation (ADR-075) and nothing reads it before then, so
     /// there is no need to resolve the config here — which is fortunate, because at startup the
     /// config has not been loaded yet.
+    ///
+    /// 🚨 **A liveness alert's `root_cause` is taken as handed in** — the outage it was last
+    /// recorded as grouped under (ADR-236). Re-deriving it here would read the still-empty grouping
+    /// and undo every roll-up, which the first [`Self::regroup`] then re-announced as new: a close
+    /// and a History row per member on every restart. `regroup` is what reconciles the recorded
+    /// attribution with the loaded config, and it acts only on what changed.
     pub fn restore(&self, alerts: Vec<Alert>) -> usize {
         if alerts.is_empty() {
             return 0;
@@ -495,9 +501,10 @@ impl AlertManager {
     /// the incidents open forever, so the transient is the price and it is written down rather than
     /// smoothed over.
     ///
-    /// `root_cause` is not re-derived either, for the same reason as `down` and one more:
-    /// attribution says "this alert is part of that node's outage", and the node is about to stop
-    /// existing in the engine entirely.
+    /// `root_cause` is dropped too, for the same reason as `down` and one more: attribution says
+    /// "this alert is part of that node's outage", and the node is about to stop existing in the
+    /// engine entirely. It is cleared here rather than trusted to arrive empty, because
+    /// [`Self::restore`] keeps whatever a liveness alert is handed in with.
     ///
     /// ⚠️ **Nothing here closes anything.** Like [`Self::restore`] it returns no [`NotifyAction`]
     /// and broadcasts nothing; it makes the rows *visible to the sweep*, which is what closes them,
@@ -506,6 +513,13 @@ impl AlertManager {
         if alerts.is_empty() {
             return 0;
         }
+        let alerts: Vec<Alert> = alerts
+            .into_iter()
+            .map(|mut a| {
+                a.root_cause = None;
+                a
+            })
+            .collect();
         self.seed_states(&alerts);
         self.seed_active(alerts, &BTreeSet::new())
     }
@@ -565,27 +579,26 @@ impl AlertManager {
     ///
     /// `down` is empty for a deleted node's alerts — see [`Self::restore_deleted`].
     fn seed_active(&self, alerts: Vec<Alert>, down: &BTreeSet<NodeId>) -> usize {
-        // ADR-236: a liveness alert's roll-up is re-derived too. It used to come back unrolled and
-        // stay so until some node flipped, which after a restart in the middle of an outage meant
-        // the next flip anywhere paged nothing for it but also never rolled it up again.
-        let attribution = self
-            .config
-            .read()
-            .expect("config rwlock poisoned")
-            .grouping
-            .attribute(down);
         let mut active = self.active.lock().expect("alerts mutex poisoned");
         for mut a in alerts {
-            // The attribution is not stored (`alert_history` has no `root_cause` column), so it is
-            // re-derived rather than dropped. Without this, every restart erased the "part of this
-            // node's outage" marker ADR-087 put on an alert until that node next transitioned —
-            // and a node that stays down never transitions again.
-            if a.metric == LIVENESS {
-                if let Some(node) = a.node() {
-                    a.root_cause = attribution.get(&node).copied();
+            // A liveness alert keeps the outage it was last recorded as grouped under, as the
+            // caller hands it in (core reads it back from `alert_history.root_cause`, migration
+            // 0193). It is **not** re-derived here, and must not be: at startup the config has not
+            // loaded, so the grouping is empty and every roll-up would come back undone. The first
+            // config load's `regroup` then saw each one as newly rolled up and sent its close and
+            // a History row again - 22 deliveries to JSM on the PoC's 2026-12-01 upgrade (11
+            // alerts, two channels), and a burst like it after every upgrade since 2026-11-21.
+            // With the recorded attribution in place, `regroup` acts only on what
+            // really changed while core was down: a member whose border came back pages on its own
+            // (`Some -> None`), and an alert that paged on its own and is now inside an outage has
+            // its incident closed (`None -> Some`).
+            //
+            // ADR-087: a down node's other alerts belong to its own outage. That needs only the
+            // restored down set, not the config, so it is still derived here.
+            if a.metric != LIVENESS {
+                if let Some(node) = a.node().filter(|n| down.contains(n)) {
+                    a.root_cause = Some(node);
                 }
-            } else if let Some(node) = a.node().filter(|n| down.contains(n)) {
-                a.root_cause = Some(node);
             }
             active.entry(a.check).or_insert(a);
         }
@@ -6698,6 +6711,99 @@ mod tests {
             matches!(actions.as_slice(), [NotifyAction::Fire(a)] if a.node() == Some(child) && a.root_cause.is_none()),
             "{actions:?}"
         );
+    }
+
+    /// The restart that re-announced every roll-up (found on the PoC's 2026-12-01 upgrade): an
+    /// outage open across a restart comes back with its members still inside it, and the first
+    /// config load's `regroup` sends nothing. Before, `restore` re-derived the attribution from a
+    /// config that had not loaded yet, every member came back outside the outage, and `regroup`
+    /// closed each one's incident and wrote its History row again - 22 deliveries to JSM that day.
+    #[test]
+    fn an_outage_open_across_a_restart_is_not_announced_again() {
+        let parent = NodeId::new();
+        let child = NodeId::new();
+        // As at startup: no config has loaded, so there is no grouping to derive anything from.
+        let mgr = AlertManager::new(untitled);
+        mgr.restore(vec![
+            open_alert(parent, LIVENESS, NodeState::Unreachable),
+            Alert {
+                root_cause: Some(parent),
+                ..open_alert(child, LIVENESS, NodeState::Unreachable)
+            },
+        ]);
+        assert_eq!(
+            mgr.alerts_for(child)[0].root_cause,
+            Some(parent),
+            "the member is shown inside the outage from the first second"
+        );
+
+        mgr.set_config(cfg(Vec::new(), HashMap::new()).with_grouping(linked(&[(child, parent)])));
+        let actions = mgr.regroup();
+        assert!(
+            actions.is_empty(),
+            "nothing changed while core was down: {actions:?}"
+        );
+        let later = mgr.release_held(yagra_common::clock::now_unix_ms() + UPDATE_WAIT_MS + 1);
+        assert!(
+            later.is_empty(),
+            "and the border's incident is told nothing new: {later:?}"
+        );
+        assert_eq!(mgr.alerts_for(child)[0].root_cause, Some(parent));
+    }
+
+    /// The other half of the same defect, and the worse one: a member whose border came back while
+    /// core was stopped must page on its own, as it would have had core been running (the
+    /// `Some -> None` branch of `reattribute`). Before, it came back outside any outage, so
+    /// `regroup` saw no change and the still-down node paged nobody until something else flipped.
+    #[test]
+    fn a_member_whose_border_came_back_during_a_restart_pages_on_its_own() {
+        let parent = NodeId::new();
+        let child = NodeId::new();
+        let mgr = AlertManager::new(untitled);
+        // The border recovered while core was stopped, so only the member's alert is still open.
+        mgr.restore(vec![Alert {
+            root_cause: Some(parent),
+            ..open_alert(child, LIVENESS, NodeState::Unreachable)
+        }]);
+        mgr.set_config(cfg(Vec::new(), HashMap::new()).with_grouping(linked(&[(child, parent)])));
+        let actions = mgr.regroup();
+        assert!(
+            matches!(actions.as_slice(), [NotifyAction::Fire(a)] if a.node() == Some(child) && a.root_cause.is_none()),
+            "{actions:?}"
+        );
+    }
+
+    /// The accepting side the fix must not lose: an alert that paged on its own before the restart
+    /// and belongs inside an outage now still has its incident closed. Restoring it silently inside
+    /// the outage would leave that incident open in the external tool for good.
+    #[test]
+    fn an_alert_that_paged_before_a_restart_is_still_closed_when_it_belongs_inside() {
+        let parent = NodeId::new();
+        let child = NodeId::new();
+        let mgr = AlertManager::new(untitled);
+        mgr.restore(vec![
+            open_alert(parent, LIVENESS, NodeState::Unreachable),
+            open_alert(child, LIVENESS, NodeState::Unreachable),
+        ]);
+        mgr.set_config(cfg(Vec::new(), HashMap::new()).with_grouping(linked(&[(child, parent)])));
+        let actions = mgr.regroup();
+        assert!(
+            matches!(actions.as_slice(), [NotifyAction::Suppress(a)] if a.node() == Some(child) && a.root_cause == Some(parent)),
+            "{actions:?}"
+        );
+    }
+
+    /// `restore_deleted` puts a deleted node's alert inside no outage, whatever it is handed:
+    /// `restore` keeps a liveness alert's recorded attribution, and the deleted side must not.
+    #[test]
+    fn a_deleted_nodes_restored_alert_is_inside_no_outage() {
+        let gone = NodeId::new();
+        let mgr = AlertManager::new(untitled);
+        mgr.restore_deleted(vec![Alert {
+            root_cause: Some(NodeId::new()),
+            ..open_alert(gone, LIVENESS, NodeState::Unreachable)
+        }]);
+        assert_eq!(mgr.alerts_for(gone)[0].root_cause, None);
     }
 
     #[test]

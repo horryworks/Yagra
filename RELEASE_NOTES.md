@@ -10,6 +10,10 @@
 
 ## Unreleased
 
+### Bug Fixes
+
+- **A restart or an upgrade no longer sends "rolled up" notifications again for an outage that was already open.** Core used to bring every alert inside an outage back outside it, then roll each one up again about 30 seconds later. Every channel received a close for incidents it had already closed, and History gained one "rolled up" row per member. Core now restores each alert into the outage it was recorded in. A node whose outage ended while core was stopped now pages on its own. Before, it stayed silent until another node went down or came back.
+
 ## v0.3.94 — Unreachable becomes an alert severity above Critical, a routing rule takes its severity and above, and a down node is drawn as a pulled plug
 
 ### Breaking changes
