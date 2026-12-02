@@ -5163,6 +5163,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/settings/sflow": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether this deployment receives sFlow, and how many pollers are listening. */
+        get: operations["get_sflow"];
+        /**
+         * Turn sFlow reception on or off.
+         * @description The poller is recreated, so its polling stops for as long as that takes. A fleet-wide
+         *     maintenance window is opened first.
+         */
+        put: operations["set_sflow"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/settings/tls": {
         parameters: {
             query?: never;
@@ -15860,6 +15882,39 @@ export interface components {
          * @enum {string}
          */
         Severity: "info" | "warning" | "critical" | "unreachable";
+        /** @description What the switch returns. */
+        SflowAccepted: {
+            /** @description Identifier for this change, matching the run reported by the upgrade status endpoint. */
+            id: string;
+            /**
+             * @description The fleet-wide maintenance window opened while the poller is recreated, or `null` if one
+             *     could not be opened.
+             */
+            maintenance_window_id?: string | null;
+        };
+        /** @description Turn sFlow reception on or off. */
+        SflowRequest: {
+            /** @description `true` opens the sFlow port and listener; `false` closes both. */
+            enabled: boolean;
+        };
+        /** @description sFlow reception. */
+        SflowSettings: {
+            /**
+             * @description Whether the switch can be operated. `false` means the updater sidecar that performs it is
+             *     not deployed, is switched off, has stopped reporting, or is too old to know this change.
+             */
+            can_switch: boolean;
+            /**
+             * @description Whether sFlow reception is switched on. When on, the poller listens on UDP 6343 and the
+             *     port is published on every host address; when off, it is published on loopback only.
+             */
+            enabled: boolean;
+            /**
+             * Format: int32
+             * @description How many online pollers report an sFlow listener right now.
+             */
+            listening_pollers: number;
+        };
         /**
          * @description One local port on which a node hears two or more pieces of network equipment over one protocol
          *     (ADR-043 Inc.5).
@@ -37609,6 +37664,113 @@ export interface operations {
                 };
             };
             /** @description Inventory storage is unavailable (skeleton mode) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    get_sflow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The sFlow switch and the pollers listening */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SflowSettings"];
+                };
+            };
+            /** @description No valid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Role lacks View */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Inventory storage is unavailable (skeleton mode) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    set_sflow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SflowRequest"];
+            };
+        };
+        responses: {
+            /** @description Accepted; the poller is being recreated */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SflowAccepted"];
+                };
+            };
+            /** @description No valid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Role lacks ManageSystem */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description An upgrade or another change is already running */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description No updater is deployed, it is switched off, or it is too old to change sFlow (`sflow_unsupported`) */
             503: {
                 headers: {
                     [name: string]: unknown;

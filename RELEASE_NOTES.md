@@ -10,6 +10,15 @@
 
 ## Unreleased
 
+### Breaking changes
+
+- **The sFlow port (UDP 6343) is now closed until you turn sFlow on, and a deployment that receives sFlow today stops receiving it after this upgrade.** `docker-compose.deploy.yml` used to publish 6343 on every host address whether or not anything listened. It now publishes it on loopback only, and opens it to the network when **Settings ▸ Monitoring defaults ▸ sFlow reception** is turned on. If you set `YAGRA_SFLOW_BIND` in `.env` to receive sFlow, turn that switch on after upgrading; the poller restarts and sFlow arrives again. To do the same from a shell instead, add `YAGRA_SFLOW_PUBLISH=0.0.0.0` to `.env` and run `docker compose -p yagra -f docker-compose.deploy.yml up -d poller`. NetFlow and IPFIX on UDP 2055 are unchanged, and so is a remote-site poller (`docker-compose.poller.yml`).
+- **No rollback below this release.** Migration 0197 adds the sFlow switch, and a core older than this one does not start against a database that has applied it.
+
+### New Features
+
+- **sFlow reception is a switch in Settings ▸ Monitoring defaults.** Turning it on opens the poller's sFlow listener and publishes UDP 6343; turning it off closes both. The updater recreates the poller, so polling pauses for a few seconds under a maintenance window, and the card shows how many pollers are listening once they report. Reading the switch needs View; turning it needs ManageSystem. API: `GET` / `PUT /api/v1/settings/sflow`. MCP: `get_config` with `kind=sflow`.
+
 ### Bug Fixes
 
 - **A restart or an upgrade no longer sends "rolled up" notifications again for an outage that was already open.** Core used to bring every alert inside an outage back outside it, then roll each one up again about 30 seconds later. Every channel received a close for incidents it had already closed, and History gained one "rolled up" row per member. Core now restores each alert into the outage it was recorded in. A node whose outage ended while core was stopped now pages on its own. Before, it stayed silent until another node went down or came back.

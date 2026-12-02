@@ -355,6 +355,18 @@
       "name": "WebUI address",
       "aria": "WebUI address notifications link to"
     },
+    "sflow": {
+      "title": "sFlow reception",
+      "name": "Receive sFlow on UDP 6343",
+      "listening": "{{count}} pollers listening",
+      "applying": "Restarting the poller…",
+      "unavailable": "Switching needs the updater",
+      "confirmOn": "Turn on sFlow reception",
+      "confirmOff": "Turn off sFlow reception",
+      "confirmBody": "The poller restarts, and polling pauses for a few seconds.",
+      "turnOn": "Turn on",
+      "turnOff": "Turn off"
+    },
     "err": {
       "range": "Enter a whole number of seconds between {{min}} and {{max}}.",
       "save": "failed to save setting",

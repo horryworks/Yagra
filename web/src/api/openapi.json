@@ -25195,6 +25195,127 @@
         }
       }
     },
+    "/api/v1/settings/sflow": {
+      "get": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Whether this deployment receives sFlow, and how many pollers are listening.",
+        "operationId": "get_sflow",
+        "responses": {
+          "200": {
+            "description": "The sFlow switch and the pollers listening",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SflowSettings"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role lacks View",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Inventory storage is unavailable (skeleton mode)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Turn sFlow reception on or off.",
+        "description": "The poller is recreated, so its polling stops for as long as that takes. A fleet-wide\nmaintenance window is opened first.",
+        "operationId": "set_sflow",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SflowRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted; the poller is being recreated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SflowAccepted"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role lacks ManageSystem",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "An upgrade or another change is already running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No updater is deployed, it is switched off, or it is too old to change sFlow (`sflow_unsupported`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/settings/tls": {
       "get": {
         "tags": [
@@ -49436,6 +49557,64 @@
           "critical",
           "unreachable"
         ]
+      },
+      "SflowAccepted": {
+        "type": "object",
+        "description": "What the switch returns.",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Identifier for this change, matching the run reported by the upgrade status endpoint."
+          },
+          "maintenance_window_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The fleet-wide maintenance window opened while the poller is recreated, or `null` if one\ncould not be opened."
+          }
+        }
+      },
+      "SflowRequest": {
+        "type": "object",
+        "description": "Turn sFlow reception on or off.",
+        "required": [
+          "enabled"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "`true` opens the sFlow port and listener; `false` closes both."
+          }
+        }
+      },
+      "SflowSettings": {
+        "type": "object",
+        "description": "sFlow reception.",
+        "required": [
+          "enabled",
+          "listening_pollers",
+          "can_switch"
+        ],
+        "properties": {
+          "can_switch": {
+            "type": "boolean",
+            "description": "Whether the switch can be operated. `false` means the updater sidecar that performs it is\nnot deployed, is switched off, has stopped reporting, or is too old to know this change."
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "Whether sFlow reception is switched on. When on, the poller listens on UDP 6343 and the\nport is published on every host address; when off, it is published on loopback only."
+          },
+          "listening_pollers": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many online pollers report an sFlow listener right now.",
+            "minimum": 0
+          }
+        }
       },
       "SharedPort": {
         "type": "object",

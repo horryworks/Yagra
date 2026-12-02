@@ -2222,6 +2222,18 @@ pub(crate) const ROUTES: &[(&str, &str, Scoping, Mcp)] = &[
     ),
     (
         "GET",
+        "/api/v1/settings/sflow",
+        Global("whether this deployment receives sFlow, the same for every caller; it names no node"),
+        Tool("get_config"),
+    ),
+    (
+        "PUT",
+        "/api/v1/settings/sflow",
+        ADMIN_CFG,
+        NO_MCP_WRITE,
+    ),
+    (
+        "GET",
         "/api/v1/settings/bus",
         ADMIN_CFG,
         // Same argument as `/settings/tls` below, one component over: this is the deployment's own

@@ -89,7 +89,7 @@ const PROSE_CEILING: Record<string, [number, number]> = {
   'settings-tokens': [812, 442],
   'settings-upgrade': [3291, 1856], // the JA term sweep: one word per concept, longer in places (ADR-209, 2026-10-21)
   suppression: [697, 444], // + maintenanceForm.err.{date,time,gap,backwards}: errors shown only on a wrong date or time (ADR-261, 2026-11-20)
-  system: [14178, 7939], // the sweep limit field's out-of-range error (ADR-219, 2026-10-28)
+  system: [14178, 7959], // the sFlow switch confirm: the poller restarts (ADR-278, 2026-12-02)
   topology: [1860, 1078], // + dragging boxes into place: the moved / undo line and the Alt hint (ADR-274, 2026-11-29)
   troubleshoot: [4017, 2067], // + Investigate: question cards, the four ways to pick a target and the folder answer's counts and three state sentences (ADR-251 Inc.2, 2026-11-09)
 };

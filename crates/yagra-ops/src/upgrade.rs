@@ -167,6 +167,12 @@ pub struct UpdaterHeartbeat {
     /// `relocation.json` nothing is going to write.
     #[serde(default)]
     pub relocate: bool,
+    /// Whether this sidecar understands [`Command::Sflow`] (ADR-278 decision 3).
+    ///
+    /// Declared for the same reason as [`Self::relocate`]: an older sidecar writes a rejection
+    /// into `status.json` for a command it does not know, so core asks only one that says it can.
+    #[serde(default)]
+    pub sflow: bool,
 }
 
 /// What core is asking the updater to do.
@@ -215,6 +221,13 @@ pub enum Command {
     /// written by core as 0600 files under `relocation/secret/` before the request appears, and
     /// the sidecar passes them on as files. See [`crate::relocation`].
     Relocate,
+    /// Open or close sFlow reception (ADR-278): rewrite `YAGRA_SFLOW_BIND` and
+    /// `YAGRA_SFLOW_PUBLISH` in the host's `.env` and recreate `poller` from them.
+    ///
+    /// Here for the same reason as [`Command::Bus`]: it needs the deployment directory and the
+    /// socket, which this sidecar holds and core does not. It carries one extra field,
+    /// `sflow_mode` (`on` / `off`); the keys it writes are fixed in the sidecar.
+    Sflow,
 }
 
 impl Command {
@@ -231,6 +244,7 @@ impl Command {
             Self::Refresh => "refresh",
             Self::Bus => "bus",
             Self::Relocate => "relocate",
+            Self::Sflow => "sflow",
         }
     }
 
@@ -248,7 +262,8 @@ impl Command {
             // already running, and `relocate` copies this deployment to another host at the
             // version it is already running (ADR-121 decision 6 — the archive pins the tag it
             // found, it never chooses one).
-            Self::Refresh | Self::Bus | Self::Relocate => false,
+            // `sflow` recreates the poller at the version it is already running (ADR-278).
+            Self::Refresh | Self::Bus | Self::Relocate | Self::Sflow => false,
         }
     }
 }
@@ -2055,9 +2070,10 @@ fn claim_run(dir: &Path, id: &str) -> bool {
 /// change that upgraded nothing. The log is what answers "who turned the bus on", so it has to say
 /// which thing happened.
 fn audit_action(run: &RunStatus) -> String {
-    if run.command == Command::Bus.as_str() {
+    if run.command == Command::Bus.as_str() || run.command == Command::Sflow.as_str() {
         format!(
-            "bus {} ({})",
+            "{} {} ({})",
+            run.command,
             run.state,
             run.message.as_deref().unwrap_or("no detail")
         )
@@ -2135,6 +2151,7 @@ pub mod tests {
         Command::Refresh,
         Command::Bus,
         Command::Relocate,
+        Command::Sflow,
     ];
 
     fn run_in_state(state: &str) -> RunStatus {
@@ -2612,7 +2629,7 @@ pub mod tests {
             .expect("the file ends with its configs");
         let mut body = compose[from..to].to_owned();
         let mut removed = String::new();
-        for name in ["APPLY", "BUS", "RELOCATE"] {
+        for name in ["APPLY", "BUS", "SFLOW", "RELOCATE"] {
             let open = format!("<<'{name}'");
             let close = format!("\n        {name}\n");
             let start = body.find(&open).unwrap_or_else(|| {
@@ -2671,7 +2688,12 @@ pub mod tests {
         }
         // Named, so a launch deleted rather than fixed cannot satisfy the floor on its own.
         let all = launches.concat();
-        for path in ["yagra-upgrade-", "yagra-bus-", "yagra-relocate-"] {
+        for path in [
+            "yagra-upgrade-",
+            "yagra-bus-",
+            "yagra-sflow-",
+            "yagra-relocate-",
+        ] {
             assert!(
                 all.contains(path),
                 "no container the updater launches is `{path}…`"
@@ -2794,24 +2816,34 @@ pub mod tests {
         let compose = std::fs::read_to_string("../../docker-compose.deploy.yml")
             .expect("the deploy composition holds the updater's script");
         let (_, procedures) = updater_body_without_its_procedures(&compose);
-        let start = procedures
-            .find("set_env()")
-            .expect("the bus change still rewrites the host's .env");
-        let body = &procedures[start..];
-        let body = &body[..body
-            .find("\n        }")
-            .expect("the set_env function is terminated")];
+        // Every definition, not the first: the bus change and the sFlow change (ADR-278) each carry
+        // their own, because each runs in a container that sees only its own procedure.
+        let starts: Vec<usize> = procedures
+            .match_indices("set_env()")
+            .map(|(i, _)| i)
+            .collect();
         assert!(
-            body.contains(r#"cp -p "$$E" "$$E.tmp""#),
-            "the .env rewrite does not seed its temp file from the file it replaces, so `mv` stamps \
-             this container's umask onto a file holding three plaintext passwords:\n{body}"
+            starts.len() >= 2,
+            "expected the bus and the sFlow change to rewrite the host's .env; found {}",
+            starts.len()
         );
-        // The atomic move is the other half of the same line, and dropping it to fix the mode would
-        // trade a leak for a truncated .env — which loses POSTGRES_PASSWORD and does not come back.
-        assert!(
-            body.contains(r#"mv "$$E.tmp" "$$E""#),
-            "the .env rewrite is no longer atomic:\n{body}"
-        );
+        for start in starts {
+            let body = &procedures[start..];
+            let body = &body[..body
+                .find("\n        }")
+                .expect("the set_env function is terminated")];
+            assert!(
+                body.contains(r#"cp -p "$$E" "$$E.tmp""#),
+                "the .env rewrite does not seed its temp file from the file it replaces, so `mv` \
+                 stamps this container's umask onto a file holding plaintext passwords:\n{body}"
+            );
+            // The atomic move is the other half of the same line, and dropping it to fix the mode
+            // would trade a leak for a truncated .env, which loses POSTGRES_PASSWORD for good.
+            assert!(
+                body.contains(r#"mv "$$E.tmp" "$$E""#),
+                "the .env rewrite is no longer atomic:\n{body}"
+            );
+        }
     }
 
     /// `handle()` removes the request file partway down, and `field` reads that same file. So a

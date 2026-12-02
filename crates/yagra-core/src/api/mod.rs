@@ -99,6 +99,7 @@ pub(crate) mod route_path;
 pub(crate) mod route_table;
 pub(crate) mod scope;
 mod session;
+pub(crate) mod sflow;
 pub(crate) mod subnet_overlaps;
 mod support;
 pub(crate) mod system;
@@ -548,6 +549,7 @@ pub fn router(state: ApiState) -> Router {
         .merge(neighbors::routes())
         .merge(retention::routes())
         .merge(webui_url::routes())
+        .merge(sflow::routes())
         // Configuration bundle export/import (ADR-040 decision 3): move a configuration between
         // deployments. Admin-only in both directions, and it carries no secrets.
         .merge(config_bundle::routes())

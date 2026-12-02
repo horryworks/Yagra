@@ -2157,6 +2157,9 @@ export type RetentionRow = components['schemas']['RetentionRow'];
 /** The four windows `PUT /api/v1/settings/retention` accepts. */
 export type RetentionValues = components['schemas']['RetentionValues'];
 export type WebuiUrl = components['schemas']['WebuiUrl'];
+/** The sFlow switch and how many pollers listen (ADR-278). */
+export type SflowSettings = components['schemas']['SflowSettings'];
+export type SflowAccepted = components['schemas']['SflowAccepted'];
 
 /** Whether every stored credential still decrypts under the loaded KEK — the assertion a database
  *  restore cannot make on its own, since rows can come back whole while the key did not. */

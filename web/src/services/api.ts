@@ -237,6 +237,8 @@ import type {
   RediscoverApplyBody,
   RediscoverView,
   StartedRediscovery,
+  SflowAccepted,
+  SflowSettings,
   WebuiUrl,
 } from '../types/api';
 import type { DiscoverySettingsBody } from '../pages/neighborSettings';
@@ -661,6 +663,13 @@ export const api = {
 
   /** Set the WebUI address, or clear it with an empty string. ManageConfig-gated. */
   updateWebuiUrl: (body: WebuiUrl): Promise<void> => apiPut('/api/v1/settings/webui-url', { body }),
+
+  /** The sFlow switch and how many pollers listen (ADR-278). */
+  getSflow: (): Promise<SflowSettings> => apiGet('/api/v1/settings/sflow'),
+
+  /** Open or close sFlow reception; the updater recreates the poller. ManageSystem-gated. */
+  setSflow: (enabled: boolean): Promise<SflowAccepted> =>
+    apiPut('/api/v1/settings/sflow', { body: { enabled } }),
 
   /** Update the retention windows. ManageConfig-gated; applies without a restart. */
   updateRetention: (body: RetentionValues): Promise<void> =>

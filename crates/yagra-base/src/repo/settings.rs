@@ -417,6 +417,32 @@ impl NodeRepo {
         .await?;
         Ok(())
     }
+
+    /// The sFlow switch as the operator last set it (ADR-278). `false` when the row is absent or
+    /// cannot be read — the composition's own default is the closed state, so that is the answer
+    /// that matches what an untouched deployment runs.
+    pub async fn get_sflow_enabled(&self) -> bool {
+        sqlx::query("SELECT sflow_enabled FROM app_settings WHERE id = TRUE")
+            .fetch_optional(&self.pool)
+            .await
+            .ok()
+            .flatten()
+            .and_then(|r| r.try_get::<bool, _>("sflow_enabled").ok())
+            .unwrap_or(false)
+    }
+
+    /// Record the sFlow switch, upserting the singleton row.
+    pub async fn set_sflow_enabled(&self, enabled: bool) -> anyhow::Result<()> {
+        sqlx::query(
+            "INSERT INTO app_settings (id, sflow_enabled, updated_at) \
+             VALUES (TRUE, $1, now()) \
+             ON CONFLICT (id) DO UPDATE SET sflow_enabled = $1, updated_at = now()",
+        )
+        .bind(enabled)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
 }
 
 #[cfg(test)]
