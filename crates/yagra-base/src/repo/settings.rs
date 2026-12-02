@@ -444,9 +444,10 @@ impl NodeRepo {
         Ok(())
     }
 
-    /// The NetFlow switch as the operator last set it (ADR-278 Inc.2). `true` when the row is
-    /// absent or cannot be read: the composition leaves NetFlow open, and migration `0198` writes
-    /// `false` only into a database it found with no account in it.
+    /// The NetFlow switch as the operator last set it (ADR-278 Inc.2). `false` when the row is
+    /// absent or cannot be read, which is the column default the seeder's row starts with
+    /// (migration `0199`): a row seeded now belongs to a fresh install, which starts closed. An
+    /// existing deployment's row was set on by migration `0198`.
     pub async fn get_netflow_enabled(&self) -> bool {
         sqlx::query("SELECT netflow_enabled FROM app_settings WHERE id = TRUE")
             .fetch_optional(&self.pool)
@@ -454,14 +455,17 @@ impl NodeRepo {
             .ok()
             .flatten()
             .and_then(|r| r.try_get::<bool, _>("netflow_enabled").ok())
-            .unwrap_or(true)
+            .unwrap_or(false)
     }
 
     /// Record the NetFlow switch, upserting the singleton row. An operator's choice settles the
     /// question a fresh install left open, so the pending close goes with it.
     pub async fn set_netflow_enabled(&self, enabled: bool) -> anyhow::Result<()> {
         sqlx::query(
-            "INSERT INTO app_settings (id, netflow_enabled, netflow_close_pending, updated_at)              VALUES (TRUE, $1, FALSE, now())              ON CONFLICT (id) DO UPDATE SET netflow_enabled = $1, netflow_close_pending = FALSE,              updated_at = now()",
+            "INSERT INTO app_settings (id, netflow_enabled, netflow_close_pending, updated_at) \
+             VALUES (TRUE, $1, FALSE, now()) \
+             ON CONFLICT (id) DO UPDATE SET netflow_enabled = $1, netflow_close_pending = FALSE, \
+             updated_at = now()",
         )
         .bind(enabled)
         .execute(&self.pool)
@@ -485,7 +489,8 @@ impl NodeRepo {
     /// ask at once, which is what lets every core run the loop that asks.
     pub async fn claim_netflow_close(&self) -> anyhow::Result<bool> {
         let row = sqlx::query(
-            "UPDATE app_settings SET netflow_close_pending = FALSE              WHERE id = TRUE AND netflow_close_pending RETURNING id",
+            "UPDATE app_settings SET netflow_close_pending = FALSE \
+             WHERE id = TRUE AND netflow_close_pending RETURNING id",
         )
         .fetch_optional(&self.pool)
         .await?;
@@ -495,7 +500,8 @@ impl NodeRepo {
     /// Put a claimed close back, when the hand-off it was claimed for did not happen.
     pub async fn restore_netflow_close(&self) -> anyhow::Result<()> {
         sqlx::query(
-            "UPDATE app_settings SET netflow_close_pending = TRUE              WHERE id = TRUE AND NOT netflow_enabled",
+            "UPDATE app_settings SET netflow_close_pending = TRUE \
+             WHERE id = TRUE AND NOT netflow_enabled",
         )
         .execute(&self.pool)
         .await?;
@@ -528,6 +534,29 @@ mod tests {
             "a restart reset the operator's poll interval to the default"
         );
         assert_eq!(pgtest::rows(&pool, "app_settings").await, 1);
+    }
+
+    /// A fresh install (ADR-278 Inc.2): the seeder still writes the row with the values it was
+    /// handed, and that row starts with NetFlow off and one close pending. Migration 0198 used to
+    /// insert the row itself, which left the seeder nothing to write, so a fresh install kept the
+    /// column defaults instead of its environment's poll interval and flow retention.
+    #[sqlx::test(migrator = "crate::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn a_fresh_install_is_seeded_and_starts_with_netflow_closed(pool: sqlx::PgPool) {
+        let repo = pgtest::repo(pool.clone());
+        assert_eq!(
+            pgtest::rows(&pool, "app_settings").await,
+            0,
+            "a migration wrote the settings row before the seeder could"
+        );
+        repo.seed_app_settings(45, 9).await.expect("seed");
+        assert_eq!(repo.get_default_poll_interval().await.expect("read"), 45);
+        assert_eq!(repo.get_retention_settings().await.flow_days, 9);
+        assert!(
+            !repo.get_netflow_enabled().await,
+            "a fresh install started with NetFlow on"
+        );
+        assert!(repo.netflow_close_pending().await, "and owes no close");
     }
 
     /// Every retention window round-trips, including the one added after the first release.

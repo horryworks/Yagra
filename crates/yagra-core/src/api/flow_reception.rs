@@ -663,6 +663,8 @@ mod tests {
     #[ignore = "needs DATABASE_URL"]
     async fn a_fresh_installs_netflow_close_is_claimed_exactly_once(pool: sqlx::PgPool) {
         let repo = yagra_base::repo::NodeRepo::from_pool(pool);
+        // The row a fresh install's first start seeds, as `main.rs` does before anything reads it.
+        repo.seed_app_settings(300, 30).await.expect("seed");
         assert!(repo.netflow_close_pending().await);
         let (a, b) = tokio::join!(repo.claim_netflow_close(), repo.claim_netflow_close());
         let taken = [a.expect("claim"), b.expect("claim")];
