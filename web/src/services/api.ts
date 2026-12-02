@@ -237,8 +237,8 @@ import type {
   RediscoverApplyBody,
   RediscoverView,
   StartedRediscovery,
-  SflowAccepted,
-  SflowSettings,
+  ReceptionAccepted,
+  ReceptionSettings,
   WebuiUrl,
 } from '../types/api';
 import type { DiscoverySettingsBody } from '../pages/neighborSettings';
@@ -665,11 +665,18 @@ export const api = {
   updateWebuiUrl: (body: WebuiUrl): Promise<void> => apiPut('/api/v1/settings/webui-url', { body }),
 
   /** The sFlow switch and how many pollers listen (ADR-278). */
-  getSflow: (): Promise<SflowSettings> => apiGet('/api/v1/settings/sflow'),
+  getSflow: (): Promise<ReceptionSettings> => apiGet('/api/v1/settings/sflow'),
 
   /** Open or close sFlow reception; the updater recreates the poller. ManageSystem-gated. */
-  setSflow: (enabled: boolean): Promise<SflowAccepted> =>
+  setSflow: (enabled: boolean): Promise<ReceptionAccepted> =>
     apiPut('/api/v1/settings/sflow', { body: { enabled } }),
+
+  /** The NetFlow / IPFIX switch and how many pollers listen (ADR-278 Inc.2). */
+  getNetflow: (): Promise<ReceptionSettings> => apiGet('/api/v1/settings/netflow'),
+
+  /** Open or close NetFlow / IPFIX reception; the updater recreates the poller. ManageSystem-gated. */
+  setNetflow: (enabled: boolean): Promise<ReceptionAccepted> =>
+    apiPut('/api/v1/settings/netflow', { body: { enabled } }),
 
   /** Update the retention windows. ManageConfig-gated; applies without a restart. */
   updateRetention: (body: RetentionValues): Promise<void> =>

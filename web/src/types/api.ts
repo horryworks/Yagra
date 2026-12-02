@@ -2158,8 +2158,8 @@ export type RetentionRow = components['schemas']['RetentionRow'];
 export type RetentionValues = components['schemas']['RetentionValues'];
 export type WebuiUrl = components['schemas']['WebuiUrl'];
 /** The sFlow switch and how many pollers listen (ADR-278). */
-export type SflowSettings = components['schemas']['SflowSettings'];
-export type SflowAccepted = components['schemas']['SflowAccepted'];
+export type ReceptionSettings = components['schemas']['ReceptionSettings'];
+export type ReceptionAccepted = components['schemas']['ReceptionAccepted'];
 
 /** Whether every stored credential still decrypts under the loaded KEK — the assertion a database
  *  restore cannot make on its own, since rows can come back whole while the key did not. */

@@ -43,7 +43,7 @@ Yagra は 2 つの常駐バイナリと静的 WebUI、そして 5 つのスト�
 | `8080`（web nginx） | **`443`** | `YAGRA_WEB_PORT` | WebUI — **HTTPS**（`YAGRA_WEB_TLS`） | する |
 | `1514/udp` | `514` | `YAGRA_SYSLOG_BIND` / `YAGRA_SYSLOG_PORT` | syslog 受信（poller） | 任意 |
 | `1162/udp` | `162` | `YAGRA_TRAP_BIND` / `YAGRA_TRAP_PORT` | SNMP トラップ受信（poller） | 任意 |
-| `2055/udp` | `2055` | `YAGRA_FLOW_BIND` / `YAGRA_FLOW_PORT` | NetFlow v5/v9 / IPFIX 受信（poller） | 任意 |
+| `2055/udp` | `2055` | `YAGRA_FLOW_BIND` / `YAGRA_FLOW_PUBLISH` / `YAGRA_FLOW_PORT` | NetFlow v5/v9 / IPFIX 受信（poller） | Settings ▸ Monitoring defaults ▸ NetFlow の受信がオンのとき（既定はオン。新しく入れた環境は 1 回だけオフにする）。オフなら loopback のみ（ADR-278） |
 | `6343/udp` | `6343` | `YAGRA_SFLOW_BIND` / `YAGRA_SFLOW_PUBLISH` / `YAGRA_SFLOW_PORT` | sFlow v5 受信（poller） | Settings ▸ Monitoring defaults ▸ sFlow の受信がオンのときだけ。オフなら loopback のみ（ADR-278） |
 | `9100` | — | （固定） | poller の Prometheus `/metrics` | ネイティブのみ |
 | `4222` | — | `YAGRA_NATS_PORT` | NATS バス | 内部。TLS+auth 時のみ公開（D） |
@@ -541,9 +541,10 @@ export RUST_LOG=info
 | `YAGRA_EVENT_RATE_PER_SOURCE` | `200` | 送信元 IP ごとのパッシブイベントレート制限（件/秒） |
 | `YAGRA_EVENT_RATE_GLOBAL` | `5000` | 全送信元合計のパッシブイベントレート制限（件/秒） |
 | **トラフィックフロー（NetFlow / IPFIX / sFlow）** | | |
-| `YAGRA_FLOW_BIND` | 未設定 ⇒ 無効 | NetFlow v5/v9 / IPFIX 受信の UDP バインド（例 `0.0.0.0:2055`） |
+| `YAGRA_FLOW_BIND` | 未設定 ⇒ `0.0.0.0:2055`、空 ⇒ 無効 | NetFlow v5/v9 / IPFIX 受信の UDP バインド。Settings ▸ Monitoring defaults の NetFlow のスイッチをオフにすると空を書く |
+| `YAGRA_FLOW_PUBLISH` | 未設定 ⇒ ホストのすべてのアドレス | NetFlow のポートを公開するホストのアドレス（compose）。同じスイッチをオフにすると `127.0.0.1` を書く |
 | `YAGRA_SFLOW_BIND` | 未設定 ⇒ 無効 | sFlow v5 受信の UDP バインド（例 `0.0.0.0:6343`）。Settings ▸ Monitoring defaults の sFlow のスイッチが書く |
-| `YAGRA_SFLOW_PUBLISH` | 未設定 ⇒ `127.0.0.1` | sFlow のポートを公開するホストのアドレス（compose）。同じスイッチが `0.0.0.0` を書く |
+| `YAGRA_SFLOW_PUBLISH` | 未設定 ⇒ `127.0.0.1`、空 ⇒ ホストのすべてのアドレス | sFlow のポートを公開するホストのアドレス（compose）。同じスイッチが空を書く |
 | `YAGRA_FLOW_RATE_PER_SOURCE` | `1000` | エクスポータごとのフローレート制限（データグラム/秒。syslog/トラップとは別枠） |
 | `YAGRA_FLOW_RATE_GLOBAL` | `20000` | 全エクスポータ合計のフローレート制限（データグラム/秒） |
 | `YAGRA_FLOW_BUCKET_SECS` | `60` | フロー集約バケット幅（秒） |

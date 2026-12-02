@@ -443,6 +443,64 @@ impl NodeRepo {
         .await?;
         Ok(())
     }
+
+    /// The NetFlow switch as the operator last set it (ADR-278 Inc.2). `true` when the row is
+    /// absent or cannot be read: the composition leaves NetFlow open, and migration `0198` writes
+    /// `false` only into a database it found with no account in it.
+    pub async fn get_netflow_enabled(&self) -> bool {
+        sqlx::query("SELECT netflow_enabled FROM app_settings WHERE id = TRUE")
+            .fetch_optional(&self.pool)
+            .await
+            .ok()
+            .flatten()
+            .and_then(|r| r.try_get::<bool, _>("netflow_enabled").ok())
+            .unwrap_or(true)
+    }
+
+    /// Record the NetFlow switch, upserting the singleton row. An operator's choice settles the
+    /// question a fresh install left open, so the pending close goes with it.
+    pub async fn set_netflow_enabled(&self, enabled: bool) -> anyhow::Result<()> {
+        sqlx::query(
+            "INSERT INTO app_settings (id, netflow_enabled, netflow_close_pending, updated_at)              VALUES (TRUE, $1, FALSE, now())              ON CONFLICT (id) DO UPDATE SET netflow_enabled = $1, netflow_close_pending = FALSE,              updated_at = now()",
+        )
+        .bind(enabled)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// Whether a fresh install still owes the one close of NetFlow it starts with (ADR-278 Inc.2
+    /// decision 9). A read that fails answers `false`: the loop asks again on its next tick.
+    pub async fn netflow_close_pending(&self) -> bool {
+        sqlx::query("SELECT netflow_close_pending FROM app_settings WHERE id = TRUE")
+            .fetch_optional(&self.pool)
+            .await
+            .ok()
+            .flatten()
+            .and_then(|r| r.try_get::<bool, _>("netflow_close_pending").ok())
+            .unwrap_or(false)
+    }
+
+    /// Take the pending close, in one statement: `true` for exactly one caller however many cores
+    /// ask at once, which is what lets every core run the loop that asks.
+    pub async fn claim_netflow_close(&self) -> anyhow::Result<bool> {
+        let row = sqlx::query(
+            "UPDATE app_settings SET netflow_close_pending = FALSE              WHERE id = TRUE AND netflow_close_pending RETURNING id",
+        )
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(row.is_some())
+    }
+
+    /// Put a claimed close back, when the hand-off it was claimed for did not happen.
+    pub async fn restore_netflow_close(&self) -> anyhow::Result<()> {
+        sqlx::query(
+            "UPDATE app_settings SET netflow_close_pending = TRUE              WHERE id = TRUE AND NOT netflow_enabled",
+        )
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
 }
 
 #[cfg(test)]

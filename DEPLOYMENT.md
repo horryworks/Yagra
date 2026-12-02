@@ -43,7 +43,7 @@ Yagra is two long-running binaries plus a static WebUI, backed by five stores pl
 | `8080` (web nginx) | **`443`** | `YAGRA_WEB_PORT` | WebUI — **HTTPS** (`YAGRA_WEB_TLS`) | yes |
 | `1514/udp` | `514` | `YAGRA_SYSLOG_BIND` / `YAGRA_SYSLOG_PORT` | syslog intake (poller) | opt-in |
 | `1162/udp` | `162` | `YAGRA_TRAP_BIND` / `YAGRA_TRAP_PORT` | SNMP trap intake (poller) | opt-in |
-| `2055/udp` | `2055` | `YAGRA_FLOW_BIND` / `YAGRA_FLOW_PORT` | NetFlow v5/v9 / IPFIX intake (poller) | opt-in |
+| `2055/udp` | `2055` | `YAGRA_FLOW_BIND` / `YAGRA_FLOW_PUBLISH` / `YAGRA_FLOW_PORT` | NetFlow v5/v9 / IPFIX intake (poller) | while Settings ▸ Monitoring defaults ▸ NetFlow reception is on (on by default; a new installation turns it off once); loopback otherwise (ADR-278) |
 | `6343/udp` | `6343` | `YAGRA_SFLOW_BIND` / `YAGRA_SFLOW_PUBLISH` / `YAGRA_SFLOW_PORT` | sFlow v5 intake (poller) | only while Settings ▸ Monitoring defaults ▸ sFlow reception is on; loopback otherwise (ADR-278) |
 | `9100` | — | (fixed) | poller Prometheus `/metrics` | native only |
 | `4222` | — | `YAGRA_NATS_PORT` | NATS bus | internal; published **only** with TLS+auth (D) |
@@ -548,9 +548,10 @@ Run it on the host network (not a private namespace) so passive event source-IP 
 | `YAGRA_EVENT_RATE_PER_SOURCE` | `200` | Passive-event rate limit per source IP (events/sec) |
 | `YAGRA_EVENT_RATE_GLOBAL` | `5000` | Passive-event rate limit across all sources (events/sec) |
 | **Traffic flow (NetFlow / IPFIX / sFlow)** | | |
-| `YAGRA_FLOW_BIND` | unset ⇒ off | UDP bind for NetFlow v5/v9 / IPFIX intake (e.g. `0.0.0.0:2055`) |
+| `YAGRA_FLOW_BIND` | unset ⇒ `0.0.0.0:2055`; empty ⇒ off | UDP bind for NetFlow v5/v9 / IPFIX intake. Written empty by the NetFlow switch in Settings ▸ Monitoring defaults when it is turned off |
+| `YAGRA_FLOW_PUBLISH` | unset ⇒ every host address | Host address the NetFlow port is published on (compose). Written as `127.0.0.1` by the same switch when it is turned off |
 | `YAGRA_SFLOW_BIND` | unset ⇒ off | UDP bind for sFlow v5 intake (e.g. `0.0.0.0:6343`). Written by the sFlow switch in Settings ▸ Monitoring defaults |
-| `YAGRA_SFLOW_PUBLISH` | unset ⇒ `127.0.0.1` | Host address the sFlow port is published on (compose). Written as `0.0.0.0` by the same switch |
+| `YAGRA_SFLOW_PUBLISH` | unset ⇒ `127.0.0.1`; empty ⇒ every host address | Host address the sFlow port is published on (compose). Written empty by the same switch |
 | `YAGRA_FLOW_RATE_PER_SOURCE` | `1000` | Flow rate limit per exporter (datagrams/sec; separate budget from syslog/traps) |
 | `YAGRA_FLOW_RATE_GLOBAL` | `20000` | Flow rate limit across all exporters (datagrams/sec) |
 | `YAGRA_FLOW_BUCKET_SECS` | `60` | Flow aggregation bucket width (seconds) |

@@ -2080,7 +2080,7 @@ mod tests {
         );
         assert_eq!(
             cds, 7,
-            "expected 7 directory changes: four in the central updater (backup, apply, bus, sflow), two \
+            "expected 7 directory changes: four in the central updater (backup, apply, bus, flow reception), two \
              in its relocation procedure (its own compose helper, and the backup of record it runs \
              — ADR-121), and one in the site updater's apply. A lower number means a pattern \
              stopped matching and this check passed over the line it exists to read",

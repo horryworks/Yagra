@@ -355,14 +355,15 @@
       "name": "WebUI address",
       "aria": "WebUI address notifications link to"
     },
-    "sflow": {
-      "title": "sFlow reception",
-      "name": "Receive sFlow on UDP 6343",
+    "flow": {
+      "title": "Flow reception",
+      "netflow": "Receive NetFlow and IPFIX on UDP 2055",
+      "sflow": "Receive sFlow on UDP 6343",
       "listening": "{{count}} pollers listening",
       "applying": "Restarting the poller…",
       "unavailable": "Switching needs the updater",
-      "confirmOn": "Turn on sFlow reception",
-      "confirmOff": "Turn off sFlow reception",
+      "confirmOn": "Turn on {{name}} reception",
+      "confirmOff": "Turn off {{name}} reception",
       "confirmBody": "The poller restarts, and polling pauses for a few seconds.",
       "turnOn": "Turn on",
       "turnOff": "Turn off"

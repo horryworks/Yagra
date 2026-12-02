@@ -1093,6 +1093,11 @@ async fn run_live(cfg: Config, metrics: PrometheusHandle) -> anyhow::Result<()> 
         poller_logs: Some(poller_log_collector),
     };
 
+    // A fresh install's one NetFlow close (ADR-278 Inc.2). On every core; `start` carries why.
+    if let (Some(admin), Some(upgrade)) = (state.admin.clone(), state.upgrade.clone()) {
+        api::flow_reception::start(admin, upgrade, shutdown.clone());
+    }
+
     // Materialize the WebUI certificate BEFORE the listener binds, and keep it renewed. Both halves
     // run on every core; `certs::webtls::materialize_and_renew` carries the reason.
     certs::webtls::materialize_and_renew(webtls.clone(), &shutdown).await;

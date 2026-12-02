@@ -67,8 +67,15 @@ import {
   webuiUrlDraft,
   webuiUrlPlaceholder,
 } from './webuiUrl';
-import type { SflowSettings, WebuiUrl } from '../types/api';
-import { SFLOW_RECHECK_LIMIT_MS, SFLOW_RECHECK_MS, sflowSettled } from './sflowSettings';
+import type { ReceptionSettings, WebuiUrl } from '../types/api';
+import {
+  FLOW_RECEPTIONS,
+  RECEPTION_NAME,
+  RECEPTION_RECHECK_LIMIT_MS,
+  RECEPTION_RECHECK_MS,
+  receptionSettled,
+  type FlowReception,
+} from './flowReception';
 import './SystemSettingsPage.css';
 
 // Mirror the backend bounds (yagra-core config.rs MIN/MAX_POLL_INTERVAL_SECS); the server
@@ -158,7 +165,7 @@ export function SystemSettingsPage() {
         {!canConfig && <PermissionHint permission="manage_config" />}
       </Card>
       <WebuiUrlCard canConfig={canConfig} />
-      <SflowCard canSystem={canSystem} />
+      <FlowReceptionCard canSystem={canSystem} />
       <NeighborCard canConfig={canConfig} />
       {/* Retention is how long each store keeps data — a deployment decision, not a monitoring
           one, so it asks for ManageSystem while the two cards above stay ManageConfig (ADR-057). */}
@@ -247,26 +254,56 @@ function WebuiUrlCard({ canConfig }: { canConfig: boolean }) {
   );
 }
 
-/** Settings ▸ Monitoring defaults ▸ sFlow reception (ADR-278): one switch opens the poller's sFlow
- *  listener and publishes UDP 6343. The updater recreates the poller, so the card re-reads until
- *  the pollers' heartbeats agree with the switch. Judgement in `sflowSettings.ts`. */
-function SflowCard({ canSystem }: { canSystem: boolean }) {
+/** Settings ▸ Monitoring defaults ▸ Flow reception (ADR-278): one switch per protocol, each
+ *  opening the poller's listener and publishing its UDP port. */
+function FlowReceptionCard({ canSystem }: { canSystem: boolean }) {
   const { t } = useTranslation('system');
-  const [state, setState] = useState<SflowSettings | null>(null);
   const [error, setError] = useState<string | null>(null);
+  return (
+    <Card title={t('settings.flow.title')} footer={error && <SaveNote tone="error">{error}</SaveNote>}>
+      {FLOW_RECEPTIONS.map((kind) => (
+        <ReceptionRow key={kind} kind={kind} canSystem={canSystem} onError={setError} />
+      ))}
+      {!canSystem && <PermissionHint permission="manage_system" />}
+    </Card>
+  );
+}
+
+const RECEPTION_API: Record<
+  FlowReception,
+  { get: () => Promise<ReceptionSettings>; set: (enabled: boolean) => Promise<unknown> }
+> = {
+  netflow: { get: () => api.getNetflow(), set: (on) => api.setNetflow(on) },
+  sflow: { get: () => api.getSflow(), set: (on) => api.setSflow(on) },
+};
+
+/** One protocol's switch. The updater recreates the poller, so the row re-reads until the pollers'
+ *  heartbeats agree with the switch. Judgement in `flowReception.ts`. */
+function ReceptionRow({
+  kind,
+  canSystem,
+  onError,
+}: {
+  kind: FlowReception;
+  canSystem: boolean;
+  onError: (msg: string | null) => void;
+}) {
+  const { t } = useTranslation('system');
+  const [state, setState] = useState<ReceptionSettings | null>(null);
   const [asking, setAsking] = useState<boolean | null>(null);
   const [applyingUntil, setApplyingUntil] = useState<number | null>(null);
+  const name = RECEPTION_NAME[kind];
 
   const load = useCallback(() => {
-    api
-      .getSflow()
+    RECEPTION_API[kind]
+      .get()
       .then((s) => {
         setState(s);
-        setError(null);
-        if (sflowSettled(s)) setApplyingUntil(null);
+        onError(null);
+        if (receptionSettled(s)) setApplyingUntil(null);
       })
-      .catch((e: unknown) => setError(errMsg(e, t('settings.err.load'))));
-  }, [t]);
+      .catch((e: unknown) => onError(errMsg(e, t('settings.err.load'))));
+  }, [kind, onError, t]);
 
   useEffect(() => {
     load();
@@ -277,51 +314,50 @@ function SflowCard({ canSystem }: { canSystem: boolean }) {
     const timer = window.setInterval(() => {
       if (Date.now() > applyingUntil) setApplyingUntil(null);
       else load();
-    }, SFLOW_RECHECK_MS);
+    }, RECEPTION_RECHECK_MS);
     return () => window.clearInterval(timer);
   }, [applyingUntil, load]);
 
   const applying = applyingUntil !== null;
   return (
-    <Card title={t('settings.sflow.title')} footer={error && <SaveNote tone="error">{error}</SaveNote>}>
-      <SettingRow label={t('settings.sflow.name')}>
+    <>
+      <SettingRow label={t(`settings.flow.${kind}`)}>
         <Switch
           checked={state?.enabled ?? false}
           onChange={(next) => setAsking(next)}
-          ariaLabel={t('settings.sflow.name')}
+          ariaLabel={t(`settings.flow.${kind}`)}
           disabled={!canSystem || state === null || !state.can_switch || applying}
         />
         {state && (
           <span className="muted">
             {applying
-              ? t('settings.sflow.applying')
-              : t('settings.sflow.listening', { count: state.listening_pollers })}
+              ? t('settings.flow.applying')
+              : t('settings.flow.listening', { count: state.listening_pollers })}
           </span>
         )}
         {canSystem && state && !state.can_switch && (
           <span className="muted">
-            {t('settings.sflow.unavailable')} <ScreenLink to="/settings/upgrade" />
+            {t('settings.flow.unavailable')} <ScreenLink to="/settings/upgrade" />
           </span>
         )}
       </SettingRow>
-      {!canSystem && <PermissionHint permission="manage_system" />}
       {asking !== null && (
         <ConfirmDeleteModal
-          title={asking ? t('settings.sflow.confirmOn') : t('settings.sflow.confirmOff')}
-          confirmLabel={asking ? t('settings.sflow.turnOn') : t('settings.sflow.turnOff')}
+          title={asking ? t('settings.flow.confirmOn', { name }) : t('settings.flow.confirmOff', { name })}
+          confirmLabel={asking ? t('settings.flow.turnOn') : t('settings.flow.turnOff')}
           errorFallback={t('settings.err.save')}
-          onConfirm={() => api.setSflow(asking)}
+          onConfirm={() => RECEPTION_API[kind].set(asking)}
           onClose={() => setAsking(null)}
           onDone={() => {
             setState((s) => (s ? { ...s, enabled: asking } : s));
             setAsking(null);
-            setApplyingUntil(Date.now() + SFLOW_RECHECK_LIMIT_MS);
+            setApplyingUntil(Date.now() + RECEPTION_RECHECK_LIMIT_MS);
           }}
         >
-          {t('settings.sflow.confirmBody')}
+          {t('settings.flow.confirmBody')}
         </ConfirmDeleteModal>
       )}
-    </Card>
+    </>
   );
 }
 

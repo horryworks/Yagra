@@ -552,11 +552,12 @@ services:
       YAGRA_EVENT_RATE_PER_SOURCE: ${YAGRA_EVENT_RATE_PER_SOURCE:-200}
       YAGRA_EVENT_RATE_GLOBAL: ${YAGRA_EVENT_RATE_GLOBAL:-5000}
       # Flow collector (ADR-031): receive NetFlow v5/v9 / IPFIX, edge-aggregate to top-N/bucket, and
-      # publish to core (→ ClickHouse). Set YAGRA_FLOW_BIND empty in .env to disable. Point devices'
-      # flow export at this poller's :2055.
+      # publish to core (→ ClickHouse). On by default; Settings ▸ Monitoring defaults ▸ NetFlow
+      # reception turned off writes YAGRA_FLOW_BIND= (empty) and YAGRA_FLOW_PUBLISH=127.0.0.1 into
+      # `.env` and recreates this poller (ADR-278 Inc.2). Point devices' flow export at :2055.
       YAGRA_FLOW_BIND: ${YAGRA_FLOW_BIND-0.0.0.0:2055}
       # sFlow v5 (ADR-031 Increment 2): off by default. Settings ▸ Monitoring defaults ▸ sFlow
-      # reception writes YAGRA_SFLOW_BIND=0.0.0.0:6343 and YAGRA_SFLOW_PUBLISH=0.0.0.0 into `.env`
+      # reception writes YAGRA_SFLOW_BIND=0.0.0.0:6343 and YAGRA_SFLOW_PUBLISH= (empty) into `.env`
       # and recreates this poller (ADR-278). Counts are sampling-rate-scaled estimates and share the
       # flow buckets/caps.
       YAGRA_SFLOW_BIND: ${YAGRA_SFLOW_BIND-}
@@ -570,10 +571,14 @@ services:
     ports:
       - "${YAGRA_SYSLOG_PORT:-514}:1514/udp"   # syslog intake
       - "${YAGRA_TRAP_PORT:-162}:1162/udp"     # SNMP trap intake
-      - "${YAGRA_FLOW_PORT:-2055}:2055/udp"    # NetFlow v5/v9 / IPFIX flow intake (ADR-031)
-      # sFlow intake (ADR-031 Increment 2). Published on loopback only until the sFlow switch sets
-      # YAGRA_SFLOW_PUBLISH=0.0.0.0 (ADR-278), so a deployment that never turned it on exposes nothing.
-      - "${YAGRA_SFLOW_PUBLISH:-127.0.0.1}:${YAGRA_SFLOW_PORT:-6343}:6343/udp"
+      # NetFlow v5/v9 / IPFIX flow intake (ADR-031). An empty address publishes on every host address,
+      # IPv6 included, which is what this line did before it had one; the NetFlow switch turned off
+      # writes YAGRA_FLOW_PUBLISH=127.0.0.1 (ADR-278 Inc.2).
+      - "${YAGRA_FLOW_PUBLISH:-}:${YAGRA_FLOW_PORT:-2055}:2055/udp"
+      # sFlow intake (ADR-031 Increment 2). Published on loopback only until the sFlow switch writes
+      # YAGRA_SFLOW_PUBLISH= (ADR-278), so a deployment that never turned it on exposes nothing.
+      # ⚠️ `-`, not `:-`: an empty value set in `.env` is what "every host address" is spelled as.
+      - "${YAGRA_SFLOW_PUBLISH-127.0.0.1}:${YAGRA_SFLOW_PORT:-6343}:6343/udp"
     # NOTE: event→node correlation keys on the datagram source IP. If Docker's bridge
     # networking rewrites it on this host, switch the poller to `network_mode: host` —
     # **in `docker-compose.local.yml`, not here.**
@@ -1464,53 +1469,57 @@ services:
         BUS
         )
 
-        # Open or close sFlow reception (ADR-278). The same shape as BUS, one service narrower: it
-        # rewrites the two allow-listed sFlow keys in the host's `.env` and recreates `poller` alone.
-        # Held in a VARIABLE and run in a throwaway container for the reasons BUS is: nothing
-        # executable lives in the volume core writes, and only a container mounting the deployment
-        # directory at its own path can see it.
+        # Open or close flow reception (ADR-278): `sflow` (UDP 6343) or `netflow` (UDP 2055). The same
+        # shape as BUS, one service narrower: it rewrites the two allow-listed keys of that kind in the
+        # host's `.env` and recreates `poller` alone. Held in a VARIABLE and run in a throwaway
+        # container for the reasons BUS is: nothing executable lives in the volume core writes, and
+        # only a container mounting the deployment directory at its own path can see it.
         #
-        # Arguments: <mode> <run id> <requested by>.
-        SFLOW=$$(cat <<'SFLOW'
+        # Arguments: <kind> <mode> <run id> <requested by>.
+        RECEPTION=$$(cat <<'RECEPTION'
         set -u
-        MODE="$$1"; RUN="$$2"; BY="$$3"; D=/data/upgrade
+        KIND="$$1"; MODE="$$2"; RUN="$$3"; BY="$$4"; D=/data/upgrade
         START=$$(date +%s)
         settle() { # <state> <message>
-          printf '{"id":"%s","command":"sflow","target":null,"state":"%s","step":"compose","message":"%s","started_at":%s,"finished_at":%s,"requested_by":"%s"}\n' \
-            "$$RUN" "$$1" "$$2" "$$START" "$$(date +%s)" "$$BY" > "$$D/status.json.tmp"
+          printf '{"id":"%s","command":"%s","target":null,"state":"%s","step":"compose","message":"%s","started_at":%s,"finished_at":%s,"requested_by":"%s"}\n' \
+            "$$RUN" "$$KIND" "$$1" "$$2" "$$START" "$$(date +%s)" "$$BY" > "$$D/status.json.tmp"
           mv "$$D/status.json.tmp" "$$D/status.json"
           printf '{"at":%s,"step":"compose","message":"%s"}\n' "$$(date +%s)" "$$2" >> "$$D/log.ndjson"
         }
         [ -f "$$WORKDIR/docker-compose.deploy.yml" ] \
           || { settle failed "the compose label this reads names $${WORKDIR:-nothing}, which does not hold this deployment's docker-compose.deploy.yml. On the host, from the directory that does, run: docker compose -p $$PROJ -f docker-compose.deploy.yml up -d --force-recreate yagra-updater — a plain 'up -d' will NOT repair it, because that container's definition is unchanged and compose leaves it running with the stale label"; exit 1; }
         # The same allow-listed, mode-preserving, atomic rewrite BUS uses (see the notes there):
-        # `.env` holds POSTGRES_PASSWORD, so `cp -p` before `mv` is what keeps it 0600.
-        set_env() { # <key> <value>  — replace or append, atomically, preserving mode and owner
+        # `.env` holds POSTGRES_PASSWORD, so `cp -p` before `mv` is what keeps it 0600. Unlike BUS's,
+        # this one writes an EMPTY value too — `KEY=` is how two of these keys say "off" or "every
+        # address" against a `${KEY-default}` — so removing a key is asked for by name (`unset`).
+        set_env() { # <key> <value> [unset]  — replace, append or remove, atomically, keeping mode
           E="$$WORKDIR/.env"
           [ -f "$$E" ] || { : > "$$E"; chmod 600 "$$E"; }
           cp -p "$$E" "$$E.tmp"
           grep -v "^$$1=" "$$E" > "$$E.tmp" 2>/dev/null || true
-          [ -n "$$2" ] && printf '%s=%s\n' "$$1" "$$2" >> "$$E.tmp"
+          [ "$${3:-}" = unset ] || printf '%s=%s\n' "$$1" "$$2" >> "$$E.tmp"
           mv "$$E.tmp" "$$E"
         }
-        if [ "$$MODE" = "on" ]; then
-          set_env YAGRA_SFLOW_BIND "0.0.0.0:6343"
-          set_env YAGRA_SFLOW_PUBLISH "0.0.0.0"
-        else
-          # Cleared rather than set: the composition's defaults are the closed state.
-          set_env YAGRA_SFLOW_BIND ""
-          set_env YAGRA_SFLOW_PUBLISH ""
-        fi
+        case "$$KIND:$$MODE" in
+          # sFlow is closed by the composition's defaults: on writes both keys, off removes them.
+          sflow:on) set_env YAGRA_SFLOW_BIND "0.0.0.0:6343"; set_env YAGRA_SFLOW_PUBLISH "" ;;
+          sflow:off) set_env YAGRA_SFLOW_BIND "" unset; set_env YAGRA_SFLOW_PUBLISH "" unset ;;
+          # NetFlow is open by the composition's defaults (ADR-278 Inc.2): the other way round.
+          netflow:on) set_env YAGRA_FLOW_BIND "" unset; set_env YAGRA_FLOW_PUBLISH "" unset ;;
+          netflow:off) set_env YAGRA_FLOW_BIND ""; set_env YAGRA_FLOW_PUBLISH "127.0.0.1" ;;
+          *) settle failed "unsupported reception change $$KIND $$MODE"; exit 1 ;;
+        esac
+        if [ "$$KIND" = sflow ]; then NAME=sFlow; else NAME=NetFlow; fi
         # `poller` alone, with `--no-deps`: nothing else reads these keys, and core keeps its
         # address, so `web` (which caches core's) needs no recreate. The overlay rides along for the
         # reason BUS gives — a poller recreated without it leaves any extra network it was put on.
         LOCAL=
         if [ -f "$$WORKDIR/docker-compose.local.yml" ]; then LOCAL="-f docker-compose.local.yml"; fi
         ( cd "$$WORKDIR" && docker compose -p "$$PROJ" -f docker-compose.deploy.yml $$LOCAL up -d --no-deps poller ) \
-          || { settle failed "docker compose up failed; the previous sFlow settings are still in .env"; exit 1; }
+          || { settle failed "docker compose up failed; the previous $$NAME settings are still in .env"; exit 1; }
         if [ "$$MODE" = "on" ]; then WHAT=open; else WHAT=closed; fi
-        settle succeeded "sFlow reception is now $$WHAT"
-        SFLOW
+        settle succeeded "$$NAME reception is now $$WHAT"
+        RECEPTION
         )
 
         # Move this whole deployment to another host (ADR-121). Held in a VARIABLE and passed to a
@@ -1844,7 +1853,7 @@ services:
           if [ "$$ALLOW" = "1" ]; then AB=true; else AB=false; fi
           if paused; then PS=true; else PS=false; fi
           LP=$$(local_pollers)
-          printf '{"written_at":%s,"repo":"%s","check_interval_secs":%s,"allow_bundle":%s,"paused":%s,"local_pollers":[%s],"relocate":true,"sflow":true}\n' "$$(date +%s)" "$$REPO" "$$IVL" "$$AB" "$$PS" "$$LP" > "$$D/current.json.tmp"
+          printf '{"written_at":%s,"repo":"%s","check_interval_secs":%s,"allow_bundle":%s,"paused":%s,"local_pollers":[%s],"relocate":true,"sflow":true,"netflow":true}\n' "$$(date +%s)" "$$REPO" "$$IVL" "$$AB" "$$PS" "$$LP" > "$$D/current.json.tmp"
           mv "$$D/current.json.tmp" "$$D/current.json"
         }
 
@@ -1901,7 +1910,7 @@ services:
           TAG=$$(field tag); BY=$$(field requested_by)
           BUSMODE=$$(field bus_mode)
           BUSCPW=$$(field bus_core_password); BUSPPW=$$(field bus_poller_password)
-          SFLOWMODE=$$(field sflow_mode)
+          RECMODE=$$(field reception_mode)
           RMODE=$$(field mode); RM=$$(field include_metrics); RT=$$(field include_tier2)
           RI=$$(field include_images); RD=$$(field install_docker)
           RHOST=$$(field target_host); RPORT=$$(field target_port); RUSER=$$(field target_user)
@@ -1982,24 +1991,24 @@ services:
                 || reject "$$ID" "could not start the bus-change container"
               return
               ;;
-            # sFlow reception (ADR-278). Like `bus` it names no release and writes a status.json, so
-            # `settle_finished_run` audits it and closes the window core opened.
-            sflow)
-              CMDSAFE=sflow
+            # Flow reception (ADR-278): `sflow` and `netflow`. Like `bus` they name no release and write
+            # a status.json, so `settle_finished_run` audits them and closes the window core opened.
+            sflow|netflow)
+              CMDSAFE=$$CMD
               if paused; then reject "$$ID" "the upgrade mechanism is switched off in Settings ▸ Upgrade"; return; fi
               [ -n "$$WORKDIR" ] || { reject "$$ID" "cannot locate the compose project directory"; return; }
-              case "$$SFLOWMODE" in on|off) ;; *) reject "$$ID" "unsupported sflow mode"; return ;; esac
+              case "$$RECMODE" in on|off) ;; *) reject "$$ID" "unsupported reception mode"; return ;; esac
               echo "$$BY" | grep -Eq '^[0-9A-Za-z._@-]{1,64}$$' || BY=unknown
-              printf '{"id":"%s","command":"sflow","target":null,"state":"running","step":"compose","message":"reconfiguring sFlow reception","started_at":%s,"finished_at":null,"requested_by":"%s"}\n' \
-                "$$ID" "$$(date +%s)" "$$BY" > "$$D/status.json.tmp"
+              printf '{"id":"%s","command":"%s","target":null,"state":"running","step":"compose","message":"reconfiguring flow reception","started_at":%s,"finished_at":null,"requested_by":"%s"}\n' \
+                "$$ID" "$$CMD" "$$(date +%s)" "$$BY" > "$$D/status.json.tmp"
               mv "$$D/status.json.tmp" "$$D/status.json"
-              docker run --rm -d --name "yagra-sflow-$$ID" \
+              docker run --rm -d --name "yagra-$$CMD-$$ID" \
                 -v /var/run/docker.sock:/var/run/docker.sock \
                 -v "$${PROJ}_upgradedata:/data/upgrade" \
                 -v "$$WORKDIR:$$WORKDIR" \
                 -e "PROJ=$$PROJ" -e "WORKDIR=$$WORKDIR" \
-                docker:29.10.0-cli sh -c "$$SFLOW" yagra-sflow "$$SFLOWMODE" "$$ID" "$$BY" >/dev/null \
-                || reject "$$ID" "could not start the sFlow-change container"
+                docker:29.10.0-cli sh -c "$$RECEPTION" yagra-reception "$$CMD" "$$RECMODE" "$$ID" "$$BY" >/dev/null \
+                || reject "$$ID" "could not start the reception-change container"
               return
               ;;
             # Move this whole deployment to another host (ADR-121). Like `bus` it installs no image

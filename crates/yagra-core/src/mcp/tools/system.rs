@@ -189,6 +189,7 @@ pub(super) enum ConfigKind {
     AdjacencySettings,
     WebuiUrl,
     Sflow,
+    Netflow,
     Llm,
     Roles,
     Oidc,
@@ -235,6 +236,7 @@ yagra_base::stored_enum::token_enum!(ConfigKind, [
     AdjacencySettings => "adjacency_settings",
     WebuiUrl => "webui_url",
     Sflow => "sflow",
+    Netflow => "netflow",
     Llm => "llm",
     Roles => "roles",
     Oidc => "oidc",
@@ -294,6 +296,7 @@ impl ConfigKind {
             | Self::AdjacencySettings
             | Self::WebuiUrl
             | Self::Sflow
+            | Self::Netflow
             | Self::Llm
             | Self::Roles
             | Self::Oidc
@@ -343,6 +346,7 @@ impl ConfigKind {
             Self::AdjacencySettings => "adjacency_settings",
             Self::WebuiUrl => "webui_url",
             Self::Sflow => "sflow",
+            Self::Netflow => "netflow",
             Self::Llm => "llm",
             Self::Roles => "roles",
             Self::Oidc => "oidc",
@@ -367,7 +371,7 @@ pub(super) fn bad_config_kind(kind: &str) -> Result<CallToolResult, McpError> {
 
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 pub(super) struct ConfigParams {
-    /// Which configuration to read. Required; see the tool description for the 43 values.
+    /// Which configuration to read. Required; see the tool description for the 44 values.
     pub(super) kind: String,
     /// The node (kind=node_collection | url_check | dns_check).
     node_id: Option<Uuid>,
@@ -985,8 +989,8 @@ impl YagraMcp {
                        is never included); **forwarding** — forward_destinations; **reports** — \
                        report_definitions, report_schedules; **deployment settings** — retention, \
                        adjacency_settings, webui_url (the address notifications link to; null \
-                       when not set), sflow (whether sFlow reception is switched on and how \
-                       many pollers are listening), llm, roles, oidc, ldap. \
+                       when not set), sflow and netflow (whether sFlow / NetFlow reception is \
+                       switched on and how many pollers are listening), llm, roles, oidc, ldap. \
                        **Reading kind=thresholds.** A rule is `{scope_level, scope_ids, metric, \
                        warning_below, critical_below, warning_above, critical_above, \
                        dwell_samples}` and fires when `metric` crosses any bound it names for \
@@ -1022,7 +1026,7 @@ impl YagraMcp {
                        notification_channels, routing_rules, node_tags, routing_catch_all, routing_coverage, notification_default_route, \
                        delivery_hours, alert_grouping, forward_destinations and llm need manage-system; mib_catalog, metric_meanings, url_check, dns_check, \
                        discovery_candidates, the four meraki kinds, the two report kinds, \
-                       retention, adjacency_settings, webui_url, sflow and roles need view; the rest need \
+                       retention, adjacency_settings, webui_url, sflow, netflow and roles need view; the rest need \
                        manage-config. This reads configuration only — no tool changes it. No \
                        stored secret is returned: url_check reports whether a credential is \
                        bound, not which one."
@@ -1379,7 +1383,21 @@ impl YagraMcp {
             ConfigKind::WebuiUrl => ok_json(TOOL, &crate::api::webui_url::current(a).await),
             ConfigKind::Sflow => ok_json(
                 TOOL,
-                &crate::api::sflow::current(a, self.state.upgrade.as_deref()).await,
+                &crate::api::flow_reception::current(
+                    crate::api::flow_reception::Reception::Sflow,
+                    a,
+                    self.state.upgrade.as_deref(),
+                )
+                .await,
+            ),
+            ConfigKind::Netflow => ok_json(
+                TOOL,
+                &crate::api::flow_reception::current(
+                    crate::api::flow_reception::Reception::Netflow,
+                    a,
+                    self.state.upgrade.as_deref(),
+                )
+                .await,
             ),
             ConfigKind::Llm => match crate::api::rca::llm_config_view(a).await {
                 Ok(view) => ok_json(TOOL, &view),
@@ -1768,7 +1786,7 @@ mod tests {
         }
         assert_eq!(
             ConfigKind::NAMES.len(),
-            43,
+            44,
             "the advertised kind list changed; check the description and folded.rs together"
         );
     }

@@ -2234,6 +2234,18 @@ pub(crate) const ROUTES: &[(&str, &str, Scoping, Mcp)] = &[
     ),
     (
         "GET",
+        "/api/v1/settings/netflow",
+        Global("whether this deployment receives NetFlow, the same for every caller; it names no node"),
+        Tool("get_config"),
+    ),
+    (
+        "PUT",
+        "/api/v1/settings/netflow",
+        ADMIN_CFG,
+        NO_MCP_WRITE,
+    ),
+    (
+        "GET",
         "/api/v1/settings/bus",
         ADMIN_CFG,
         // Same argument as `/settings/tls` below, one component over: this is the deployment's own

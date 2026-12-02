@@ -347,14 +347,15 @@
       "name": "WebUI のアドレス",
       "aria": "通知がリンクする WebUI のアドレス"
     },
-    "sflow": {
-      "title": "sFlow の受信",
-      "name": "UDP 6343 で sFlow を受ける",
+    "flow": {
+      "title": "フローの受信",
+      "netflow": "UDP 2055 で NetFlow と IPFIX を受ける",
+      "sflow": "UDP 6343 で sFlow を受ける",
       "listening": "受信中のポーラー {{count}} 台",
       "applying": "ポーラーを再起動しています…",
       "unavailable": "切り替えにはアップデーターが要ります",
-      "confirmOn": "sFlow の受信をオンにする",
-      "confirmOff": "sFlow の受信をオフにする",
+      "confirmOn": "{{name}} の受信をオンにする",
+      "confirmOff": "{{name}} の受信をオフにする",
       "confirmBody": "ポーラーが再起動し、数秒間ポーリングが止まります。",
       "turnOn": "オンにする",
       "turnOff": "オフにする"

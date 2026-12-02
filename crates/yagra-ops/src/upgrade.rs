@@ -173,6 +173,10 @@ pub struct UpdaterHeartbeat {
     /// into `status.json` for a command it does not know, so core asks only one that says it can.
     #[serde(default)]
     pub sflow: bool,
+    /// Whether this sidecar understands [`Command::Netflow`] (ADR-278 Inc.2), declared for the same
+    /// reason as [`Self::sflow`].
+    #[serde(default)]
+    pub netflow: bool,
 }
 
 /// What core is asking the updater to do.
@@ -226,8 +230,12 @@ pub enum Command {
     ///
     /// Here for the same reason as [`Command::Bus`]: it needs the deployment directory and the
     /// socket, which this sidecar holds and core does not. It carries one extra field,
-    /// `sflow_mode` (`on` / `off`); the keys it writes are fixed in the sidecar.
+    /// `reception_mode` (`on` / `off`); the keys it writes are fixed in the sidecar.
     Sflow,
+    /// Open or close NetFlow / IPFIX reception (ADR-278 Inc.2): rewrite `YAGRA_FLOW_BIND` and
+    /// `YAGRA_FLOW_PUBLISH` and recreate `poller`. The same procedure as [`Command::Sflow`], with
+    /// the opposite defaults: the composition leaves NetFlow open, so "off" is what gets written.
+    Netflow,
 }
 
 impl Command {
@@ -245,6 +253,7 @@ impl Command {
             Self::Bus => "bus",
             Self::Relocate => "relocate",
             Self::Sflow => "sflow",
+            Self::Netflow => "netflow",
         }
     }
 
@@ -262,8 +271,9 @@ impl Command {
             // already running, and `relocate` copies this deployment to another host at the
             // version it is already running (ADR-121 decision 6 — the archive pins the tag it
             // found, it never chooses one).
-            // `sflow` recreates the poller at the version it is already running (ADR-278).
-            Self::Refresh | Self::Bus | Self::Relocate | Self::Sflow => false,
+            // `sflow` and `netflow` recreate the poller at the version it is already running
+            // (ADR-278).
+            Self::Refresh | Self::Bus | Self::Relocate | Self::Sflow | Self::Netflow => false,
         }
     }
 }
@@ -2070,7 +2080,10 @@ fn claim_run(dir: &Path, id: &str) -> bool {
 /// change that upgraded nothing. The log is what answers "who turned the bus on", so it has to say
 /// which thing happened.
 fn audit_action(run: &RunStatus) -> String {
-    if run.command == Command::Bus.as_str() || run.command == Command::Sflow.as_str() {
+    if [Command::Bus, Command::Sflow, Command::Netflow]
+        .iter()
+        .any(|c| run.command == c.as_str())
+    {
         format!(
             "{} {} ({})",
             run.command,
@@ -2152,6 +2165,7 @@ pub mod tests {
         Command::Bus,
         Command::Relocate,
         Command::Sflow,
+        Command::Netflow,
     ];
 
     fn run_in_state(state: &str) -> RunStatus {
@@ -2520,9 +2534,11 @@ pub mod tests {
         for cmd in COMMANDS {
             // Built at runtime: a literal needle in a test that reads a file it is not in would
             // still be fine here, but keeping it derived means the enum stays the source.
+            // An arm may share its line with another command's (`sflow|netflow)`).
             let arm = format!("{})", cmd.as_str());
+            let shared = format!(" {}|", cmd.as_str());
             assert!(
-                compose.contains(&arm),
+                compose.contains(&arm) || compose.contains(&shared),
                 "the updater's command list has no `{arm}` arm, so core can ask for a command it \
                  will refuse"
             );
@@ -2629,7 +2645,7 @@ pub mod tests {
             .expect("the file ends with its configs");
         let mut body = compose[from..to].to_owned();
         let mut removed = String::new();
-        for name in ["APPLY", "BUS", "SFLOW", "RELOCATE"] {
+        for name in ["APPLY", "BUS", "RECEPTION", "RELOCATE"] {
             let open = format!("<<'{name}'");
             let close = format!("\n        {name}\n");
             let start = body.find(&open).unwrap_or_else(|| {
@@ -2691,7 +2707,7 @@ pub mod tests {
         for path in [
             "yagra-upgrade-",
             "yagra-bus-",
-            "yagra-sflow-",
+            "yagra-$$CMD-",
             "yagra-relocate-",
         ] {
             assert!(
@@ -2816,15 +2832,15 @@ pub mod tests {
         let compose = std::fs::read_to_string("../../docker-compose.deploy.yml")
             .expect("the deploy composition holds the updater's script");
         let (_, procedures) = updater_body_without_its_procedures(&compose);
-        // Every definition, not the first: the bus change and the sFlow change (ADR-278) each carry
-        // their own, because each runs in a container that sees only its own procedure.
+        // Every definition, not the first: the bus change and the flow reception change (ADR-278)
+        // each carry their own, because each runs in a container that sees only its own procedure.
         let starts: Vec<usize> = procedures
             .match_indices("set_env()")
             .map(|(i, _)| i)
             .collect();
         assert!(
             starts.len() >= 2,
-            "expected the bus and the sFlow change to rewrite the host's .env; found {}",
+            "expected the bus and the flow reception change to rewrite the host's .env; found {}",
             starts.len()
         );
         for start in starts {
