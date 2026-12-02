@@ -14631,7 +14631,8 @@ export interface components {
             enabled: boolean;
             /**
              * Format: int32
-             * @description How many online pollers report a listener for this protocol right now.
+             * @description How many online pollers this switch reconfigures (the ones beside core, not a remote site's)
+             *     report a listener for this protocol right now.
              */
             listening_pollers: number;
         };

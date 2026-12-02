@@ -13,7 +13,7 @@
 // no runtime API — those render read-only with the value the store itself reported, and name the
 // knob that does change them. Judgement lives in `retentionSettings.ts` so it can be tested.
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, errMsg } from '../services/api';
 import { useCan } from '../store';
@@ -73,7 +73,9 @@ import {
   RECEPTION_NAME,
   RECEPTION_RECHECK_LIMIT_MS,
   RECEPTION_RECHECK_MS,
+  firstRowError,
   receptionSettled,
+  withRowError,
   type FlowReception,
 } from './flowReception';
 import './SystemSettingsPage.css';
@@ -258,11 +260,23 @@ function WebuiUrlCard({ canConfig }: { canConfig: boolean }) {
  *  opening the poller's listener and publishing its UDP port. */
 function FlowReceptionCard({ canSystem }: { canSystem: boolean }) {
   const { t } = useTranslation('system');
-  const [error, setError] = useState<string | null>(null);
+  // One error per row: a row that loads must not clear the other row's failure.
+  const [errors, setErrors] = useState<Partial<Record<FlowReception, string>>>({});
+  const setters = useMemo(
+    () =>
+      Object.fromEntries(
+        FLOW_RECEPTIONS.map((kind) => [
+          kind,
+          (msg: string | null) => setErrors((prev) => withRowError(prev, kind, msg)),
+        ]),
+      ) as Record<FlowReception, (msg: string | null) => void>,
+    [],
+  );
+  const error = firstRowError(errors);
   return (
     <Card title={t('settings.flow.title')} footer={error && <SaveNote tone="error">{error}</SaveNote>}>
       {FLOW_RECEPTIONS.map((kind) => (
-        <ReceptionRow key={kind} kind={kind} canSystem={canSystem} onError={setError} />
+        <ReceptionRow key={kind} kind={kind} canSystem={canSystem} onError={setters[kind]} />
       ))}
       {!canSystem && <PermissionHint permission="manage_system" />}
     </Card>

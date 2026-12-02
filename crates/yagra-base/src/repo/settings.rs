@@ -556,7 +556,10 @@ mod tests {
             !repo.get_netflow_enabled().await,
             "a fresh install started with NetFlow on"
         );
-        assert!(repo.netflow_close_pending().await, "and owes no close");
+        assert!(
+            repo.netflow_close_pending().await,
+            "a fresh install owed no NetFlow close"
+        );
     }
 
     /// Every retention window round-trips, including the one added after the first release.

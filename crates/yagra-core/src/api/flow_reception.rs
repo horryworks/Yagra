@@ -127,7 +127,12 @@ pub(crate) struct ReceptionSettings {
     /// Whether reception is switched on. When on, the poller listens and the port is published on
     /// every host address; when off, the port is published on loopback only.
     pub enabled: bool,
-    /// How many online pollers report a listener for this protocol right now.
+    /// How many online pollers this switch reconfigures (the ones beside core, not a remote site's)
+    /// report a listener for this protocol right now.
+    //
+    // Remote pollers are left out because the switch never touches them: counting one made a
+    // switch turned off read "1 poller listening" for good. An updater too old to name its pollers
+    // cannot run the switch either, and then every online poller is counted.
     pub listening_pollers: u32,
     /// Whether the switch can be operated. `false` means the updater sidecar that performs it is
     /// not deployed, is switched off, has stopped reporting, or is too old to know this change.
@@ -199,14 +204,26 @@ pub(crate) async fn current(
     upgrade: Option<&UpgradeRepo>,
 ) -> ReceptionSettings {
     let views = admin.coordinator.poller_views(std::time::Instant::now());
+    let local = upgrade
+        .and_then(|u| u.heartbeat())
+        .and_then(|h| h.local_pollers);
     ReceptionSettings {
         enabled: kind.stored(admin).await,
         listening_pollers: listening(
             kind,
-            views.iter().map(|v| (v.online, v.listeners.as_slice())),
+            views
+                .iter()
+                .filter(|v| is_switched_here(&v.id, local.as_deref()))
+                .map(|v| (v.online, v.listeners.as_slice())),
         ),
         can_switch: switch_ready(kind, upgrade).await,
     }
+}
+
+/// Whether the switch reconfigures poller `id`: one in the updater's own compose project. With no
+/// list (an updater too old to report one) every poller counts, since none can be told apart.
+fn is_switched_here(id: &str, local: Option<&[String]>) -> bool {
+    local.is_none_or(|l| l.iter().any(|x| x == id))
 }
 
 /// Online pollers that report a bound listener of this kind.
@@ -291,7 +308,11 @@ async fn switch(
     let by = caller
         .as_ref()
         .map_or_else(|| "unknown".to_owned(), |c| c.0.username.clone());
-    let (id, window) = change(kind, upgrade.0, admin.0, by.clone(), enabled).await?;
+    // What the deployment runs until the updater reports otherwise: the switch as last set.
+    let before = kind.stored(&admin.0).await;
+    let (id, window) = change(kind, upgrade.0, admin.0, by.clone(), enabled, before)
+        .await
+        .map_err(|f| f.error)?;
     tracing::warn!(run = %id, kind = kind.name(), enabled, by = %by, "flow reception change requested; the poller will restart");
     Ok((
         axum::http::StatusCode::ACCEPTED,
@@ -302,24 +323,47 @@ async fn switch(
     ))
 }
 
+/// Why [`change`] did not finish, and whether the updater had already been asked by then.
+struct ChangeFailed {
+    error: ApiError,
+    /// `true` once the request is with the updater: the change goes ahead whatever this caller
+    /// does next, so a caller that would retry must not.
+    handed_off: bool,
+}
+
+impl ChangeFailed {
+    fn before_hand_off(error: ApiError) -> Self {
+        Self {
+            error,
+            handed_off: false,
+        }
+    }
+}
+
 /// Hand one switch to the updater: check it can be asked, open the window, write the request,
 /// record the switch, and watch the run to its end. Returns the run id and the window. Shared by
 /// the two PUTs and by [`start`]'s one close of a fresh install's NetFlow.
+///
+/// `before` is what the deployment runs until the updater reports: a run that fails puts the
+/// stored switch back to it, so the screen never shows a position the poller is not in.
 async fn change(
     kind: Reception,
     upgrade: Arc<UpgradeRepo>,
     admin: Arc<AdminState>,
     by: String,
     enabled: bool,
-) -> ApiResult<(String, Option<uuid::Uuid>)> {
-    super::upgrade::reachable(&upgrade, chrono::Utc::now().timestamp()).await?;
+    before: bool,
+) -> Result<(String, Option<uuid::Uuid>), ChangeFailed> {
+    super::upgrade::reachable(&upgrade, chrono::Utc::now().timestamp())
+        .await
+        .map_err(ChangeFailed::before_hand_off)?;
     // An updater that predates this command writes a rejection into the upgrade screen's file
     // rather than ignoring it, so it is never asked (ADR-278 decision 3).
     if !upgrade.heartbeat().is_some_and(|h| kind.declared_by(&h)) {
-        return Err(ApiError::unavailable(
+        return Err(ChangeFailed::before_hand_off(ApiError::unavailable(
             kind.unsupported_code(),
             "this deployment's updater is too old to change flow reception; upgrade first",
-        ));
+        )));
     }
 
     let id = uuid::Uuid::new_v4().to_string();
@@ -350,33 +394,62 @@ async fn change(
                 what: "hand the flow reception change to the updater",
             },
         )
-        .await?;
+        .await
+        .map_err(ChangeFailed::before_hand_off)?;
+        // Unlike the bus change, this core is not restarted, so no booting core will settle the run.
+        // Watch it here: close the window and write the audit row as soon as the updater reports,
+        // and put the switch back if the run failed. Started before the store below, so a store
+        // that fails still leaves the run watched.
+        let watched = Arc::clone(&admin);
+        tokio::spawn(async move {
+            let outcome =
+                settle_when_done(&upgrade, &watched.audit, &*watched.maintenance, &run_id).await;
+            if outcome == Some(false) {
+                put_back(kind, &watched, before, &run_id).await;
+            }
+        });
         // Recorded once the request is with the updater: a refused hand-off leaves the switch
         // where it was, which is also where the deployment still is.
-        kind.store(&admin, enabled).await.map_err(|e| {
-            ApiError::from_internal(
-                e.as_ref(),
-                "store the flow reception switch",
-                "failed to store the flow reception switch",
-            )
-        })?;
-        // Unlike the bus change, this core is not restarted, so no booting core will settle the run.
-        // Watch it here: close the window and write the audit row as soon as the updater reports.
-        let audit = Arc::clone(&admin.audit);
-        let maintenance = Arc::clone(&admin.maintenance);
-        tokio::spawn(async move {
-            settle_when_done(&upgrade, &audit, &*maintenance, &run_id).await;
-        });
-        Ok::<_, ApiError>(window)
+        kind.store(&admin, enabled)
+            .await
+            .map_err(|e| ChangeFailed {
+                error: ApiError::from_internal(
+                    e.as_ref(),
+                    "store the flow reception switch",
+                    "failed to store the flow reception switch",
+                ),
+                handed_off: true,
+            })?;
+        Ok::<_, ChangeFailed>(window)
     };
-    let window = tokio::spawn(work).await.map_err(|e| {
-        ApiError::from_internal(
+    let window = tokio::spawn(work).await.map_err(|e| ChangeFailed {
+        error: ApiError::from_internal(
             &e,
             "change flow reception",
             "failed to hand the flow reception change to the updater",
-        )
+        ),
+        // A panic in the task cannot say how far it got; claiming the hand-off happened is the
+        // answer that never asks the updater twice.
+        handed_off: true,
     })??;
     Ok((id, window))
+}
+
+/// Put the stored switch back to what the deployment still runs, after a run that failed.
+async fn put_back(kind: Reception, admin: &AdminState, before: bool, run: &str) {
+    match kind.store(admin, before).await {
+        Ok(()) => tracing::warn!(
+            run = %run,
+            kind = kind.name(),
+            enabled = before,
+            "the flow reception change failed; the switch is back where the poller still is"
+        ),
+        Err(e) => tracing::warn!(
+            run = %run,
+            error = %e,
+            "the flow reception change failed and the switch could not be put back"
+        ),
+    }
 }
 
 /// Close a fresh install's NetFlow once (ADR-278 Inc.2 decision 9).
@@ -426,20 +499,33 @@ async fn close_fresh_netflow(admin: &Arc<AdminState>, upgrade: &Arc<UpgradeRepo>
             return;
         }
     }
+    // `before` is `true` although the stored switch reads off: a fresh install starts with the
+    // column off, but its composition receives NetFlow until this close is applied. So a run that
+    // fails reads back as on, which is what the deployment is doing, and nothing asks again.
     match change(
         Reception::Netflow,
         Arc::clone(upgrade),
         Arc::clone(admin),
         "yagra".to_owned(),
         false,
+        true,
     )
     .await
     {
         Ok((id, _)) => {
             tracing::info!(run = %id, "closing NetFlow reception on this fresh install (ADR-278 Inc.2)");
         }
-        Err(e) => {
-            tracing::warn!(error = ?e, "the fresh install's NetFlow close was not handed over; asking again later");
+        Err(ChangeFailed {
+            error,
+            handed_off: true,
+        }) => {
+            tracing::warn!(error = ?error, "the fresh install's NetFlow close was handed over but not recorded");
+        }
+        Err(ChangeFailed {
+            error,
+            handed_off: false,
+        }) => {
+            tracing::warn!(error = ?error, "the fresh install's NetFlow close was not handed over; asking again later");
             if let Err(e) = admin.repo.restore_netflow_close().await {
                 tracing::warn!(error = %e, "could not put the pending NetFlow close back");
             }
@@ -447,7 +533,8 @@ async fn close_fresh_netflow(admin: &Arc<AdminState>, upgrade: &Arc<UpgradeRepo>
     }
 }
 
-/// Wait until the updater has reported an outcome for run `id`, then settle it.
+/// Wait until the updater has reported an outcome for run `id`, then settle it. Returns whether the
+/// run succeeded, or `None` when it reported nothing in time.
 ///
 /// `settle_finished_run` settles whatever the last run is, so it is called only once that run is
 /// ours and finished — before the updater picks the request up, the last run is the previous one,
@@ -457,19 +544,23 @@ async fn settle_when_done(
     audit: &yagra_auth::audit::AuditRepo,
     maintenance: &dyn yagra_ops::UpgradeWindows,
     id: &str,
-) {
+) -> Option<bool> {
     let deadline = tokio::time::Instant::now() + SETTLE_WAIT;
     while tokio::time::Instant::now() < deadline {
-        if upgrade
-            .last_run()
-            .is_some_and(|r| r.id == id && !r.is_running())
-        {
+        if let Some(run) = upgrade.last_run().filter(|r| r.id == id && !r.is_running()) {
             upgrade.settle_finished_run(audit, maintenance).await;
-            return;
+            return Some(run_succeeded(&run.state));
         }
         tokio::time::sleep(SETTLE_TICK).await;
     }
     tracing::warn!(run = %id, "the flow reception change reported no outcome; its window expires on its own");
+    None
+}
+
+/// Whether a finished run's `state` means the change was applied. `failed` and `rejected` both mean
+/// the poller still runs what it ran before.
+fn run_succeeded(state: &str) -> bool {
+    state == "succeeded"
 }
 
 #[cfg(test)]
@@ -520,6 +611,21 @@ mod tests {
             "an sFlow listener counted as NetFlow"
         );
         assert_eq!(super::listening(Reception::Sflow, std::iter::empty()), 0);
+    }
+
+    #[test]
+    fn only_the_pollers_the_switch_recreates_are_counted() {
+        let local = vec!["central".to_owned()];
+        assert!(super::is_switched_here("central", Some(&local)));
+        assert!(
+            !super::is_switched_here("site-a", Some(&local)),
+            "a remote-site poller was counted under a switch that never touches it"
+        );
+        assert!(
+            super::is_switched_here("site-a", None),
+            "an updater that names no pollers leaves every poller counted"
+        );
+        assert!(!super::is_switched_here("central", Some(&[])));
     }
 
     #[tokio::test]
@@ -655,6 +761,58 @@ mod tests {
         assert_eq!(json["enabled"], false);
         assert_eq!(json["can_switch"], true);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A change the updater reports as failed puts the stored switch back where the poller still
+    /// is. Before, the switch kept the new position, so the screen read "on" over a poller that
+    /// never opened the port - and a fresh install's failed NetFlow close read "off" over a port
+    /// still published on every address.
+    #[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn a_change_the_updater_reports_failed_puts_the_switch_back(pool: sqlx::PgPool) {
+        let dir = hand_off_dir("sflow-failed");
+        heartbeat(&dir, r#","sflow":true"#);
+        let st = live_state_with_upgrade_dir(pool, dir.clone()).await;
+        let token = issue_token(&st, Role::Admin);
+        let (status, json) = send(
+            &st,
+            "PUT",
+            PATHS[0],
+            &token,
+            Some(serde_json::json!({"enabled": true})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{json}");
+        let run = json["id"].as_str().expect("a run id").to_owned();
+        let admin = st.admin.as_ref().expect("live state has an AdminState");
+        assert!(admin.repo.get_sflow_enabled().await, "recorded on hand-off");
+
+        // The updater's RECEPTION script, ending the way a stale compose label ends it.
+        let now = super::super::util::now_unix_s();
+        std::fs::write(
+            dir.join("status.json"),
+            format!(
+                r#"{{"id":"{run}","command":"sflow","target":null,"state":"failed","step":"compose","message":"docker compose up failed","started_at":{now},"finished_at":{now},"requested_by":"u"}}"#
+            ),
+        )
+        .expect("write the status");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while admin.repo.get_sflow_enabled().await {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "a failed run left the switch on"
+            );
+            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn only_a_succeeded_run_counts_as_applied() {
+        assert!(super::run_succeeded("succeeded"));
+        for state in ["failed", "rejected", "running", ""] {
+            assert!(!super::run_succeeded(state), "{state}");
+        }
     }
 
     /// The pending close is taken once however many callers race for it, and put back when the

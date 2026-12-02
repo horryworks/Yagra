@@ -46751,7 +46751,7 @@
           "listening_pollers": {
             "type": "integer",
             "format": "int32",
-            "description": "How many online pollers report a listener for this protocol right now.",
+            "description": "How many online pollers this switch reconfigures (the ones beside core, not a remote site's)\nreport a listener for this protocol right now.",
             "minimum": 0
           }
         }

@@ -1500,6 +1500,12 @@ services:
           [ "$${3:-}" = unset ] || printf '%s=%s\n' "$$1" "$$2" >> "$$E.tmp"
           mv "$$E.tmp" "$$E"
         }
+        # Kept so a failed `up` can put `.env` back: without it the new keys stay written over a
+        # poller still running the old ones, the failure message would be untrue, and the next
+        # upgrade's recreate would apply a change core recorded as failed. `cp -p` keeps it 0600.
+        PREV="$$WORKDIR/.env.reception-prev"
+        rm -f "$$PREV"
+        if [ -f "$$WORKDIR/.env" ]; then cp -p "$$WORKDIR/.env" "$$PREV"; fi
         case "$$KIND:$$MODE" in
           # sFlow is closed by the composition's defaults: on writes both keys, off removes them.
           sflow:on) set_env YAGRA_SFLOW_BIND "0.0.0.0:6343"; set_env YAGRA_SFLOW_PUBLISH "" ;;
@@ -1515,8 +1521,11 @@ services:
         # reason BUS gives — a poller recreated without it leaves any extra network it was put on.
         LOCAL=
         if [ -f "$$WORKDIR/docker-compose.local.yml" ]; then LOCAL="-f docker-compose.local.yml"; fi
+        # On failure `.env` is moved back only from the copy taken above; with no copy it is left
+        # alone, never removed, because it holds POSTGRES_PASSWORD.
         ( cd "$$WORKDIR" && docker compose -p "$$PROJ" -f docker-compose.deploy.yml $$LOCAL up -d --no-deps poller ) \
-          || { settle failed "docker compose up failed; the previous $$NAME settings are still in .env"; exit 1; }
+          || { if [ -f "$$PREV" ]; then mv "$$PREV" "$$WORKDIR/.env"; fi; settle failed "docker compose up failed; the previous $$NAME settings are back in .env"; exit 1; }
+        rm -f "$$PREV"
         if [ "$$MODE" = "on" ]; then WHAT=open; else WHAT=closed; fi
         settle succeeded "$$NAME reception is now $$WHAT"
         RECEPTION

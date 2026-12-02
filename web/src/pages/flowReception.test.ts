@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { describe, expect, it } from 'vitest';
-import { FLOW_RECEPTIONS, RECEPTION_NAME, receptionSettled } from './flowReception';
+import {
+  FLOW_RECEPTIONS,
+  RECEPTION_NAME,
+  firstRowError,
+  receptionSettled,
+  withRowError,
+} from './flowReception';
 
 describe('receptionSettled', () => {
   it('waits for a listener after switching on', () => {
@@ -18,5 +24,26 @@ describe('FLOW_RECEPTIONS', () => {
   it('names every switch, NetFlow first', () => {
     expect(FLOW_RECEPTIONS).toEqual(['netflow', 'sflow']);
     for (const kind of FLOW_RECEPTIONS) expect(RECEPTION_NAME[kind]).not.toBe('');
+  });
+});
+
+describe('row errors', () => {
+  it('a row that loads does not clear the other row’s failure', () => {
+    const failed = withRowError({}, 'sflow', 'sFlow failed');
+    const after = withRowError(failed, 'netflow', null);
+    expect(firstRowError(after)).toBe('sFlow failed');
+    expect(firstRowError(withRowError(after, 'sflow', null))).toBeNull();
+  });
+
+  it('shows the rows in the order the card draws them', () => {
+    const both = withRowError(withRowError({}, 'sflow', 'b'), 'netflow', 'a');
+    expect(firstRowError(both)).toBe('a');
+  });
+
+  it('keeps the same object when nothing changes, so a re-render does not loop', () => {
+    const none = {};
+    expect(withRowError(none, 'netflow', null)).toBe(none);
+    const one = withRowError(none, 'netflow', 'x');
+    expect(withRowError(one, 'netflow', 'x')).toBe(one);
   });
 });

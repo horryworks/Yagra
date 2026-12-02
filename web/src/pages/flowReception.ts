@@ -25,3 +25,27 @@ export function receptionSettled(
 ): boolean {
   return s.enabled ? s.listening_pollers > 0 : s.listening_pollers === 0;
 }
+
+/** One row's error set or cleared, leaving the other row's alone. */
+export function withRowError(
+  errors: Partial<Record<FlowReception, string>>,
+  kind: FlowReception,
+  msg: string | null,
+): Partial<Record<FlowReception, string>> {
+  if (msg === null) {
+    if (!(kind in errors)) return errors;
+    const rest = { ...errors };
+    delete rest[kind];
+    return rest;
+  }
+  return errors[kind] === msg ? errors : { ...errors, [kind]: msg };
+}
+
+/** The error the card shows: the first row's, in the order the card draws them. */
+export function firstRowError(errors: Partial<Record<FlowReception, string>>): string | null {
+  for (const kind of FLOW_RECEPTIONS) {
+    const msg = errors[kind];
+    if (msg) return msg;
+  }
+  return null;
+}
