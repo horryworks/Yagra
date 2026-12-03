@@ -10,8 +10,9 @@
 //!
 //! The two kinds differ in one thing, their default. The composition keeps sFlow closed and
 //! NetFlow open, because NetFlow was open on every deployment before the switch existed and an
-//! upgrade must not stop it (ADR-278 Inc.2). A fresh install is the exception: migration `0198`
-//! marks it, and [`start`] closes its NetFlow once, as soon as the updater can be asked.
+//! upgrade must not stop it (ADR-278 Inc.2). A fresh install is the exception: the settings row the
+//! seeder creates starts with NetFlow off and one close pending (the column defaults migration
+//! `0199` set), and [`start`] closes its NetFlow once, as soon as the updater can be asked.
 //!
 //! ## What the GET reports
 //!
@@ -124,8 +125,9 @@ impl Reception {
 // Every `///` here is published verbatim to API clients; rationale goes in `//` notes.
 #[derive(Debug, Serialize, utoipa::ToSchema)]
 pub(crate) struct ReceptionSettings {
-    /// Whether reception is switched on. When on, the poller listens and the port is published on
-    /// every host address; when off, the port is published on loopback only.
+    /// The switch as an operator last set it. When it is on, the poller listens and the port is
+    /// published on every host address; when off, the port is published on loopback only. Until a
+    /// change has been applied the two can differ; `listening_pollers` is what is listening now.
     pub enabled: bool,
     /// How many online pollers this switch reconfigures (the ones beside core, not a remote site's)
     /// report a listener for this protocol right now.
@@ -260,7 +262,7 @@ async fn switch_ready(kind: Reception, upgrade: Option<&UpgradeRepo>) -> bool {
         (status = 401, description = "No valid bearer token", body = super::error::ErrorBody),
         (status = 403, description = "Role lacks ManageSystem", body = super::error::ErrorBody),
         (status = 409, description = "An upgrade or another change is already running", body = super::error::ErrorBody),
-        (status = 503, description = "No updater is deployed, it is switched off, or it is too old to change sFlow (`sflow_unsupported`)", body = super::error::ErrorBody),
+        (status = 503, description = "No updater is deployed, it is switched off, it has stopped reporting, or it is too old to change sFlow (`sflow_unsupported`)", body = super::error::ErrorBody),
     ),
 )]
 async fn set_sflow(
@@ -285,7 +287,7 @@ async fn set_sflow(
         (status = 401, description = "No valid bearer token", body = super::error::ErrorBody),
         (status = 403, description = "Role lacks ManageSystem", body = super::error::ErrorBody),
         (status = 409, description = "An upgrade or another change is already running", body = super::error::ErrorBody),
-        (status = 503, description = "No updater is deployed, it is switched off, or it is too old to change NetFlow (`netflow_unsupported`)", body = super::error::ErrorBody),
+        (status = 503, description = "No updater is deployed, it is switched off, it has stopped reporting, or it is too old to change NetFlow (`netflow_unsupported`)", body = super::error::ErrorBody),
     ),
 )]
 async fn set_netflow(
@@ -454,9 +456,10 @@ async fn put_back(kind: Reception, admin: &AdminState, before: bool, run: &str) 
 
 /// Close a fresh install's NetFlow once (ADR-278 Inc.2 decision 9).
 ///
-/// Migration `0198` leaves a pending close on a database it found with no account in it. This
-/// loop waits until the updater declares `netflow`, then takes the pending close and hands it over.
-/// It stops as soon as nothing is pending — on an existing deployment, on its first tick.
+/// A fresh install's settings row starts with one close pending (migration `0199`'s column
+/// defaults; an existing deployment's row has none). This loop waits until the updater declares
+/// `netflow`, then takes the pending close and hands it over. It stops once nothing is pending on
+/// two reads 30 seconds apart — on an existing deployment, half a minute after start.
 ///
 /// **Safe on every core**, which is why it is not a leader task: the pending close is taken by one
 /// `UPDATE … RETURNING`, so of two cores asking at once exactly one goes on to the hand-off, and a
@@ -713,8 +716,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// The NetFlow switch, **accepted**, on a database migrated with no account in it — which
-    /// migration `0198` treats as a fresh install: it starts off with a close pending, an operator's
+    /// The NetFlow switch, **accepted**, on a fresh database — whose settings row starts the way a
+    /// fresh install's does: it starts off with a close pending, an operator's
     /// choice settles that, and an updater that knows only `sflow` is not asked about NetFlow.
     #[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
     #[ignore = "needs DATABASE_URL"]

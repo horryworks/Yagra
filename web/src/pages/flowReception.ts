@@ -49,3 +49,15 @@ export function firstRowError(errors: Partial<Record<FlowReception, string>>): s
   }
   return null;
 }
+
+/** Where a change stands once the row re-reads: still waiting for the pollers, applied, or put back
+ *  by core because the updater could not apply it (the stored switch no longer reads as sent). */
+export type ReceptionOutcome = 'waiting' | 'applied' | 'reverted';
+
+export function receptionOutcome(
+  sent: boolean,
+  s: Pick<ReceptionSettings, 'enabled' | 'listening_pollers'>,
+): ReceptionOutcome {
+  if (!receptionSettled(s)) return 'waiting';
+  return s.enabled === sent ? 'applied' : 'reverted';
+}

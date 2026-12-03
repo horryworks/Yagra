@@ -2581,6 +2581,23 @@ pub mod tests {
         assert!(audit_action(&up).starts_with("upgrade succeeded -> v0.2.2"));
     }
 
+    /// A flow reception change is audited under its own command, with its outcome and its detail,
+    /// never as an upgrade to an unnamed version (ADR-278).
+    #[test]
+    fn a_flow_reception_change_is_audited_as_itself() {
+        for (command, message) in [
+            ("sflow", "sFlow reception is now open"),
+            ("netflow", "NetFlow reception is now closed"),
+        ] {
+            let mut run = run_in_state("failed");
+            run.command = command.to_owned();
+            run.target = None;
+            run.message = Some(message.to_owned());
+            let line = audit_action(&run);
+            assert_eq!(line, format!("{command} failed ({message})"));
+        }
+    }
+
     /// The bus command names no release, so the tag guard must let it through — and `apply` must
     /// still be refused without one, or the guard has stopped guarding.
     #[test]

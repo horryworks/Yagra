@@ -3,8 +3,8 @@
 #   https://standards-oui.ieee.org/oui/oui.csv
 #   https://standards-oui.ieee.org/oui28/mam.csv
 #   https://standards-oui.ieee.org/oui36/oui36.csv
-# fetched: 2026-12-01
-# counts: MA-L=40492 MA-L-repeats-dropped=3 MA-M=6626 MA-S=7276 withheld=3
+# fetched: 2026-12-02
+# counts: MA-L=40494 MA-L-repeats-dropped=3 MA-M=6631 MA-S=7279 withheld=3
 000000	XEROX CORPORATION
 000001	XEROX CORPORATION
 000002	XEROX CORPORATION
@@ -13684,6 +13684,7 @@
 04C103	Clover Network, Inc.
 04C1B9	Fiberhome Telecommunication Technologies Co.,LTD
 04C1D8	Huawei Device Co., Ltd.
+04C220	Chengdu Ashining Technology Co.,Ltd.
 04C23E	HTC Corporation
 04C241	Nokia
 04C29B	Aura Home, Inc.
@@ -14657,11 +14658,16 @@
 0C44C0	zte corporation
 0C45BA	HUAWEI TECHNOLOGIES CO.,LTD
 0C45C6	IEEE Registration Authority
+0C45C60	TDK SENSEI
 0C45C61	Tianjin Umore Technology Co.，Ltd.
 0C45C63	ZEINDIA TECH PVT LTD
 0C45C64	Nokia
+0C45C65	Antillion Ltd
+0C45C66	Jiangmen Xiaolu Technology Co., Ltd.
 0C45C67	Ipmatika-Kazakhstan LLP
+0C45C68	Unitrontech
 0C45C69	Freckle Technologies, Inc
+0C45C6A	ASTRALINK TECHNOLOGIES PVT LTD
 0C45C6B	Hefei BOE Vision-electronic Technology Co.,Ltd.
 0C45C6D	Shenzhen Jingheng Digital Technology Co., Ltd.
 0C469D	MS Sedco
@@ -18676,6 +18682,7 @@
 28C1A0	Apple, Inc.
 28C21F	SAMSUNG ELECTRO-MECHANICS(THAILAND)
 28C2DD	AzureWave Technology Inc.
+28C50A	u-blox AG
 28C538	Apple, Inc.
 28C5C8	HP Inc.
 28C5D2	Intel Corporate
@@ -37541,6 +37548,7 @@
 8C1F647C6	Flextronics International Kft
 8C1F647C7	Ascon Tecnologic S.r.l.
 8C1F647C8	Jacquet Dechaume
+8C1F647C9	DEA SYSTEM SPA
 8C1F647CC	Kuntu Technology Limited Liability Compant
 8C1F647CD	Fugro Technology B.V.
 8C1F647CE	Shanghai smartlogic technology Co.,Ltd.
@@ -37710,6 +37718,7 @@
 8C1F648AD	Gateview Technologies
 8C1F648AE	Shenzhen Qunfang Technology Co., LTD.
 8C1F648AF	Ibeos
+8C1F648B0	Vites GmbH
 8C1F648B1	Viewpixel Pvt. Ltd.
 8C1F648B2	Abbott Diagnostics Technologies AS
 8C1F648B3	Hubbell Power Systems
@@ -38958,6 +38967,7 @@
 8C1F64F5A	Telco Antennas Pty Ltd
 8C1F64F5B	SemaConnect, Inc
 8C1F64F5C	Flextronics International Kft
+8C1F64F5D	Clockwork Dog
 8C1F64F5F	TR7 Siber Savunma A.S.
 8C1F64F60	Portrait Displays, Inc.
 8C1F64F63	Quantum Media Systems

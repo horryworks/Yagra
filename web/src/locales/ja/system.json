@@ -353,6 +353,7 @@
       "sflow": "UDP 6343 で sFlow を受ける",
       "listening_other": "受信中のポーラー {{count}} 台",
       "applying": "ポーラーを再起動しています…",
+      "failed": "{{name}} の受信を切り替えられませんでした。スイッチはポーラーの今の状態に戻りました。",
       "unavailable": "切り替えにはアップデーターが要ります",
       "confirmOn": "{{name}} の受信をオンにする",
       "confirmOff": "{{name}} の受信をオフにする",

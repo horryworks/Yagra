@@ -4,6 +4,7 @@ import {
   FLOW_RECEPTIONS,
   RECEPTION_NAME,
   firstRowError,
+  receptionOutcome,
   receptionSettled,
   withRowError,
 } from './flowReception';
@@ -45,5 +46,22 @@ describe('row errors', () => {
     expect(withRowError(none, 'netflow', null)).toBe(none);
     const one = withRowError(none, 'netflow', 'x');
     expect(withRowError(one, 'netflow', 'x')).toBe(one);
+  });
+});
+
+describe('receptionOutcome', () => {
+  it('waits while the pollers have not caught up with the switch as sent', () => {
+    expect(receptionOutcome(true, { enabled: true, listening_pollers: 0 })).toBe('waiting');
+    expect(receptionOutcome(false, { enabled: false, listening_pollers: 1 })).toBe('waiting');
+  });
+
+  it('is applied once the pollers agree with the switch as sent', () => {
+    expect(receptionOutcome(true, { enabled: true, listening_pollers: 1 })).toBe('applied');
+    expect(receptionOutcome(false, { enabled: false, listening_pollers: 0 })).toBe('applied');
+  });
+
+  it('is reverted when core put the switch back after a failed run', () => {
+    expect(receptionOutcome(true, { enabled: false, listening_pollers: 0 })).toBe('reverted');
+    expect(receptionOutcome(false, { enabled: true, listening_pollers: 1 })).toBe('reverted');
   });
 });

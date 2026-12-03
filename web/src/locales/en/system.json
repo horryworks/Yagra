@@ -362,6 +362,7 @@
       "listening_one": "{{count}} poller listening",
       "listening_other": "{{count}} pollers listening",
       "applying": "Restarting the poller…",
+      "failed": "{{name}} reception could not be switched. The switch is back where the poller is.",
       "unavailable": "Switching needs the updater",
       "confirmOn": "Turn on {{name}} reception",
       "confirmOff": "Turn off {{name}} reception",

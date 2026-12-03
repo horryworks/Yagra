@@ -227,7 +227,7 @@ fn read(
 ///
 /// Two fields are re-derived rather than read back, and one is not stored at all:
 ///
-/// - **`root_cause`** — stored since migration 0193, but not read from this row: the row this one
+/// - **`root_cause`** — stored since migration 0193, but not read from this row: this row
 ///   is picked by `at_unix_ms`, where a fire and the roll-ups after it tie and fall to a random
 ///   id. A liveness alert's is filled in afterwards by [`read_back_roll_ups`], in written order;
 ///   the engine derives every other alert's from the restored down set.

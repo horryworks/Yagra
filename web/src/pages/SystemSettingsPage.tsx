@@ -13,7 +13,7 @@
 // no runtime API — those render read-only with the value the store itself reported, and name the
 // knob that does change them. Judgement lives in `retentionSettings.ts` so it can be tested.
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, errMsg } from '../services/api';
 import { useCan } from '../store';
@@ -74,6 +74,7 @@ import {
   RECEPTION_RECHECK_LIMIT_MS,
   RECEPTION_RECHECK_MS,
   firstRowError,
+  receptionOutcome,
   receptionSettled,
   withRowError,
   type FlowReception,
@@ -306,6 +307,9 @@ function ReceptionRow({
   const [state, setState] = useState<ReceptionSettings | null>(null);
   const [asking, setAsking] = useState<boolean | null>(null);
   const [applyingUntil, setApplyingUntil] = useState<number | null>(null);
+  // The position last sent, until a re-read settles it: core puts the switch back when the updater
+  // cannot apply a change, and without this the row would settle on the old position silently.
+  const sent = useRef<boolean | null>(null);
   const name = RECEPTION_NAME[kind];
 
   const load = useCallback(() => {
@@ -313,11 +317,16 @@ function ReceptionRow({
       .get()
       .then((s) => {
         setState(s);
-        onError(null);
-        if (receptionSettled(s)) setApplyingUntil(null);
+        const outcome = sent.current === null ? null : receptionOutcome(sent.current, s);
+        if (outcome === 'reverted') onError(t('settings.flow.failed', { name }));
+        else onError(null);
+        if (receptionSettled(s)) {
+          setApplyingUntil(null);
+          sent.current = null;
+        }
       })
       .catch((e: unknown) => onError(errMsg(e, t('settings.err.load'))));
-  }, [kind, onError, t]);
+  }, [kind, name, onError, t]);
 
   useEffect(() => {
     load();
@@ -364,6 +373,7 @@ function ReceptionRow({
           onClose={() => setAsking(null)}
           onDone={() => {
             setState((s) => (s ? { ...s, enabled: asking } : s));
+            sent.current = asking;
             setAsking(null);
             setApplyingUntil(Date.now() + RECEPTION_RECHECK_LIMIT_MS);
           }}

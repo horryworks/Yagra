@@ -14625,8 +14625,9 @@ export interface components {
              */
             can_switch: boolean;
             /**
-             * @description Whether reception is switched on. When on, the poller listens and the port is published on
-             *     every host address; when off, the port is published on loopback only.
+             * @description The switch as an operator last set it. When it is on, the poller listens and the port is
+             *     published on every host address; when off, the port is published on loopback only. Until a
+             *     change has been applied the two can differ; `listening_pollers` is what is listening now.
              */
             enabled: boolean;
             /**
@@ -37356,7 +37357,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
-            /** @description No updater is deployed, it is switched off, or it is too old to change NetFlow (`netflow_unsupported`) */
+            /** @description No updater is deployed, it is switched off, it has stopped reporting, or it is too old to change NetFlow (`netflow_unsupported`) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -37900,7 +37901,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
-            /** @description No updater is deployed, it is switched off, or it is too old to change sFlow (`sflow_unsupported`) */
+            /** @description No updater is deployed, it is switched off, it has stopped reporting, or it is too old to change sFlow (`sflow_unsupported`) */
             503: {
                 headers: {
                     [name: string]: unknown;
