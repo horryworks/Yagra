@@ -112,11 +112,13 @@ fn sched_from_row(row: &sqlx::postgres::PgRow) -> anyhow::Result<ReportSchedule>
     let frequency = Cadence::from_stored(row.try_get("frequency")?);
     let day_of_week: Option<i16> = row.try_get("day_of_week")?;
     let stored_days: Option<Vec<i16>> = row.try_get("days_of_week")?;
-    // Read through the one rule that knows an older core may have moved the single day.
-    let days_of_week = if frequency == Cadence::Weekly {
-        crate::runtime::cadence::effective_weekdays(day_of_week, stored_days.as_deref())
-    } else {
-        Vec::new()
+    // Read through the one rule that knows an older core may have moved the single day. A daily
+    // row carries the days it runs on (empty = every day); a monthly one carries none.
+    let days_of_week = match frequency {
+        Cadence::Weekly | Cadence::Daily => {
+            crate::runtime::cadence::effective_weekdays(day_of_week, stored_days.as_deref())
+        }
+        Cadence::Monthly | Cadence::Unknown => Vec::new(),
     };
     Ok(ReportSchedule {
         id: row.try_get("id")?,
@@ -574,8 +576,8 @@ mod tests {
     fn schedule_input(definition_id: Uuid) -> ScheduleInput {
         ScheduleInput {
             definition_id,
-            frequency: Cadence::Weekly,
-            day_of_week: Some(1),
+            frequency: Cadence::Daily,
+            day_of_week: None,
             days_of_week: Some(vec![1, 3, 5]),
             day_of_month: None,
             at_hour: 6,
@@ -672,13 +674,13 @@ mod tests {
         assert_eq!(made.id, id);
         assert_eq!(made.definition_id, def.id);
         assert_eq!(made.definition_name, "weekly health");
-        assert_eq!(made.frequency, Cadence::Weekly);
+        assert_eq!(made.frequency, Cadence::Daily);
         assert_eq!(made.time_zone.as_deref(), Some("Asia/Tokyo"));
         assert!(made.enabled);
         assert!(made.last_status.is_none());
-        // ADR-279: the weekday set, the channels and the language all round-trip.
+        // ADR-279: a daily schedule's days, the channels and the language all round-trip.
         assert_eq!(made.days_of_week, vec![1, 3, 5]);
-        assert_eq!(made.day_of_week, Some(1));
+        assert_eq!(made.day_of_week, None);
         assert_eq!(made.channel_ids, vec![Uuid::from_u128(7)]);
         assert_eq!(made.message_language, MessageLanguage::Ja);
         assert_eq!(repo.get_schedule(id).await.unwrap().map(|s| s.id), Some(id));

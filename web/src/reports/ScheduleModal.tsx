@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Schedule editor — create/edit a preset cadence for a report definition. The time is a wall time
 // in the schedule's zone (ADR-221): the display zone for a new one, its own for an existing one.
-// Weekly adds a box per weekday, any number ticked (ADR-279); monthly a day-of-month. An Admin also
-// picks the channels a scheduled run is sent to and the language of the message.
+// Daily adds a box per weekday, untick one to skip it; weekly picks its one day; monthly a
+// day-of-month (ADR-279). An Admin also picks the channels a scheduled run is sent to and the
+// language of the message.
 
 import { useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
@@ -26,9 +27,14 @@ import {
   type ReportSchedule,
   type WebuiUrl,
 } from '../types/api';
-import { WEEKDAY_KEYS, WEEKDAY_ORDER, normalizeDays, storedDays } from '../lib/cadence';
+import { WEEKDAY_KEYS, WEEKDAY_ORDER } from '../lib/cadence';
 import { SELECTABLE_CADENCES } from '../lib/cadence';
-import { defaultMessageLanguage, reportChannelOptions } from './scheduleDays';
+import {
+  dayFieldsToSave,
+  defaultMessageLanguage,
+  dialogStart,
+  reportChannelOptions,
+} from './scheduleDays';
 import { timeValue } from '../lib/format';
 import { scheduleZone, zoneAbbreviation } from '../lib/timeZone';
 import { TimeOfDayInput } from '../components/ui/WallTimeInput';
@@ -53,10 +59,10 @@ export function ScheduleModal({ definitions, schedule, onClose, onSaved }: Props
   // report's schedule on an older bundle and pressing Save turned it into a nightly one, with
   // nothing on screen saying the cadence had changed. `troubleshoot/scheduleForm.ts` refuses the
   // same case for the same reason; this is its twin catching up.
-  const [frequency, setFrequency] = useState<Cadence>(schedule?.frequency ?? 'daily');
-  const [days, setDays] = useState<Set<string>>(
-    () => new Set(storedDays(schedule ?? {}).map(String)),
-  );
+  const [start] = useState(() => dialogStart(schedule));
+  const [frequency, setFrequency] = useState<Cadence>(start.frequency);
+  const [days, setDays] = useState<Set<string>>(() => new Set(start.dailyDays.map(String)));
+  const [dayOfWeek, setDayOfWeek] = useState<number>(start.weeklyDay);
   const [channels, setChannels] = useState<Set<string>>(() => new Set(schedule?.channel_ids ?? []));
   const [language, setLanguage] = useState<MessageLanguage>(
     schedule?.message_language ?? defaultMessageLanguage(i18n.language),
@@ -96,16 +102,15 @@ export function ScheduleModal({ definitions, schedule, onClose, onSaved }: Props
       form.refuse(t('schedule.err.invalidTime'));
       return;
     }
-    const dayList = normalizeDays([...days].map(Number));
-    if (frequency === 'weekly' && dayList.length === 0) {
+    const dayFields = dayFieldsToSave(frequency, [...days].map(Number), dayOfWeek);
+    if (!dayFields) {
       form.refuse(t('schedule.err.chooseDays'));
       return;
     }
     const body = {
       definition_id: definitionId,
       frequency,
-      day_of_week: frequency === 'weekly' ? (dayList[0] ?? 1) : null,
-      days_of_week: frequency === 'weekly' ? dayList : null,
+      ...dayFields,
       message_language: language,
       // Only a caller who may change the channels sends them; the server keeps them otherwise.
       ...(canSend ? { channel_ids: [...channels] } : {}),
@@ -167,7 +172,7 @@ export function ScheduleModal({ definitions, schedule, onClose, onSaved }: Props
           </Select>
         </Field>
 
-        {frequency === 'weekly' && (
+        {frequency === 'daily' && (
           <FieldGroup label={t('schedule.days')}>
             <CheckList
               items={WEEKDAY_ORDER.map((d) => ({
@@ -178,6 +183,18 @@ export function ScheduleModal({ definitions, schedule, onClose, onSaved }: Props
               onChange={setDays}
             />
           </FieldGroup>
+        )}
+
+        {frequency === 'weekly' && (
+          <Field label={t('schedule.dayOfWeek')}>
+            <Select value={String(dayOfWeek)} onChange={(e) => setDayOfWeek(Number(e.target.value))}>
+              {WEEKDAY_ORDER.map((d) => (
+                <option key={d} value={d}>
+                  {t(`weekday.${WEEKDAY_KEYS[d]}`)}
+                </option>
+              ))}
+            </Select>
+          </Field>
         )}
 
         {frequency === 'monthly' && (

@@ -1280,10 +1280,10 @@ mod tests {
     }
 
     #[test]
-    fn a_weekly_schedule_keeps_its_weekday_set_and_an_empty_one_is_refused() {
-        let body = |days: Option<Vec<i16>>| ReportScheduleBody {
+    fn a_daily_schedule_keeps_its_days_and_a_weekly_one_keeps_one_day() {
+        let body = |freq: &str, days: Option<Vec<i16>>| ReportScheduleBody {
             definition_id: Uuid::nil(),
-            frequency: "weekly".to_owned(),
+            frequency: freq.to_owned(),
             day_of_week: Some(3),
             days_of_week: days,
             day_of_month: None,
@@ -1294,18 +1294,24 @@ mod tests {
             channel_ids: None,
             message_language: None,
         };
-        let (input, _) = parse_schedule_body(body(Some(vec![5, 1, 2, 3, 4, 4]))).unwrap();
+        // Daily on weekdays: the days are stored, and there is no single day.
+        let (input, _) = parse_schedule_body(body("daily", Some(vec![5, 1, 2, 3, 4, 4]))).unwrap();
         assert_eq!(input.days_of_week, Some(vec![1, 2, 3, 4, 5]));
         assert_eq!(
-            input.day_of_week,
-            Some(1),
-            "an older core fires on the first day"
+            input.day_of_week, None,
+            "an older core reads it as plain daily"
         );
-        // An older client sends only the single day.
-        let (one, _) = parse_schedule_body(body(None)).unwrap();
-        assert_eq!(one.days_of_week, Some(vec![3]));
+        // Daily on every day is plain daily.
+        let (all, _) = parse_schedule_body(body("daily", Some((0..7).collect()))).unwrap();
+        assert_eq!(all.days_of_week, None);
+        let (none, _) = parse_schedule_body(body("daily", None)).unwrap();
+        assert_eq!(none.days_of_week, None);
+        // Weekly fires on one day.
+        let (weekly, _) = parse_schedule_body(body("weekly", None)).unwrap();
+        assert_eq!(weekly.day_of_week, Some(3));
+        assert_eq!(weekly.days_of_week, None);
         assert_eq!(
-            parse_schedule_body(body(Some(vec![7, -1])))
+            parse_schedule_body(body("daily", Some(vec![7, -1])))
                 .unwrap_err()
                 .code(),
             "no_weekday"
@@ -1375,7 +1381,7 @@ mod tests {
         assert!(list.to_string().contains("monthly availability"), "{list}");
     }
 
-    /// A weekday schedule with a channel is saved by an Admin, read back with both, refused to an
+    /// A weekday-only daily schedule with a channel is saved by an Admin, read back with both, refused to an
     /// Operator who tries to change the channel, and "send now" starts a run tied to it (ADR-279).
     #[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
     #[ignore = "needs DATABASE_URL"]
@@ -1399,7 +1405,7 @@ mod tests {
         let body = |channels: Vec<Uuid>| {
             serde_json::json!({
                 "definition_id": def["id"],
-                "frequency": "weekly",
+                "frequency": "daily",
                 "days_of_week": [1, 2, 3, 4, 5],
                 "at_hour": 9,
                 "at_minute": 0,

@@ -1,8 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { describe, expect, it } from 'vitest';
 import type { TFunction } from 'i18next';
-import { DELIVERY_BADGE, defaultMessageLanguage } from './scheduleDays';
-import { cadenceLabel, normalizeDays, storedDays, weekdaysLabel } from '../lib/cadence';
+import {
+  DELIVERY_BADGE,
+  dayFieldsToSave,
+  defaultMessageLanguage,
+  dialogStart,
+} from './scheduleDays';
+import { cadenceLabel, normalizeDays, weekdaysLabel } from '../lib/cadence';
 import { runFromSearch } from './runLink';
 import { REPORT_DELIVERY_STATES } from '../types/api';
 import en from '../locales/en/reports.json';
@@ -23,22 +28,65 @@ describe('weekdaysLabel', () => {
     expect(weekdaysLabel(t, [6, 0])).toBe('Weekends');
     expect(weekdaysLabel(t, [0, 3, 1])).toBe('Mon, Wed, Sun');
   });
-  it('is what a weekly schedule with several days shows in the list', () => {
-    const base = { frequency: 'weekly' as const, at_hour: 9, at_minute: 0, time_zone: 'UTC' };
-    expect(cadenceLabel(t, { ...base, day_of_week: 1, days_of_week: [1, 2, 3, 4, 5] })).toContain('Weekdays');
-    // One day keeps its full name, as before.
-    expect(cadenceLabel(t, { ...base, day_of_week: 3, days_of_week: [3] })).toContain('Wednesday');
+  it('is what a daily schedule that skips days shows in the list', () => {
+    const base = { at_hour: 9, at_minute: 0, time_zone: 'UTC' };
+    expect(cadenceLabel(t, { ...base, frequency: 'daily', days_of_week: [1, 2, 3, 4, 5] })).toBe(
+      'Daily · Weekdays 09:00 UTC',
+    );
+    expect(cadenceLabel(t, { ...base, frequency: 'daily', days_of_week: [] })).toBe('Daily · 09:00 UTC');
+    // Weekly fires on one day, named in full.
+    expect(cadenceLabel(t, { ...base, frequency: 'weekly', day_of_week: 3, days_of_week: [3] })).toBe(
+      'Weekly · Wednesday 09:00 UTC',
+    );
   });
 });
 
-describe('normalizeDays / storedDays', () => {
+describe('normalizeDays', () => {
   it('drops repeats and non-days', () => {
     expect(normalizeDays([3, 3, 7, -1, 1.5, 0])).toEqual([0, 3]);
   });
-  it('reads the set, or the single day an older core wrote', () => {
-    expect(storedDays({ days_of_week: [5, 1], day_of_week: 1 })).toEqual([1, 5]);
-    expect(storedDays({ days_of_week: [], day_of_week: 4 })).toEqual([4]);
-    expect(storedDays({})).toEqual([1]);
+});
+
+describe('dialogStart', () => {
+  it('opens a new schedule as daily on every day, Monday as the weekly day', () => {
+    expect(dialogStart(null)).toEqual({
+      frequency: 'daily',
+      dailyDays: [0, 1, 2, 3, 4, 5, 6],
+      weeklyDay: 1,
+    });
+  });
+  it('opens a daily schedule on its days and a weekly one on its day', () => {
+    expect(dialogStart({ frequency: 'daily', days_of_week: [1, 2, 3, 4, 5] }).dailyDays).toEqual([
+      1, 2, 3, 4, 5,
+    ]);
+    expect(dialogStart({ frequency: 'daily', days_of_week: [] }).dailyDays).toHaveLength(7);
+    expect(dialogStart({ frequency: 'weekly', day_of_week: 4, days_of_week: [4] })).toMatchObject({
+      frequency: 'weekly',
+      weeklyDay: 4,
+    });
+  });
+  it('opens a weekly row holding several days as daily on those days', () => {
+    expect(dialogStart({ frequency: 'weekly', day_of_week: 1, days_of_week: [1, 3, 5] })).toMatchObject({
+      frequency: 'daily',
+      dailyDays: [1, 3, 5],
+    });
+  });
+});
+
+describe('dayFieldsToSave', () => {
+  it('sends a daily schedule its days, and every day as no list', () => {
+    expect(dayFieldsToSave('daily', [5, 1, 2, 3, 4], 1)).toEqual({
+      day_of_week: null,
+      days_of_week: [1, 2, 3, 4, 5],
+    });
+    expect(dayFieldsToSave('daily', [0, 1, 2, 3, 4, 5, 6], 1)).toEqual({
+      day_of_week: null,
+      days_of_week: null,
+    });
+    expect(dayFieldsToSave('daily', [], 1)).toBeNull();
+  });
+  it('sends a weekly schedule its one day', () => {
+    expect(dayFieldsToSave('weekly', [1, 2], 4)).toEqual({ day_of_week: 4, days_of_week: null });
   });
 });
 

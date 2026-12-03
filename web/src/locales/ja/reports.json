@@ -175,6 +175,7 @@
   },
   "cadence": {
     "daily": "毎日 · {{time}}",
+    "dailyDays": "毎日 · {{day}} {{time}}",
     "weekly": "毎週 · {{day}} {{time}}",
     "monthly": "毎月 · {{day}} 日 {{time}}",
     "unknown": "不明な周期 · {{time}}"

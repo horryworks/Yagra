@@ -65,7 +65,8 @@ export function cadenceLabel(
   s: {
     frequency: Cadence;
     day_of_week?: number | null;
-    /** A report schedule's weekday set (ADR-279); an analysis schedule has only `day_of_week`. */
+    /** The days a daily report schedule runs on (ADR-279); empty is every day. An analysis
+     *  schedule has only `day_of_week`. */
     days_of_week?: number[] | null;
     day_of_month?: number | null;
     at_hour: number;
@@ -82,17 +83,23 @@ export function cadenceLabel(
   switch (spec.part) {
     case 'day':
       return t(spec.labelKey, {
-        // One day keeps its full name ("Monday"); a set reads as "Weekdays" or "Mon, Wed, Fri".
+        // A weekly schedule fires on one day, named in full. Only a row from the one build that
+        // stored several days on a weekly schedule reads as a set.
         day:
           (s.days_of_week?.length ?? 0) > 1
             ? weekdaysLabel(t, s.days_of_week ?? [])
-            : weekdayName(t, s.days_of_week?.[0] ?? s.day_of_week ?? 0),
+            : weekdayName(t, s.day_of_week ?? s.days_of_week?.[0] ?? 0),
         time,
       });
     case 'dom':
       return t(spec.labelKey, { day: s.day_of_month ?? 1, time });
-    case 'none':
-      return t(spec.labelKey, { time });
+    case 'none': {
+      // A daily schedule that skips some weekdays says which it runs on ("Daily · Weekdays 09:00").
+      const days = normalizeDays(s.days_of_week ?? []);
+      return s.frequency === 'daily' && days.length > 0 && days.length < 7
+        ? t('reports:cadence.dailyDays', { day: weekdaysLabel(t, days), time })
+        : t(spec.labelKey, { time });
+    }
   }
 }
 
@@ -123,12 +130,6 @@ export function weekdaysLabel(t: TFunction, days: readonly number[]): string {
   return WEEKDAY_ORDER.filter((d) => set.includes(d))
     .map((d) => t(`reports:weekdayShort.${WEEKDAY_KEYS[d]}`))
     .join(t('reports:days.sep'));
-}
-
-/** The days a stored schedule fires on: its set, or the single day an older core wrote. */
-export function storedDays(s: { days_of_week?: number[] | null; day_of_week?: number | null }): number[] {
-  if (s.days_of_week && s.days_of_week.length > 0) return normalizeDays(s.days_of_week);
-  return s.day_of_week === null || s.day_of_week === undefined ? [1] : [s.day_of_week];
 }
 
 export const WEEKDAY_OPTIONS = WEEKDAY_KEYS.map((key, value) => ({

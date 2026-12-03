@@ -54,8 +54,10 @@ token_enum!(Cadence, Unknown, "*_schedules.frequency", [
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Schedule {
     pub frequency: Cadence,
-    /// The weekdays a [`Cadence::Weekly`] schedule fires on, 0=Sun … 6=Sat (ADR-279 decision 10).
-    /// Empty reads as Sunday, which is what a weekly row with no day always fired on.
+    /// 0=Sun … 6=Sat (ADR-279 decision 10). For [`Cadence::Weekly`], the one day it fires on
+    /// (empty reads as Sunday, what a weekly row with no day always fired on). For
+    /// [`Cadence::Daily`], the days it runs on, every other day skipped; empty, or all seven, is
+    /// every day.
     pub weekdays: Vec<i16>,
     /// 1 … 28, for [`Cadence::Monthly`] (clamped so every month has the day).
     pub day_of_month: Option<i16>,
@@ -66,12 +68,13 @@ pub struct Schedule {
     pub time_zone: Tz,
 }
 
-/// The weekdays a stored weekly schedule fires on (ADR-279 decision 10).
+/// The weekdays a stored schedule names (ADR-279 decision 10).
 ///
-/// `days_of_week` is the set a newer core writes; `day_of_week` is the single day every core reads
-/// and writes, kept at the set's first day. A set that does not contain `day_of_week` was left
-/// behind by an older core's edit, which changed only the single day, so the single day wins.
-/// The answer is sorted and free of repeats and of anything outside 0..=6.
+/// A daily schedule keeps the days it runs on in `days_of_week` and leaves `day_of_week` empty, so
+/// the set is read as it is. A weekly row written by `b68b5563`, the one build that stored several
+/// days on a weekly schedule, kept the set's first day in `day_of_week`: a set that does not
+/// contain it was left behind by an older core's edit, which changed only the single day, so the
+/// single day wins. The answer is sorted and free of repeats and of anything outside 0..=6.
 #[must_use]
 pub fn effective_weekdays(day_of_week: Option<i16>, days_of_week: Option<&[i16]>) -> Vec<i16> {
     let set = normalize_weekdays(days_of_week.unwrap_or_default());
@@ -96,17 +99,19 @@ pub fn normalize_weekdays(days: &[i16]) -> Vec<i16> {
 }
 
 impl Schedule {
-    /// The single weekday every core stores in `day_of_week`: the first of the set for a weekly
-    /// schedule, `None` otherwise. An older core fires a weekly schedule on this day alone.
+    /// The single weekday every core stores in `day_of_week`, `None` unless the schedule is weekly.
     #[must_use]
     pub fn first_weekday(&self) -> Option<i16> {
         (self.frequency == Cadence::Weekly).then(|| self.weekdays.first().copied().unwrap_or(0))
     }
 
-    /// The full weekday set to store in `days_of_week`, `None` unless the schedule is weekly.
+    /// The days a daily schedule runs on, to store in `days_of_week`: `None` for every day (and
+    /// for any other cadence), so an older core reads it the way it always did. An older core runs
+    /// a daily schedule with days every day: it skips nothing, but it does not stop.
     #[must_use]
     pub fn weekday_set(&self) -> Option<Vec<i16>> {
-        (self.frequency == Cadence::Weekly).then(|| self.weekdays.clone())
+        let set = normalize_weekdays(&self.weekdays);
+        (self.frequency == Cadence::Daily && !set.is_empty() && set.len() < 7).then_some(set)
     }
 }
 
@@ -122,31 +127,23 @@ pub fn compute_next_run(s: &Schedule, now: DateTime<Utc>) -> DateTime<Utc> {
     // The calendar is walked in the schedule's zone: "today", the weekday and the month are all
     // what a clock there reads.
     let today = wall_clock::local_date(tz, now);
-    match s.frequency {
-        Cadence::Weekly => {
-            // 0=Sun..6=Sat; chrono's num_days_from_sunday matches. The earliest of each named
-            // weekday's next occurrence wins, so a Mon-Fri set steps Friday -> Monday.
-            let current = i64::from(today.weekday().num_days_from_sunday());
-            let next_on = |target: i16| {
-                let target = i64::from(target.clamp(0, 6));
-                let mut days = (target - current).rem_euclid(7);
-                let mut candidate = at_time(today + ChronoDuration::days(days));
-                if candidate <= now {
-                    days += 7;
-                    candidate = at_time(today + ChronoDuration::days(days));
-                }
-                candidate
-            };
-            if s.weekdays.is_empty() {
-                next_on(0)
-            } else {
-                s.weekdays
-                    .iter()
-                    .map(|d| next_on(*d))
-                    .min()
-                    .unwrap_or_else(|| next_on(0))
-            }
+    // 0=Sun..6=Sat; chrono's num_days_from_sunday matches. The next occurrence of one weekday.
+    let current = i64::from(today.weekday().num_days_from_sunday());
+    let next_on = |target: i16| {
+        let target = i64::from(target.clamp(0, 6));
+        let mut days = (target - current).rem_euclid(7);
+        let mut candidate = at_time(today + ChronoDuration::days(days));
+        if candidate <= now {
+            days += 7;
+            candidate = at_time(today + ChronoDuration::days(days));
         }
+        candidate
+    };
+    // The earliest of the named weekdays' next occurrences, so Mon-Fri steps Friday -> Monday.
+    let next_on_any = |days: &[i16]| days.iter().map(|d| next_on(*d)).min();
+    let daily_set = normalize_weekdays(&s.weekdays);
+    match s.frequency {
+        Cadence::Weekly => next_on_any(&s.weekdays).unwrap_or_else(|| next_on(0)),
         Cadence::Monthly => {
             // Clamp to 28 so every month has the day.
             let dom = s.day_of_month.unwrap_or(1).clamp(1, 28) as u32;
@@ -170,6 +167,10 @@ pub fn compute_next_run(s: &Schedule, now: DateTime<Utc>) -> DateTime<Utc> {
         }
         // An Unknown cadence falls to daily, which is exactly what the old wildcard arm did —
         // named now, so a fifth cadence has to choose rather than inherit this by accident.
+        // A daily schedule that skips some weekdays (ADR-279 decision 10).
+        Cadence::Daily if !daily_set.is_empty() && daily_set.len() < 7 => {
+            next_on_any(&daily_set).unwrap_or_else(|| next_on(0))
+        }
         Cadence::Daily | Cadence::Unknown => {
             // Yesterday too: east of UTC, "today" in the zone can already be tomorrow's date for a
             // wall time that is still ahead. Taking the first candidate after `now` over three
@@ -386,10 +387,10 @@ mod tests {
     }
 
     #[test]
-    fn a_weekday_set_steps_from_friday_to_monday_in_its_own_zone() {
-        // Mon-Fri at 09:00 in Tokyo (00:00Z). 2026-12-04 is a Friday.
+    fn a_daily_schedule_that_skips_the_weekend_steps_from_friday_to_monday() {
+        // Daily on Mon-Fri at 09:00 in Tokyo (00:00Z). 2026-12-04 is a Friday.
         let mut s = zoned(
-            Cadence::Weekly,
+            Cadence::Daily,
             9,
             0,
             wall_clock::parse_zone("Asia/Tokyo").unwrap(),
@@ -403,6 +404,27 @@ mod tests {
                 at("2026-12-07T00:00:00Z"),
                 at("2026-12-08T00:00:00Z"),
             ]
+        );
+    }
+
+    #[test]
+    fn a_daily_schedule_with_every_day_or_no_day_named_runs_every_day() {
+        let now = at("2026-12-05T12:00:00Z"); // a Saturday
+        let mut all = sched(Cadence::Daily, 8, 0);
+        all.weekdays = vec![0, 1, 2, 3, 4, 5, 6];
+        assert_eq!(compute_next_run(&all, now), at("2026-12-06T08:00:00Z"));
+        assert_eq!(
+            all.weekday_set(),
+            None,
+            "every day is stored as plain daily"
+        );
+        let mut weekdays = sched(Cadence::Daily, 8, 0);
+        weekdays.weekdays = vec![5, 1, 2, 3, 4];
+        assert_eq!(weekdays.weekday_set(), Some(vec![1, 2, 3, 4, 5]));
+        assert_eq!(
+            weekdays.first_weekday(),
+            None,
+            "a daily row has no single day"
         );
     }
 

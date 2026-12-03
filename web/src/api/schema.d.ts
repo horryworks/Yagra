@@ -15197,12 +15197,12 @@ export interface components {
             day_of_month?: number | null;
             /**
              * Format: int32
-             * @description The first of `days_of_week` for a weekly schedule: the one day an older core fires on.
+             * @description The one day a weekly schedule fires on, 0=Sun … 6=Sat.
              */
             day_of_week?: number | null;
             /**
-             * @description The weekdays a weekly schedule fires on, 0=Sun … 6=Sat, sorted (ADR-279). Empty unless the
-             *     frequency is `weekly`.
+             * @description The days a daily schedule runs on, 0=Sun … 6=Sat, sorted (ADR-279); empty is every day.
+             *     For a weekly schedule, its one day.
              */
             days_of_week: number[];
             /** Format: uuid */

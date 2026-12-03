@@ -144,10 +144,10 @@ pub struct ReportSchedule {
     pub definition_id: Uuid,
     pub definition_name: String,
     pub frequency: Cadence,
-    /// The first of `days_of_week` for a weekly schedule: the one day an older core fires on.
+    /// The one day a weekly schedule fires on, 0=Sun … 6=Sat.
     pub day_of_week: Option<i16>,
-    /// The weekdays a weekly schedule fires on, 0=Sun … 6=Sat, sorted (ADR-279). Empty unless the
-    /// frequency is `weekly`.
+    /// The days a daily schedule runs on, 0=Sun … 6=Sat, sorted (ADR-279); empty is every day.
+    /// For a weekly schedule, its one day.
     pub days_of_week: Vec<i16>,
     pub day_of_month: Option<i16>,
     pub at_hour: i16,

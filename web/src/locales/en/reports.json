@@ -179,6 +179,7 @@
   },
   "cadence": {
     "daily": "Daily · {{time}}",
+    "dailyDays": "Daily · {{day}} {{time}}",
     "weekly": "Weekly · {{day}} {{time}}",
     "monthly": "Monthly · day {{day}} {{time}}",
     "unknown": "Unknown cadence · {{time}}"

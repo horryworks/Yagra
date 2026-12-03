@@ -217,8 +217,9 @@ pub(crate) struct CadenceBody {
     pub frequency: String,
     /// 0=Sun … 6=Sat. Read only for `weekly`, and only when `days_of_week` is absent.
     pub day_of_week: Option<i16>,
-    /// The weekdays a `weekly` schedule fires on, 0=Sun … 6=Sat (ADR-279). When present it wins
-    /// over `day_of_week`; an empty list is 400. Values outside 0 … 6 are dropped.
+    /// The weekdays a `daily` schedule runs on, 0=Sun … 6=Sat (ADR-279); the others are skipped.
+    /// Absent, or all seven, is every day; an empty list is 400. Values outside 0 … 6 are dropped.
+    /// A `weekly` schedule fires on one day: given a list, it takes the first.
     #[serde(default)]
     pub days_of_week: Option<Vec<i16>>,
     /// 1 … 28. Read only for `monthly`.
@@ -254,22 +255,29 @@ pub(crate) fn parse_cadence(
         ));
     }
     let time_zone = parse_time_zone(body.time_zone.as_deref())?;
-    let weekly = frequency == crate::runtime::cadence::Cadence::Weekly;
     // Each day field is kept only for the cadence that reads it, so a weekly schedule cannot
     // carry a stale day-of-month from an edit that changed the frequency.
-    let weekdays = if !weekly {
-        Vec::new()
-    } else if let Some(days) = &body.days_of_week {
-        let set = crate::runtime::cadence::normalize_weekdays(days);
-        if set.is_empty() {
-            return Err(ApiError::bad_request(
-                "no_weekday",
-                "days_of_week must name at least one weekday (0=Sun .. 6=Sat)",
-            ));
+    let named = match &body.days_of_week {
+        Some(days) => {
+            let set = crate::runtime::cadence::normalize_weekdays(days);
+            if set.is_empty() {
+                return Err(ApiError::bad_request(
+                    "no_weekday",
+                    "days_of_week must name at least one weekday (0=Sun .. 6=Sat)",
+                ));
+            }
+            Some(set)
         }
-        set
-    } else {
-        vec![body.day_of_week.unwrap_or(0).clamp(0, 6)]
+        None => None,
+    };
+    let weekdays = match frequency {
+        crate::runtime::cadence::Cadence::Weekly => vec![named
+            .and_then(|set| set.first().copied())
+            .unwrap_or_else(|| body.day_of_week.unwrap_or(0).clamp(0, 6))],
+        crate::runtime::cadence::Cadence::Daily => named.unwrap_or_default(),
+        crate::runtime::cadence::Cadence::Monthly | crate::runtime::cadence::Cadence::Unknown => {
+            Vec::new()
+        }
     };
     Ok(crate::runtime::cadence::Schedule {
         frequency,
