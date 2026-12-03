@@ -10,6 +10,8 @@
 
 ## Unreleased
 
+## v0.3.96 — Scheduled reports reach Google Chat, Slack and email, daily schedules skip weekdays, and Yagra watches each device's clock
+
 ### New Features
 
 - **Yagra now watches each device's clock.** Cisco IOS-XE and NX-OS (`cntpSysClock`, also read on a Cisco wireless controller such as the Catalyst 9800) and Huawei devices that answer their UTC time over SNMP (measured on YunShan; VRP, USG and AC are not confirmed yet) report a new metric, `device_clock_offset_seconds`: the device's clock minus the poller's, positive when the device is ahead. A built-in rule raises a **warning** when a device is a minute or more ahead or behind, after two polls in a row; there is no critical by default, and the rule can be retuned per folder or node like any other. A device that does not answer its clock (classic IOS 15.2 on a Catalyst 2960X, for one) gets no reading and no alert. The reference is the poller's own clock, so keep the poller host on NTP: if every device of one poller is off by the same amount, look at the poller.

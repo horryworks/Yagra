@@ -28,7 +28,7 @@ polling**. Users access it through the WebUI.
 > smaller the deployment the worse it is, so a first installation is hit hardest. v0.2.6 fixed it;
 > see [RELEASE_NOTES.md](RELEASE_NOTES.md) for the full explanation.
 
-> Status: **v0.3.95 — NetFlow and sFlow reception become switches in Settings, sFlow closes by default, and an open outage's roll-ups survive a restart**
+> Status: **v0.3.96 — Scheduled reports reach Google Chat, Slack and email, daily schedules skip weekdays, and Yagra watches each device's clock**
 > A functional stack (ICMP / SNMP v2c+v3 / URL monitoring / DNS monitoring / Cisco Meraki via
 > the read-only Dashboard API, a folder tree pulled read-only from NetBox, passive event
 > monitoring, discovery & classification, alerting, dashboards, and reports) over PostgreSQL,
@@ -306,6 +306,9 @@ included, and that whole stack measures 1.0–1.4 GB of RAM. Disk is driven by m
 retention rather than node count — and it is collected *interfaces*, not nodes, that make series —
 see **[System requirements](https://yagra.pages.dev/docs/reference/requirements/)** for the measured
 per-container footprints and the sizing formula.
+
+Keep the host's clock on NTP, and every remote poller host's too: Yagra judges each device's clock
+against the clock of the poller that reads it.
 
 Yagra ships as three published container images. Make a directory for the deployment, fetch the
 composition, and start it:
