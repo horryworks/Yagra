@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PageHeader } from '../components/ui/PageHeader';
-import { Page } from '../components/ui/Page';
+import { Inline, Page } from '../components/ui/Page';
 import { ClippedText } from '../components/ui/ClippedText';
 import { Tabs } from '../components/ui/Tabs';
 import { Button } from '../components/ui/Button';
@@ -42,6 +42,8 @@ import type {
 import { useReportRunsStore } from './store';
 import { cadenceLabel } from '../lib/cadence';
 import { RUN_STATUS } from './runStatus';
+import { DELIVERY_BADGE } from './scheduleDays';
+import { runFromSearch } from './runLink';
 import { ReportBuilder } from './ReportBuilder';
 import { ReportViewer } from './ReportViewer';
 import { ScheduleModal } from './ScheduleModal';
@@ -59,6 +61,19 @@ function RunStatus({ run }: { run: ReportRun }) {
     <Badge tone={spec.tone}>
       {spec.showsPct ? t(spec.labelKey, { pct: run.pct }) : t(spec.labelKey)}
     </Badge>
+  );
+}
+
+/** What became of sending a run: a badge, and why when not everything took it (ADR-279). */
+function RunDelivery({ run }: { run: ReportRun }) {
+  const { t } = useTranslation('reports');
+  if (!run.delivery_state) return <span className="muted">—</span>;
+  const spec = DELIVERY_BADGE[run.delivery_state];
+  return (
+    <Inline gap={6}>
+      <Badge tone={spec.tone}>{t(spec.labelKey)}</Badge>
+      {run.delivery_error && <ClippedText text={run.delivery_error} />}
+    </Inline>
   );
 }
 
@@ -107,7 +122,10 @@ export function ReportsPage() {
   // Modal targets: a definition (or 'new') for the builder; a run id for the viewer; a schedule
   // (or 'new') for the schedule editor.
   const [builderFor, setBuilderFor] = useState<ReportDefinition | 'new' | null>(null);
-  const [viewerRunId, setViewerRunId] = useState<string | null>(null);
+  // A sent report's link opens its run here (`?run=`, ADR-279).
+  const [viewerRunId, setViewerRunId] = useState<string | null>(() =>
+    runFromSearch(window.location.search),
+  );
   const [scheduleFor, setScheduleFor] = useState<ReportSchedule | 'new' | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [runError, setRunError] = useState<string | null>(null);
@@ -168,6 +186,20 @@ export function ReportsPage() {
     });
   }
 
+  async function sendNow(s: ReportSchedule) {
+    setBusy(s.id);
+    setRunError(null);
+    try {
+      const run = await api.sendReportSchedule(s.id);
+      upsertRun(run);
+      setTab('saved');
+    } catch (e: unknown) {
+      setRunError(errMsg(e, t('scheds.err.sendFailed')));
+    } finally {
+      setBusy(null);
+    }
+  }
+
   function deleteSchedule(s: ReportSchedule) {
     setConfirm({
       text: t('confirm.deleteSchedule', { name: s.definition_name }),
@@ -188,6 +220,12 @@ export function ReportsPage() {
       header: t('runs.cols.trigger'),
       width: '110px',
       render: (r) => <span className="muted">{t(`trigger.${r.trigger}`)}</span>,
+    },
+    {
+      key: 'delivery',
+      header: t('runs.cols.delivery'),
+      width: '1fr',
+      render: (r) => <RunDelivery run={r} />,
     },
     {
       key: 'when',
@@ -292,11 +330,16 @@ export function ReportsPage() {
     {
       key: 'actions',
       header: '',
-      width: '170px',
+      width: '280px',
       align: 'right',
       render: (s) =>
         canConfig ? (
           <div className="rp-actions">
+            {s.channel_ids.length > 0 && (
+              <Button variant="ghost" disabled={busy === s.id} onClick={() => sendNow(s)}>
+                {busy === s.id ? t('scheds.sending') : t('scheds.sendNow')}
+              </Button>
+            )}
             <Button variant="ghost" onClick={() => setScheduleFor(s)}>
               {t('common:actions.edit')}
             </Button>
@@ -355,6 +398,7 @@ export function ReportsPage() {
               name: t('runs.cols.report'),
               status: t('runs.cols.status'),
               trigger: t('runs.cols.trigger'),
+              delivery: t('runs.cols.delivery'),
               when: t('runs.cols.generated'),
             }}
             count={{

@@ -45,7 +45,9 @@ use crate::alerts::history::AlertHistoryStore;
 use crate::alerts::AlertManager;
 use yagra_base::repo::{GroupFilter, NodeRepo};
 
-use super::{ReportDefinition, ReportRun, ReportRunTrigger, ReportsRepo};
+use super::{ReportDefinition, ReportDeliveryState, ReportRun, ReportRunTrigger, ReportsRepo};
+use crate::alerts::notifications::{ChannelKind, NotificationRepo};
+use yagra_alert::NotifyChannel;
 
 // ── The run's life ───────────────────────────────────────────────────────────────────────────
 
@@ -69,6 +71,7 @@ pub(super) trait RunStore: Send + Sync {
         section_count: i32,
         spec_snapshot: &serde_json::Value,
         created_by: Option<&str>,
+        schedule_id: Option<Uuid>,
     ) -> anyhow::Result<ReportRun>;
     async fn get_run(&self, id: Uuid) -> anyhow::Result<Option<ReportRun>>;
     async fn set_run_progress(&self, id: Uuid, pct: i32) -> anyhow::Result<()>;
@@ -79,6 +82,12 @@ pub(super) trait RunStore: Send + Sync {
         html: &str,
     ) -> anyhow::Result<()>;
     async fn fail_run(&self, id: Uuid, error: &str) -> anyhow::Result<()>;
+    async fn set_run_delivery(
+        &self,
+        id: Uuid,
+        state: ReportDeliveryState,
+        error: Option<&str>,
+    ) -> anyhow::Result<()>;
 }
 
 /// The production store. A direct impl rather than a wrapper: every method is already the shape
@@ -99,6 +108,7 @@ impl RunStore for ReportsRepo {
         section_count: i32,
         spec_snapshot: &serde_json::Value,
         created_by: Option<&str>,
+        schedule_id: Option<Uuid>,
     ) -> anyhow::Result<ReportRun> {
         ReportsRepo::insert_run(
             self,
@@ -110,6 +120,7 @@ impl RunStore for ReportsRepo {
             section_count,
             spec_snapshot,
             created_by,
+            schedule_id,
         )
         .await
     }
@@ -133,6 +144,15 @@ impl RunStore for ReportsRepo {
 
     async fn fail_run(&self, id: Uuid, error: &str) -> anyhow::Result<()> {
         ReportsRepo::fail_run(self, id, error).await
+    }
+
+    async fn set_run_delivery(
+        &self,
+        id: Uuid,
+        state: ReportDeliveryState,
+        error: Option<&str>,
+    ) -> anyhow::Result<()> {
+        ReportsRepo::set_run_delivery(self, id, state, error).await
     }
 }
 
@@ -235,5 +255,94 @@ impl AlertFacts for LiveAlerts {
         limit: i64,
     ) -> anyhow::Result<Vec<(Uuid, i64)>> {
         self.history.top_nodes_by_fires(since_ms, limit).await
+    }
+}
+
+/// A channel a sent report may go to, opened and ready (ADR-279).
+pub(super) struct OutChannel {
+    pub(super) kind: ChannelKind,
+    pub(super) channel: Arc<dyn NotifyChannel>,
+}
+
+/// Why a schedule's channel cannot take a report. Each becomes one line of `delivery_error`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ChannelProblem {
+    /// No such channel any more.
+    Missing,
+    /// An administrator switched it off.
+    Disabled,
+    /// A PagerDuty or JSM channel: a report must not open an incident (decision 3).
+    NotAllowed,
+    /// Its stored config does not open or does not build.
+    Unusable,
+}
+
+/// What sending a report reaches: the channels a schedule names, and the WebUI address the link
+/// is built from (ADR-260).
+///
+/// Cut at the opened channel rather than at the HTTP request, so a test drives the real retry and
+/// outcome logic over a fake [`NotifyChannel`] - and so a test can never send a real webhook.
+#[async_trait]
+pub(super) trait ReportChannels: Send + Sync {
+    async fn webui_url(&self) -> Option<String>;
+    async fn open(&self, ids: &[Uuid]) -> Vec<(Uuid, Result<OutChannel, ChannelProblem>)>;
+}
+
+/// The notification channels' store plus the settings row the WebUI address lives in.
+pub(super) struct LiveChannels {
+    notifications: Arc<NotificationRepo>,
+    settings: Arc<NodeRepo>,
+}
+
+impl LiveChannels {
+    pub(super) const fn new(notifications: Arc<NotificationRepo>, settings: Arc<NodeRepo>) -> Self {
+        Self {
+            notifications,
+            settings,
+        }
+    }
+}
+
+#[async_trait]
+impl ReportChannels for LiveChannels {
+    async fn webui_url(&self) -> Option<String> {
+        self.settings.get_webui_url().await
+    }
+
+    async fn open(&self, ids: &[Uuid]) -> Vec<(Uuid, Result<OutChannel, ChannelProblem>)> {
+        // One read for whether each is switched on; the summaries carry no secret.
+        let enabled: HashMap<Uuid, bool> = match self.notifications.list_channels().await {
+            Ok(list) => list.into_iter().map(|c| (c.id, c.enabled)).collect(),
+            Err(e) => {
+                tracing::warn!(error = %e, "report delivery: channel list read failed");
+                return ids
+                    .iter()
+                    .map(|id| (*id, Err(ChannelProblem::Unusable)))
+                    .collect();
+            }
+        };
+        let mut out = Vec::with_capacity(ids.len());
+        for id in ids {
+            let opened = match enabled.get(id) {
+                None => Err(ChannelProblem::Missing),
+                Some(false) => Err(ChannelProblem::Disabled),
+                Some(true) => match self.notifications.open_channel(*id).await {
+                    Ok(Some(open)) => match open.config.kind() {
+                        ChannelKind::PagerDuty | ChannelKind::Jsm => {
+                            Err(ChannelProblem::NotAllowed)
+                        }
+                        kind @ (ChannelKind::Webhook | ChannelKind::Email) => {
+                            crate::alerts::notify::build_channel(&open.config)
+                                .map(|channel| OutChannel { kind, channel })
+                                .ok_or(ChannelProblem::Unusable)
+                        }
+                    },
+                    Ok(None) => Err(ChannelProblem::Missing),
+                    Err(_) => Err(ChannelProblem::Unusable),
+                },
+            };
+            out.push((*id, opened));
+        }
+        out
     }
 }

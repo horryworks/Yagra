@@ -103,7 +103,7 @@ pub(super) fn keep_ref(
 /// The next firing instant for a preset cadence, recomputed on the target's clock.
 pub(super) fn next_run(
     frequency: &str,
-    day_of_week: Option<i16>,
+    weekdays: Vec<i16>,
     day_of_month: Option<i16>,
     at_hour: i16,
     at_minute: i16,
@@ -113,7 +113,7 @@ pub(super) fn next_run(
     compute_next_run(
         &Schedule {
             frequency: Cadence::from_stored(frequency),
-            day_of_week,
+            weekdays,
             day_of_month,
             at_hour,
             at_minute,
@@ -238,7 +238,7 @@ mod tests {
             // An unknown cadence from a newer core still yields a usable instant.
             ("hourly-ish", None, None),
         ] {
-            let next = next_run(freq, dow, dom, 2, 15, None, now);
+            let next = next_run(freq, dow.into_iter().collect(), dom, 2, 15, None, now);
             assert!(next > now, "{freq} produced a past instant: {next}");
         }
     }

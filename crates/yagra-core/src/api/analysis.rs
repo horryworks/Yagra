@@ -817,6 +817,7 @@ fn parse_schedule_body(
     let cadence = super::util::parse_cadence(super::util::CadenceBody {
         frequency: body.frequency,
         day_of_week: body.day_of_week,
+        days_of_week: None,
         day_of_month: body.day_of_month,
         at_hour: body.at_hour,
         at_minute: body.at_minute,

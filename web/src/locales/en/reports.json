@@ -29,7 +29,8 @@
       "report": "Report",
       "status": "Status",
       "trigger": "Trigger",
-      "generated": "Generated"
+      "generated": "Generated",
+      "delivery": "Sent"
     },
     "view": "View",
     "empty": "No reports generated yet. Run a template to create one.",
@@ -43,6 +44,12 @@
     "filter": {
       "searchPlaceholder": "Search reports…",
       "allStates": "All states"
+    },
+    "delivery": {
+      "sent": "Sent",
+      "partial": "Partly sent",
+      "failed": "Not sent",
+      "unknown": "Unknown"
     }
   },
   "defs": {
@@ -70,7 +77,12 @@
     "paused": "Paused",
     "newSchedule": "New schedule",
     "empty": "No schedules yet.",
-    "emptyNoDefs": "Create a report template first, then schedule it."
+    "emptyNoDefs": "Create a report template first, then schedule it.",
+    "sendNow": "Send now",
+    "sending": "Sending…",
+    "err": {
+      "sendFailed": "The report could not be sent."
+    }
   },
   "confirm": {
     "deleteTemplate": "Delete report template \"{{name}}\"? Saved runs are kept.",
@@ -141,7 +153,19 @@
       "chooseReport": "Choose a report.",
       "invalidTime": "Enter a valid time.",
       "chooseFrequency": "Choose how often this report should run. Its stored frequency is one this version does not know, and saving would replace it.",
-      "saveFailed": "Failed to save the schedule."
+      "saveFailed": "Failed to save the schedule.",
+      "chooseDays": "Choose at least one day."
+    },
+    "days": "Days",
+    "sendTo": "Send to",
+    "noChannels": "No webhook or email channels yet.",
+    "channelCount_one": "{{count}} channel",
+    "channelCount_other": "{{count}} channels",
+    "noWebui": "No WebUI address is set, so the message carries no link. <lnk/>",
+    "language": "Message language",
+    "lang": {
+      "en": "English",
+      "ja": "日本語"
     }
   },
   "weekday": {
@@ -158,5 +182,20 @@
     "weekly": "Weekly · {{day}} {{time}}",
     "monthly": "Monthly · day {{day}} {{time}}",
     "unknown": "Unknown cadence · {{time}}"
+  },
+  "days": {
+    "everyDay": "Every day",
+    "workweek": "Weekdays",
+    "weekend": "Weekends",
+    "sep": ", "
+  },
+  "weekdayShort": {
+    "sun": "Sun",
+    "mon": "Mon",
+    "tue": "Tue",
+    "wed": "Wed",
+    "thu": "Thu",
+    "fri": "Fri",
+    "sat": "Sat"
   }
 }

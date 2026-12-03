@@ -489,6 +489,13 @@ async fn live_state_with(
             repo.clone(),
             alerts.clone(),
             history.clone(),
+            // The same store the `notifications` handle above reads. A test that names a channel
+            // in a schedule creates it itself, so nothing here can reach a real webhook unless a
+            // test writes its URL.
+            Arc::new(crate::alerts::notifications::NotificationRepo::new(
+                pool.clone(),
+                kek.clone(),
+            )),
         )),
         reports_repo,
         url_checks,

@@ -215,8 +215,12 @@ impl<T> Ranked<T> {
 pub(crate) struct CadenceBody {
     /// `daily` | `weekly` | `monthly`.
     pub frequency: String,
-    /// 0=Sun … 6=Sat. Read only for `weekly`.
+    /// 0=Sun … 6=Sat. Read only for `weekly`, and only when `days_of_week` is absent.
     pub day_of_week: Option<i16>,
+    /// The weekdays a `weekly` schedule fires on, 0=Sun … 6=Sat (ADR-279). When present it wins
+    /// over `day_of_week`; an empty list is 400. Values outside 0 … 6 are dropped.
+    #[serde(default)]
+    pub days_of_week: Option<Vec<i16>>,
     /// 1 … 28. Read only for `monthly`.
     pub day_of_month: Option<i16>,
     /// Hour of day to fire, as a wall time in `time_zone`.
@@ -250,12 +254,26 @@ pub(crate) fn parse_cadence(
         ));
     }
     let time_zone = parse_time_zone(body.time_zone.as_deref())?;
+    let weekly = frequency == crate::runtime::cadence::Cadence::Weekly;
+    // Each day field is kept only for the cadence that reads it, so a weekly schedule cannot
+    // carry a stale day-of-month from an edit that changed the frequency.
+    let weekdays = if !weekly {
+        Vec::new()
+    } else if let Some(days) = &body.days_of_week {
+        let set = crate::runtime::cadence::normalize_weekdays(days);
+        if set.is_empty() {
+            return Err(ApiError::bad_request(
+                "no_weekday",
+                "days_of_week must name at least one weekday (0=Sun .. 6=Sat)",
+            ));
+        }
+        set
+    } else {
+        vec![body.day_of_week.unwrap_or(0).clamp(0, 6)]
+    };
     Ok(crate::runtime::cadence::Schedule {
         frequency,
-        // Each day field is kept only for the cadence that reads it, so a weekly schedule cannot
-        // carry a stale day-of-month from an edit that changed the frequency.
-        day_of_week: (frequency == crate::runtime::cadence::Cadence::Weekly)
-            .then(|| body.day_of_week.unwrap_or(0).clamp(0, 6)),
+        weekdays,
         day_of_month: (frequency == crate::runtime::cadence::Cadence::Monthly)
             .then(|| body.day_of_month.unwrap_or(1).clamp(1, 28)),
         at_hour: body.at_hour.clamp(0, 23),

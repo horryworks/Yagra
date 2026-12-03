@@ -86,6 +86,43 @@ token_enum!(ReportScheduleStatus, Unknown, "report_schedules.last_status", [
     Unknown => "unknown",
 ]);
 
+/// The language a sent report's message is written in (ADR-279). A report itself has no language;
+/// the message is the one part a person reads in a chat, so the schedule chooses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum MessageLanguage {
+    En,
+    Ja,
+}
+
+// No `Unknown` variant: a language this build does not know is written in English rather than
+// not written at all, and nothing reads the token back except to choose the words.
+token_enum!(MessageLanguage, En, "report_schedules.message_language", [
+    En => "en",
+    Ja => "ja",
+]);
+
+/// What became of sending one run to its schedule's channels (ADR-279 decision 8).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ReportDeliveryState {
+    /// Every channel took it.
+    Sent,
+    /// Some channels took it and some did not; `delivery_error` names the ones that did not.
+    Partial,
+    /// No channel took it.
+    Failed,
+    /// A state this build does not know — a newer core wrote it.
+    Unknown,
+}
+
+token_enum!(ReportDeliveryState, Unknown, "report_runs.delivery_state", [
+    Sent => "sent",
+    Partial => "partial",
+    Failed => "failed",
+    Unknown => "unknown",
+]);
+
 // ── Persisted shapes ──────────────────────────────────────────────────────────────────
 
 /// A report definition (reusable template), as served to the API.
@@ -107,7 +144,11 @@ pub struct ReportSchedule {
     pub definition_id: Uuid,
     pub definition_name: String,
     pub frequency: Cadence,
+    /// The first of `days_of_week` for a weekly schedule: the one day an older core fires on.
     pub day_of_week: Option<i16>,
+    /// The weekdays a weekly schedule fires on, 0=Sun … 6=Sat, sorted (ADR-279). Empty unless the
+    /// frequency is `weekly`.
+    pub days_of_week: Vec<i16>,
     pub day_of_month: Option<i16>,
     pub at_hour: i16,
     pub at_minute: i16,
@@ -118,6 +159,10 @@ pub struct ReportSchedule {
     pub next_run_ms: i64,
     pub last_run_ms: Option<i64>,
     pub last_status: Option<ReportScheduleStatus>,
+    /// The notification channels a scheduled run is sent to (ADR-279). Empty sends nothing.
+    pub channel_ids: Vec<Uuid>,
+    /// The language the sent message is written in.
+    pub message_language: MessageLanguage,
 }
 
 /// A run row for the saved-reports list (without the heavy `result_*` payloads).
@@ -137,6 +182,12 @@ pub struct ReportRun {
     pub created_ms: i64,
     pub started_ms: Option<i64>,
     pub finished_ms: Option<i64>,
+    /// The schedule that started this run; null for every other run (ADR-279).
+    pub schedule_id: Option<Uuid>,
+    /// What became of sending this run; null when nothing was sent.
+    pub delivery_state: Option<ReportDeliveryState>,
+    /// Why some or all channels did not take it, without the channel's URL or address.
+    pub delivery_error: Option<String>,
 }
 
 /// A run plus its rendered result (the viewer / export endpoints).
@@ -218,6 +269,8 @@ mod tests {
         check!(ReportRunState);
         check!(ReportRunTrigger);
         check!(ReportScheduleStatus);
+        check!(MessageLanguage);
+        check!(ReportDeliveryState);
         // `Cadence` is checked the same way in `cadence.rs` — it is shared with analysis schedules
         // now, so its test belongs beside it rather than in whichever feature happens to store it.
 

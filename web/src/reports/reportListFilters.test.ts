@@ -45,11 +45,14 @@ const sched = (over: Partial<ReportSchedule> = {}): ReportSchedule => ({
   at_hour: 6,
   at_minute: 0,
   day_of_week: 0,
+  days_of_week: [],
   day_of_month: 1,
   enabled: true,
   last_run_ms: null,
   last_status: null,
   next_run_ms: NOW,
+  channel_ids: [],
+  message_language: 'en',
   ...over,
 });
 

@@ -81,6 +81,15 @@ pub fn section_catalog() -> Vec<SectionDef> {
             group: "Health",
             settings: Vec::new(),
         },
+        // ADR-279: what a sent report names line by line. Appended to the Health group's place
+        // in the menu rather than the end of the list; the catalog is not keyed by position.
+        SectionDef {
+            kind: "down-nodes",
+            title: "Down nodes",
+            blurb: "Nodes that are unreachable now, since when, and why.",
+            group: "Health",
+            settings: Vec::new(),
+        },
         SectionDef {
             kind: "alert-summary",
             title: "Alert summary",
@@ -147,8 +156,10 @@ mod tests {
     fn catalog_kinds_are_known() {
         assert!(is_known_section("availability-summary"));
         assert!(is_known_section("top-cpu"));
+        assert!(is_known_section("down-nodes"));
         assert!(!is_known_section("totally-made-up"));
-        // Every catalog kind round-trips through the renderer's match (no unknown placeholder).
-        assert_eq!(section_catalog().len(), 8);
+        // That each kind has a renderer is `runner.rs`'s
+        // `every_catalogued_section_kind_reaches_a_renderer_of_its_own`, which runs the dispatch.
+        assert_eq!(section_catalog().len(), 9);
     }
 }

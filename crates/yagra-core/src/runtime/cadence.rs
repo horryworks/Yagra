@@ -54,8 +54,9 @@ token_enum!(Cadence, Unknown, "*_schedules.frequency", [
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Schedule {
     pub frequency: Cadence,
-    /// 0=Sun … 6=Sat, for [`Cadence::Weekly`].
-    pub day_of_week: Option<i16>,
+    /// The weekdays a [`Cadence::Weekly`] schedule fires on, 0=Sun … 6=Sat (ADR-279 decision 10).
+    /// Empty reads as Sunday, which is what a weekly row with no day always fired on.
+    pub weekdays: Vec<i16>,
     /// 1 … 28, for [`Cadence::Monthly`] (clamped so every month has the day).
     pub day_of_month: Option<i16>,
     pub at_hour: i16,
@@ -63,6 +64,50 @@ pub struct Schedule {
     /// The zone the day and time above are a wall time in (ADR-221). UTC for a schedule stored
     /// without one.
     pub time_zone: Tz,
+}
+
+/// The weekdays a stored weekly schedule fires on (ADR-279 decision 10).
+///
+/// `days_of_week` is the set a newer core writes; `day_of_week` is the single day every core reads
+/// and writes, kept at the set's first day. A set that does not contain `day_of_week` was left
+/// behind by an older core's edit, which changed only the single day, so the single day wins.
+/// The answer is sorted and free of repeats and of anything outside 0..=6.
+#[must_use]
+pub fn effective_weekdays(day_of_week: Option<i16>, days_of_week: Option<&[i16]>) -> Vec<i16> {
+    let set = normalize_weekdays(days_of_week.unwrap_or_default());
+    match day_of_week {
+        Some(d) if !set.is_empty() && !set.contains(&d) => normalize_weekdays(&[d]),
+        Some(d) if set.is_empty() => normalize_weekdays(&[d]),
+        _ => set,
+    }
+}
+
+/// Sort, de-duplicate and drop anything that is not a weekday (0=Sun .. 6=Sat).
+#[must_use]
+pub fn normalize_weekdays(days: &[i16]) -> Vec<i16> {
+    let mut out: Vec<i16> = days
+        .iter()
+        .copied()
+        .filter(|d| (0..=6).contains(d))
+        .collect();
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
+impl Schedule {
+    /// The single weekday every core stores in `day_of_week`: the first of the set for a weekly
+    /// schedule, `None` otherwise. An older core fires a weekly schedule on this day alone.
+    #[must_use]
+    pub fn first_weekday(&self) -> Option<i16> {
+        (self.frequency == Cadence::Weekly).then(|| self.weekdays.first().copied().unwrap_or(0))
+    }
+
+    /// The full weekday set to store in `days_of_week`, `None` unless the schedule is weekly.
+    #[must_use]
+    pub fn weekday_set(&self) -> Option<Vec<i16>> {
+        (self.frequency == Cadence::Weekly).then(|| self.weekdays.clone())
+    }
 }
 
 /// Compute the next firing instant, strictly after `now`. Pure, so the month-end, roll-over and
@@ -79,16 +124,28 @@ pub fn compute_next_run(s: &Schedule, now: DateTime<Utc>) -> DateTime<Utc> {
     let today = wall_clock::local_date(tz, now);
     match s.frequency {
         Cadence::Weekly => {
-            // 0=Sun..6=Sat; chrono's num_days_from_sunday matches.
-            let target = i64::from(s.day_of_week.unwrap_or(0).clamp(0, 6));
+            // 0=Sun..6=Sat; chrono's num_days_from_sunday matches. The earliest of each named
+            // weekday's next occurrence wins, so a Mon-Fri set steps Friday -> Monday.
             let current = i64::from(today.weekday().num_days_from_sunday());
-            let mut days = (target - current).rem_euclid(7);
-            let mut candidate = at_time(today + ChronoDuration::days(days));
-            if candidate <= now {
-                days += 7;
-                candidate = at_time(today + ChronoDuration::days(days));
+            let next_on = |target: i16| {
+                let target = i64::from(target.clamp(0, 6));
+                let mut days = (target - current).rem_euclid(7);
+                let mut candidate = at_time(today + ChronoDuration::days(days));
+                if candidate <= now {
+                    days += 7;
+                    candidate = at_time(today + ChronoDuration::days(days));
+                }
+                candidate
+            };
+            if s.weekdays.is_empty() {
+                next_on(0)
+            } else {
+                s.weekdays
+                    .iter()
+                    .map(|d| next_on(*d))
+                    .min()
+                    .unwrap_or_else(|| next_on(0))
             }
-            candidate
         }
         Cadence::Monthly => {
             // Clamp to 28 so every month has the day.
@@ -138,7 +195,7 @@ mod tests {
     fn sched(frequency: Cadence, at_hour: i16, at_minute: i16) -> Schedule {
         Schedule {
             frequency,
-            day_of_week: None,
+            weekdays: Vec::new(),
             day_of_month: None,
             at_hour,
             at_minute,
@@ -203,7 +260,7 @@ mod tests {
             0,
             wall_clock::parse_zone("Asia/Tokyo").unwrap(),
         );
-        s.day_of_week = Some(1);
+        s.weekdays = vec![1];
         assert_eq!(
             compute_next_run(&s, at("2026-11-01T12:00:00Z")),
             at("2026-11-01T23:00:00Z")
@@ -322,10 +379,44 @@ mod tests {
         // not fire immediately — a schedule that returns `now` fires in a loop.
         let now = at("2026-07-28T09:00:00Z");
         let mut s = sched(Cadence::Weekly, 8, 0);
-        s.day_of_week = Some(2); // Tue
+        s.weekdays = vec![2]; // Tue
         let next = compute_next_run(&s, now);
         assert_eq!(next, at("2026-08-04T08:00:00Z"));
         assert!(next > now);
+    }
+
+    #[test]
+    fn a_weekday_set_steps_from_friday_to_monday_in_its_own_zone() {
+        // Mon-Fri at 09:00 in Tokyo (00:00Z). 2026-12-04 is a Friday.
+        let mut s = zoned(
+            Cadence::Weekly,
+            9,
+            0,
+            wall_clock::parse_zone("Asia/Tokyo").unwrap(),
+        );
+        s.weekdays = vec![1, 2, 3, 4, 5];
+        let got = fire(s, "2026-12-03T12:00:00Z", 3);
+        assert_eq!(
+            got,
+            vec![
+                at("2026-12-04T00:00:00Z"),
+                at("2026-12-07T00:00:00Z"),
+                at("2026-12-08T00:00:00Z"),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_stored_set_is_read_unless_an_older_core_moved_the_single_day() {
+        assert_eq!(
+            effective_weekdays(Some(1), Some(&[5, 1, 3, 3, 9])),
+            vec![1, 3, 5]
+        );
+        // An older core changed the single day to Sunday and left the set alone: Sunday wins.
+        assert_eq!(effective_weekdays(Some(0), Some(&[1, 3])), vec![0]);
+        // A row written before sets existed.
+        assert_eq!(effective_weekdays(Some(4), None), vec![4]);
+        assert_eq!(effective_weekdays(None, None), Vec::<i16>::new());
     }
 
     #[test]

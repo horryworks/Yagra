@@ -62,12 +62,14 @@ const RUN_COLS: &str = "id, definition_id, name, trigger, state, pct, error, \
      section_count, created_by, \
      (EXTRACT(EPOCH FROM created_at) * 1000)::bigint AS created_ms, \
      (EXTRACT(EPOCH FROM started_at) * 1000)::bigint AS started_ms, \
-     (EXTRACT(EPOCH FROM finished_at) * 1000)::bigint AS finished_ms";
+     (EXTRACT(EPOCH FROM finished_at) * 1000)::bigint AS finished_ms, \
+     schedule_id, delivery_state, delivery_error";
 
 const SCHED_COLS: &str = "s.id, s.definition_id, d.name AS definition_name, s.frequency, \
      s.day_of_week, s.day_of_month, s.at_hour, s.at_minute, s.time_zone, s.enabled, \
      (EXTRACT(EPOCH FROM s.next_run_at) * 1000)::bigint AS next_run_ms, \
-     (EXTRACT(EPOCH FROM s.last_run_at) * 1000)::bigint AS last_run_ms, s.last_status";
+     (EXTRACT(EPOCH FROM s.last_run_at) * 1000)::bigint AS last_run_ms, s.last_status, \
+     s.days_of_week, s.channel_ids, s.message_language";
 
 fn def_from_row(row: &sqlx::postgres::PgRow) -> anyhow::Result<ReportDefinition> {
     Ok(ReportDefinition {
@@ -97,16 +99,36 @@ fn run_from_row(row: &sqlx::postgres::PgRow) -> anyhow::Result<ReportRun> {
         created_ms: row.try_get("created_ms")?,
         started_ms: row.try_get("started_ms")?,
         finished_ms: row.try_get("finished_ms")?,
+        schedule_id: row.try_get("schedule_id")?,
+        delivery_state: row
+            .try_get::<Option<String>, _>("delivery_state")?
+            .as_deref()
+            .map(ReportDeliveryState::from_stored),
+        delivery_error: row.try_get("delivery_error")?,
     })
 }
 
 fn sched_from_row(row: &sqlx::postgres::PgRow) -> anyhow::Result<ReportSchedule> {
+    let frequency = Cadence::from_stored(row.try_get("frequency")?);
+    let day_of_week: Option<i16> = row.try_get("day_of_week")?;
+    let stored_days: Option<Vec<i16>> = row.try_get("days_of_week")?;
+    // Read through the one rule that knows an older core may have moved the single day.
+    let days_of_week = if frequency == Cadence::Weekly {
+        crate::runtime::cadence::effective_weekdays(day_of_week, stored_days.as_deref())
+    } else {
+        Vec::new()
+    };
     Ok(ReportSchedule {
         id: row.try_get("id")?,
         definition_id: row.try_get("definition_id")?,
         definition_name: row.try_get("definition_name")?,
-        frequency: Cadence::from_stored(row.try_get("frequency")?),
-        day_of_week: row.try_get("day_of_week")?,
+        frequency,
+        day_of_week: if frequency == Cadence::Weekly {
+            days_of_week.first().copied().or(day_of_week)
+        } else {
+            day_of_week
+        },
+        days_of_week,
         day_of_month: row.try_get("day_of_month")?,
         at_hour: row.try_get("at_hour")?,
         at_minute: row.try_get("at_minute")?,
@@ -118,6 +140,8 @@ fn sched_from_row(row: &sqlx::postgres::PgRow) -> anyhow::Result<ReportSchedule>
             .try_get::<Option<String>, _>("last_status")?
             .as_deref()
             .map(ReportScheduleStatus::from_stored),
+        channel_ids: row.try_get("channel_ids")?,
+        message_language: MessageLanguage::from_stored(row.try_get("message_language")?),
     })
 }
 
@@ -126,13 +150,20 @@ fn sched_from_row(row: &sqlx::postgres::PgRow) -> anyhow::Result<ReportSchedule>
 pub struct ScheduleInput {
     pub definition_id: Uuid,
     pub frequency: Cadence,
+    /// The first of `days_of_week`, for an older core (ADR-279 decision 10).
     pub day_of_week: Option<i16>,
+    /// The weekday set; `None` unless the schedule is weekly.
+    pub days_of_week: Option<Vec<i16>>,
     pub day_of_month: Option<i16>,
     pub at_hour: i16,
     pub at_minute: i16,
     /// The zone's IANA name, or `None` for UTC.
     pub time_zone: Option<String>,
     pub enabled: bool,
+    /// The channels to send a scheduled run to. `None` leaves the stored list as it is: the field
+    /// is only written by a caller allowed to change it (ADR-279 decision 9).
+    pub channel_ids: Option<Vec<Uuid>>,
+    pub message_language: MessageLanguage,
 }
 
 /// PostgreSQL store for report definitions, schedules, and runs.
@@ -241,8 +272,9 @@ impl ReportsRepo {
         sqlx::query(
             "INSERT INTO report_schedules \
              (id, definition_id, frequency, day_of_week, day_of_month, at_hour, at_minute, \
-              enabled, next_run_at, updated_by, time_zone) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+              enabled, next_run_at, updated_by, time_zone, days_of_week, channel_ids, \
+              message_language) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)",
         )
         .bind(id)
         .bind(input.definition_id)
@@ -255,6 +287,9 @@ impl ReportsRepo {
         .bind(next_run_at)
         .bind(updated_by)
         .bind(input.time_zone.as_deref())
+        .bind(input.days_of_week.as_deref())
+        .bind(input.channel_ids.clone().unwrap_or_default())
+        .bind(input.message_language.as_str())
         .execute(&self.pool)
         .await?;
         Ok(id)
@@ -270,7 +305,9 @@ impl ReportsRepo {
         let res = sqlx::query(
             "UPDATE report_schedules SET definition_id = $2, frequency = $3, day_of_week = $4, \
              day_of_month = $5, at_hour = $6, at_minute = $7, enabled = $8, next_run_at = $9, \
-             updated_by = $10, time_zone = $11, updated_at = now() WHERE id = $1",
+             updated_by = $10, time_zone = $11, days_of_week = $12, \
+             channel_ids = COALESCE($13, channel_ids), message_language = $14, \
+             updated_at = now() WHERE id = $1",
         )
         .bind(id)
         .bind(input.definition_id)
@@ -283,9 +320,24 @@ impl ReportsRepo {
         .bind(next_run_at)
         .bind(updated_by)
         .bind(input.time_zone.as_deref())
+        .bind(input.days_of_week.as_deref())
+        .bind(input.channel_ids.as_deref())
+        .bind(input.message_language.as_str())
         .execute(&self.pool)
         .await?;
         Ok(res.rows_affected() > 0)
+    }
+
+    /// One schedule, for "send now" and for the API's check of what a caller may change.
+    pub async fn get_schedule(&self, id: Uuid) -> anyhow::Result<Option<ReportSchedule>> {
+        let row = sqlx::query(&format!(
+            "SELECT {SCHED_COLS} FROM report_schedules s \
+             JOIN report_definitions d ON d.id = s.definition_id WHERE s.id = $1"
+        ))
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await?;
+        row.as_ref().map(sched_from_row).transpose()
     }
 
     pub async fn delete_schedule(&self, id: Uuid) -> anyhow::Result<bool> {
@@ -396,14 +448,15 @@ impl ReportsRepo {
         section_count: i32,
         spec_snapshot: &serde_json::Value,
         created_by: Option<&str>,
+        schedule_id: Option<Uuid>,
     ) -> anyhow::Result<ReportRun> {
         let id = Uuid::new_v4();
         let row = sqlx::query(&format!(
             "INSERT INTO report_runs \
              (id, definition_id, name, trigger, state, pct, range_from, range_to, \
-              section_count, spec_snapshot, created_by, started_at) \
+              section_count, spec_snapshot, created_by, started_at, schedule_id) \
              VALUES ($1, $2, $3, $4, '{running}', 0, to_timestamp($5), to_timestamp($6), \
-                     $7, $8, $9, now()) \
+                     $7, $8, $9, now(), $10) \
              RETURNING {RUN_COLS}",
             running = ReportRunState::Running.as_str(),
         ))
@@ -416,6 +469,7 @@ impl ReportsRepo {
         .bind(section_count)
         .bind(spec_snapshot)
         .bind(created_by)
+        .bind(schedule_id)
         .fetch_one(&self.pool)
         .await?;
         run_from_row(&row)
@@ -447,6 +501,24 @@ impl ReportsRepo {
         .bind(id)
         .bind(result_json)
         .bind(result_html)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// Record what became of sending a run (ADR-279 decision 8).
+    pub(super) async fn set_run_delivery(
+        &self,
+        id: Uuid,
+        state: ReportDeliveryState,
+        error: Option<&str>,
+    ) -> anyhow::Result<()> {
+        sqlx::query(
+            "UPDATE report_runs SET delivery_state = $2, delivery_error = $3 WHERE id = $1",
+        )
+        .bind(id)
+        .bind(state.as_str())
+        .bind(error)
         .execute(&self.pool)
         .await?;
         Ok(())
@@ -504,11 +576,14 @@ mod tests {
             definition_id,
             frequency: Cadence::Weekly,
             day_of_week: Some(1),
+            days_of_week: Some(vec![1, 3, 5]),
             day_of_month: None,
             at_hour: 6,
             at_minute: 30,
             time_zone: Some("Asia/Tokyo".to_owned()),
             enabled: true,
+            channel_ids: Some(vec![Uuid::from_u128(7)]),
+            message_language: MessageLanguage::Ja,
         }
     }
 
@@ -601,6 +676,12 @@ mod tests {
         assert_eq!(made.time_zone.as_deref(), Some("Asia/Tokyo"));
         assert!(made.enabled);
         assert!(made.last_status.is_none());
+        // ADR-279: the weekday set, the channels and the language all round-trip.
+        assert_eq!(made.days_of_week, vec![1, 3, 5]);
+        assert_eq!(made.day_of_week, Some(1));
+        assert_eq!(made.channel_ids, vec![Uuid::from_u128(7)]);
+        assert_eq!(made.message_language, MessageLanguage::Ja);
+        assert_eq!(repo.get_schedule(id).await.unwrap().map(|s| s.id), Some(id));
 
         let due = repo.due_schedules().await.unwrap();
         assert_eq!(
@@ -622,13 +703,20 @@ mod tests {
         assert!(after[0].last_run_ms.is_some());
 
         // Disabled is not the same as not due: the predicate must exclude it even in the past.
+        // `channel_ids: None` is an edit by a caller who may not change the channels: they stay.
         let mut off = schedule_input(def.id);
         off.enabled = false;
+        off.channel_ids = None;
         assert!(repo
             .update_schedule(id, &off, past, Some("bob"))
             .await
             .unwrap());
         assert!(repo.due_schedules().await.unwrap().is_empty());
+        assert_eq!(
+            repo.list_schedules().await.unwrap()[0].channel_ids,
+            vec![Uuid::from_u128(7)],
+            "an edit that does not name the channels leaves them as they were"
+        );
 
         assert!(!repo
             .update_schedule(Uuid::new_v4(), &off, past, None)
@@ -658,6 +746,7 @@ mod tests {
                 3,
                 &spec(),
                 Some("alice"),
+                None,
             )
             .await
             .unwrap();
@@ -700,6 +789,7 @@ mod tests {
                 1_760_086_400,
                 1,
                 &spec(),
+                None,
                 None,
             )
             .await
@@ -783,6 +873,7 @@ mod tests {
                 1,
                 &spec(),
                 None,
+                None,
             )
             .await
             .unwrap();
@@ -795,6 +886,7 @@ mod tests {
                 1_760_086_400,
                 1,
                 &spec(),
+                None,
                 None,
             )
             .await

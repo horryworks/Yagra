@@ -420,6 +420,10 @@ pub struct ReportScheduleRow {
     pub frequency: String,
     #[serde(default)]
     pub day_of_week: Option<i16>,
+    /// The weekdays a weekly schedule fires on (ADR-279). Absent in a bundle from an older
+    /// deployment, which fires on `day_of_week` alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub days_of_week: Option<Vec<i16>>,
     #[serde(default)]
     pub day_of_month: Option<i16>,
     pub at_hour: i16,
@@ -429,6 +433,10 @@ pub struct ReportScheduleRow {
     #[serde(default)]
     pub time_zone: Option<String>,
     pub enabled: bool,
+    /// The language a sent report's message is written in (ADR-279). The channels it is sent to
+    /// are not carried: notification channels are not part of a bundle (decision 11).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message_language: Option<String>,
 }
 
 /// A recurring Troubleshoot analysis.

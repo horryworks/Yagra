@@ -92,6 +92,16 @@ pub fn local_date(tz: &Tz, now: DateTime<Utc>) -> NaiveDate {
     to_local(tz, now).date()
 }
 
+/// The zone's short name at `at` (`JST`, `EDT`, `UTC`), for a time printed in a message (ADR-279).
+/// A zone with no abbreviation in the database answers its offset (`+0530`).
+#[must_use]
+pub fn abbreviation(tz: &Tz, at: DateTime<Utc>) -> String {
+    timestamp(at).map_or_else(
+        || "UTC".to_owned(),
+        |ts| jiff::Zoned::new(ts, tz.clone()).strftime("%Z").to_string(),
+    )
+}
+
 fn civil(naive: NaiveDateTime) -> Option<jiff::civil::DateTime> {
     use chrono::{Datelike, Timelike};
     jiff::civil::DateTime::new(

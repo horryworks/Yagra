@@ -135,6 +135,8 @@ pub(super) struct FakeRuns {
     pub(super) finished: Mutex<Option<(serde_json::Value, String)>>,
     /// Every reason `fail_run` was given.
     pub(super) failed: Mutex<Vec<String>>,
+    /// Every outcome `set_run_delivery` recorded (ADR-279).
+    pub(super) delivered: Mutex<Vec<(ReportDeliveryState, Option<String>)>>,
 }
 
 #[async_trait]
@@ -154,6 +156,7 @@ impl RunStore for FakeRuns {
         section_count: i32,
         _spec_snapshot: &serde_json::Value,
         created_by: Option<&str>,
+        schedule_id: Option<Uuid>,
     ) -> anyhow::Result<ReportRun> {
         bump(&self.calls.insert_run);
         let run = ReportRun {
@@ -171,6 +174,9 @@ impl RunStore for FakeRuns {
             created_ms: 0,
             started_ms: None,
             finished_ms: None,
+            schedule_id,
+            delivery_state: None,
+            delivery_error: None,
         };
         self.inserted.lock().expect("poisoned").push(run.clone());
         Ok(run)
@@ -205,6 +211,85 @@ impl RunStore for FakeRuns {
         bump(&self.calls.fail_run);
         self.failed.lock().expect("poisoned").push(error.to_owned());
         Ok(())
+    }
+
+    async fn set_run_delivery(
+        &self,
+        _id: Uuid,
+        state: ReportDeliveryState,
+        error: Option<&str>,
+    ) -> anyhow::Result<()> {
+        self.delivered
+            .lock()
+            .expect("poisoned")
+            .push((state, error.map(ToOwned::to_owned)));
+        Ok(())
+    }
+}
+
+// ── The channels a sent report reaches (ADR-279) ─────────────────────────────────────────────
+
+/// A channel that records what it was handed and refuses its first `fail_first` attempts.
+/// Nothing here opens a socket: a report test can never send a real webhook.
+#[derive(Default)]
+pub(super) struct FakeChannel {
+    pub(super) fail_first: usize,
+    pub(super) attempts: Mutex<usize>,
+    pub(super) got: Mutex<Vec<yagra_alert::Notification>>,
+}
+
+#[async_trait]
+impl yagra_alert::NotifyChannel for FakeChannel {
+    async fn deliver(&self, n: &yagra_alert::Notification) -> Result<(), yagra_alert::NotifyError> {
+        let mut attempts = self.attempts.lock().expect("poisoned");
+        *attempts += 1;
+        if *attempts <= self.fail_first {
+            return Err(yagra_alert::DeliveryFailure::network("connection refused").into());
+        }
+        self.got.lock().expect("poisoned").push(n.clone());
+        Ok(())
+    }
+}
+
+/// What `open` answers for each id; an id not listed is `Missing`.
+#[derive(Default)]
+pub(super) struct FakeChannels {
+    pub(super) webui: Option<String>,
+    pub(super) open: HashMap<
+        Uuid,
+        Result<
+            (crate::alerts::notifications::ChannelKind, Arc<FakeChannel>),
+            super::seams::ChannelProblem,
+        >,
+    >,
+}
+
+#[async_trait]
+impl super::seams::ReportChannels for FakeChannels {
+    async fn webui_url(&self) -> Option<String> {
+        self.webui.clone()
+    }
+
+    async fn open(
+        &self,
+        ids: &[Uuid],
+    ) -> Vec<(
+        Uuid,
+        Result<super::seams::OutChannel, super::seams::ChannelProblem>,
+    )> {
+        ids.iter()
+            .map(|id| {
+                let r = match self.open.get(id) {
+                    None => Err(super::seams::ChannelProblem::Missing),
+                    Some(Err(p)) => Err(*p),
+                    Some(Ok((kind, ch))) => Ok(super::seams::OutChannel {
+                        kind: *kind,
+                        channel: ch.clone(),
+                    }),
+                };
+                (*id, r)
+            })
+            .collect()
     }
 }
 
@@ -458,9 +543,14 @@ pub(super) struct HarnessBuilder {
     top_nodes: Vec<(Uuid, f64)>,
     throughput: (Vec<MetricPoint>, Vec<MetricPoint>),
     fresh: Vec<Uuid>,
+    channels: FakeChannels,
 }
 
 impl HarnessBuilder {
+    pub(super) fn channels(mut self, channels: FakeChannels) -> Self {
+        self.channels = channels;
+        self
+    }
     pub(super) fn definition(mut self, def: ReportDefinition) -> Self {
         self.definition = Some(def);
         self
@@ -557,6 +647,9 @@ impl HarnessBuilder {
                 created_ms: 0,
                 started_ms: None,
                 finished_ms: None,
+                schedule_id: None,
+                delivery_state: None,
+                delivery_error: None,
             });
         }
         let inventory = Arc::new(FakeInventory {
@@ -588,6 +681,7 @@ impl HarnessBuilder {
             metrics.clone(),
             inventory.clone(),
             alerts.clone(),
+            Arc::new(self.channels),
         ));
         // Before anything can publish — see the module doc.
         let events = runner.subscribe();

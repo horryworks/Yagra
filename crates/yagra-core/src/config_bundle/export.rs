@@ -406,8 +406,8 @@ impl ConfigBundleRepo {
 
         let mut report_schedules = Vec::new();
         for row in sqlx::query(
-            "SELECT id, definition_id, frequency, day_of_week, day_of_month, at_hour, at_minute, \
-                    time_zone, enabled \
+            "SELECT id, definition_id, frequency, day_of_week, days_of_week, day_of_month, \
+                    at_hour, at_minute, time_zone, enabled, message_language \
              FROM report_schedules ORDER BY id",
         )
         .fetch_all(&mut *conn)
@@ -418,11 +418,13 @@ impl ConfigBundleRepo {
                 definition_id: row.try_get("definition_id")?,
                 frequency: row.try_get("frequency")?,
                 day_of_week: row.try_get("day_of_week")?,
+                days_of_week: row.try_get("days_of_week")?,
                 day_of_month: row.try_get("day_of_month")?,
                 at_hour: row.try_get("at_hour")?,
                 at_minute: row.try_get("at_minute")?,
                 time_zone: row.try_get("time_zone")?,
                 enabled: row.try_get("enabled")?,
+                message_language: row.try_get("message_language")?,
             });
         }
         cap("report_schedules", report_schedules.len())?;

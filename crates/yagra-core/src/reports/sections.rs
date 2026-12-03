@@ -256,6 +256,34 @@ impl ReportRunner {
         }
     }
 
+    /// The nodes that are down now, since when, and why (ADR-279). A failed inventory read is
+    /// said in the section rather than read as "no nodes are down".
+    pub(super) async fn render_down_nodes(&self, id: String) -> Section {
+        match self.down_now().await {
+            Ok(down) => super::message::down_nodes_section(id, &down, now_ms()),
+            Err(e) => {
+                tracing::warn!(error = %e, "down-nodes section: inventory read failed");
+                Section {
+                    id,
+                    kind: "down-nodes".to_owned(),
+                    title: "Down nodes".to_owned(),
+                    note: Some("The inventory could not be read.".to_owned()),
+                    ..Default::default()
+                }
+            }
+        }
+    }
+
+    /// The down-node list both the section and a sent message print, from one read of each seam.
+    pub(super) async fn down_now(&self) -> anyhow::Result<Vec<super::message::DownNode>> {
+        let nodes = self.nodes.list_nodes().await?;
+        Ok(super::message::down_nodes(
+            &nodes,
+            &self.alerts.node_states(),
+            &self.alerts.active_alerts(),
+        ))
+    }
+
     pub(super) async fn render_inventory(
         &self,
         id: String,

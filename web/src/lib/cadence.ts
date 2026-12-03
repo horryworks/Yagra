@@ -65,6 +65,8 @@ export function cadenceLabel(
   s: {
     frequency: Cadence;
     day_of_week?: number | null;
+    /** A report schedule's weekday set (ADR-279); an analysis schedule has only `day_of_week`. */
+    days_of_week?: number[] | null;
     day_of_month?: number | null;
     at_hour: number;
     at_minute: number;
@@ -79,12 +81,54 @@ export function cadenceLabel(
   const spec = CADENCE[s.frequency];
   switch (spec.part) {
     case 'day':
-      return t(spec.labelKey, { day: weekdayName(t, s.day_of_week ?? 0), time });
+      return t(spec.labelKey, {
+        // One day keeps its full name ("Monday"); a set reads as "Weekdays" or "Mon, Wed, Fri".
+        day:
+          (s.days_of_week?.length ?? 0) > 1
+            ? weekdaysLabel(t, s.days_of_week ?? [])
+            : weekdayName(t, s.days_of_week?.[0] ?? s.day_of_week ?? 0),
+        time,
+      });
     case 'dom':
       return t(spec.labelKey, { day: s.day_of_month ?? 1, time });
     case 'none':
       return t(spec.labelKey, { time });
   }
+}
+
+/** The order the weekday boxes are drawn in: Monday first, Sunday last. The values are still
+ *  0=Sun … 6=Sat, the numbers the API takes. */
+export const WEEKDAY_ORDER = [1, 2, 3, 4, 5, 6, 0] as const;
+
+const WORKWEEK = [1, 2, 3, 4, 5];
+const WEEKEND = [0, 6];
+
+/** Sorted, de-duplicated, only 0 … 6. */
+export function normalizeDays(days: Iterable<number>): number[] {
+  return [...new Set([...days].filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))].sort(
+    (a, b) => a - b,
+  );
+}
+
+const same = (a: readonly number[], b: readonly number[]) =>
+  a.length === b.length && a.every((v, i) => v === b[i]);
+
+/** "Weekdays", "Every day", "Weekends", or the short names in Monday-first order
+ *  ("Mon, Wed, Fri"). */
+export function weekdaysLabel(t: TFunction, days: readonly number[]): string {
+  const set = normalizeDays(days);
+  if (set.length === 7) return t('reports:days.everyDay');
+  if (same(set, WORKWEEK)) return t('reports:days.workweek');
+  if (same(set, WEEKEND)) return t('reports:days.weekend');
+  return WEEKDAY_ORDER.filter((d) => set.includes(d))
+    .map((d) => t(`reports:weekdayShort.${WEEKDAY_KEYS[d]}`))
+    .join(t('reports:days.sep'));
+}
+
+/** The days a stored schedule fires on: its set, or the single day an older core wrote. */
+export function storedDays(s: { days_of_week?: number[] | null; day_of_week?: number | null }): number[] {
+  if (s.days_of_week && s.days_of_week.length > 0) return normalizeDays(s.days_of_week);
+  return s.day_of_week === null || s.day_of_week === undefined ? [1] : [s.day_of_week];
 }
 
 export const WEEKDAY_OPTIONS = WEEKDAY_KEYS.map((key, value) => ({

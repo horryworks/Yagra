@@ -67,6 +67,8 @@ const schemaEnumPins: {
   ReportRunState: AssertEqual<ReportRunState, components['schemas']['ReportRunState']>;
   ReportTrigger: AssertEqual<ReportTrigger, components['schemas']['ReportRunTrigger']>;
   Cadence: AssertEqual<Cadence, components['schemas']['Cadence']>;
+  ReportDeliveryState: AssertEqual<ReportDeliveryState, components['schemas']['ReportDeliveryState']>;
+  MessageLanguage: AssertEqual<MessageLanguage, components['schemas']['MessageLanguage']>;
   AnalysisScheduleStatus: AssertEqual<AnalysisScheduleStatus, components['schemas']['AnalysisScheduleStatus']>;
   AnalysisJobState: AssertEqual<AnalysisJobState, components['schemas']['AnalysisJobState']>;
   DiscoveryScanState: AssertEqual<DiscoveryScanState, components['schemas']['DiscoveryScanState']>;
@@ -149,6 +151,8 @@ const schemaEnumPins: {
   ReportRunState: true,
   ReportTrigger: true,
   Cadence: true,
+  ReportDeliveryState: true,
+  MessageLanguage: true,
   AnalysisScheduleStatus: true,
   AnalysisJobState: true,
   DiscoveryScanState: true,
@@ -2014,6 +2018,14 @@ export const REPORT_RUN_STATES = [
   'unknown',
 ] as const;
 export type ReportRunState = (typeof REPORT_RUN_STATES)[number];
+
+/** What became of sending a run to its schedule's channels (ADR-279). */
+export const REPORT_DELIVERY_STATES = ['sent', 'partial', 'failed', 'unknown'] as const;
+export type ReportDeliveryState = (typeof REPORT_DELIVERY_STATES)[number];
+
+/** The languages a sent report's message can be written in (ADR-279). */
+export const MESSAGE_LANGUAGES = ['en', 'ja'] as const;
+export type MessageLanguage = (typeof MESSAGE_LANGUAGES)[number];
 
 /** What started a run. */
 export const REPORT_TRIGGERS = ['manual', 'scheduled', 'unknown'] as const;

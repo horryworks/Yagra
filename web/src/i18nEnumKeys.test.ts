@@ -37,6 +37,8 @@ import {
   SEVERITIES,
   CADENCES,
   REPORT_RUN_STATES,
+  REPORT_DELIVERY_STATES,
+  MESSAGE_LANGUAGES,
   REPORT_TRIGGERS,
   EVENT_ACTIONS,
   EVENT_MATCH_KINDS,
@@ -100,6 +102,7 @@ import { TEXT_MODES } from './lib/columnFilter';
 import { EXPLAINED_METRICS, OVERVIEW_FAMILIES } from './lib/metricMeaning';
 import metricUnits from './api/metricUnits.json';
 import { WEEKDAY_KEYS } from './lib/cadence';
+import { DELIVERY_BADGE } from './reports/scheduleDays';
 import { BACKINGS } from './dashboard/types';
 import { GEO_PROBLEMS } from './components/GroupModal/geoFields';
 import { PREFIX_PROBLEMS } from './components/GroupModal/prefixFields';
@@ -1320,12 +1323,20 @@ describe('i18n coverage for enum-driven dynamic keys', () => {
     // declared twice — and the *order* is load-bearing on both sides, because the index is
     // `Date.getDay()`, so a private copy could silently label Sunday's row as Monday.
     expectKeys('weekday', { en: enReports, ja: jaReports }, 'weekday.', WEEKDAY_KEYS);
+    // The short names a multi-day weekly schedule lists ("Mon, Wed, Fri", ADR-279).
+    expectKeys('weekday short', { en: enReports, ja: jaReports }, 'weekdayShort.', WEEKDAY_KEYS);
     expectKeys(
       'alert calendar weekday',
       { en: enDashboard, ja: jaDashboard },
       'widgets.alertCalendar.dow.',
       WEEKDAY_KEYS,
     );
+  });
+
+  it('every report delivery state and message language has a label (ADR-279)', () => {
+    const keys = REPORT_DELIVERY_STATES.map((s) => DELIVERY_BADGE[s].labelKey);
+    expectKeys('report delivery', { en: enReports, ja: jaReports }, '', keys);
+    expectKeys('message language', { en: enReports, ja: jaReports }, 'schedule.lang.', MESSAGE_LANGUAGES);
   });
 
   it('every widget backing tag has a label (dashboard:catalog.backing.*)', () => {

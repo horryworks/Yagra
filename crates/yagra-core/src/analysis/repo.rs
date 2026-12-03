@@ -427,7 +427,7 @@ impl AnalysisRepo {
         .bind(&input.params.scope_label)
         .bind(input.params.to_json())
         .bind(input.cadence.frequency.as_str())
-        .bind(input.cadence.day_of_week)
+        .bind(input.cadence.first_weekday())
         .bind(input.cadence.day_of_month)
         .bind(input.cadence.at_hour)
         .bind(input.cadence.at_minute)
@@ -460,7 +460,7 @@ impl AnalysisRepo {
         .bind(&input.params.scope_label)
         .bind(input.params.to_json())
         .bind(input.cadence.frequency.as_str())
-        .bind(input.cadence.day_of_week)
+        .bind(input.cadence.first_weekday())
         .bind(input.cadence.day_of_month)
         .bind(input.cadence.at_hour)
         .bind(input.cadence.at_minute)
@@ -1125,7 +1125,7 @@ mod tests {
             params: a_job(tool),
             cadence: crate::runtime::cadence::Schedule {
                 frequency: crate::runtime::cadence::Cadence::Daily,
-                day_of_week: None,
+                weekdays: Vec::new(),
                 day_of_month: None,
                 at_hour: 3,
                 at_minute: 30,
@@ -1171,7 +1171,7 @@ mod tests {
         // a day nobody chose.
         let mut weekly = a_schedule(AnalysisTool::Capacity, false);
         weekly.cadence.frequency = crate::runtime::cadence::Cadence::Weekly;
-        weekly.cadence.day_of_week = Some(2);
+        weekly.cadence.weekdays = vec![2];
         weekly.cadence.at_hour = 19;
         weekly.cadence.at_minute = 5;
         let later = at + chrono::Duration::days(1);

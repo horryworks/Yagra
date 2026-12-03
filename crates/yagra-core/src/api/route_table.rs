@@ -2069,6 +2069,12 @@ pub(crate) const ROUTES: &[(&str, &str, Scoping, Mcp)] = &[
         NO_MCP_WRITE,
     ),
     (
+        "POST",
+        "/api/v1/reports/schedules/:id/send",
+        ADMIN_CFG,
+        NO_MCP_WRITE,
+    ),
+    (
         "GET",
         "/api/v1/reports/sections",
         Global("a static catalog of report building blocks"),

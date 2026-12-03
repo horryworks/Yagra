@@ -77,7 +77,7 @@ const PROSE_CEILING: Record<string, [number, number]> = {
   nav: [2751, 1245], // + the Tags menu item and its description: a new screen, Nodes > Tags (ADR-263, 2026-11-24)
   nodes: [16556, 9501], // + the Add tag dialog's state line (the name is already listed) and its error (ADR-263 Inc.2, 2026-11-24)
   rca: [1022, 528],
-  reports: [643, 402],
+  reports: [792, 500], // + a schedule's send state lines: no channels yet, no WebUI address so no link, choose a day, and the send failure (ADR-279, 2026-12-03)
   settings: [217, 101],
   // ADR-247 (2026-11-08): the operator's own server - its label, the address field and its error,
   // and the egress confirm that names the host it sends to. Before that: the JA term sweep (ADR-209).

@@ -19,7 +19,7 @@
 //! left the builder.
 
 use super::error::{ApiError, ApiResult};
-use super::extract::{Actor, Admin, RequireManageConfig, RequireView, Scoped};
+use super::extract::{Actor, Admin, ReadsRouting, RequireManageConfig, RequireView, Scoped};
 use super::scope::NodeScope;
 use super::util::{CreatedId, MAX_JSON_DOC_BYTES};
 use super::ApiState;
@@ -62,6 +62,7 @@ const MAX_REPORT_SPEC_BYTES: usize = MAX_JSON_DOC_BYTES;
     create_report_schedule,
     update_report_schedule,
     delete_report_schedule,
+    send_report_schedule,
     stream_report_runs
 ))]
 pub(super) struct Doc;
@@ -95,6 +96,10 @@ pub(super) fn routes() -> Router<ApiState> {
         .route(
             "/api/v1/reports/schedules/:id",
             axum::routing::put(update_report_schedule).delete(delete_report_schedule),
+        )
+        .route(
+            "/api/v1/reports/schedules/:id/send",
+            post(send_report_schedule),
         )
         .route("/api/v1/stream/report-runs", get(stream_report_runs))
 }
@@ -770,7 +775,12 @@ async fn list_report_schedules(
 pub(super) struct ReportScheduleBody {
     definition_id: Uuid,
     frequency: String,
+    /// 0=Sun … 6=Sat, for `weekly`, when `days_of_week` is absent.
     day_of_week: Option<i16>,
+    /// The weekdays a `weekly` schedule fires on, 0=Sun … 6=Sat (ADR-279). Wins over
+    /// `day_of_week`; an empty list is 400.
+    #[serde(default)]
+    days_of_week: Option<Vec<i16>>,
     day_of_month: Option<i16>,
     at_hour: i16,
     at_minute: i16,
@@ -778,7 +788,18 @@ pub(super) struct ReportScheduleBody {
     #[serde(default)]
     time_zone: Option<String>,
     enabled: Option<bool>,
+    /// The notification channels (webhook or email) a scheduled run is sent to (ADR-279). Absent
+    /// leaves them as they are. Changing them needs ManageSystem: they decide what leaves the
+    /// deployment.
+    #[serde(default)]
+    channel_ids: Option<Vec<Uuid>>,
+    /// The language the sent message is written in. Absent means English.
+    #[serde(default)]
+    message_language: Option<reports::MessageLanguage>,
 }
+
+/// How many channels one schedule may name.
+const SCHEDULE_CHANNELS_MAX: usize = 20;
 
 /// Validate a schedule body into a [`ScheduleInput`] plus its first `next_run_at`.
 ///
@@ -794,23 +815,69 @@ fn parse_schedule_body(
     let cadence = super::util::parse_cadence(super::util::CadenceBody {
         frequency: body.frequency,
         day_of_week: body.day_of_week,
+        days_of_week: body.days_of_week,
         day_of_month: body.day_of_month,
         at_hour: body.at_hour,
         at_minute: body.at_minute,
         time_zone: body.time_zone.clone(),
     })?;
+    let channel_ids = match body.channel_ids {
+        Some(ids) => {
+            let mut ids = ids;
+            ids.sort_unstable();
+            ids.dedup();
+            if ids.len() > SCHEDULE_CHANNELS_MAX {
+                return Err(ApiError::bad_request(
+                    "too_many_channels",
+                    format!("a schedule names at most {SCHEDULE_CHANNELS_MAX} channels"),
+                ));
+            }
+            Some(ids)
+        }
+        None => None,
+    };
     let input = ScheduleInput {
         definition_id: body.definition_id,
         frequency: cadence.frequency,
-        day_of_week: cadence.day_of_week,
+        day_of_week: cadence.first_weekday(),
+        days_of_week: cadence.weekday_set(),
         day_of_month: cadence.day_of_month,
         at_hour: cadence.at_hour,
         at_minute: cadence.at_minute,
         time_zone: super::util::stored_time_zone(body.time_zone.as_deref()),
         enabled: body.enabled.unwrap_or(true),
+        channel_ids,
+        message_language: body
+            .message_language
+            .unwrap_or(reports::MessageLanguage::En),
     };
     let next = crate::runtime::cadence::compute_next_run(&cadence, chrono::Utc::now());
     Ok((input, next))
+}
+
+/// Refuse a change to a schedule's channels by a caller without ManageSystem (ADR-279 decision
+/// 9). `stored` is what the schedule names now (empty for a new one). Sending the list back
+/// unchanged is not a change, so an Operator's dialog that echoes it still saves; the stored list
+/// is then left alone.
+fn check_channel_change(
+    input: &mut ScheduleInput,
+    stored: &[Uuid],
+    may_change: bool,
+) -> Result<(), ApiError> {
+    let Some(wanted) = &input.channel_ids else {
+        return Ok(());
+    };
+    let mut current = stored.to_vec();
+    current.sort_unstable();
+    if *wanted == current {
+        input.channel_ids = None;
+        return Ok(());
+    }
+    if may_change {
+        Ok(())
+    } else {
+        Err(ApiError::forbidden())
+    }
 }
 
 #[utoipa::path(
@@ -818,9 +885,9 @@ fn parse_schedule_body(
     request_body = ReportScheduleBody,
     responses(
         (status = 201, description = "Schedule created", body = CreatedId),
-        (status = 400, description = "`frequency` is not daily|weekly|monthly", body = super::error::ErrorBody),
+        (status = 400, description = "`frequency` is not daily|weekly|monthly, `days_of_week` is empty, or more than 20 channels", body = super::error::ErrorBody),
         (status = 401, description = "No valid bearer token", body = super::error::ErrorBody),
-        (status = 403, description = "Role lacks ManageConfig", body = super::error::ErrorBody),
+        (status = 403, description = "Role lacks ManageConfig, or names channels without ManageSystem", body = super::error::ErrorBody),
         (status = 503, description = "Skeleton mode: no write side", body = super::error::ErrorBody),
     ),
 )]
@@ -829,9 +896,11 @@ async fn create_report_schedule(
 
     admin: Admin,
     actor: Actor,
+    ReadsRouting(may_send): ReadsRouting,
     Json(body): Json<ReportScheduleBody>,
 ) -> ApiResult<(StatusCode, Json<CreatedId>)> {
-    let (input, next) = parse_schedule_body(body)?;
+    let (mut input, next) = parse_schedule_body(body)?;
+    check_channel_change(&mut input, &[], may_send)?;
     let user = actor.0;
     let id = admin
         .reports_repo
@@ -855,9 +924,9 @@ async fn create_report_schedule(
     request_body = ReportScheduleBody,
     responses(
         (status = 200, description = "Schedule updated and `next_run_at` recomputed", body = Ok_),
-        (status = 400, description = "`frequency` is not daily|weekly|monthly", body = super::error::ErrorBody),
+        (status = 400, description = "`frequency` is not daily|weekly|monthly, `days_of_week` is empty, or more than 20 channels", body = super::error::ErrorBody),
         (status = 401, description = "No valid bearer token", body = super::error::ErrorBody),
-        (status = 403, description = "Role lacks ManageConfig", body = super::error::ErrorBody),
+        (status = 403, description = "Role lacks ManageConfig, or changes the channels without ManageSystem", body = super::error::ErrorBody),
         (status = 404, description = "No such schedule", body = super::error::ErrorBody),
         (status = 503, description = "Skeleton mode: no write side", body = super::error::ErrorBody),
     ),
@@ -867,10 +936,26 @@ async fn update_report_schedule(
 
     admin: Admin,
     actor: Actor,
+    ReadsRouting(may_send): ReadsRouting,
     Path(id): Path<Uuid>,
     Json(body): Json<ReportScheduleBody>,
 ) -> ApiResult<Json<Ok_>> {
-    let (input, next) = parse_schedule_body(body)?;
+    let (mut input, next) = parse_schedule_body(body)?;
+    if input.channel_ids.is_some() {
+        let stored = admin
+            .reports_repo
+            .get_schedule(id)
+            .await
+            .map_err(|e| {
+                ApiError::from_internal(
+                    e.as_ref(),
+                    "read report schedule",
+                    "failed to update report schedule",
+                )
+            })?
+            .ok_or_else(|| no_schedule(id))?;
+        check_channel_change(&mut input, &stored.channel_ids, may_send)?;
+    }
     let user = actor.0;
     let updated = admin
         .reports_repo
@@ -886,11 +971,12 @@ async fn update_report_schedule(
     if updated {
         Ok(Ok_::yes())
     } else {
-        Err(ApiError::not_found(
-            "schedule_not_found",
-            format!("no report schedule {id}"),
-        ))
+        Err(no_schedule(id))
     }
+}
+
+fn no_schedule(id: Uuid) -> ApiError {
+    ApiError::not_found("schedule_not_found", format!("no report schedule {id}"))
 }
 
 #[utoipa::path(
@@ -919,11 +1005,51 @@ async fn delete_report_schedule(
     if deleted {
         Ok(StatusCode::NO_CONTENT)
     } else {
-        Err(ApiError::not_found(
-            "schedule_not_found",
-            format!("no report schedule {id}"),
-        ))
+        Err(no_schedule(id))
     }
+}
+
+/// Generate a schedule's report now and send it to the schedule's channels, as a firing would
+/// (ADR-279 decision 7). For trying a schedule's channels without waiting for the morning. The
+/// schedule's next run is not moved.
+#[utoipa::path(
+    post, path = "/api/v1/reports/schedules/{id}/send", tag = "reports",
+    params(("id" = Uuid, Path, description = "Report schedule id")),
+    responses(
+        (status = 200, description = "The freshly created run, still generating; it is sent when done", body = reports::ReportRun),
+        (status = 401, description = "No valid bearer token", body = super::error::ErrorBody),
+        (status = 403, description = "Role lacks ManageConfig", body = super::error::ErrorBody),
+        (status = 404, description = "No such schedule, or its definition is gone", body = super::error::ErrorBody),
+        (status = 503, description = "Skeleton mode: no write side", body = super::error::ErrorBody),
+    ),
+)]
+async fn send_report_schedule(
+    _guard: RequireManageConfig,
+    admin: Admin,
+    actor: Actor,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<reports::ReportRun>> {
+    let schedule = admin
+        .reports_repo
+        .get_schedule(id)
+        .await
+        .map_err(|e| {
+            ApiError::from_internal(e.as_ref(), "read report schedule", "failed to send report")
+        })?
+        .ok_or_else(|| no_schedule(id))?;
+    admin
+        .reports
+        .run_for_schedule(&schedule, reports::ReportRunTrigger::Manual, actor.0)
+        .await
+        .map_err(|e| {
+            ApiError::from_internal(
+                e.as_ref(),
+                "send report",
+                "failed to start report generation",
+            )
+        })?
+        .map(Json)
+        .ok_or_else(|| no_definition(schedule.definition_id))
 }
 
 /// Live report-run status stream: each event is the run JSON with its current state and progress.
@@ -1126,11 +1252,14 @@ mod tests {
             definition_id: Uuid::nil(),
             frequency: freq.to_owned(),
             day_of_week: None,
+            days_of_week: None,
             day_of_month: dom,
             at_hour: 99,
             at_minute: 99,
             time_zone: None,
             enabled: None,
+            channel_ids: None,
+            message_language: None,
         };
         assert_eq!(
             parse_schedule_body(body("yearly", None))
@@ -1148,6 +1277,68 @@ mod tests {
         let (daily, _) = parse_schedule_body(body("daily", Some(5))).unwrap();
         assert_eq!(daily.day_of_month, None);
         assert_eq!(daily.day_of_week, None);
+    }
+
+    #[test]
+    fn a_weekly_schedule_keeps_its_weekday_set_and_an_empty_one_is_refused() {
+        let body = |days: Option<Vec<i16>>| ReportScheduleBody {
+            definition_id: Uuid::nil(),
+            frequency: "weekly".to_owned(),
+            day_of_week: Some(3),
+            days_of_week: days,
+            day_of_month: None,
+            at_hour: 9,
+            at_minute: 0,
+            time_zone: Some("Asia/Tokyo".to_owned()),
+            enabled: None,
+            channel_ids: None,
+            message_language: None,
+        };
+        let (input, _) = parse_schedule_body(body(Some(vec![5, 1, 2, 3, 4, 4]))).unwrap();
+        assert_eq!(input.days_of_week, Some(vec![1, 2, 3, 4, 5]));
+        assert_eq!(
+            input.day_of_week,
+            Some(1),
+            "an older core fires on the first day"
+        );
+        // An older client sends only the single day.
+        let (one, _) = parse_schedule_body(body(None)).unwrap();
+        assert_eq!(one.days_of_week, Some(vec![3]));
+        assert_eq!(
+            parse_schedule_body(body(Some(vec![7, -1])))
+                .unwrap_err()
+                .code(),
+            "no_weekday"
+        );
+    }
+
+    #[test]
+    fn only_a_caller_who_may_send_changes_the_channels() {
+        let input = |ids: Option<Vec<Uuid>>| ScheduleInput {
+            definition_id: Uuid::nil(),
+            frequency: crate::runtime::cadence::Cadence::Daily,
+            day_of_week: None,
+            days_of_week: None,
+            day_of_month: None,
+            at_hour: 9,
+            at_minute: 0,
+            time_zone: None,
+            enabled: true,
+            channel_ids: ids,
+            message_language: reports::MessageLanguage::En,
+        };
+        let (a, b) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        // An Operator's dialog echoes the stored list back: saved, and the list left alone.
+        let mut echo = input(Some(vec![a, b]));
+        check_channel_change(&mut echo, &[b, a], false).unwrap();
+        assert_eq!(echo.channel_ids, None);
+        // An Operator adding a channel is refused; an Admin is not.
+        assert!(check_channel_change(&mut input(Some(vec![a])), &[], false).is_err());
+        let mut admin = input(Some(vec![a]));
+        check_channel_change(&mut admin, &[], true).unwrap();
+        assert_eq!(admin.channel_ids, Some(vec![a]));
+        // Not naming the channels at all is never a change.
+        check_channel_change(&mut input(None), &[a], false).unwrap();
     }
     // ── An accepted write (ADR-115) ──────────────────────────────────────────────────
 
@@ -1182,5 +1373,73 @@ mod tests {
         let (status, list) = send(&st, "GET", "/api/v1/reports/definitions", &tok, None).await;
         assert_eq!(status, axum::http::StatusCode::OK, "{list}");
         assert!(list.to_string().contains("monthly availability"), "{list}");
+    }
+
+    /// A weekday schedule with a channel is saved by an Admin, read back with both, refused to an
+    /// Operator who tries to change the channel, and "send now" starts a run tied to it (ADR-279).
+    #[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn a_weekday_schedule_with_a_channel_is_saved_and_sent_now(pool: sqlx::PgPool) {
+        use crate::api::tests_support::{live_state, send, token};
+        let st = live_state(pool.clone()).await;
+        let admin_tok = token(&st, yagra_common::Role::Admin);
+        let op_tok = token(&st, yagra_common::Role::Operator);
+        let (_, def) = send(
+            &st,
+            "POST",
+            "/api/v1/reports/definitions",
+            &admin_tok,
+            Some(serde_json::json!({
+                "name": "morning",
+                "spec": { "sections": [{ "kind": "down-nodes" }] },
+            })),
+        )
+        .await;
+        let channel = Uuid::from_u128(42);
+        let body = |channels: Vec<Uuid>| {
+            serde_json::json!({
+                "definition_id": def["id"],
+                "frequency": "weekly",
+                "days_of_week": [1, 2, 3, 4, 5],
+                "at_hour": 9,
+                "at_minute": 0,
+                "time_zone": "Asia/Tokyo",
+                "channel_ids": channels,
+                "message_language": "ja",
+            })
+        };
+        let (status, made) = send(
+            &st,
+            "POST",
+            "/api/v1/reports/schedules",
+            &admin_tok,
+            Some(body(vec![channel])),
+        )
+        .await;
+        assert_eq!(status, axum::http::StatusCode::CREATED, "{made}");
+        let id = made["id"].as_str().unwrap().to_owned();
+
+        let (_, list) = send(&st, "GET", "/api/v1/reports/schedules", &admin_tok, None).await;
+        assert_eq!(list[0]["days_of_week"], serde_json::json!([1, 2, 3, 4, 5]));
+        assert_eq!(list[0]["channel_ids"], serde_json::json!([channel]));
+        assert_eq!(list[0]["message_language"], "ja");
+
+        let path = format!("/api/v1/reports/schedules/{id}");
+        let (status, _) = send(&st, "PUT", &path, &op_tok, Some(body(Vec::new()))).await;
+        assert_eq!(
+            status,
+            axum::http::StatusCode::FORBIDDEN,
+            "an Operator may not take the channel off"
+        );
+        let (status, _) = send(&st, "PUT", &path, &op_tok, Some(body(vec![channel]))).await;
+        assert_eq!(
+            status,
+            axum::http::StatusCode::OK,
+            "echoing the list back is not a change"
+        );
+
+        let (status, run) = send(&st, "POST", &format!("{path}/send"), &op_tok, None).await;
+        assert_eq!(status, axum::http::StatusCode::OK, "{run}");
+        assert_eq!(run["schedule_id"], serde_json::json!(id));
     }
 }

@@ -42,6 +42,8 @@
 use chrono::{TimeZone, Utc};
 
 mod catalog;
+mod deliver;
+mod message;
 mod render;
 mod repo;
 mod runner;

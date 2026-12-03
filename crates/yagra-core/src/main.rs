@@ -778,6 +778,7 @@ async fn run_live(cfg: Config, metrics: PrometheusHandle) -> anyhow::Result<()> 
         repo.clone(),
         alerts.clone(),
         history.clone(),
+        notifications.clone(),
     ));
 
     // ── HA leader election (ADR-016) ────────────────────────────────────────────────────────────
@@ -2674,7 +2675,7 @@ async fn run_report_scheduler(
                     let next = runtime::cadence::compute_next_run(
                         &runtime::cadence::Schedule {
                             frequency: sched.frequency,
-                            day_of_week: sched.day_of_week,
+                            weekdays: sched.days_of_week.clone(),
                             day_of_month: sched.day_of_month,
                             at_hour: sched.at_hour,
                             at_minute: sched.at_minute,
@@ -2684,12 +2685,9 @@ async fn run_report_scheduler(
                         },
                         Utc::now(),
                     );
+                    // Sent to the schedule's channels once it is generated (ADR-279).
                     let status = match reports
-                        .run_now(
-                            sched.definition_id,
-                            reports::ReportRunTrigger::Scheduled,
-                            None,
-                        )
+                        .run_for_schedule(&sched, reports::ReportRunTrigger::Scheduled, None)
                         .await
                     {
                         Ok(Some(_)) => reports::ReportScheduleStatus::Queued,
@@ -2791,7 +2789,7 @@ async fn advance(
     let next = runtime::cadence::compute_next_run(
         &runtime::cadence::Schedule {
             frequency: sched.frequency,
-            day_of_week: sched.day_of_week,
+            weekdays: sched.day_of_week.into_iter().collect(),
             day_of_month: sched.day_of_month,
             at_hour: sched.at_hour,
             at_minute: sched.at_minute,

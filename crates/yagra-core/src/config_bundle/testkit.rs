@@ -278,11 +278,13 @@ pub(super) fn full_bundle() -> ConfigBundle {
             definition_id: definition,
             frequency: "weekly".to_owned(),
             day_of_week: Some(1),
+            days_of_week: Some(vec![1, 3, 5]),
             day_of_month: None,
             at_hour: 6,
             at_minute: 30,
             time_zone: Some("Asia/Tokyo".to_owned()),
             enabled: true,
+            message_language: Some("ja".to_owned()),
         }],
         analysis_schedules: vec![AnalysisScheduleRow {
             id: Uuid::new_v4(),

@@ -4805,6 +4805,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/reports/schedules/{id}/send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Generate a schedule's report now and send it to the schedule's channels, as a firing would
+         *     (ADR-279 decision 7). For trying a schedule's channels without waiting for the morning. The
+         *     schedule's next run is not moved.
+         */
+        post: operations["send_report_schedule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/reports/sections": {
         parameters: {
             query?: never;
@@ -11960,6 +11981,12 @@ export interface components {
          */
         MerakiSyncFailure: "credential" | "config" | "auth" | "rate_limited" | "upstream" | "unreachable" | "malformed" | "truncated" | "timeout" | "internal" | "no_answer";
         /**
+         * @description The language a sent report's message is written in (ADR-279). A report itself has no language;
+         *     the message is the one part a person reads in a chat, so the schedule chooses.
+         * @enum {string}
+         */
+        MessageLanguage: "en" | "ja";
+        /**
          * @description The dimension a metric's series carry, which decides how it can be read.
          * @enum {string}
          */
@@ -15104,6 +15131,11 @@ export interface components {
             name: string;
             spec: unknown;
         };
+        /**
+         * @description What became of sending one run to its schedule's channels (ADR-279 decision 8).
+         * @enum {string}
+         */
+        ReportDeliveryState: "sent" | "partial" | "failed" | "unknown";
         /** @description A run row for the saved-reports list (without the heavy `result_*` payloads). */
         ReportRun: {
             created_by?: string | null;
@@ -15111,6 +15143,9 @@ export interface components {
             created_ms: number;
             /** Format: uuid */
             definition_id?: string | null;
+            /** @description Why some or all channels did not take it, without the channel's URL or address. */
+            delivery_error?: string | null;
+            delivery_state?: null | components["schemas"]["ReportDeliveryState"];
             error?: string | null;
             /** Format: int64 */
             finished_ms?: number | null;
@@ -15123,6 +15158,11 @@ export interface components {
             range_from_ms?: number | null;
             /** Format: int64 */
             range_to_ms?: number | null;
+            /**
+             * Format: uuid
+             * @description The schedule that started this run; null for every other run (ADR-279).
+             */
+            schedule_id?: string | null;
             /** Format: int32 */
             section_count: number;
             /** Format: int64 */
@@ -15151,10 +15191,20 @@ export interface components {
             at_hour: number;
             /** Format: int32 */
             at_minute: number;
+            /** @description The notification channels a scheduled run is sent to (ADR-279). Empty sends nothing. */
+            channel_ids: string[];
             /** Format: int32 */
             day_of_month?: number | null;
-            /** Format: int32 */
+            /**
+             * Format: int32
+             * @description The first of `days_of_week` for a weekly schedule: the one day an older core fires on.
+             */
             day_of_week?: number | null;
+            /**
+             * @description The weekdays a weekly schedule fires on, 0=Sun … 6=Sat, sorted (ADR-279). Empty unless the
+             *     frequency is `weekly`.
+             */
+            days_of_week: number[];
             /** Format: uuid */
             definition_id: string;
             definition_name: string;
@@ -15165,6 +15215,8 @@ export interface components {
             /** Format: int64 */
             last_run_ms?: number | null;
             last_status?: null | components["schemas"]["ReportScheduleStatus"];
+            /** @description The language the sent message is written in. */
+            message_language: components["schemas"]["MessageLanguage"];
             /** Format: int64 */
             next_run_ms: number;
             /**
@@ -15179,14 +15231,29 @@ export interface components {
             at_hour: number;
             /** Format: int32 */
             at_minute: number;
+            /**
+             * @description The notification channels (webhook or email) a scheduled run is sent to (ADR-279). Absent
+             *     leaves them as they are. Changing them needs ManageSystem: they decide what leaves the
+             *     deployment.
+             */
+            channel_ids?: string[] | null;
             /** Format: int32 */
             day_of_month?: number | null;
-            /** Format: int32 */
+            /**
+             * Format: int32
+             * @description 0=Sun … 6=Sat, for `weekly`, when `days_of_week` is absent.
+             */
             day_of_week?: number | null;
+            /**
+             * @description The weekdays a `weekly` schedule fires on, 0=Sun … 6=Sat (ADR-279). Wins over
+             *     `day_of_week`; an empty list is 400.
+             */
+            days_of_week?: number[] | null;
             /** Format: uuid */
             definition_id: string;
             enabled?: boolean | null;
             frequency: string;
+            message_language?: null | components["schemas"]["MessageLanguage"];
             /** @description The IANA zone the day and time are a wall time in. Absent or null means UTC. */
             time_zone?: string | null;
         };
@@ -15200,12 +15267,22 @@ export interface components {
             day_of_month?: number | null;
             /** Format: int32 */
             day_of_week?: number | null;
+            /**
+             * @description The weekdays a weekly schedule fires on (ADR-279). Absent in a bundle from an older
+             *     deployment, which fires on `day_of_week` alone.
+             */
+            days_of_week?: number[] | null;
             /** Format: uuid */
             definition_id: string;
             enabled: boolean;
             frequency: string;
             /** Format: uuid */
             id: string;
+            /**
+             * @description The language a sent report's message is written in (ADR-279). The channels it is sent to
+             *     are not carried: notification channels are not part of a bundle (decision 11).
+             */
+            message_language?: string | null;
             /**
              * @description The zone the day and time are a wall time in (ADR-221). Absent in a bundle from an older
              *     deployment, which means UTC.
@@ -35951,7 +36028,7 @@ export interface operations {
                     "application/json": components["schemas"]["CreatedId"];
                 };
             };
-            /** @description `frequency` is not daily|weekly|monthly */
+            /** @description `frequency` is not daily|weekly|monthly, `days_of_week` is empty, or more than 20 channels */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -35969,7 +36046,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
-            /** @description Role lacks ManageConfig */
+            /** @description Role lacks ManageConfig, or names channels without ManageSystem */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -36014,7 +36091,7 @@ export interface operations {
                     "application/json": components["schemas"]["Ok_"];
                 };
             };
-            /** @description `frequency` is not daily|weekly|monthly */
+            /** @description `frequency` is not daily|weekly|monthly, `days_of_week` is empty, or more than 20 channels */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -36032,7 +36109,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
-            /** @description Role lacks ManageConfig */
+            /** @description Role lacks ManageConfig, or changes the channels without ManageSystem */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -36099,6 +36176,65 @@ export interface operations {
                 };
             };
             /** @description No such schedule */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Skeleton mode: no write side */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    send_report_schedule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Report schedule id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The freshly created run, still generating; it is sent when done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportRun"];
+                };
+            };
+            /** @description No valid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Role lacks ManageConfig */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description No such schedule, or its definition is gone */
             404: {
                 headers: {
                     [name: string]: unknown;

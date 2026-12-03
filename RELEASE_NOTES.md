@@ -10,6 +10,13 @@
 
 ## Unreleased
 
+### New Features
+
+- **A scheduled report can now be sent to Google Chat, Slack or email.** In **Dashboard ▸ Reports ▸ Schedules**, an administrator picks the webhook or email notification channels a schedule is sent to, and the language of the message. Each scheduled run posts one short message: the nodes that are down right now, each with how long it has been down and why (no ping reply, or behind another node that went down first), and a link to the full report when the WebUI address is set in Settings ▸ System settings. A webhook receives `{"text": "…"}` and nothing else, the form Google Chat and Slack incoming webhooks both take; a mail carries the same text. A run that could not be generated still sends a line saying so. PagerDuty and JSM channels cannot be chosen. **Send now** on a schedule row generates and sends at once, and Saved reports gains a **Sent** column saying whether each channel took it.
+- **A weekly schedule can fire on several weekdays** — Monday to Friday, say — instead of one. The schedule list reads "Weekly · Weekdays 09:00".
+- **A new report section, Down nodes,** lists the nodes that are unreachable now, since when, and why.
+- API: `ReportScheduleBody` and `ReportSchedule` gain `days_of_week`, `channel_ids` and `message_language`; changing `channel_ids` needs the ManageSystem permission (403 otherwise). `ReportRun` gains `schedule_id`, `delivery_state` and `delivery_error`. New: `POST /api/v1/reports/schedules/{id}/send`.
+
 ### Bug Fixes
 
 - **On a narrow window, or in the All nodes split, a node's last tabs were hidden under the time range buttons, and pressing one of them pressed a time range instead.** The time range now moves to its own line under the tabs when the two do not fit side by side, and tabs that still do not fit scroll sideways: by Shift + wheel, by dragging the row with the mouse, or with ← / → (Home / End for the ends) on a focused tab. The Inventory heading on All nodes had the same fault with its buttons, which now wrap under the heading.

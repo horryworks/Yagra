@@ -459,7 +459,7 @@ pub(super) async fn write<'a>(
         // fire everything at once (a past instant) or hold a schedule for a period.
         let next = next_run(
             &s.frequency,
-            s.day_of_week,
+            crate::runtime::cadence::effective_weekdays(s.day_of_week, s.days_of_week.as_deref()),
             s.day_of_month,
             s.at_hour,
             s.at_minute,
@@ -474,14 +474,16 @@ pub(super) async fn write<'a>(
         sqlx::query(
             "INSERT INTO report_schedules (id, definition_id, frequency, day_of_week, \
                                                day_of_month, at_hour, at_minute, enabled, \
-                                               next_run_at, time_zone) \
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) \
+                                               next_run_at, time_zone, days_of_week, \
+                                               message_language) \
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) \
                  ON CONFLICT (id) DO UPDATE SET definition_id = EXCLUDED.definition_id, \
                      frequency = EXCLUDED.frequency, day_of_week = EXCLUDED.day_of_week, \
                      day_of_month = EXCLUDED.day_of_month, at_hour = EXCLUDED.at_hour, \
                      at_minute = EXCLUDED.at_minute, enabled = EXCLUDED.enabled, \
                      next_run_at = EXCLUDED.next_run_at, time_zone = EXCLUDED.time_zone, \
-                     updated_at = now()",
+                     days_of_week = EXCLUDED.days_of_week, \
+                     message_language = EXCLUDED.message_language, updated_at = now()",
         )
         .bind(s.id)
         .bind(s.definition_id)
@@ -493,6 +495,13 @@ pub(super) async fn write<'a>(
         .bind(s.enabled)
         .bind(next)
         .bind(s.time_zone.as_deref())
+        .bind(s.days_of_week.as_deref())
+        .bind(
+            crate::reports::MessageLanguage::from_stored(
+                s.message_language.as_deref().unwrap_or("en"),
+            )
+            .as_str(),
+        )
         .execute(&mut *tx)
         .await?;
         bump(c, &mut seen, s.id);
@@ -521,7 +530,7 @@ pub(super) async fn write<'a>(
         }
         let next = next_run(
             &s.frequency,
-            s.day_of_week,
+            s.day_of_week.into_iter().collect(),
             s.day_of_month,
             s.at_hour,
             s.at_minute,

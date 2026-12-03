@@ -22,11 +22,15 @@ use tokio::sync::broadcast;
 use uuid::Uuid;
 
 use crate::alerts::history::AlertHistoryStore;
+use crate::alerts::notifications::NotificationRepo;
 use crate::alerts::AlertManager;
 use crate::tsdb::store::MetricStore;
 use yagra_base::repo::NodeRepo;
 
-use super::seams::{AlertFacts, FleetInventory, LiveAlerts, RunStore};
+use super::deliver::DeliveryPlan;
+use super::seams::{
+    AlertFacts, FleetInventory, LiveAlerts, LiveChannels, ReportChannels, RunStore,
+};
 
 // ── Runner ─────────────────────────────────────────────────────────────────────────────
 
@@ -37,6 +41,8 @@ pub struct ReportRunner {
     pub(super) store: Arc<dyn MetricStore>,
     pub(super) nodes: Arc<dyn FleetInventory>,
     pub(super) alerts: Arc<dyn AlertFacts>,
+    /// Where a scheduled run is sent (ADR-279). Never read by a section.
+    pub(super) channels: Arc<dyn ReportChannels>,
     pub(super) tx: broadcast::Sender<String>,
 }
 
@@ -48,12 +54,14 @@ impl ReportRunner {
         nodes: Arc<NodeRepo>,
         alerts: Arc<AlertManager>,
         history: Arc<AlertHistoryStore>,
+        notifications: Arc<NotificationRepo>,
     ) -> Self {
         Self::from_seams(
             repo,
             store,
-            nodes,
+            nodes.clone(),
             Arc::new(LiveAlerts::new(alerts, history)),
+            Arc::new(LiveChannels::new(notifications, nodes)),
         )
     }
 
@@ -64,6 +72,7 @@ impl ReportRunner {
         store: Arc<dyn MetricStore>,
         nodes: Arc<dyn FleetInventory>,
         alerts: Arc<dyn AlertFacts>,
+        channels: Arc<dyn ReportChannels>,
     ) -> Self {
         let (tx, _) = broadcast::channel(EVENT_BUFFER);
         Self {
@@ -71,6 +80,7 @@ impl ReportRunner {
             store,
             nodes,
             alerts,
+            channels,
             tx,
         }
     }
@@ -94,6 +104,34 @@ impl ReportRunner {
         definition_id: Uuid,
         trigger: ReportRunTrigger,
         created_by: Option<String>,
+    ) -> anyhow::Result<Option<ReportRun>> {
+        self.start(definition_id, trigger, created_by, None).await
+    }
+
+    /// Generate a schedule's report and send it to the schedule's channels once it is done
+    /// (ADR-279). The scheduler calls this when a schedule comes due, and "Send now" calls it with
+    /// a manual trigger. `Ok(None)` ⇒ the schedule's definition is gone.
+    pub async fn run_for_schedule(
+        self: &Arc<Self>,
+        schedule: &ReportSchedule,
+        trigger: ReportRunTrigger,
+        created_by: Option<String>,
+    ) -> anyhow::Result<Option<ReportRun>> {
+        self.start(
+            schedule.definition_id,
+            trigger,
+            created_by,
+            Some(DeliveryPlan::of(schedule)),
+        )
+        .await
+    }
+
+    async fn start(
+        self: &Arc<Self>,
+        definition_id: Uuid,
+        trigger: ReportRunTrigger,
+        created_by: Option<String>,
+        plan: Option<DeliveryPlan>,
     ) -> anyhow::Result<Option<ReportRun>> {
         let Some(def) = self.runs.get_definition(definition_id).await? else {
             return Ok(None);
@@ -119,6 +157,7 @@ impl ReportRunner {
                 section_count,
                 &def.spec,
                 created_by.as_deref(),
+                plan.as_ref().map(|p| p.schedule_id),
             )
             .await?;
         self.broadcast_run(&run);
@@ -127,7 +166,15 @@ impl ReportRunner {
         let id = run.id;
         let name = def.name.clone();
         tokio::spawn(async move {
-            runner.generate(id, name, spec, from_s, to_s).await;
+            let persisted = runner
+                .clone()
+                .generate(id, name.clone(), spec, from_s, to_s)
+                .await;
+            if let Some(plan) = plan {
+                runner
+                    .send_finished(id, &name, (from_s, to_s), &plan, persisted)
+                    .await;
+            }
         });
         Ok(Some(run))
     }
@@ -142,7 +189,36 @@ impl ReportRunner {
         }
     }
 
-    /// The whole job: render each section, assemble the document, persist, finalize.
+    /// Send a finished run and broadcast the row again so the list shows what became of it.
+    /// The down list is read fresh rather than taken from the report's sections, so the message
+    /// says it whether or not the definition has a down-nodes section.
+    pub(super) async fn send_finished(
+        &self,
+        id: Uuid,
+        name: &str,
+        window: (i64, i64),
+        plan: &DeliveryPlan,
+        persisted: bool,
+    ) {
+        let down = if persisted {
+            match self.down_now().await {
+                Ok(d) => Some(d),
+                Err(e) => {
+                    tracing::warn!(error = %e, run = %id, "report delivery: inventory read failed");
+                    None
+                }
+            }
+        } else {
+            None
+        };
+        self.deliver(id, name, window, plan, down.as_deref()).await;
+        if let Ok(Some(run)) = self.runs.get_run(id).await {
+            self.broadcast_run(&run);
+        }
+    }
+
+    /// The whole job: render each section, assemble the document, persist, finalize. `true` when
+    /// the result was persisted.
     async fn generate(
         self: Arc<Self>,
         id: Uuid,
@@ -150,7 +226,7 @@ impl ReportRunner {
         spec: ReportSpec,
         from_s: i64,
         to_s: i64,
-    ) {
+    ) -> bool {
         let total = spec.sections.len().max(1);
         let mut sections_data: Vec<serde_json::Value> = Vec::new();
         let mut body = String::new();
@@ -174,16 +250,18 @@ impl ReportRunner {
             "sections": sections_data,
         });
 
-        match self.runs.finish_run(id, &result, &html).await {
-            Ok(()) => {}
+        let persisted = match self.runs.finish_run(id, &result, &html).await {
+            Ok(()) => true,
             Err(e) => {
                 tracing::error!(error = %e, run = %id, "failed to persist report result");
                 let _ = self.runs.fail_run(id, "failed to persist report").await;
+                false
             }
-        }
+        };
         if let Ok(Some(run)) = self.runs.get_run(id).await {
             self.broadcast_run(&run);
         }
+        persisted
     }
 
     /// Render one section to its structured + HTML output. Unknown kinds render a placeholder.
@@ -198,6 +276,7 @@ impl ReportRunner {
             }
             "throughput-trend" => self.render_throughput(id, from_s, to_s).await,
             "inventory-listing" => self.render_inventory(id, &sec.settings).await,
+            "down-nodes" => self.render_down_nodes(id).await,
             other => Section {
                 id,
                 kind: other.to_owned(),

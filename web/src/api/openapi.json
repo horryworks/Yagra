@@ -23070,7 +23070,7 @@
             }
           },
           "400": {
-            "description": "`frequency` is not daily|weekly|monthly",
+            "description": "`frequency` is not daily|weekly|monthly, `days_of_week` is empty, or more than 20 channels",
             "content": {
               "application/json": {
                 "schema": {
@@ -23090,7 +23090,7 @@
             }
           },
           "403": {
-            "description": "Role lacks ManageConfig",
+            "description": "Role lacks ManageConfig, or names channels without ManageSystem",
             "content": {
               "application/json": {
                 "schema": {
@@ -23153,7 +23153,7 @@
             }
           },
           "400": {
-            "description": "`frequency` is not daily|weekly|monthly",
+            "description": "`frequency` is not daily|weekly|monthly, `days_of_week` is empty, or more than 20 channels",
             "content": {
               "application/json": {
                 "schema": {
@@ -23173,7 +23173,7 @@
             }
           },
           "403": {
-            "description": "Role lacks ManageConfig",
+            "description": "Role lacks ManageConfig, or changes the channels without ManageSystem",
             "content": {
               "application/json": {
                 "schema": {
@@ -23247,6 +23247,79 @@
           },
           "404": {
             "description": "No such schedule",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Skeleton mode: no write side",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/reports/schedules/{id}/send": {
+      "post": {
+        "tags": [
+          "reports"
+        ],
+        "summary": "Generate a schedule's report now and send it to the schedule's channels, as a firing would\n(ADR-279 decision 7). For trying a schedule's channels without waiting for the morning. The\nschedule's next run is not moved.",
+        "operationId": "send_report_schedule",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Report schedule id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The freshly created run, still generating; it is sent when done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportRun"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role lacks ManageConfig",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such schedule, or its definition is gone",
             "content": {
               "application/json": {
                 "schema": {
@@ -41653,6 +41726,14 @@
           "no_answer"
         ]
       },
+      "MessageLanguage": {
+        "type": "string",
+        "description": "The language a sent report's message is written in (ADR-279). A report itself has no language;\nthe message is the one part a person reads in a chat, so the schedule chooses.",
+        "enum": [
+          "en",
+          "ja"
+        ]
+      },
       "MetricDimension": {
         "type": "string",
         "description": "The dimension a metric's series carry, which decides how it can be read.",
@@ -47878,6 +47959,16 @@
           "spec": {}
         }
       },
+      "ReportDeliveryState": {
+        "type": "string",
+        "description": "What became of sending one run to its schedule's channels (ADR-279 decision 8).",
+        "enum": [
+          "sent",
+          "partial",
+          "failed",
+          "unknown"
+        ]
+      },
       "ReportRun": {
         "type": "object",
         "description": "A run row for the saved-reports list (without the heavy `result_*` payloads).",
@@ -47907,6 +47998,24 @@
               "null"
             ],
             "format": "uuid"
+          },
+          "delivery_error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why some or all channels did not take it, without the channel's URL or address."
+          },
+          "delivery_state": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReportDeliveryState",
+                "description": "What became of sending this run; null when nothing was sent."
+              }
+            ]
           },
           "error": {
             "type": [
@@ -47945,6 +48054,14 @@
               "null"
             ],
             "format": "int64"
+          },
+          "schedule_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The schedule that started this run; null for every other run (ADR-279)."
           },
           "section_count": {
             "type": "integer",
@@ -48013,10 +48130,13 @@
           "definition_id",
           "definition_name",
           "frequency",
+          "days_of_week",
           "at_hour",
           "at_minute",
           "enabled",
-          "next_run_ms"
+          "next_run_ms",
+          "channel_ids",
+          "message_language"
         ],
         "properties": {
           "at_hour": {
@@ -48026,6 +48146,14 @@
           "at_minute": {
             "type": "integer",
             "format": "int32"
+          },
+          "channel_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The notification channels a scheduled run is sent to (ADR-279). Empty sends nothing."
           },
           "day_of_month": {
             "type": [
@@ -48039,7 +48167,16 @@
               "integer",
               "null"
             ],
-            "format": "int32"
+            "format": "int32",
+            "description": "The first of `days_of_week` for a weekly schedule: the one day an older core fires on."
+          },
+          "days_of_week": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "description": "The weekdays a weekly schedule fires on, 0=Sun … 6=Sat, sorted (ADR-279). Empty unless the\nfrequency is `weekly`."
           },
           "definition_id": {
             "type": "string",
@@ -48075,6 +48212,10 @@
               }
             ]
           },
+          "message_language": {
+            "$ref": "#/components/schemas/MessageLanguage",
+            "description": "The language the sent message is written in."
+          },
           "next_run_ms": {
             "type": "integer",
             "format": "int64"
@@ -48106,6 +48247,17 @@
             "type": "integer",
             "format": "int32"
           },
+          "channel_ids": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The notification channels (webhook or email) a scheduled run is sent to (ADR-279). Absent\nleaves them as they are. Changing them needs ManageSystem: they decide what leaves the\ndeployment."
+          },
           "day_of_month": {
             "type": [
               "integer",
@@ -48118,7 +48270,19 @@
               "integer",
               "null"
             ],
-            "format": "int32"
+            "format": "int32",
+            "description": "0=Sun … 6=Sat, for `weekly`, when `days_of_week` is absent."
+          },
+          "days_of_week": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "description": "The weekdays a `weekly` schedule fires on, 0=Sun … 6=Sat (ADR-279). Wins over\n`day_of_week`; an empty list is 400."
           },
           "definition_id": {
             "type": "string",
@@ -48132,6 +48296,17 @@
           },
           "frequency": {
             "type": "string"
+          },
+          "message_language": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/MessageLanguage",
+                "description": "The language the sent message is written in. Absent means English."
+              }
+            ]
           },
           "time_zone": {
             "type": [
@@ -48176,6 +48351,17 @@
             ],
             "format": "int32"
           },
+          "days_of_week": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "description": "The weekdays a weekly schedule fires on (ADR-279). Absent in a bundle from an older\ndeployment, which fires on `day_of_week` alone."
+          },
           "definition_id": {
             "type": "string",
             "format": "uuid"
@@ -48189,6 +48375,13 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "message_language": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The language a sent report's message is written in (ADR-279). The channels it is sent to\nare not carried: notification channels are not part of a bundle (decision 11)."
           },
           "time_zone": {
             "type": [

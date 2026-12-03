@@ -27,7 +27,8 @@
       "report": "レポート",
       "status": "ステータス",
       "trigger": "トリガー",
-      "generated": "生成日時"
+      "generated": "生成日時",
+      "delivery": "送信"
     },
     "view": "表示",
     "empty": "生成されたレポートはまだありません。テンプレートを実行して作成してください。",
@@ -41,6 +42,12 @@
     "filter": {
       "searchPlaceholder": "レポートを検索…",
       "allStates": "すべての状態"
+    },
+    "delivery": {
+      "sent": "送信済み",
+      "partial": "一部だけ送信",
+      "failed": "送信失敗",
+      "unknown": "不明"
     }
   },
   "defs": {
@@ -68,7 +75,12 @@
     "paused": "一時停止",
     "newSchedule": "新規スケジュール",
     "empty": "スケジュールはまだありません。",
-    "emptyNoDefs": "先にレポートテンプレートを作成してから、スケジュールを設定してください。"
+    "emptyNoDefs": "先にレポートテンプレートを作成してから、スケジュールを設定してください。",
+    "sendNow": "今すぐ送る",
+    "sending": "送信中…",
+    "err": {
+      "sendFailed": "レポートを送れませんでした。"
+    }
   },
   "confirm": {
     "deleteTemplate": "レポートテンプレート「{{name}}」を削除しますか？保存済みの実行結果は保持されます。",
@@ -138,7 +150,18 @@
       "chooseReport": "レポートを選択してください。",
       "invalidTime": "有効な時刻を入力してください。",
       "chooseFrequency": "このレポートを実行する頻度を選択してください。保存されている頻度はこのバージョンが知らないもので、保存すると置き換わります。",
-      "saveFailed": "スケジュールの保存に失敗しました。"
+      "saveFailed": "スケジュールの保存に失敗しました。",
+      "chooseDays": "曜日を 1 つ以上選んでください。"
+    },
+    "days": "曜日",
+    "sendTo": "送り先",
+    "noChannels": "Webhook とメールのチャネルがまだありません。",
+    "channelCount_other": "{{count}} 件のチャネル",
+    "noWebui": "WebUI のアドレスが未設定なので、メッセージにリンクが付きません。<lnk/>",
+    "language": "メッセージの言語",
+    "lang": {
+      "en": "English",
+      "ja": "日本語"
     }
   },
   "weekday": {
@@ -155,5 +178,20 @@
     "weekly": "毎週 · {{day}} {{time}}",
     "monthly": "毎月 · {{day}} 日 {{time}}",
     "unknown": "不明な周期 · {{time}}"
+  },
+  "days": {
+    "everyDay": "毎日",
+    "workweek": "平日",
+    "weekend": "土日",
+    "sep": "・"
+  },
+  "weekdayShort": {
+    "sun": "日",
+    "mon": "月",
+    "tue": "火",
+    "wed": "水",
+    "thu": "木",
+    "fri": "金",
+    "sat": "土"
   }
 }

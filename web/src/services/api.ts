@@ -1785,6 +1785,10 @@ export const api = {
   deleteReportSchedule: (id: string): Promise<void> =>
     apiDelete('/api/v1/reports/schedules/{id}', { path: { id } }),
 
+  /** Generate a schedule's report now and send it to the schedule's channels (ADR-279). */
+  sendReportSchedule: (id: string): Promise<ReportRun> =>
+    apiPost('/api/v1/reports/schedules/{id}/send', { path: { id } }),
+
   /** Create a node group. `parent_id` nests it under another group; `pool` assigns a poll-pool that
    *  its nodes inherit (omit or `''` ⇒ inherit from an ancestor, else the default pool). */
   createNodeGroup: (body: {

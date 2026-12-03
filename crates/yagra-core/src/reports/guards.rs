@@ -109,6 +109,11 @@ const PURITY: &[(&str, bool)] = &[
     // can reach it. Seven of this module's eleven tests are in that file for exactly this reason; an
     // `.await` added here is the first step of moving one of them out of reach.
     ("render.rs", true),
+    // What a sent report says: the down-node list and the message (ADR-279). Pure for the reason
+    // render.rs is - which node counts as down, and why, is the part worth a test.
+    ("message.rs", true),
+    // Sends a finished run to its schedule's channels, with retries (ADR-279).
+    ("deliver.rs", false),
     // The impure half by design: PostgreSQL.
     ("repo.rs", false),
     // Drives a run: writes progress, awaits each section, persists, broadcasts.
@@ -217,6 +222,9 @@ const TABLE_OWNERSHIP: &[(&str, &[&str])] = &[
     ("types.rs", &[]),
     ("catalog.rs", &[]),
     ("render.rs", &[]),
+    ("message.rs", &[]),
+    // Reaches channels through a seam and records the outcome through the run store.
+    ("deliver.rs", &[]),
     // Definitions, schedules and runs. The only file here with a database at all.
     (
         "repo.rs",
