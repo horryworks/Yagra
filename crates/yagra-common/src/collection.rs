@@ -802,6 +802,13 @@ pub fn builtin_templates() -> Vec<BuiltinTemplate> {
                     crate::config_unsaved::STARTUP_CHANGED,
                     crate::config_unsaved::STARTUP_CHANGED_OID,
                 ),
+                // The device's clock against the poller's (ADR-280). `cntpSysClock` is an NTP
+                // timestamp the numeric GET cannot read, so the poller reads it raw; see
+                // `device_clock`. IOS-XE answers it, classic IOS 15.2 does not.
+                vendor_scalar(
+                    crate::device_clock::METRIC,
+                    crate::device_clock::CISCO_NTP_SYS_CLOCK,
+                ),
             ],
         },
         BuiltinTemplate {
@@ -823,6 +830,11 @@ pub fn builtin_templates() -> Vec<BuiltinTemplate> {
                 vendor_table("cisco_cpu_5min", "1.3.6.1.4.1.9.9.109.1.1.1.1.8"),
                 vendor_table("cisco_cemp_mem_used", "1.3.6.1.4.1.9.9.221.1.1.1.1.18"),
                 vendor_table("cisco_cemp_mem_free", "1.3.6.1.4.1.9.9.221.1.1.1.1.20"),
+                // The device's clock (ADR-280), measured on a Nexus 3000 recording.
+                vendor_scalar(
+                    crate::device_clock::METRIC,
+                    crate::device_clock::CISCO_NTP_SYS_CLOCK,
+                ),
             ],
         },
         BuiltinTemplate {
@@ -869,6 +881,12 @@ pub fn builtin_templates() -> Vec<BuiltinTemplate> {
                 vendor_table("huawei_mem_total", "1.3.6.1.4.1.2011.6.3.5.1.1.8"),
                 vendor_table("huawei_mem_free", "1.3.6.1.4.1.2011.6.3.5.1.1.9"),
                 vendor_table("huawei_temp", "1.3.6.1.4.1.2011.5.25.31.1.1.1.1.11"),
+                // The device's clock in UTC, as text (ADR-280). Measured on YunShan; whether VRP,
+                // USG and AC answer it is not known yet, and a device that does not costs nothing.
+                vendor_scalar(
+                    crate::device_clock::METRIC,
+                    crate::device_clock::HUAWEI_UTC_TIME,
+                ),
             ],
         },
         BuiltinTemplate {

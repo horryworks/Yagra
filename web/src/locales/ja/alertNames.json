@@ -28,6 +28,7 @@
   "config_backup_push": "config のバックアップを Git に送れない",
   "config_backup_stale": "config を 2 日取れていない",
   "config_unsaved_seconds": "未保存の設定",
+  "device_clock_offset_seconds": "時計のずれ",
   "device_replaced": "機器が入れ替わった可能性",
   "dns_answer_count": "DNS 応答の件数",
   "dns_chain_length": "名前解決の段数",

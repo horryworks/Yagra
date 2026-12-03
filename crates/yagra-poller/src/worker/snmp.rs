@@ -10,8 +10,9 @@
 //! rule must not depend on *how* the agent failed.
 
 use super::*;
-use yagra_common::SnmpFailure;
+use yagra_common::{device_clock, SnmpFailure};
 use yagra_discovery::{os_version, serial};
+use yagra_transport::SnmpValue;
 
 /// Identity probes run, by what they found: `version`, `no_version` (the device answered but the
 /// table does not cover it or it reports none), `unread` (the device answered but the patch table
@@ -765,6 +766,50 @@ impl SnmpWalker {
         }
     }
 
+    /// The device's clock against this poller's, as [`device_clock::METRIC`] (ADR-280). `clocks`
+    /// are the job's columns naming a clock source; each is read with a raw walk of its parent,
+    /// because the value is an octet string. The first source that answers a time wins, and is
+    /// compared with the middle of the walk that read it. Nothing when none answers: no reading
+    /// is a gap, never an in-band value.
+    async fn read_clock(
+        &self,
+        transport: &dyn Transport,
+        target: IpAddr,
+        clocks: &[&SnmpColumn],
+        timeout: Duration,
+    ) -> Option<Sample> {
+        for column in clocks {
+            let (Some(source), Some(parent)) = (
+                device_clock::source_for(&column.oid),
+                device_clock::parent_column(&column.oid),
+            ) else {
+                continue;
+            };
+            let asked = yagra_common::clock::now_unix_ms();
+            let Ok(rows) = self
+                .walk_instances(transport, target, &[parent.to_owned()], timeout, 2)
+                .await
+            else {
+                continue;
+            };
+            let answered = yagra_common::clock::now_unix_ms();
+            let device = rows.iter().find_map(|row| match &row.value {
+                SnmpValue::Bytes(bytes) if row.instance == [0] => {
+                    device_clock::device_unix_seconds(source.format, bytes)
+                }
+                SnmpValue::Bytes(_) | SnmpValue::Int(_) | SnmpValue::Oid(_) => None,
+            });
+            if let Some(device) = device {
+                let middle = asked + (answered - asked) / 2;
+                return Some(Sample::gauge(
+                    device_clock::METRIC,
+                    device_clock::offset_seconds(device, middle),
+                ));
+            }
+        }
+        None
+    }
+
     /// Walk string-valued table columns (interface metadata) via the appropriate protocol, within
     /// `limits`.
     pub(super) async fn walk_strings(
@@ -821,8 +866,12 @@ pub(super) async fn execute_scalar_get(
         columns,
         identity,
     } = read;
+    // A clock is an octet string the numeric GET skips, so it is read on its own (ADR-280).
+    let (clocks, columns): (Vec<&SnmpColumn>, Vec<&SnmpColumn>) = columns
+        .iter()
+        .partition(|c| device_clock::source_for(&c.oid).is_some());
     let col_by_oid: HashMap<&str, &SnmpColumn> =
-        columns.iter().map(|c| (c.oid.as_str(), c)).collect();
+        columns.iter().map(|c| (c.oid.as_str(), *c)).collect();
     let mut all_oids = oids.to_vec();
     all_oids.extend(columns.iter().map(|c| c.oid.clone()));
     let got = walker.get(transport, job.target, &all_oids, timeout).await;
@@ -854,6 +903,12 @@ pub(super) async fn execute_scalar_get(
                 })
                 .collect();
             mapped.push(Sample::gauge(METRIC_SNMP_UP, answered));
+            // Only once the agent has answered: a silent one would make this wait again.
+            mapped.extend(
+                walker
+                    .read_clock(transport, job.target, &clocks, timeout)
+                    .await,
+            );
             let mut r = result(job, at_unix_ms, outcome, mapped);
             note_snmp_failure(&mut r, failure);
             // Whenever the agent answered, not only when it answered with a value (ADR-138
@@ -977,6 +1032,140 @@ mod tests {
             .samples
             .iter()
             .any(|s| s.metric == "snmp_sys_uptime_ticks" && s.value == 123.0));
+    }
+
+    /// A job asking `sysUpTime` and one clock column (ADR-280).
+    fn clock_job(clock_oid: &str) -> PollJob {
+        PollJob::snmp(
+            Uuid::nil(),
+            NodeId::from(Uuid::nil()),
+            IpAddr::V4(Ipv4Addr::new(10, 0, 0, 1)),
+            SnmpCheck {
+                community: "public".to_owned(),
+                oids: vec!["1.3.6.1.2.1.1.3.0".to_owned()],
+                columns: vec![SnmpColumn {
+                    metric_name: yagra_common::device_clock::METRIC.to_owned(),
+                    oid: clock_oid.to_owned(),
+                    kind: yagra_common::MetricKind::Gauge,
+                }],
+                timeout_ms: 2000,
+            },
+            30,
+        )
+    }
+
+    fn with_clock(t: FakeTransport, oid: &str, value: &[u8]) -> FakeTransport {
+        let mut t = t;
+        t.snmp_instances.push(yagra_transport::SnmpInstanceRow {
+            oid_base: yagra_common::device_clock::parent_column(oid)
+                .unwrap()
+                .to_owned(),
+            instance: vec![0],
+            value: SnmpValue::Bytes(value.to_vec()),
+        });
+        t
+    }
+
+    fn uptime() -> FakeTransport {
+        FakeTransport::reachable(0.0).with_snmp(vec![SnmpSample {
+            oid: "1.3.6.1.2.1.1.3.0".to_owned(),
+            value: 123.0,
+        }])
+    }
+
+    fn clock_offset(r: &PollResult) -> Option<f64> {
+        r.samples
+            .iter()
+            .find(|s| s.metric == yagra_common::device_clock::METRIC)
+            .map(|s| s.value)
+    }
+
+    /// The NTP timestamp of a Catalyst 9800 recording (2024-09-02) read against today's clock is
+    /// a large negative offset, and the clock OID is not sent in the numeric GET.
+    #[tokio::test]
+    async fn a_cisco_clock_is_read_raw_and_reported_as_an_offset() {
+        let oid = yagra_common::device_clock::CISCO_NTP_SYS_CLOCK;
+        let t = with_clock(
+            uptime(),
+            oid,
+            &[0xea, 0x80, 0x59, 0x11, 0x3c, 0x6a, 0x7f, 0xa0],
+        );
+        let r = execute(&clock_job(oid), &t, 1_000).await;
+        let offset = clock_offset(&r).expect("an offset");
+        let expected = 1_725_291_153.236 - yagra_common::clock::now_unix_ms() as f64 / 1_000.0;
+        assert!((offset - expected).abs() < 5.0, "{offset} vs {expected}");
+        let asked = t.asked();
+        assert!(
+            asked[0].iter().all(|o| o != oid),
+            "the GET asked for the clock: {asked:?}"
+        );
+        assert!(asked.iter().any(|a| a
+            == &[yagra_common::device_clock::parent_column(oid)
+                .unwrap()
+                .to_owned()]));
+    }
+
+    /// A Huawei device whose UTC text is the poller's own time reads close to zero.
+    #[tokio::test]
+    async fn a_huawei_clock_in_step_reads_near_zero() {
+        let oid = yagra_common::device_clock::HUAWEI_UTC_TIME;
+        let now = yagra_common::clock::now_unix_ms() / 1_000;
+        let (days, secs) = (now.div_euclid(86_400), now.rem_euclid(86_400));
+        let text = format!(
+            "{},{}:{}:{}",
+            civil(days),
+            secs / 3_600,
+            secs / 60 % 60,
+            secs % 60
+        );
+        let t = with_clock(uptime(), oid, text.as_bytes());
+        let r = execute(&clock_job(oid), &t, 1_000).await;
+        let offset = clock_offset(&r).expect("an offset");
+        assert!(offset.abs() < 3.0, "{offset}");
+    }
+
+    /// `y-m-d` of a day count since 1970 (Howard Hinnant's `civil_from_days`), for the test above.
+    fn civil(z: i64) -> String {
+        let z = z + 719_468;
+        let era = z.div_euclid(146_097);
+        let doe = z - era * 146_097;
+        let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+        let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+        let mp = (5 * doy + 2) / 153;
+        let d = doy - (153 * mp + 2) / 5 + 1;
+        let m = if mp < 10 { mp + 3 } else { mp - 9 };
+        let y = yoe + era * 400 + i64::from(m <= 2);
+        format!("{y}-{m}-{d}")
+    }
+
+    /// A device that does not answer its clock, or answers something that is not a time, gains
+    /// no reading — a gap, never a zero.
+    #[tokio::test]
+    async fn no_clock_or_a_wrong_one_is_no_reading() {
+        let oid = yagra_common::device_clock::CISCO_NTP_SYS_CLOCK;
+        let r = execute(&clock_job(oid), &uptime(), 1_000).await;
+        assert_eq!(clock_offset(&r), None);
+        let t = with_clock(uptime(), oid, b"not a time");
+        let r = execute(&clock_job(oid), &t, 1_000).await;
+        assert_eq!(clock_offset(&r), None);
+        assert!(r
+            .samples
+            .iter()
+            .any(|s| s.metric == "snmp_sys_uptime_ticks"));
+    }
+
+    /// A silent agent is not asked for its clock either.
+    #[tokio::test]
+    async fn a_silent_agent_is_not_asked_for_its_clock() {
+        let oid = yagra_common::device_clock::CISCO_NTP_SYS_CLOCK;
+        let t = with_clock(
+            FakeTransport::reachable(0.0).with_silent_snmp_gets(),
+            oid,
+            &[1; 8],
+        );
+        let r = execute(&clock_job(oid), &t, 1_000).await;
+        assert_eq!(clock_offset(&r), None);
+        assert_eq!(t.asked().len(), 1);
     }
 
     #[tokio::test]

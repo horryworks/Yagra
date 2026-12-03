@@ -446,11 +446,22 @@ impl NodeRepo {
                 } else {
                     "profile"
                 };
+                // A row bounded on both sides writes all four bounds (ADR-081, ADR-280); the rest
+                // keep the legacy three, read back through `read_bounds`' fallback.
+                let (warning_below, critical_below, warning_above, critical_above) =
+                    match super::defaults::default_lower_bounds(offset) {
+                        Some((below_warning, below_critical)) => {
+                            (below_warning, below_critical, warning, critical)
+                        }
+                        None => (None, None, None, None),
+                    };
                 sqlx::query(
                     "INSERT INTO thresholds \
                         (id, scope_level, scope_id, scope_ids, metric, direction, warning, \
-                         critical, dwell_samples, row_match) \
-                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) ON CONFLICT (id) DO NOTHING",
+                         critical, dwell_samples, row_match, warning_below, critical_below, \
+                         warning_above, critical_above) \
+                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) \
+                     ON CONFLICT (id) DO NOTHING",
                 )
                 .bind(SeedRange::DefaultThresholds.id(offset))
                 .bind(level)
@@ -464,6 +475,10 @@ impl NodeRepo {
                 .bind(critical)
                 .bind(dwell)
                 .bind(super::defaults::default_row_match(offset))
+                .bind(warning_below)
+                .bind(critical_below)
+                .bind(warning_above)
+                .bind(critical_above)
                 .execute(&self.pool)
                 .await?;
             }

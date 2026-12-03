@@ -6,6 +6,7 @@
     "cisco_ra_sessions": "sessions",
     "cisco_ra_users": "users",
     "config_unsaved_seconds": "seconds",
+    "device_clock_offset_seconds": "seconds",
     "dns_answer_count": "answers",
     "dns_chain_length": "hops",
     "fortinet_sessions": "sessions",

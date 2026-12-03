@@ -182,6 +182,13 @@
     "source": "collected"
   },
   {
+    "family": "Cisco IOS/IOS-XE health",
+    "metric_kind": "gauge",
+    "metric_name": "device_clock_offset_seconds",
+    "per_interface": false,
+    "source": "collected"
+  },
+  {
     "family": "dns",
     "metric_kind": "gauge",
     "metric_name": "dns_answer_count",

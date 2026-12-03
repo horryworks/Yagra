@@ -412,7 +412,7 @@ pub fn metrics_named_like(term: &str) -> Vec<String> {
 /// already pins this table to the collection catalogue in **both** directions, so a new metric now
 /// fails to compile until someone decides its unit. That guarantee is bought, not built — there is
 /// no separate check for units and there should not be one.
-pub const METRIC_MEANINGS: [(&str, &str, MetricUnit, AlertName); 162] = [
+pub const METRIC_MEANINGS: [(&str, &str, MetricUnit, AlertName); 163] = [
     ("__liveness__", "Did the node answer its checks at all. Carries no bounds — a node either responded or it did not — so only the breach count applies. It is the only rule covering a monitor Yagra never pings (a URL, a DNS name, a Meraki device), and the only one whose alerts roll up under a failed parent instead of paging once per affected node.", MetricUnit::None, AlertName::Flag("Node not responding")),
     ("asa_current_connections", "Connections currently held by the ASA, one row per connection statistic the firewall reports (CISCO-FIREWALL-MIB).", MetricUnit::Counted("connections"), AlertName::Value("Firewall connections")),
     ("bgp_peer_admin_status", "Whether the BGP session is administratively started. 1 = stop, 2 = start. A peer down while this reads 2 is an unplanned outage.", MetricUnit::None, AlertName::Value("BGP session admin state")),
@@ -440,7 +440,8 @@ pub const METRIC_MEANINGS: [(&str, &str, MetricUnit, AlertName); 162] = [
     ("cisco_ra_users", "Distinct users currently connected over remote-access VPN. Lower than the session count when one user has several sessions.", MetricUnit::Counted("users"), AlertName::Value("Remote-access VPN users")),
     ("cisco_temp_c", "Chassis temperature in degrees Celsius, from the Cisco sensor table. Only the sensors that reach no port — per-port optical readings are reported as light level instead (ADR-070).", MetricUnit::Symbol("°C"), AlertName::Value("Chassis temperature")),
     ("config_unsaved_seconds", "How long the running configuration has gone unsaved, in seconds; 0 when the startup configuration holds it. On a device that records when each was last changed (Cisco IOS) it counts from the last change; on one Yagra compares after each fetch (Huawei VRP) it counts from when Yagra first found the two different — a reload now would lose the change.", MetricUnit::Counted("seconds"), AlertName::Value("Unsaved configuration")),
-    ("dns_answer_count", "How many answers the final response carried.", MetricUnit::Counted("answers"), AlertName::Value("DNS answers")),
+    ("device_clock_offset_seconds", "How far the device's clock is from the poller's, in seconds: positive when the device is ahead, negative when it is behind. Read from the time the device answers over SNMP (Cisco cntpSysClock, Huawei's UTC time). A clock that keeps drifting usually means NTP is not configured or cannot reach its server. Every device of one poller off by the same amount points at the poller's own clock.", MetricUnit::Counted("seconds"), AlertName::Value("Clock offset")),
+    ("dns_answer_count","How many answers the final response carried.", MetricUnit::Counted("answers"), AlertName::Value("DNS answers")),
     ("dns_chain_length", "How many hops the resolution chain took (CNAME → … → A/AAAA).", MetricUnit::Counted("hops"), AlertName::Value("DNS resolution hops")),
     ("dns_resolve_ms", "How long the resolution took, in milliseconds.", MetricUnit::Symbol("ms"), AlertName::Value("DNS resolution time")),
     ("dns_up", "Did the name resolve. 1 = yes, 0 = any failure — NXDOMAIN, SERVFAIL, REFUSED, timeout or a CNAME loop.", MetricUnit::None, AlertName::Flag("Name not resolving")),

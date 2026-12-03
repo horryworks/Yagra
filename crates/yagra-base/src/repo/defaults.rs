@@ -104,6 +104,17 @@ const BGP: &[&str] = &[
     "Nokia SR router",
 ];
 
+// The profiles whose health template reads a clock source (ADR-280).
+const DEVICE_CLOCK: &[&str] = &[
+    "Cisco IOS/IOS-XE router",
+    "Cisco Catalyst switch (IOS/IOS-XE)",
+    "Cisco Nexus switch (NX-OS)",
+    "Huawei NE/AR router",
+    "Huawei CloudEngine switch",
+    "Huawei USG firewall",
+    "Huawei wireless controller",
+];
+
 const FLEET: &[&str] = &[];
 
 /// One seeded default: (offset, target profiles, metric, direction, warning, critical, dwell).
@@ -122,7 +133,7 @@ type DefaultThreshold = (
     i32,
 );
 
-pub(super) const DEFAULT_THRESHOLDS: [DefaultThreshold; 37] = [
+pub(super) const DEFAULT_THRESHOLDS: [DefaultThreshold; 38] = [
     // ── Fleet-wide (ADR-075 + `icmp_rtt_ms`) ───────────────────────────────────
     // These four really do apply to every node, which is why the ADR-075 argument for
     // `global` holds for them and not for the vendor rows below.
@@ -535,7 +546,36 @@ pub(super) const DEFAULT_THRESHOLDS: [DefaultThreshold; 37] = [
         None,
         2,
     ),
+    // ADR-280 decision 4 (the user's decision of 2026-12-03): the device's clock a minute or more
+    // ahead of the poller's, or (with the lower bound in `DEFAULT_LOWER_BOUNDS`) a minute or more
+    // behind. Warning only, no critical. Dwell 2 so one slow round trip cannot page. Only the
+    // profiles whose health template reads a clock source.
+    (
+        37,
+        DEVICE_CLOCK,
+        yagra_common::device_clock::METRIC,
+        "above",
+        Some(60.0),
+        None,
+        2,
+    ),
 ];
+
+/// The lower side of a seeded default that bounds both sides (ADR-081), by offset: (offset,
+/// warning_below, critical_below). A row named here is written with all four bounds, its own
+/// warning/critical becoming the `*_above` pair; every other row keeps the legacy three columns
+/// only, read back through `read_bounds`' fallback.
+///
+/// A table of its own for the reason `DEFAULT_ROW_MATCHES` is: one row needs it.
+const DEFAULT_LOWER_BOUNDS: &[(usize, Option<f64>, Option<f64>)] = &[(37, Some(-60.0), None)];
+
+/// The lower bounds of the seeded default at `offset`, if it is bounded on both sides.
+pub(super) fn default_lower_bounds(offset: usize) -> Option<(Option<f64>, Option<f64>)> {
+    DEFAULT_LOWER_BOUNDS
+        .iter()
+        .find(|(o, ..)| *o == offset)
+        .map(|(_, warning, critical)| (*warning, *critical))
+}
 
 /// The row-name pattern each seeded default carries, by offset (ADR-143). Absent means every row.
 ///
@@ -642,7 +682,10 @@ mod tests {
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
         // Load-bearing: without it, a loop that stopped matching would skip every assertion above
         // and report success about nothing.
-        assert_eq!(checked, 32, "thirty-two of the defaults are profile-scoped");
+        assert_eq!(
+            checked, 33,
+            "thirty-three of the defaults are profile-scoped"
+        );
     }
 
     /// Exactly four seeded defaults are fleet-wide, and they are the four that really are.
@@ -687,6 +730,37 @@ mod tests {
     fn every_seeded_default_has_its_own_offset_and_they_are_dense() {
         let offsets: Vec<usize> = DEFAULT_THRESHOLDS.iter().map(|(o, ..)| *o).collect();
         assert_eq!(offsets, (0..DEFAULT_THRESHOLDS.len()).collect::<Vec<_>>());
+    }
+
+    /// Every two-sided default names a row that exists, whose own bounds are its `above` side, and
+    /// whose lower bounds sit below its upper ones — a band, never an inside (ADR-081).
+    #[test]
+    fn every_two_sided_default_is_a_band_around_an_above_row() {
+        assert_eq!(
+            DEFAULT_LOWER_BOUNDS.len(),
+            1,
+            "one two-sided default: the device clock (ADR-280)"
+        );
+        for (offset, warning_below, critical_below) in DEFAULT_LOWER_BOUNDS {
+            let (_, _, metric, direction, warning, critical, _) = DEFAULT_THRESHOLDS
+                .iter()
+                .find(|(o, ..)| o == offset)
+                .unwrap_or_else(|| {
+                    panic!("lower bounds name offset {offset}, which does not exist")
+                });
+            assert_eq!(*direction, "above", "offset {offset} ({metric})");
+            assert!(
+                warning_below.is_some() || critical_below.is_some(),
+                "offset {offset}: a lower side with no bound"
+            );
+            for low in [warning_below, critical_below].into_iter().flatten() {
+                for high in [warning, critical].into_iter().flatten() {
+                    assert!(low < high, "offset {offset}: {low} is not below {high}");
+                }
+            }
+        }
+        // ADR-280 decision 4: a minute either way, warning only.
+        assert_eq!(default_lower_bounds(37), Some((Some(-60.0), None)));
     }
 
     /// Every row pattern names a seeded default that exists, is scoped to profiles (a fleet-wide

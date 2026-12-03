@@ -28,6 +28,7 @@
   "config_backup_push": "Config backup not reaching its Git destination",
   "config_backup_stale": "Config backup not fetched for 2 days",
   "config_unsaved_seconds": "Unsaved configuration",
+  "device_clock_offset_seconds": "Clock offset",
   "device_replaced": "Device possibly replaced",
   "dns_answer_count": "DNS answers",
   "dns_chain_length": "DNS resolution hops",

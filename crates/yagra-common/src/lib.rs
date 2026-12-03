@@ -18,6 +18,7 @@ mod comment_language;
 pub mod config_save;
 pub mod config_unsaved;
 pub mod derived_metric;
+pub mod device_clock;
 pub mod dns_check;
 pub mod env;
 pub mod host;
