@@ -115,6 +115,11 @@ const DEVICE_CLOCK: &[&str] = &[
     "Huawei wireless controller",
 ];
 
+/// The device clock on a Cisco wireless controller (ADR-280 decision 7). A rule of its own rather
+/// than a ninth name in [`DEVICE_CLOCK`]: that row is `ON CONFLICT DO NOTHING`, so a target added to
+/// it would never reach a deployment that has already seeded it.
+const DEVICE_CLOCK_CISCO_WLC: &[&str] = &["Cisco wireless controller"];
+
 const FLEET: &[&str] = &[];
 
 /// One seeded default: (offset, target profiles, metric, direction, warning, critical, dwell).
@@ -133,7 +138,7 @@ type DefaultThreshold = (
     i32,
 );
 
-pub(super) const DEFAULT_THRESHOLDS: [DefaultThreshold; 38] = [
+pub(super) const DEFAULT_THRESHOLDS: [DefaultThreshold; 39] = [
     // ── Fleet-wide (ADR-075 + `icmp_rtt_ms`) ───────────────────────────────────
     // These four really do apply to every node, which is why the ADR-075 argument for
     // `global` holds for them and not for the vendor rows below.
@@ -559,6 +564,17 @@ pub(super) const DEFAULT_THRESHOLDS: [DefaultThreshold; 38] = [
         None,
         2,
     ),
+    // ADR-280 decision 7: the same rule for the Cisco wireless controller profile, which gained the
+    // clock after offset 37 had already been seeded on running deployments.
+    (
+        38,
+        DEVICE_CLOCK_CISCO_WLC,
+        yagra_common::device_clock::METRIC,
+        "above",
+        Some(60.0),
+        None,
+        2,
+    ),
 ];
 
 /// The lower side of a seeded default that bounds both sides (ADR-081), by offset: (offset,
@@ -567,7 +583,8 @@ pub(super) const DEFAULT_THRESHOLDS: [DefaultThreshold; 38] = [
 /// only, read back through `read_bounds`' fallback.
 ///
 /// A table of its own for the reason `DEFAULT_ROW_MATCHES` is: one row needs it.
-const DEFAULT_LOWER_BOUNDS: &[(usize, Option<f64>, Option<f64>)] = &[(37, Some(-60.0), None)];
+const DEFAULT_LOWER_BOUNDS: &[(usize, Option<f64>, Option<f64>)] =
+    &[(37, Some(-60.0), None), (38, Some(-60.0), None)];
 
 /// The lower bounds of the seeded default at `offset`, if it is bounded on both sides.
 pub(super) fn default_lower_bounds(offset: usize) -> Option<(Option<f64>, Option<f64>)> {
@@ -667,7 +684,25 @@ mod tests {
                 !want.is_empty(),
                 "offset {offset}: no built-in profile collects everything {metric} needs                  ({needs:?}), so this rule is inert"
             );
-            let got: BTreeSet<&str> = targets.iter().copied().collect();
+            // The device clock is split across two rows (ADR-280 decision 7: a profile that gained
+            // the metric after the first row was seeded gets a row of its own). The rows must not
+            // overlap, and together they must name exactly the collecting profiles. Other metrics
+            // keep one row per target set (several are deliberately overlapping, e.g. a row-pattern
+            // variant), so the union is taken for this metric only.
+            let same_kind = |o: &usize, _t: &[&str], m: &str| {
+                metric == yagra_common::device_clock::METRIC && m == metric && *o != offset
+            };
+            let mut got: BTreeSet<&str> = targets.iter().copied().collect();
+            for (o, t, m, ..) in &DEFAULT_THRESHOLDS {
+                if same_kind(o, t, m) {
+                    for name in *t {
+                        assert!(
+                            got.insert(name),
+                            "offset {o} ({metric}) names {name}, which another row already targets"
+                        );
+                    }
+                }
+            }
             if got != want {
                 // Report EVERY mismatch, not the first. A metric can be published by several
                 // vendor templates (`cisco_cpu_5min` is on IOS, IOS-XR, NX-OS and ASA), so a
@@ -683,8 +718,8 @@ mod tests {
         // Load-bearing: without it, a loop that stopped matching would skip every assertion above
         // and report success about nothing.
         assert_eq!(
-            checked, 33,
-            "thirty-three of the defaults are profile-scoped"
+            checked, 34,
+            "thirty-four of the defaults are profile-scoped"
         );
     }
 
@@ -738,8 +773,8 @@ mod tests {
     fn every_two_sided_default_is_a_band_around_an_above_row() {
         assert_eq!(
             DEFAULT_LOWER_BOUNDS.len(),
-            1,
-            "one two-sided default: the device clock (ADR-280)"
+            2,
+            "two two-sided defaults: the device clock, in two rows (ADR-280)"
         );
         for (offset, warning_below, critical_below) in DEFAULT_LOWER_BOUNDS {
             let (_, _, metric, direction, warning, critical, _) = DEFAULT_THRESHOLDS
@@ -761,6 +796,7 @@ mod tests {
         }
         // ADR-280 decision 4: a minute either way, warning only.
         assert_eq!(default_lower_bounds(37), Some((Some(-60.0), None)));
+        assert_eq!(default_lower_bounds(38), Some((Some(-60.0), None)));
     }
 
     /// Every row pattern names a seeded default that exists, is scoped to profiles (a fleet-wide

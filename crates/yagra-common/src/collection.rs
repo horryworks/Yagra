@@ -683,6 +683,8 @@ const T_FORTINET: &str = "Fortinet FortiOS health";
 const T_MIKROTIK: &str = "MikroTik RouterOS health";
 const T_NETSNMP: &str = "Linux Net-SNMP (UCD)";
 const T_HPE_PROVISION: &str = "HPE ProVision health";
+/// The clock alone, for a Cisco profile that carries no IOS health template (ADR-280 decision 7).
+const T_CISCO_CLOCK: &str = "Cisco device clock";
 
 // Role-KPI (functional).
 const T_ASA_SESSIONS: &str = "Cisco ASA sessions";
@@ -1202,6 +1204,20 @@ pub fn builtin_templates() -> Vec<BuiltinTemplate> {
                 // discrete code out of anomaly detection.
                 vendor_table("hp_sensor_state", "1.3.6.1.4.1.11.2.14.11.1.2.6.1.4"),
             ],
+        },
+        // ADR-280 decision 7 (2026-12-03). Appended at the end: seed ids are array positions.
+        //
+        // A Catalyst 9800 is IOS-XE and answers `cntpSysClock`, but it is classified as a wireless
+        // controller, whose profile carries no IOS health template. This one item is all it needs;
+        // the IOS template would add CPU, memory and config-save items a controller was never
+        // given. Whether AireOS answers is not known: if not, there is simply no value.
+        BuiltinTemplate {
+            name: T_CISCO_CLOCK,
+            description: "The device's clock against the poller's (CISCO-NTP-MIB cntpSysClock).",
+            items: vec![vendor_scalar(
+                crate::device_clock::METRIC,
+                crate::device_clock::CISCO_NTP_SYS_CLOCK,
+            )],
         },
     ]
 }
@@ -1752,6 +1768,7 @@ pub fn builtin_profiles() -> Vec<BuiltinProfile> {
                 WlanFlavor::CiscoAirespace.template_name(),
                 WlanFlavor::CiscoAirespace.ssid_template_name(),
                 WlanFlavor::CiscoAirespace.radio_template_name(),
+                T_CISCO_CLOCK,
             ],
         ),
         prof(
@@ -2402,6 +2419,8 @@ mod tests {
             WlanFlavor::CiscoAirespace.radio_template_name(),
             // ── ADR-273 appended from here ──
             T_HPE_PROVISION,
+            // ── ADR-280 decision 7 appended from here ──
+            T_CISCO_CLOCK,
         ];
         let actual: Vec<&str> = builtin_templates().iter().map(|t| t.name).collect();
         assert_eq!(
@@ -2714,6 +2733,7 @@ mod tests {
                 WlanFlavor::CiscoAirespace.template_name(),
                 WlanFlavor::CiscoAirespace.ssid_template_name(),
                 WlanFlavor::CiscoAirespace.radio_template_name(),
+                T_CISCO_CLOCK,
             ]
         );
 
