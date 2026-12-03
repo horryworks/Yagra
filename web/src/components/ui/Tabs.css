@@ -14,8 +14,10 @@
 
 /* A bar with a control at its right end: the tabs on the left, the control centred on the bar. */
 .ui-tabs.has-end {
-  align-items: center;
-  gap: var(--space-3);
+  align-items: stretch;
+  flex-wrap: wrap;
+  gap: 0;
+  border-bottom: none;
 }
 .ui-tabs-list {
   display: flex;
@@ -24,11 +26,31 @@
   min-width: 0;
   align-self: stretch;
 }
+/* ADR-272 Inc.2: the list starts at its tabs' full width, so when the tabs and the control do not
+   fit on one line the control wraps onto its own line instead of being painted over the last tabs.
+   A list still wider than its pane scrolls sideways. The width is the content's, not the
+   viewport's, so this holds inside the narrow All nodes pane too. Each half draws its own bottom
+   line: side by side they join into one, wrapped they frame the control's line. */
+.ui-tabs.has-end > .ui-tabs-list {
+  flex: 1 1 auto;
+  border-bottom: var(--border-width) solid var(--border-color);
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+.ui-tabs.has-end > .ui-tabs-list::-webkit-scrollbar {
+  display: none;
+}
+.ui-tabs.has-end > .ui-tabs-list > .ui-tab {
+  flex: 0 0 auto;
+}
 .ui-tabs-end {
-  flex: none;
+  flex: 1 0 auto;
   display: flex;
   align-items: center;
-  padding: var(--space-1) 0;
+  justify-content: flex-end;
+  padding: var(--space-1) 0 var(--space-1) var(--space-3);
+  border-bottom: var(--border-width) solid var(--border-color);
 }
 
 .ui-tab {
@@ -93,7 +115,9 @@ html[data-viewport='mobile'] .ui-tabs-list::-webkit-scrollbar {
 }
 html[data-viewport='mobile'] .ui-tabs-end {
   flex: 1 0 100%;
+  justify-content: flex-start;
   padding: var(--space-2) 0;
+  border-bottom: none;
 }
 html[data-viewport='mobile'] .ui-tab {
   flex: 0 0 auto;

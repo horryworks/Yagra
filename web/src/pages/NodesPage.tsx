@@ -1352,8 +1352,8 @@ export function NodesPage() {
               themselves are folded into the button above, so this row is the one place on screen
               that says the tree is narrowed.
               ⚠️ **A sibling of `.nodes-pane-head`, not a child of it.** That header is a
-              single-line flex row with a fixed 38px height; a row placed inside it shipped squeezed
-              to nothing once already. */}
+              38px flex row whose tools wrap only when the pane is too narrow for them; a row placed
+              inside it shipped squeezed to nothing once already. */}
           <InventoryFilterChips {...filterProps} />
           <NodeTree
             groups={groups}
@@ -1463,7 +1463,7 @@ export function NodesPage() {
               carries the gesture in **visible text**, because Ctrl / Shift is written nowhere else
               on the screen and a `title=` is unreadable on touch (ADR-055 R4).
 
-              ⚠️ **Still never inside `.nodes-pane-head`** — that is a 38px single-line flex and has
+              ⚠️ **Still never inside `.nodes-pane-head`** — that is a 38px flex row and has
               already squeezed one control to nothing. But **after** the tree, not before it:
               `.ntree-body` is `flex: 1`, so a `flex: none` sibling appearing above it dropped the
               scroller's top edge ~60px and every visible row translated down two rows on the first

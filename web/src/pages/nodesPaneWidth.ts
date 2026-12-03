@@ -33,8 +33,10 @@ export const TREE_MIN_PX = 220;
  * Space the detail pane always keeps.
  *
  * The node detail is the widest thing on the page: the Interfaces table alone carries eight
- * columns since ADR-063. 420px is not comfortable, but it is the point below which the tab bar
- * starts wrapping — the operator asked for a wider tree, so let them have it right up to there.
+ * columns since ADR-063. 420px is not comfortable, and it is not where the tab bar gives: since
+ * ADR-272 Inc.2 the tab bar wraps its time range onto its own line and then scrolls sideways at
+ * any width, so this floor only keeps the body readable. The operator asked for a wider tree, so
+ * let them have it right up to there.
  *
  * There is no equivalent floor for "the detail is unusable, give up": the pane is never hidden by
  * this handle, and the « rail is the control for wanting it full-width.

@@ -59,13 +59,14 @@
   overflow: hidden;
 }
 
-/* Left-pane header: the Inventory heading + tools (Add group · search). */
+/* Left-pane header: the Inventory heading + tools. The tools wrap below it on a narrow pane (ADR-272 Inc.2). */
 .nodes-pane-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2);
-  height: 38px;
-  padding: 0 var(--space-2) 0 var(--space-3);
+  gap: var(--space-1) var(--space-2);
+  min-height: 38px;
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-3);
   border-bottom: var(--border-width) solid var(--border-color);
   flex: none;
 }
@@ -76,8 +77,8 @@
 }
 
 /* ADR-177 put a fifth control in this 38px row, so the search box is the part that gives: it
-   shrinks toward 72px on a narrow pane rather than pushing the filter button out of the pane's
-   `overflow: hidden`. Every button keeps its width. */
+   shrinks toward 60px on a narrow pane rather than pushing the filter button out of the pane's
+   `overflow: hidden`. Every button keeps its width. A pane too narrow for the heading wraps first. */
 .nodes-pane-tools {
   margin-left: auto;
   display: flex;
@@ -98,7 +99,7 @@
 .nodes-pane-tools > .nodes-pane-search {
   width: 150px;
   flex: 0 1 150px;
-  min-width: 72px;
+  min-width: 60px;
 }
 
 .nodes-pane-search > .sfield-input {
@@ -330,12 +331,11 @@ html[data-viewport='mobile'] .nodes-detail-back {
   cursor: pointer;
 }
 
-/* The pane head is a 38px desktop row. On mobile the + is now a menu trigger and has to be a real
-   tap target, so the head gives instead of clipping it. */
+/* On a phone the head stays one row (the search box gives, and a wrap would push the tree down),
+   and the + is a menu trigger that has to be a real tap target, so the head grows to it. */
 html[data-viewport='mobile'] .nodes-pane-head {
-  height: auto;
   min-height: var(--touch-target);
-  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-3);
+  flex-wrap: nowrap;
 }
 
 html[data-viewport='mobile'] .nodes-pane-add {
