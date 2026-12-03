@@ -10,15 +10,21 @@
 
 ## Unreleased
 
+## v0.3.95 — NetFlow and sFlow reception become switches in Settings, sFlow closes by default, and an open outage's roll-ups survive a restart
+
 ### Breaking changes
 
 - **The sFlow port (UDP 6343) is now closed until you turn sFlow on, and a deployment that receives sFlow today stops receiving it after this upgrade.** `docker-compose.deploy.yml` used to publish 6343 on every host address whether or not anything listened. It now publishes it on loopback only, and opens it to the network when **Settings ▸ Monitoring defaults ▸ sFlow reception** is turned on. If you set `YAGRA_SFLOW_BIND` in `.env` to receive sFlow, turn that switch on after upgrading; the poller restarts and sFlow arrives again. To do the same from a shell instead, add the line `YAGRA_SFLOW_PUBLISH=` (an empty value, which publishes on every host address) to `.env` and run `docker compose -p yagra -f docker-compose.deploy.yml up -d poller`. NetFlow and IPFIX on UDP 2055 keep arriving on an existing deployment, and a remote-site poller (`docker-compose.poller.yml`) is unchanged.
-- **No rollback below this release.** Migrations 0197 and 0198 add the sFlow and NetFlow switches, and a core older than this one does not start against a database that has applied them.
+- **No rollback below this release.** Migrations 0197 to 0199 add the sFlow and NetFlow switches, and a core older than this one does not start against a database that has applied them.
 
 ### New Features
 
 - **Flow reception is two switches in Settings ▸ Monitoring defaults: NetFlow / IPFIX (UDP 2055) and sFlow (UDP 6343).** Turning one on opens the poller's listener and publishes its port on every host address; turning it off closes the listener and publishes the port on loopback only. The updater recreates the poller, so polling pauses for a few seconds under a maintenance window, and each row shows how many pollers are listening once they report. If the updater cannot apply the change, the switch goes back to where the poller still is, `.env` is put back with it, and the row says the change did not apply. Reading a switch needs View; turning one needs ManageSystem. API: `GET` / `PUT /api/v1/settings/netflow` and `/api/v1/settings/sflow`. MCP: `get_config` with `kind=netflow` or `kind=sflow`.
 - **NetFlow stays on where it is on today, and a new installation starts with it off.** Every existing deployment keeps receiving NetFlow and IPFIX after this upgrade, with the switch on. A deployment installed from this release on starts with the switch off: core asks the updater to close UDP 2055 once, as soon as the updater is running, and the poller restarts for a few seconds. If you had already turned NetFlow off by setting `YAGRA_FLOW_BIND` empty in `.env`, the switch reads on with 0 pollers listening; turn it off and on again, or just off, to line the two up.
+
+### Improvements
+
+- **The maker behind a MAC address knows the newest registrations.** The IEEE registry compiled into Yagra was refreshed (10 more assignments).
 
 ### Bug Fixes
 
