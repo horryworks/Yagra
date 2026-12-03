@@ -48271,7 +48271,7 @@
               "null"
             ],
             "format": "int32",
-            "description": "0=Sun … 6=Sat, for `weekly`, when `days_of_week` is absent."
+            "description": "The one day a `weekly` schedule fires on, 0=Sun … 6=Sat; used when `days_of_week` is absent."
           },
           "days_of_week": {
             "type": [
@@ -48282,7 +48282,7 @@
               "type": "integer",
               "format": "int32"
             },
-            "description": "The weekdays a `weekly` schedule fires on, 0=Sun … 6=Sat (ADR-279). Wins over\n`day_of_week`; an empty list is 400."
+            "description": "The weekdays a `daily` schedule runs on, 0=Sun … 6=Sat (ADR-279); the other days are\nskipped, and absent or all seven is every day. An empty list is 400. Given for a `weekly`\nschedule, its first day is the one day it fires on."
           },
           "definition_id": {
             "type": "string",
@@ -48360,7 +48360,7 @@
               "type": "integer",
               "format": "int32"
             },
-            "description": "The weekdays a weekly schedule fires on (ADR-279). Absent in a bundle from an older\ndeployment, which fires on `day_of_week` alone."
+            "description": "The weekdays a daily schedule runs on (ADR-279). Absent for every other schedule, and in a\nbundle from an older deployment."
           },
           "definition_id": {
             "type": "string",

@@ -43,7 +43,7 @@ import { useReportRunsStore } from './store';
 import { cadenceLabel } from '../lib/cadence';
 import { RUN_STATUS } from './runStatus';
 import { DELIVERY_BADGE } from './scheduleDays';
-import { runFromSearch } from './runLink';
+import { runFromSearch, searchWithoutRun } from './runLink';
 import { ReportBuilder } from './ReportBuilder';
 import { ReportViewer } from './ReportViewer';
 import { ScheduleModal } from './ScheduleModal';
@@ -184,6 +184,14 @@ export function ReportsPage() {
         removeRun(run.id);
       },
     });
+  }
+
+  /** Close the viewer, and drop a sent report's `?run=` so a reload does not reopen it. */
+  function closeViewer() {
+    setViewerRunId(null);
+    const { pathname, search, hash } = window.location;
+    const rest = searchWithoutRun(search);
+    if (rest !== search) window.history.replaceState(window.history.state, '', `${pathname}${rest}${hash}`);
   }
 
   async function sendNow(s: ReportSchedule) {
@@ -542,7 +550,7 @@ export function ReportsPage() {
       )}
 
       {viewerRunId && (
-        <ReportViewer runId={viewerRunId} onClose={() => setViewerRunId(null)} />
+        <ReportViewer runId={viewerRunId} onClose={closeViewer} />
       )}
 
       {scheduleFor && (

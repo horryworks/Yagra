@@ -15241,12 +15241,13 @@ export interface components {
             day_of_month?: number | null;
             /**
              * Format: int32
-             * @description 0=Sun … 6=Sat, for `weekly`, when `days_of_week` is absent.
+             * @description The one day a `weekly` schedule fires on, 0=Sun … 6=Sat; used when `days_of_week` is absent.
              */
             day_of_week?: number | null;
             /**
-             * @description The weekdays a `weekly` schedule fires on, 0=Sun … 6=Sat (ADR-279). Wins over
-             *     `day_of_week`; an empty list is 400.
+             * @description The weekdays a `daily` schedule runs on, 0=Sun … 6=Sat (ADR-279); the other days are
+             *     skipped, and absent or all seven is every day. An empty list is 400. Given for a `weekly`
+             *     schedule, its first day is the one day it fires on.
              */
             days_of_week?: number[] | null;
             /** Format: uuid */
@@ -15268,8 +15269,8 @@ export interface components {
             /** Format: int32 */
             day_of_week?: number | null;
             /**
-             * @description The weekdays a weekly schedule fires on (ADR-279). Absent in a bundle from an older
-             *     deployment, which fires on `day_of_week` alone.
+             * @description The weekdays a daily schedule runs on (ADR-279). Absent for every other schedule, and in a
+             *     bundle from an older deployment.
              */
             days_of_week?: number[] | null;
             /** Format: uuid */

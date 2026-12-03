@@ -112,24 +112,16 @@ fn sched_from_row(row: &sqlx::postgres::PgRow) -> anyhow::Result<ReportSchedule>
     let frequency = Cadence::from_stored(row.try_get("frequency")?);
     let day_of_week: Option<i16> = row.try_get("day_of_week")?;
     let stored_days: Option<Vec<i16>> = row.try_get("days_of_week")?;
-    // Read through the one rule that knows an older core may have moved the single day. A daily
-    // row carries the days it runs on (empty = every day); a monthly one carries none.
-    let days_of_week = match frequency {
-        Cadence::Weekly | Cadence::Daily => {
-            crate::runtime::cadence::effective_weekdays(day_of_week, stored_days.as_deref())
-        }
-        Cadence::Monthly | Cadence::Unknown => Vec::new(),
-    };
+    // One rule for which days a stored row names (ADR-279 decision 10): a weekly row its one
+    // day, a daily row the days it runs on (empty = every day), a monthly one none.
+    let days_of_week =
+        crate::runtime::cadence::stored_weekdays(frequency, day_of_week, stored_days.as_deref());
     Ok(ReportSchedule {
         id: row.try_get("id")?,
         definition_id: row.try_get("definition_id")?,
         definition_name: row.try_get("definition_name")?,
         frequency,
-        day_of_week: if frequency == Cadence::Weekly {
-            days_of_week.first().copied().or(day_of_week)
-        } else {
-            day_of_week
-        },
+        day_of_week,
         days_of_week,
         day_of_month: row.try_get("day_of_month")?,
         at_hour: row.try_get("at_hour")?,
@@ -154,7 +146,7 @@ pub struct ScheduleInput {
     pub frequency: Cadence,
     /// The first of `days_of_week`, for an older core (ADR-279 decision 10).
     pub day_of_week: Option<i16>,
-    /// The weekday set; `None` unless the schedule is weekly.
+    /// The days a daily schedule runs on; `None` for every day and for every other cadence.
     pub days_of_week: Option<Vec<i16>>,
     pub day_of_month: Option<i16>,
     pub at_hour: i16,

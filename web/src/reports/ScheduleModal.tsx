@@ -30,6 +30,7 @@ import {
 import { WEEKDAY_KEYS, WEEKDAY_ORDER } from '../lib/cadence';
 import { SELECTABLE_CADENCES } from '../lib/cadence';
 import {
+  channelsToSave,
   dayFieldsToSave,
   defaultMessageLanguage,
   dialogStart,
@@ -113,7 +114,7 @@ export function ScheduleModal({ definitions, schedule, onClose, onSaved }: Props
       ...dayFields,
       message_language: language,
       // Only a caller who may change the channels sends them; the server keeps them otherwise.
-      ...(canSend ? { channel_ids: [...channels] } : {}),
+      ...(canSend ? { channel_ids: channelsToSave(channels, channelOptions) } : {}),
       day_of_month: frequency === 'monthly' ? dayOfMonth : null,
       at_hour,
       at_minute,

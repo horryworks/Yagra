@@ -775,10 +775,11 @@ async fn list_report_schedules(
 pub(super) struct ReportScheduleBody {
     definition_id: Uuid,
     frequency: String,
-    /// 0=Sun … 6=Sat, for `weekly`, when `days_of_week` is absent.
+    /// The one day a `weekly` schedule fires on, 0=Sun … 6=Sat; used when `days_of_week` is absent.
     day_of_week: Option<i16>,
-    /// The weekdays a `weekly` schedule fires on, 0=Sun … 6=Sat (ADR-279). Wins over
-    /// `day_of_week`; an empty list is 400.
+    /// The weekdays a `daily` schedule runs on, 0=Sun … 6=Sat (ADR-279); the other days are
+    /// skipped, and absent or all seven is every day. An empty list is 400. Given for a `weekly`
+    /// schedule, its first day is the one day it fires on.
     #[serde(default)]
     days_of_week: Option<Vec<i16>>,
     day_of_month: Option<i16>,

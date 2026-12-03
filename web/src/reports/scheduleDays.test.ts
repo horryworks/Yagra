@@ -3,12 +3,13 @@ import { describe, expect, it } from 'vitest';
 import type { TFunction } from 'i18next';
 import {
   DELIVERY_BADGE,
+  channelsToSave,
   dayFieldsToSave,
   defaultMessageLanguage,
   dialogStart,
 } from './scheduleDays';
 import { cadenceLabel, normalizeDays, weekdaysLabel } from '../lib/cadence';
-import { runFromSearch } from './runLink';
+import { runFromSearch, searchWithoutRun } from './runLink';
 import { REPORT_DELIVERY_STATES } from '../types/api';
 import en from '../locales/en/reports.json';
 
@@ -114,5 +115,26 @@ describe('runFromSearch', () => {
     expect(runFromSearch(`?run=${id}`)).toBe(id);
     expect(runFromSearch('?run=../../admin')).toBeNull();
     expect(runFromSearch('?tab=saved')).toBeNull();
+  });
+});
+
+describe('searchWithoutRun', () => {
+  it('drops the run and keeps everything else', () => {
+    expect(searchWithoutRun('?run=0f8fad5b-d9cb-469f-a165-70867728950e')).toBe('');
+    expect(searchWithoutRun('?tab=saved&run=x')).toBe('?tab=saved');
+    expect(searchWithoutRun('')).toBe('');
+  });
+});
+
+describe('channelsToSave', () => {
+  const offered = [
+    { key: 'a', label: 'Chat' },
+    { key: 'b', label: 'Mail' },
+  ];
+  it('drops a ticked channel the dialog no longer offers', () => {
+    expect(channelsToSave(new Set(['a', 'gone']), offered)).toEqual(['a']);
+  });
+  it('keeps the selection while the list says nothing', () => {
+    expect(channelsToSave(new Set(['a', 'gone']), [])).toEqual(['a', 'gone']);
   });
 });

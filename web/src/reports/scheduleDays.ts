@@ -87,3 +87,17 @@ export function dayFieldsToSave(
       return { day_of_week: null, days_of_week: null };
   }
 }
+
+/** The channel ids a save sends: the ticked ones the dialog can still offer. A channel deleted, or
+ *  made a kind that cannot take a report, since the schedule was saved has no box to untick, so it
+ *  is dropped here rather than sent back on every save. While the list has not answered (or is
+ *  empty), nothing is known about which ids are gone, so the selection is kept as it is. */
+export function channelsToSave(
+  selected: Iterable<string>,
+  offered: readonly CheckItem[],
+): string[] {
+  const ids = [...selected];
+  if (offered.length === 0) return ids;
+  const known = new Set(offered.map((o) => o.key));
+  return ids.filter((id) => known.has(id));
+}

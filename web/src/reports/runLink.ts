@@ -11,3 +11,12 @@ export function runFromSearch(search: string): string | null {
   const v = new URLSearchParams(search).get(REPORT_RUN_PARAM);
   return v && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v) ? v : null;
 }
+
+/** The page's query string with the run parameter taken out, for when the viewer it opened is
+ *  closed: otherwise a reload opens that run again. Answers `''` when nothing else is left. */
+export function searchWithoutRun(search: string): string {
+  const params = new URLSearchParams(search);
+  params.delete(REPORT_RUN_PARAM);
+  const rest = params.toString();
+  return rest ? `?${rest}` : '';
+}

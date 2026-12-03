@@ -459,7 +459,11 @@ pub(super) async fn write<'a>(
         // fire everything at once (a past instant) or hold a schedule for a period.
         let next = next_run(
             &s.frequency,
-            crate::runtime::cadence::effective_weekdays(s.day_of_week, s.days_of_week.as_deref()),
+            crate::runtime::cadence::stored_weekdays(
+                crate::runtime::cadence::Cadence::from_stored(&s.frequency),
+                s.day_of_week,
+                s.days_of_week.as_deref(),
+            ),
             s.day_of_month,
             s.at_hour,
             s.at_minute,

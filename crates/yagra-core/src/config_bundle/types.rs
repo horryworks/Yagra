@@ -420,8 +420,8 @@ pub struct ReportScheduleRow {
     pub frequency: String,
     #[serde(default)]
     pub day_of_week: Option<i16>,
-    /// The weekdays a weekly schedule fires on (ADR-279). Absent in a bundle from an older
-    /// deployment, which fires on `day_of_week` alone.
+    /// The weekdays a daily schedule runs on (ADR-279). Absent for every other schedule, and in a
+    /// bundle from an older deployment.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub days_of_week: Option<Vec<i16>>,
     #[serde(default)]

@@ -70,18 +70,23 @@ pub struct Schedule {
 
 /// The weekdays a stored schedule names (ADR-279 decision 10).
 ///
-/// A daily schedule keeps the days it runs on in `days_of_week` and leaves `day_of_week` empty, so
-/// the set is read as it is. A weekly row written by `b68b5563`, the one build that stored several
-/// days on a weekly schedule, kept the set's first day in `day_of_week`: a set that does not
-/// contain it was left behind by an older core's edit, which changed only the single day, so the
-/// single day wins. The answer is sorted and free of repeats and of anything outside 0..=6.
+/// A weekly schedule fires on its one `day_of_week` (Sunday when none is stored, what a weekly row
+/// with no day always fired on), whatever `days_of_week` holds: a set on a weekly row is either
+/// left behind by an older core that turned a daily schedule with days into a weekly one and
+/// changed only the single day, or was written by `b68b5563`, a lab-only build. Reading it would
+/// fire a weekly schedule on several days. A daily schedule runs on the days in `days_of_week`
+/// (empty is every day). Any other cadence names no weekday. Sorted, free of repeats and of
+/// anything outside 0..=6.
 #[must_use]
-pub fn effective_weekdays(day_of_week: Option<i16>, days_of_week: Option<&[i16]>) -> Vec<i16> {
-    let set = normalize_weekdays(days_of_week.unwrap_or_default());
-    match day_of_week {
-        Some(d) if !set.is_empty() && !set.contains(&d) => normalize_weekdays(&[d]),
-        Some(d) if set.is_empty() => normalize_weekdays(&[d]),
-        _ => set,
+pub fn stored_weekdays(
+    frequency: Cadence,
+    day_of_week: Option<i16>,
+    days_of_week: Option<&[i16]>,
+) -> Vec<i16> {
+    match frequency {
+        Cadence::Weekly => vec![day_of_week.unwrap_or(0).clamp(0, 6)],
+        Cadence::Daily => normalize_weekdays(days_of_week.unwrap_or_default()),
+        Cadence::Monthly | Cadence::Unknown => Vec::new(),
     }
 }
 
@@ -429,16 +434,25 @@ mod tests {
     }
 
     #[test]
-    fn the_stored_set_is_read_unless_an_older_core_moved_the_single_day() {
+    fn a_weekly_schedule_reads_its_one_day_and_a_daily_one_its_set() {
+        // An older core turned daily Mon-Fri into weekly Wednesday and left the set: one day.
         assert_eq!(
-            effective_weekdays(Some(1), Some(&[5, 1, 3, 3, 9])),
+            stored_weekdays(Cadence::Weekly, Some(3), Some(&[1, 2, 3, 4, 5])),
+            vec![3]
+        );
+        assert_eq!(stored_weekdays(Cadence::Weekly, None, None), vec![0]);
+        assert_eq!(
+            stored_weekdays(Cadence::Daily, None, Some(&[5, 1, 3, 3, 9])),
             vec![1, 3, 5]
         );
-        // An older core changed the single day to Sunday and left the set alone: Sunday wins.
-        assert_eq!(effective_weekdays(Some(0), Some(&[1, 3])), vec![0]);
-        // A row written before sets existed.
-        assert_eq!(effective_weekdays(Some(4), None), vec![4]);
-        assert_eq!(effective_weekdays(None, None), Vec::<i16>::new());
+        assert_eq!(
+            stored_weekdays(Cadence::Daily, None, None),
+            Vec::<i16>::new()
+        );
+        assert_eq!(
+            stored_weekdays(Cadence::Monthly, Some(2), Some(&[1])),
+            Vec::<i16>::new()
+        );
     }
 
     #[test]
