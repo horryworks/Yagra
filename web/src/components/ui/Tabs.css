@@ -67,8 +67,19 @@
   cursor: pointer;
   transition: color var(--transition);
 }
-.ui-tab:hover {
+.ui-tab:hover,
+.ui-tab:focus-visible {
   color: var(--text-primary);
+}
+.ui-tab:focus-visible {
+  outline: none;
+  background: var(--bg-tertiary);
+}
+/* While the row is dragged sideways (tabsScroll.ts): no text selection, a grabbing hand. */
+.ui-tabs-dragging,
+.ui-tabs-dragging .ui-tab {
+  cursor: grabbing;
+  user-select: none;
 }
 .ui-tab.active {
   color: var(--accent-color);
