@@ -132,7 +132,8 @@ export function weekdaysLabel(t: TFunction, days: readonly number[]): string {
     .join(t('reports:days.sep'));
 }
 
-export const WEEKDAY_OPTIONS = WEEKDAY_KEYS.map((key, value) => ({
+/** The weekly day picker's options, Monday first like every other weekday list on screen. */
+export const WEEKDAY_OPTIONS = WEEKDAY_ORDER.map((value) => ({
   value,
-  labelKey: `reports:weekday.${key}`,
+  labelKey: `reports:weekday.${WEEKDAY_KEYS[value]}`,
 }));

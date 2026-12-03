@@ -534,7 +534,11 @@ pub(super) async fn write<'a>(
         }
         let next = next_run(
             &s.frequency,
-            s.day_of_week.into_iter().collect(),
+            crate::runtime::cadence::stored_weekdays(
+                crate::runtime::cadence::Cadence::from_stored(&s.frequency),
+                s.day_of_week,
+                None,
+            ),
             s.day_of_month,
             s.at_hour,
             s.at_minute,

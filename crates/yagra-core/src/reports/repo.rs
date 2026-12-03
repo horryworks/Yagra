@@ -144,7 +144,7 @@ fn sched_from_row(row: &sqlx::postgres::PgRow) -> anyhow::Result<ReportSchedule>
 pub struct ScheduleInput {
     pub definition_id: Uuid,
     pub frequency: Cadence,
-    /// The first of `days_of_week`, for an older core (ADR-279 decision 10).
+    /// The one day a weekly schedule fires on; `None` for every other cadence.
     pub day_of_week: Option<i16>,
     /// The days a daily schedule runs on; `None` for every day and for every other cadence.
     pub days_of_week: Option<Vec<i16>>,

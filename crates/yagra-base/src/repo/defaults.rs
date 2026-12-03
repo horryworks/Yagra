@@ -582,7 +582,7 @@ pub(super) const DEFAULT_THRESHOLDS: [DefaultThreshold; 39] = [
 /// warning/critical becoming the `*_above` pair; every other row keeps the legacy three columns
 /// only, read back through `read_bounds`' fallback.
 ///
-/// A table of its own for the reason `DEFAULT_ROW_MATCHES` is: one row needs it.
+/// A table of its own for the reason `DEFAULT_ROW_MATCHES` is: only the two device-clock rows need it.
 const DEFAULT_LOWER_BOUNDS: &[(usize, Option<f64>, Option<f64>)] =
     &[(37, Some(-60.0), None), (38, Some(-60.0), None)];
 

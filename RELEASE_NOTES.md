@@ -20,6 +20,7 @@
 
 ### Bug Fixes
 
+- **The weekday list in a Troubleshoot schedule now starts on Monday,** like the one in a report schedule.
 - **On a narrow window, or in the All nodes split, a node's last tabs were hidden under the time range buttons, and pressing one of them pressed a time range instead.** The time range now moves to its own line under the tabs when the two do not fit side by side, and tabs that still do not fit scroll sideways: by Shift + wheel, by dragging the row with the mouse, or with ← / → (Home / End for the ends) on a focused tab. The Inventory heading on All nodes had the same fault with its buttons, which now wrap under the heading.
 
 ## v0.3.95 — NetFlow and sFlow reception become switches in Settings, sFlow closes by default, and an open outage's roll-ups survive a restart

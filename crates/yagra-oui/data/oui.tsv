@@ -3,8 +3,8 @@
 #   https://standards-oui.ieee.org/oui/oui.csv
 #   https://standards-oui.ieee.org/oui28/mam.csv
 #   https://standards-oui.ieee.org/oui36/oui36.csv
-# fetched: 2026-12-02
-# counts: MA-L=40494 MA-L-repeats-dropped=3 MA-M=6631 MA-S=7279 withheld=3
+# fetched: 2026-12-03
+# counts: MA-L=40499 MA-L-repeats-dropped=3 MA-M=6632 MA-S=7283 withheld=3
 000000	XEROX CORPORATION
 000001	XEROX CORPORATION
 000002	XEROX CORPORATION
@@ -9208,7 +9208,7 @@
 00235D	Cisco Systems, Inc
 00235E	Cisco Systems, Inc
 00235F	Silicon Micro Sensors GmbH
-002360	Lookit Technology Co., Ltd
+002360	SHENZHEN ZHEREN TECHNOLOGY CO., LTD.
 002361	Unigen Corporation
 002362	Goldline Controls
 002363	Zhuhai Raysharp Technology Co.,Ltd
@@ -14660,6 +14660,7 @@
 0C45C6	IEEE Registration Authority
 0C45C60	TDK SENSEI
 0C45C61	Tianjin Umore Technology Co.，Ltd.
+0C45C62	RADA Technologies LLC
 0C45C63	ZEINDIA TECH PVT LTD
 0C45C64	Nokia
 0C45C65	Antillion Ltd
@@ -16633,6 +16634,7 @@
 18E29F	vivo Mobile Communication Co., Ltd.
 18E2C2	Samsung Electronics Co.,Ltd
 18E3BC	TCT mobile ltd
+18E4F3	Cisco Meraki
 18E671	Apple, Inc.
 18E728	Cisco Systems, Inc
 18E777	vivo Mobile Communication Co., Ltd.
@@ -22973,6 +22975,7 @@
 48836F	EM Microelectronic
 4883B4	GUANGDONG OPPO MOBILE TELECOMMUNICATIONS CORP.,LTD
 4883C7	Sagemcom Broadband SAS
+488412	NEC Platforms, Ltd.
 48849D	Texas Instruments
 4886E8	Microsoft Corporation
 48872D	SHEN ZHEN DA XIA LONG QUE TECHNOLOGY CO.,LTD
@@ -25482,6 +25485,7 @@
 5C2AEF	r2p Asia-Pacific Pty Ltd
 5C2BF5	Vivint Wireless Inc.
 5C2D08	Subeca
+5C2D4A	Micro-Star INTL CO., LTD.
 5C2E59	Samsung Electronics Co.,Ltd
 5C2ED2	ABC(XiSheng) Electronics Co.,Ltd
 5C2FAF	HomeWizard B.V.
@@ -27001,6 +27005,7 @@
 64FD29	Zhejiang Dahua Technology Co., Ltd.
 64FD96	Sagemcom Broadband SAS
 64FE15	Flaircomm Microelectronics,Inc.
+64FF06	Cisco Meraki
 64FF0A	WNC Corporation
 680125	Amazon Technologies Inc.
 680235	Konten Networks Inc.
@@ -34083,6 +34088,7 @@
 7C78B2	Wyze Labs Inc
 7C79D4	Network Optix, Inc.
 7C79E8	PayRange Inc.
+7C7A0B	Synaptics Incorporated.
 7C7A3C	New H3C Technologies Co., Ltd
 7C7A53	Phytrex Technology Corp.
 7C7A91	Intel Corporate
@@ -36667,6 +36673,7 @@
 8C1F6431F	STV Electronic GmbH
 8C1F64320	VITREA Smart Home Technologies Ltd.
 8C1F64324	Kinetic Technologies
+8C1F64325	Pneumax Spa
 8C1F64326	Famas System S.p.A. Unipersonale
 8C1F64327	Deutescher Wetterdienst
 8C1F64328	Com Video Security Systems Co., Ltd.
@@ -36838,6 +36845,7 @@
 8C1F643FE	Plum sp. z.o.o.
 8C1F643FF	UISEE(SHANGHAI) AUTOMOTIVE TECHNOLOGIES LTD.
 8C1F64402	Integer.pl S.A.
+8C1F64403	Wicher Digital Technik Helmut Wicher e.K.
 8C1F64405	Digital Way
 8C1F64406	ANDA TELECOM PVT LTD
 8C1F64407	broadtek
@@ -37944,6 +37952,7 @@
 8C1F649E7	MicroPilot Inc.
 8C1F649E8	GHM Messtechnik GmbH
 8C1F649EA	MSolutions
+8C1F649EB	Breas Medical AB
 8C1F649EC	Specialized Communications Corp.
 8C1F649ED	Sotech Development Pvt. Ltd.
 8C1F649EE	Möbus Engineering GmbH
@@ -38889,6 +38898,7 @@
 8C1F64EEF	AiUnion Co.,Ltd
 8C1F64EF0	Sonendo Inc
 8C1F64EF1	BIOTAGE GB LTD
+8C1F64EF3	Pneumax Spa
 8C1F64EF4	Mediaport Systems Ltd
 8C1F64EF5	Sigma Defense Systems LLC
 8C1F64EF6	UNCOMMON GROUP INC

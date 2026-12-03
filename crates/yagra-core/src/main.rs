@@ -2789,7 +2789,8 @@ async fn advance(
     let next = runtime::cadence::compute_next_run(
         &runtime::cadence::Schedule {
             frequency: sched.frequency,
-            weekdays: sched.day_of_week.into_iter().collect(),
+            // Through the one rule (ADR-279 decision 10): only a weekly row names a day.
+            weekdays: runtime::cadence::stored_weekdays(sched.frequency, sched.day_of_week, None),
             day_of_month: sched.day_of_month,
             at_hour: sched.at_hour,
             at_minute: sched.at_minute,

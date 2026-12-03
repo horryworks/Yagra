@@ -740,6 +740,11 @@ fn changes_monitoring_config(path: &str) -> bool {
         // GET beside it serves and changes nothing this deployment monitors — the POST is only
         // because it reaches out over the network, not because it writes configuration.
         || path == "/api/v1/system/upgrade/check"
+        // Generates a report now and, for a schedule, sends it to that schedule's channels
+        // (ADR-102, ADR-279). Each inserts a `report_runs` row and changes nothing a rebuild reads.
+        // ManageConfig routes, so the read-shaped check beside this function cannot see them.
+        || (path.starts_with("/api/v1/reports/")
+            && (path.ends_with("/run") || path.ends_with("/send")))
         // Presentation state: one account's WebUI preferences (ADR-058) and the saved dashboard
         // layouts (`api/dashboard.rs`). All three store an opaque JSON document the backend never
         // parses and no rebuild input reads. Unlike the entries above these are real writes, and
@@ -1888,6 +1893,15 @@ mod tests {
         assert!(!changes_monitoring_config(
             "/api/v1/analysis/jobs/abc/cancel"
         ));
+        // Generating a report, and sending a schedule's report now (ADR-279).
+        assert!(!changes_monitoring_config(
+            "/api/v1/reports/definitions/abc/run"
+        ));
+        assert!(!changes_monitoring_config(
+            "/api/v1/reports/schedules/abc/send"
+        ));
+        // Saving a schedule is still a write.
+        assert!(changes_monitoring_config("/api/v1/reports/schedules/abc"));
         // Everything else still invalidates — a deny-list, so a new write handler is dirty by
         // default rather than silently skipping a rebuild it needed.
         for path in [
