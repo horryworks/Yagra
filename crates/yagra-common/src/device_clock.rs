@@ -17,6 +17,12 @@
 //!   answers the local time, and `….19.1.1.1.0` a DateAndTime with no zone, also local: neither
 //!   can be compared without knowing the device's zone, so neither is read.
 //!
+//! Measured 2026-12-04 on the PoC: a Cisco ACE 4710 and NX-OS 5.2 on a Nexus 5000 answer
+//! `cntpSysClock` with each 32-bit half **little endian** — the first octet steps once a second.
+//! Read big endian, the value jumps by years between polls and its sign follows the low octet.
+//! [`device_unix_seconds`] therefore takes the poller's time and accepts the swapped reading when
+//! only it lands near that time (see [`SWAPPED_WITHIN_SECONDS`]).
+//!
 //! ⚠️ The reference is the poller's clock. A poller host whose own clock is wrong makes every
 //! device it polls look wrong by the same amount.
 
@@ -78,20 +84,45 @@ pub fn parent_column(oid: &str) -> Option<&str> {
 /// Seconds from 1900-01-01 to 1970-01-01.
 const NTP_UNIX_OFFSET: i64 = 2_208_988_800;
 
+/// How near the poller's time a byte-swapped NTP timestamp must land to be believed: a year. A
+/// clock that is right to within a year when read little endian is a device that sends its
+/// halves swapped; a clock that is decades out either way is unset, and the standard reading is
+/// the honest report of that.
+pub const SWAPPED_WITHIN_SECONDS: f64 = 366.0 * 86_400.0;
+
 /// The device's time as Unix seconds, from the raw octets its source answered. `None` when the
 /// octets are not a time in that format, or name no time at all (an unset NTP clock is all zero).
+///
+/// `poller_unix_seconds` is the poller's time when it asked. It only decides the byte order of an
+/// NTP timestamp: the standard big-endian reading wins unless the swapped one is nearer that time
+/// **and** within [`SWAPPED_WITHIN_SECONDS`] of it (ACE 4710, NX-OS 5.2 — see the module doc).
 #[must_use]
-pub fn device_unix_seconds(format: ClockFormat, bytes: &[u8]) -> Option<f64> {
+pub fn device_unix_seconds(
+    format: ClockFormat,
+    bytes: &[u8],
+    poller_unix_seconds: f64,
+) -> Option<f64> {
     match format {
-        ClockFormat::NtpTimestamp => ntp_timestamp(bytes),
+        ClockFormat::NtpTimestamp => {
+            let standard = ntp_timestamp(bytes, u32::from_be_bytes)?;
+            let swapped = ntp_timestamp(bytes, u32::from_le_bytes)?;
+            let distance = |t: f64| (t - poller_unix_seconds).abs();
+            if distance(swapped) <= SWAPPED_WITHIN_SECONDS && distance(swapped) < distance(standard)
+            {
+                Some(swapped)
+            } else {
+                Some(standard)
+            }
+        }
         ClockFormat::HuaweiUtcText => huawei_utc_text(bytes),
     }
 }
 
-fn ntp_timestamp(bytes: &[u8]) -> Option<f64> {
+/// An NTP timestamp whose two 32-bit halves are read with `word`.
+fn ntp_timestamp(bytes: &[u8], word: fn([u8; 4]) -> u32) -> Option<f64> {
     let b: &[u8; 8] = bytes.try_into().ok()?;
-    let secs = u32::from_be_bytes([b[0], b[1], b[2], b[3]]);
-    let frac = u32::from_be_bytes([b[4], b[5], b[6], b[7]]);
+    let secs = word([b[0], b[1], b[2], b[3]]);
+    let frac = word([b[4], b[5], b[6], b[7]]);
     if secs == 0 && frac == 0 {
         return None;
     }
@@ -177,20 +208,66 @@ pub fn offset_seconds(device_unix_seconds: f64, poller_unix_ms: i64) -> f64 {
 mod tests {
     use super::*;
 
+    /// The poller's time in the tests that do not depend on it: 2026-12-04, when the swapped
+    /// readings were measured.
+    const NOW: f64 = 1_796_354_869.854;
+
     /// `cntpSysClock` as recorded on a Catalyst 9800 (LibreNMS recording `iosxe_c9800`):
     /// 2024-09-02 15:32:33 UTC and a fraction.
     #[test]
     fn the_recorded_cisco_clock_reads_as_its_date() {
         let bytes = [0xea, 0x80, 0x59, 0x11, 0x3c, 0x6a, 0x7f, 0xa0];
-        let t = device_unix_seconds(ClockFormat::NtpTimestamp, &bytes).unwrap();
+        let t = device_unix_seconds(ClockFormat::NtpTimestamp, &bytes, NOW).unwrap();
         assert_eq!(t.floor(), 1_725_291_153.0);
         assert!((t - 1_725_291_153.236).abs() < 0.001);
+    }
+
+    /// `cntpSysClock` as a Cisco ACE 4710 answered it on 2026-12-04, three polls five seconds
+    /// apart, each half little endian: the first octet steps once a second. Read swapped, each one
+    /// lands within two seconds of the poller's time.
+    #[test]
+    fn a_clock_sent_with_its_halves_swapped_reads_as_the_time_it_is() {
+        for (bytes, poller) in [
+            (
+                [0xab, 0xb1, 0xbc, 0xee, 0x76, 0x30, 0x62, 0xbb],
+                1_796_354_858.169,
+            ),
+            (
+                [0xb0, 0xb1, 0xbc, 0xee, 0xec, 0x64, 0x70, 0xd8],
+                1_796_354_864.746,
+            ),
+            (
+                [0xb7, 0xb1, 0xbc, 0xee, 0x80, 0x61, 0xf9, 0x6b],
+                1_796_354_869.854,
+            ),
+        ] {
+            let t = device_unix_seconds(ClockFormat::NtpTimestamp, &bytes, poller).unwrap();
+            assert!(
+                (t - poller).abs() < 2.0,
+                "{bytes:02x?} read as {t}, poller {poller}"
+            );
+        }
+    }
+
+    /// A clock that is wrong by years is reported as wrong, read the standard way: the swapped
+    /// reading is believed only when it lands within a year of the poller's time.
+    #[test]
+    fn a_clock_years_out_is_read_big_endian_whatever_its_octets() {
+        // The 9800 recording: 2024-09-02, two years behind NOW. Swapped, it is 2045.
+        let bytes = [0xea, 0x80, 0x59, 0x11, 0x3c, 0x6a, 0x7f, 0xa0];
+        let t = device_unix_seconds(ClockFormat::NtpTimestamp, &bytes, NOW).unwrap();
+        assert_eq!(t.floor(), 1_725_291_153.0);
+        // A clock that was never set (1993-03-01, Cisco's default) stays 1993.
+        let unset = 2_939_932_800_u32.to_be_bytes();
+        let bytes = [unset[0], unset[1], unset[2], unset[3], 0, 0, 0, 0];
+        let t = device_unix_seconds(ClockFormat::NtpTimestamp, &bytes, NOW).unwrap();
+        assert_eq!(t, 730_944_000.0);
     }
 
     #[test]
     fn an_unset_ntp_clock_is_no_time() {
         assert_eq!(
-            device_unix_seconds(ClockFormat::NtpTimestamp, &[0; 8]),
+            device_unix_seconds(ClockFormat::NtpTimestamp, &[0; 8], NOW),
             None
         );
     }
@@ -198,20 +275,28 @@ mod tests {
     #[test]
     fn an_ntp_timestamp_must_be_eight_bytes() {
         assert_eq!(
-            device_unix_seconds(ClockFormat::NtpTimestamp, &[0xea; 7]),
+            device_unix_seconds(ClockFormat::NtpTimestamp, &[0xea; 7], NOW),
             None
         );
         assert_eq!(
-            device_unix_seconds(ClockFormat::NtpTimestamp, &[0xea; 9]),
+            device_unix_seconds(ClockFormat::NtpTimestamp, &[0xea; 9], NOW),
             None
         );
-        assert_eq!(device_unix_seconds(ClockFormat::NtpTimestamp, b""), None);
+        assert_eq!(
+            device_unix_seconds(ClockFormat::NtpTimestamp, b"", NOW),
+            None
+        );
     }
 
     /// After 2036-02-07 the seconds field wraps; a small value is the new era, not 1900.
     #[test]
     fn an_ntp_timestamp_after_the_2036_wrap_reads_forwards() {
-        let t = device_unix_seconds(ClockFormat::NtpTimestamp, &[0, 0, 0, 10, 0, 0, 0, 0]).unwrap();
+        let t = device_unix_seconds(
+            ClockFormat::NtpTimestamp,
+            &[0, 0, 0, 10, 0, 0, 0, 0],
+            2_085_978_506.0,
+        )
+        .unwrap();
         // 2036-02-07 06:28:16 UTC is Unix 2085978496; ten seconds later.
         assert_eq!(t, 2_085_978_506.0);
     }
@@ -219,7 +304,7 @@ mod tests {
     /// The UTC text as answered by a YunShan S5735-L on 2026-12-03 (no zero padding).
     #[test]
     fn the_measured_huawei_text_reads_as_utc() {
-        let t = device_unix_seconds(ClockFormat::HuaweiUtcText, b"2026-12-3,10:18:4").unwrap();
+        let t = device_unix_seconds(ClockFormat::HuaweiUtcText, b"2026-12-3,10:18:4", NOW).unwrap();
         // 2026-12-03T10:18:04Z
         assert_eq!(t, 1_796_293_084.0);
     }
@@ -227,19 +312,19 @@ mod tests {
     #[test]
     fn padded_huawei_text_reads_the_same() {
         assert_eq!(
-            device_unix_seconds(ClockFormat::HuaweiUtcText, b"2026-12-03,10:18:04"),
-            device_unix_seconds(ClockFormat::HuaweiUtcText, b"2026-12-3,10:18:4"),
+            device_unix_seconds(ClockFormat::HuaweiUtcText, b"2026-12-03,10:18:04", NOW),
+            device_unix_seconds(ClockFormat::HuaweiUtcText, b"2026-12-3,10:18:4", NOW),
         );
     }
 
     #[test]
     fn huawei_text_on_a_leap_day_and_new_year() {
         assert_eq!(
-            device_unix_seconds(ClockFormat::HuaweiUtcText, b"2028-2-29,0:0:0"),
+            device_unix_seconds(ClockFormat::HuaweiUtcText, b"2028-2-29,0:0:0", NOW),
             Some(1_835_395_200.0)
         );
         assert_eq!(
-            device_unix_seconds(ClockFormat::HuaweiUtcText, b"1970-1-1,0:0:0"),
+            device_unix_seconds(ClockFormat::HuaweiUtcText, b"1970-1-1,0:0:0", NOW),
             Some(0.0)
         );
     }
@@ -263,7 +348,7 @@ mod tests {
             b"1969-12-31,23:59:59",
         ] {
             assert_eq!(
-                device_unix_seconds(ClockFormat::HuaweiUtcText, bad),
+                device_unix_seconds(ClockFormat::HuaweiUtcText, bad, NOW),
                 None,
                 "{:?}",
                 String::from_utf8_lossy(bad)

@@ -793,14 +793,14 @@ impl SnmpWalker {
                 continue;
             };
             let answered = yagra_common::clock::now_unix_ms();
+            let middle = asked + (answered - asked) / 2;
             let device = rows.iter().find_map(|row| match &row.value {
                 SnmpValue::Bytes(bytes) if row.instance == [0] => {
-                    device_clock::device_unix_seconds(source.format, bytes)
+                    device_clock::device_unix_seconds(source.format, bytes, middle as f64 / 1_000.0)
                 }
                 SnmpValue::Bytes(_) | SnmpValue::Int(_) | SnmpValue::Oid(_) => None,
             });
             if let Some(device) = device {
-                let middle = asked + (answered - asked) / 2;
                 return Some(Sample::gauge(
                     device_clock::METRIC,
                     device_clock::offset_seconds(device, middle),
