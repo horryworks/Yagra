@@ -342,6 +342,15 @@ pub fn alert_name(metric: &str) -> Option<AlertName> {
         })
 }
 
+/// The unit `metric`'s stored value is in, or `None` for a metric with no row here.
+#[must_use]
+pub fn metric_unit(metric: &str) -> Option<MetricUnit> {
+    METRIC_MEANINGS
+        .binary_search_by_key(&metric, |(name, _, _, _)| name)
+        .ok()
+        .map(|i| METRIC_MEANINGS[i].2)
+}
+
 /// The English title of an alert on `metric`: its [`AlertName`], `Event rule: <name>` for an
 /// event-rule alert, and the metric string itself when Yagra has no name for it — never empty for a
 /// non-empty metric, so a caller can always print it.

@@ -212,6 +212,7 @@ export function relativeTimeMs(ms: number | null | undefined, now: number = Date
 }
 
 const DURATION_UNITS = [
+  { key: 'y', secs: 365 * 86_400 },
   { key: 'd', secs: 86_400 },
   { key: 'h', secs: 3_600 },
   { key: 'm', secs: 60 },
@@ -227,15 +228,21 @@ const DURATION_UNITS = [
  *  One implementation for the poller-gap and the core-uptime columns, which had one each — the
  *  uptime one in English only (ADR-184), and for a maintenance window's length (ADR-261).
  *  Deliberately *not* used for a window label (`24h`, `7d`) or a cadence, which are exact values
- *  in their own vocabularies. */
+ *  in their own vocabularies.
+ *
+ *  `years` lets the largest unit be a 365-day year; without it a year is still days (`400d 2h`),
+ *  which is right for an uptime and wrong for a clock decades out. */
 export function formatDuration(
   secs: number,
-  opts: { units?: 1 | 2 | 3; smallest?: 'm' | 's'; skipZero?: boolean } = {},
+  opts: { units?: 1 | 2 | 3; smallest?: 'm' | 's'; skipZero?: boolean; years?: boolean } = {},
 ): string {
   const units = opts.units ?? 2;
   const last = DURATION_UNITS.findIndex((u) => u.key === (opts.smallest ?? 's'));
+  const from = opts.years ? 0 : 1;
   let rest = Math.max(0, Math.floor(secs));
-  const first = DURATION_UNITS.findIndex((u, i) => i === last || rest >= u.secs);
+  const first = DURATION_UNITS.findIndex(
+    (u, i) => i >= from && (i === last || rest >= u.secs),
+  );
   const parts: string[] = [];
   for (let i = first; i <= last && i < first + units; i++) {
     const n = Math.floor(rest / DURATION_UNITS[i].secs);
@@ -560,6 +567,19 @@ export function metricUnitSuffix(metric: string): string | null {
   return null;
 }
 
+/** A value of `metric` in an alert's text: a metric counted in seconds is a length of time
+ *  (`45y 152d 21h`, `-26y 96d 15h`, `1m`), with the sign kept and under a minute a number of
+ *  seconds (`-0.4s`). Everything else is [`formatSi`]. The notification text does the same in
+ *  Rust (`alerts/notify_text.rs::fmt_metric_value`). */
+export function formatMetricValue(metric: string, v: number): string {
+  const u = metricUnit(metric);
+  if (u?.kind !== 'counted' || u.unit !== 'seconds' || !Number.isFinite(v)) return formatSi(v);
+  const sign = v < 0 ? '-' : '';
+  const abs = Math.abs(v);
+  if (abs < 60) return sign + i18n.t('format:duration.s', { count: formatSi(abs) });
+  return sign + formatDuration(abs, { units: 3, skipZero: true, years: true });
+}
+
 /** Is this metric a 0–100 percentage, so a chart of it should be pinned to that range?
  *
  *  ADR-046 Inc.6 decision J deliberately left every generic card auto-fitting, on the grounds that
@@ -720,12 +740,14 @@ export function alertWhat(row: {
           direction: i18n.t(`alertsConfig:thresholds.direction.${row.direction}`, {
             defaultValue: row.direction,
           }),
-          value: formatSi(row.threshold_value),
+          value: formatMetricValue(row.metric, row.threshold_value),
         })
       : null;
   const observed =
     !flag && row.observed_value != null
-      ? i18n.t('format:alertObservedWas', { value: formatSi(row.observed_value) })
+      ? i18n.t('format:alertObservedWas', {
+          value: formatMetricValue(row.metric, row.observed_value),
+        })
       : null;
   return {
     kind: 'metric',

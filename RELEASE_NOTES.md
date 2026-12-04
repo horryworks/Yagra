@@ -10,6 +10,10 @@
 
 ## Unreleased
 
+### Improvements
+
+- **A clock offset or an unsaved-configuration time reads as a length of time.** An alert on a value counted in seconds said `was 1.3G` on the Alerts list and printed the raw number in its notification. It now reads `was 45y 152d 21h` (a minus sign when the clock is behind), `above 1m`, and under a minute `-0.4s`.
+
 ## v0.3.97 — The clock of a Cisco ACE 4710 and an NX-OS 5.2 Nexus reads correctly, and the MAC maker registry is refreshed
 
 ### Improvements

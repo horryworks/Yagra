@@ -25,6 +25,7 @@ import {
   formatDaysToExpiry,
   formatDbm,
   formatDuration,
+  formatMetricValue,
   formatPps,
   formatSi,
   formatUptimeTicks,
@@ -594,6 +595,30 @@ describe('format', () => {
     expect(formatDuration(3700)).toBe('1h 1m');
     expect(formatDuration(90_061)).toBe('1d 1h');
     expect(formatDuration(90_061, { units: 1 })).toBe('1d');
+  });
+
+  it('formatDuration counts years only when asked, so an uptime stays in days', () => {
+    expect(formatDuration(400 * 86_400)).toBe('400d 0h');
+    expect(formatDuration(400 * 86_400, { years: true })).toBe('1y 35d');
+  });
+
+  it('a value in seconds reads as a length of time in an alert (was 1.3G)', () => {
+    const m = 'device_clock_offset_seconds';
+    expect(formatMetricValue(m, 1_432_330_665.78)).toBe('45y 152d 21h');
+    expect(formatMetricValue(m, -828_285_645.13)).toBe('-26y 96d 15h');
+    expect(formatMetricValue(m, 60)).toBe('1m');
+    expect(formatMetricValue(m, 7_205)).toBe('2h 5s');
+    expect(formatMetricValue(m, -0.3698)).toBe('-0.4s');
+    expect(formatMetricValue('config_unsaved_seconds', 90_000)).toBe('1d 1h');
+    expect(formatMetricValue('cpu_percent', 1_300_000_000)).toBe('1.3G');
+    const what = alertWhat({
+      metric: m,
+      direction: 'above',
+      threshold_value: 60,
+      observed_value: 1_432_330_665.78,
+    });
+    expect(what.kind === 'metric' && what.observed).toBe('was 45y 152d 21h');
+    expect(what.kind === 'metric' && what.condition).toContain('1m');
   });
 
   it('formatDuration can leave out the zeros of a round length (a maintenance window)', () => {

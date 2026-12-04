@@ -25,6 +25,7 @@
     "day_other": "{{count}}d ago"
   },
   "duration": {
+    "y": "{{count}}y",
     "d": "{{count}}d",
     "h": "{{count}}h",
     "m": "{{count}}m",

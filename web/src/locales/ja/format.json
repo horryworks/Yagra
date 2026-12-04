@@ -22,6 +22,7 @@
     "day_other": "{{count}} 日前"
   },
   "duration": {
+    "y": "{{count}} 年",
     "d": "{{count}} 日",
     "h": "{{count}} 時間",
     "m": "{{count}} 分",

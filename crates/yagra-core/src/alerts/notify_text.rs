@@ -35,6 +35,45 @@ pub(crate) fn fmt_num(v: f64) -> String {
     }
 }
 
+/// A value of `metric` as a person reads it. A metric counted in seconds is a length of time, so
+/// `1432330666` becomes `45y 152d 21h`: its three largest non-zero units, truncated, with the sign
+/// kept (a clock behind the poller is negative). Under a minute it stays a number of seconds,
+/// `-0.37s`. Everything else is [`fmt_num`].
+pub(crate) fn fmt_metric_value(metric: &str, v: f64) -> String {
+    use crate::tsdb::metric_meaning::{metric_unit, MetricUnit};
+    if metric_unit(metric) != Some(MetricUnit::Counted("seconds")) || !v.is_finite() {
+        return fmt_num(v);
+    }
+    let sign = if v < 0.0 { "-" } else { "" };
+    let abs = v.abs();
+    if abs < 60.0 {
+        return format!("{sign}{}s", fmt_num(abs));
+    }
+    const UNITS: [(&str, u64); 5] = [
+        ("y", 365 * 86_400),
+        ("d", 86_400),
+        ("h", 3_600),
+        ("m", 60),
+        ("s", 1),
+    ];
+    // Truncated, never rounded up: 3599 seconds is `59m 59s`, never `60m`. The three units from the
+    // largest one present, a zero among them left out (`2h 5s`, not `2h 0m 5s`).
+    let mut rest = abs.floor() as u64;
+    let first = UNITS
+        .iter()
+        .position(|(_, secs)| rest >= *secs)
+        .unwrap_or(UNITS.len() - 1);
+    let mut parts = Vec::new();
+    for (name, secs) in &UNITS[first..(first + 3).min(UNITS.len())] {
+        let n = rest / secs;
+        rest -= n * secs;
+        if n > 0 {
+            parts.push(format!("{n}{name}"));
+        }
+    }
+    format!("{sign}{}", parts.join(" "))
+}
+
 /// The port as a person finds it: its name with the index beside it, or the index alone when the
 /// name is not known (ADR-196 decision 6).
 fn port(facts: &AlertFacts) -> Option<String> {
@@ -186,10 +225,10 @@ pub(crate) fn body(alert: &Alert, facts: &AlertFacts) -> String {
     if let Some(m) = &facts.metric {
         let mut v = m.clone();
         if let Some(value) = facts.value {
-            v.push_str(&format!(" = {}", fmt_num(value)));
+            v.push_str(&format!(" = {}", fmt_metric_value(m, value)));
         }
         if let (Some(dir), Some(t)) = (facts.direction.as_deref(), facts.threshold) {
-            v.push_str(&format!(" (threshold: {dir} {})", fmt_num(t)));
+            v.push_str(&format!(" (threshold: {dir} {})", fmt_metric_value(m, t)));
         }
         lines.push(("Metric", v));
     }
@@ -392,6 +431,29 @@ mod tests {
         assert_eq!(fmt_num(-3.5), "-3.5");
         assert_eq!(fmt_num(1.0 / 3.0), "0.333");
         assert_eq!(fmt_num(f64::NAN), "NaN");
+    }
+
+    /// A clock decades out read `1.3G` on the alert list and `1432330665.782` in the mail. A
+    /// metric counted in seconds is a length of time, and reads as one.
+    #[test]
+    fn a_value_in_seconds_reads_as_a_length_of_time() {
+        let m = "device_clock_offset_seconds";
+        assert_eq!(fmt_metric_value(m, 1_432_330_665.78), "45y 152d 21h");
+        assert_eq!(fmt_metric_value(m, -828_285_645.13), "-26y 96d 15h");
+        assert_eq!(fmt_metric_value(m, 60.0), "1m");
+        assert_eq!(fmt_metric_value(m, 3_599.0), "59m 59s");
+        assert_eq!(fmt_metric_value(m, 7_205.0), "2h 5s");
+        assert_eq!(fmt_metric_value(m, -0.369_8), "-0.37s");
+        assert_eq!(
+            fmt_metric_value("config_unsaved_seconds", 90_000.0),
+            "1d 1h"
+        );
+        // Any other unit is still a plain number.
+        assert_eq!(fmt_metric_value("cpu_percent", 97.0), "97");
+        assert_eq!(
+            fmt_metric_value("not_a_metric", 1_432_330_665.0),
+            "1432330665"
+        );
     }
 
     #[test]
