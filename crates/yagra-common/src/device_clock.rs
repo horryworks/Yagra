@@ -84,11 +84,17 @@ pub fn parent_column(oid: &str) -> Option<&str> {
 /// Seconds from 1900-01-01 to 1970-01-01.
 const NTP_UNIX_OFFSET: i64 = 2_208_988_800;
 
-/// How near the poller's time a byte-swapped NTP timestamp must land to be believed: a year. A
-/// clock that is right to within a year when read little endian is a device that sends its
-/// halves swapped; a clock that is decades out either way is unset, and the standard reading is
-/// the honest report of that.
-pub const SWAPPED_WITHIN_SECONDS: f64 = 366.0 * 86_400.0;
+/// How near the poller's time a byte-swapped NTP timestamp must land to be believed: an hour.
+///
+/// The window has to be narrow because of what a swap does to an ordinary clock that is simply
+/// wrong. Read swapped, the top octet is the device's lowest seconds octet, so as that octet steps
+/// through its 256 values the swapped reading sweeps the whole 32-bit range in steps of 2^24
+/// seconds (194 days). With a year's window three or four of those steps always landed inside it,
+/// and an unset 1993 clock read as months out on about one poll in seventy. With an hour, a step
+/// lands inside it only when the other three octets happen to place one there, about one hour in
+/// two thousand, and then for one second in 256. The price: a swapping device whose clock is more
+/// than an hour out is read the standard way, which is decades out.
+pub const SWAPPED_WITHIN_SECONDS: f64 = 3_600.0;
 
 /// The device's time as Unix seconds, from the raw octets its source answered. `None` when the
 /// octets are not a time in that format, or name no time at all (an unset NTP clock is all zero).
@@ -250,7 +256,7 @@ mod tests {
     }
 
     /// A clock that is wrong by years is reported as wrong, read the standard way: the swapped
-    /// reading is believed only when it lands within a year of the poller's time.
+    /// reading is believed only when it lands within an hour of the poller's time.
     #[test]
     fn a_clock_years_out_is_read_big_endian_whatever_its_octets() {
         // The 9800 recording: 2024-09-02, two years behind NOW. Swapped, it is 2045.
@@ -262,6 +268,27 @@ mod tests {
         let bytes = [unset[0], unset[1], unset[2], unset[3], 0, 0, 0, 0];
         let t = device_unix_seconds(ClockFormat::NtpTimestamp, &bytes, NOW).unwrap();
         assert_eq!(t, 730_944_000.0);
+    }
+
+    /// The same two clocks as they run: every second for two full turns of the lowest seconds
+    /// octet. Read swapped, that octet is the top one, so the swapped reading sweeps the whole
+    /// range once per turn; with a year's window it landed close enough to be believed at seconds
+    /// 109-111 of the 1993 clock and 220-223 of the 2024 one.
+    #[test]
+    fn a_running_clock_years_out_is_never_read_as_swapped() {
+        for start in [2_939_932_800_u32, 3_934_279_953] {
+            for tick in 0..512 {
+                let secs = start + tick;
+                let s = secs.to_be_bytes();
+                let bytes = [s[0], s[1], s[2], s[3], 0x3c, 0x6a, 0x7f, 0xa0];
+                let t = device_unix_seconds(ClockFormat::NtpTimestamp, &bytes, NOW).unwrap();
+                assert_eq!(
+                    t.floor(),
+                    f64::from(secs) - NTP_UNIX_OFFSET as f64,
+                    "{secs} read as {t}"
+                );
+            }
+        }
     }
 
     #[test]
