@@ -10,6 +10,10 @@
 
 ## Unreleased
 
+### Improvements
+
+- **The maker behind a MAC address knows the newest registrations.** The IEEE registry compiled into Yagra was refreshed (14 more assignments).
+
 ### Bug Fixes
 
 - **A Cisco ACE 4710 and NX-OS 5.2 on a Nexus 5000 no longer report their clock as decades out.** They send `cntpSysClock` with its bytes in the opposite order. The poller now reads such a clock the other way round when that puts it within an hour of the poller's own time; a device of this kind whose clock is more than an hour out is still reported as decades out. An ordinary clock that is years wrong, such as one never set since 1993, is always reported as it is.
