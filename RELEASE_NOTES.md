@@ -10,6 +10,8 @@
 
 ## Unreleased
 
+## v0.3.97 — The clock of a Cisco ACE 4710 and an NX-OS 5.2 Nexus reads correctly, and the MAC maker registry is refreshed
+
 ### Improvements
 
 - **The maker behind a MAC address knows the newest registrations.** The IEEE registry compiled into Yagra was refreshed (14 more assignments).
