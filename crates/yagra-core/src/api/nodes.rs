@@ -34,6 +34,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::net::IpAddr;
 use uuid::Uuid;
+use yagra_base::config_backup::AddressMoveBackup;
 use yagra_base::groups::placement_order;
 use yagra_base::repo::SearchWord;
 use yagra_common::{DnsCheckConfig, Node, NodeId, NodeKind, NodeRows, NodeState, UrlCheckConfig};
@@ -3335,6 +3336,15 @@ async fn set_node_address(
             )
         })?
         .ok_or_else(|| ApiError::not_found("node_not_found", format!("no node {id}")))?;
+    // oxidized holds the old address in its node list until it re-reads it: carried, it should
+    // fetch at the new one now; withheld, it should drop the node now rather than within five
+    // minutes, as switching the backup on or off does.
+    match backup {
+        AddressMoveBackup::Carried | AddressMoveBackup::Withheld => {
+            super::config_backup::reload_quietly(&admin).await;
+        }
+        AddressMoveBackup::NotSwitchedOn => {}
+    }
     Ok(Json(NodeAddressChanged { backup }))
 }
 
@@ -3344,9 +3354,11 @@ async fn set_node_address(
 /// Refused (ADR-281): the unspecified address, which is how "this node has no address" is stored
 /// (ADR-175); a loopback, which would have the poller ask itself — a device reports one on every
 /// `InLoopBack0`; a link-local address, which names nothing outside its own link; and a multicast
-/// group. An IPv4 address written IPv6-mapped is judged as the IPv4 address it is.
+/// group. An IPv4 address written IPv6-mapped is judged as the IPv4 address it is, and returned
+/// as that address: stored mapped, the node would be polled over IPv6 and match no other
+/// registration of the same device.
 pub(super) fn parse_node_address(raw: &str) -> Result<IpAddr, ApiError> {
-    match raw.trim().parse::<IpAddr>() {
+    match raw.trim().parse::<IpAddr>().map(|ip| ip.to_canonical()) {
         Ok(ip) if monitorable(ip) => Ok(ip),
         _ => Err(ApiError::bad_request(
             "invalid_address",
@@ -3356,7 +3368,6 @@ pub(super) fn parse_node_address(raw: &str) -> Result<IpAddr, ApiError> {
 }
 
 fn monitorable(ip: IpAddr) -> bool {
-    let ip = ip.to_canonical();
     let link_local = match ip {
         IpAddr::V4(v4) => v4.is_link_local(),
         IpAddr::V6(v6) => v6.is_unicast_link_local(),
@@ -3818,6 +3829,11 @@ mod tests {
         ] {
             assert!(parse_node_address(bad).is_err(), "{bad}");
         }
+        // Written IPv6-mapped, it is stored as the IPv4 address it was judged as.
+        assert_eq!(
+            parse_node_address("::ffff:192.0.2.7").expect("mapped"),
+            "192.0.2.7".parse::<IpAddr>().expect("ip")
+        );
     }
 
     fn poll_request(token: Option<&str>) -> Request<Body> {

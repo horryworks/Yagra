@@ -393,7 +393,6 @@ fn attempt_of(r: &sqlx::postgres::PgRow) -> Result<Attempt, sqlx::Error> {
     })
 }
 
-/// PostgreSQL-backed store for the config-backup tables.
 /// What moving a node to another address did to its config backup (ADR-281).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, utoipa::ToSchema)]
 #[serde(rename_all = "snake_case")]
@@ -407,6 +406,7 @@ pub enum AddressMoveBackup {
     Withheld,
 }
 
+/// PostgreSQL-backed store for the config-backup tables.
 pub struct ConfigBackupRepo {
     pool: PgPool,
 }

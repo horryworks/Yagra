@@ -1414,7 +1414,7 @@ async fn switch_config_backups(
 /// Ask oxidized to re-read its node list, off the request and never while a fetch is out, which a
 /// reload would start a second time (`rotation::may_reload`). Best effort: the status loop reloads
 /// within five minutes anyway.
-async fn reload_quietly(admin: &super::AdminState) {
+pub(super) async fn reload_quietly(admin: &super::AdminState) {
     if let Some(ox) = admin.oxidized.clone() {
         if rotation::may_reload(&admin.config_backup, Utc::now())
             .await

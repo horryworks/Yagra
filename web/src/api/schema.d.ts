@@ -6293,8 +6293,7 @@ export interface components {
             group_ids: string[];
         };
         /**
-         * @description PostgreSQL-backed store for the config-backup tables.
-         *     What moving a node to another address did to its config backup (ADR-281).
+         * @description What moving a node to another address did to its config backup (ADR-281).
          * @enum {string}
          */
         AddressMoveBackup: "not_switched_on" | "carried" | "withheld";

@@ -29808,7 +29808,7 @@
       },
       "AddressMoveBackup": {
         "type": "string",
-        "description": "PostgreSQL-backed store for the config-backup tables.\nWhat moving a node to another address did to its config backup (ADR-281).",
+        "description": "What moving a node to another address did to its config backup (ADR-281).",
         "enum": [
           "not_switched_on",
           "carried",
