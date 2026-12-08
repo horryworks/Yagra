@@ -28,7 +28,7 @@ polling**. Users access it through the WebUI.
 > smaller the deployment the worse it is, so a first installation is hit hardest. v0.2.6 fixed it;
 > see [RELEASE_NOTES.md](RELEASE_NOTES.md) for the full explanation.
 
-> Status: **v0.3.97 — The clock of a Cisco ACE 4710 and an NX-OS 5.2 Nexus reads correctly, and the MAC maker registry is refreshed**
+> Status: **v0.3.98 — Move a monitored node to another of its addresses without losing its history, and alert values in seconds read as lengths of time**
 > A functional stack (ICMP / SNMP v2c+v3 / URL monitoring / DNS monitoring / Cisco Meraki via
 > the read-only Dashboard API, a folder tree pulled read-only from NetBox, passive event
 > monitoring, discovery & classification, alerting, dashboards, and reports) over PostgreSQL,
