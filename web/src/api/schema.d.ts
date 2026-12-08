@@ -29356,7 +29356,7 @@ export interface operations {
                     "application/json": components["schemas"]["NodeAddressChanged"];
                 };
             };
-            /** @description Not an IP address, or the unspecified address (`invalid_address`) */
+            /** @description Not an address a node can be monitored at: not an IP literal, or the unspecified, a loopback, a link-local or a multicast address (`invalid_address`) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -32220,7 +32220,7 @@ export interface operations {
                     "application/json": components["schemas"]["StartedRediscovery"];
                 };
             };
-            /** @description The node's bound credential is missing or unusable, or `address` is not an IP address (`invalid_address`) */
+            /** @description The node's bound credential is missing or unusable, or `address` is not one a node can be monitored at: not an IP literal, or the unspecified, a loopback, a link-local or a multicast address (`invalid_address`) */
             400: {
                 headers: {
                     [name: string]: unknown;

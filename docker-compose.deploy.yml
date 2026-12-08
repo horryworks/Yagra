@@ -453,7 +453,7 @@ services:
   # 8090, behind the source token — ADR-217), so it starts
   # after core is healthy; it restarts until core answers.
   oxidized:
-    image: oxidized/oxidized:0.38.0
+    image: oxidized/oxidized:0.38.1
     depends_on:
       oxidized-config: { condition: service_completed_successfully }
       core: { condition: service_healthy }

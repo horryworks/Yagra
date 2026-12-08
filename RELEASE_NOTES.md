@@ -22,6 +22,12 @@
 
 - **Two switches that share a fabric extender are no longer listed as duplicates.** A Nexus 5k lists the serial of every FEX it drives, so two 5ks with a dual-homed FEX shared a serial and Nodes ▸ Duplicates called them likely duplicates; Discovery marked the second one as "Same device" too. A shared serial no longer counts when each node also reports a serial the other does not.
 
+### Security
+
+- **serde_json 1.0.157 (RUSTSEC-2026-0649, RUSTSEC-2026-0650).** Parsing a JSON value from untrusted input could overflow the stack, and a `RawValue` deserialized from a map skipped validation. Core reads JSON from API clients and webhook senders.
+- **The WebUI image takes OpenSSL 3.5.10 and BusyBox 1.37.0-r32** (three High CVEs in OpenSSL, which serves the HTTPS listener, and CVE-2026-140044 in BusyBox).
+- **oxidized 0.38.1** (was 0.38.0) takes OpenSSL 3.5.10, which its SSH sessions to devices use (nine High CVEs), with Ruby 3.3.14 and net-ssh 8.2.0.
+
 ## v0.3.97 — The clock of a Cisco ACE 4710 and an NX-OS 5.2 Nexus reads correctly, and the MAC maker registry is refreshed
 
 ### Improvements

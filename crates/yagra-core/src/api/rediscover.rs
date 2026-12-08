@@ -222,7 +222,7 @@ pub(crate) struct RediscoverTarget {
     params(("node_id" = Uuid, Path, description = "Node id"), RediscoverTarget),
     responses(
         (status = 202, description = "Re-read started on the node's own pool; read the comparison by scan id", body = StartedRediscovery),
-        (status = 400, description = "The node's bound credential is missing or unusable, or `address` is not an IP address (`invalid_address`)", body = super::error::ErrorBody),
+        (status = 400, description = "The node's bound credential is missing or unusable, or `address` is not one a node can be monitored at: not an IP literal, or the unspecified, a loopback, a link-local or a multicast address (`invalid_address`)", body = super::error::ErrorBody),
         (status = 401, description = "No valid bearer token", body = super::error::ErrorBody),
         (status = 403, description = "Role lacks ManageConfig", body = super::error::ErrorBody),
         (status = 404, description = "No such node, or not one the caller can see", body = super::error::ErrorBody),

@@ -809,3 +809,67 @@ ignore:
     package:
       name: libxml2
       version: 2.13.9-r2
+
+  # ── The 2026-12-08 scan: the images upstream has not rebuilt, or rebuilt too recently (ADR-215 increment 5) ──
+  # oxidized/oxidized:0.38.1 scans clean and replaces 0.38.0, whose OpenSSL the running process loads
+  # (net-ssh hands it the device's key exchange), so that one was bumped at once. alpine:3.24 has no
+  # rebuild (3.25 is a new release line, four days old); nats:2-alpine and redis:7-alpine have none;
+  # docker:29.10.1-cli and victoriametrics/victoria-metrics:v1.158.0 scan clean but are inside the
+  # seven-day wait ADR-211 decision 5 gives a fix that does not reach Yagra. Checked against each
+  # advisory's text and against what the lab deployment's containers run (/proc/<pid>/maps,
+  # 2026-12-08): nats-server and victoria-metrics map no libssl, redis-server maps it with no TLS port
+  # configured, the docker CLI is Go, and ipasn-updater and the updater run only sh, curl/wget and
+  # busybox applets.
+  # busybox 1.37.0-r31 (alpine:3.24.4, docker:29.10.0-cli, victoria-metrics:v1.156.0) and 1.37.0-r20 (nats:2-alpine, redis:7-alpine): CVE-2026-140044 is busybox-extras-openrc starting BusyBox httpd as root with / as its home; no container here has OpenRC or runs httpd
+  - vulnerability: CVE-2026-140044
+    package:
+      name: busybox
+      version: 1.37.0-r31
+  - vulnerability: CVE-2026-140044
+    package:
+      name: busybox
+      version: 1.37.0-r20
+  # busybox-binsh (the same images): same as busybox
+  - vulnerability: CVE-2026-140044
+    package:
+      name: busybox-binsh
+      version: 1.37.0-r31
+  - vulnerability: CVE-2026-140044
+    package:
+      name: busybox-binsh
+      version: 1.37.0-r20
+  # ssl_client (the same images): same as busybox
+  - vulnerability: CVE-2026-140044
+    package:
+      name: ssl_client
+      version: 1.37.0-r31
+  - vulnerability: CVE-2026-140044
+    package:
+      name: ssl_client
+      version: 1.37.0-r20
+  # libcrypto3 3.5.9-r0 (the same images): CVE-2026-107494 is a QUIC peer queuing unbounded RETIRE_CONNECTION_ID frames, and nothing here speaks QUIC (curl without --http3, wget/ssl_client over TCP); CVE-2026-121482 is verifying CMS/PKCS#7 SignedData with CRL checking on, which nothing does; CVE-2026-84786 is a DANE-enabled TLS client, and none enables DANE (redis runs no TLS)
+  - vulnerability: CVE-2026-107494
+    package:
+      name: libcrypto3
+      version: 3.5.9-r0
+  - vulnerability: CVE-2026-121482
+    package:
+      name: libcrypto3
+      version: 3.5.9-r0
+  - vulnerability: CVE-2026-84786
+    package:
+      name: libcrypto3
+      version: 3.5.9-r0
+  # libssl3 3.5.9-r0 (the same images): the same three findings as libcrypto3 above
+  - vulnerability: CVE-2026-107494
+    package:
+      name: libssl3
+      version: 3.5.9-r0
+  - vulnerability: CVE-2026-121482
+    package:
+      name: libssl3
+      version: 3.5.9-r0
+  - vulnerability: CVE-2026-84786
+    package:
+      name: libssl3
+      version: 3.5.9-r0

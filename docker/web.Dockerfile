@@ -115,13 +115,16 @@ FROM nginxinc/nginx-unprivileged:1.30.6-alpine AS runtime
 #
 # libxslt (CVE-2026-125350, on the KEV list), musl, OpenSSL, zlib and libxml2 likewise: High or
 # Critical with a fixed build in Alpine 3.24 (2026-10-21 .. 2026-11-20), found by the weekly image
-# scan (ADR-215). zlib moves to 1.4-r0 for CVE-2026-4738.
+# scan (ADR-215). zlib moves to 1.4-r0 for CVE-2026-4738. OpenSSL moves again to 3.5.10-r0 (three
+# High, 2026-12) — nginx's TLS listener links it — and busybox, which the entrypoint's shell is, to
+# 1.37.0-r32 (CVE-2026-140044, High).
 USER root
 RUN apk del --no-cache curl \
       nginx-module-geoip nginx-module-image-filter nginx-module-njs nginx-module-xslt \
  && apk add --no-cache --upgrade 'brotli-libs>=1.2.1-r0' 'zlib>=1.4-r0' 'libexpat>=2.10.0-r0' \
       'nginx>=1.30.7-r0' 'libxslt>=1.1.43-r4' 'musl>=1.2.6-r3' 'musl-utils>=1.2.6-r3' \
-      'libcrypto3>=3.5.9-r1' 'libssl3>=3.5.9-r1' 'libxml2>=2.13.9-r3' \
+      'libcrypto3>=3.5.10-r0' 'libssl3>=3.5.10-r0' 'libxml2>=2.13.9-r3' \
+      'busybox>=1.37.0-r32' 'busybox-binsh>=1.37.0-r32' 'ssl_client>=1.37.0-r32' \
  && install -d -o 101 -g 0 -m 0755 /etc/nginx/certs \
  && printf 'listen 8080;\n' > /etc/nginx/yagra-listen.conf \
  && chown 101:0 /etc/nginx/yagra-listen.conf \

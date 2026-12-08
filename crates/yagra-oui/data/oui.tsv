@@ -3,8 +3,8 @@
 #   https://standards-oui.ieee.org/oui/oui.csv
 #   https://standards-oui.ieee.org/oui28/mam.csv
 #   https://standards-oui.ieee.org/oui36/oui36.csv
-# fetched: 2026-12-04
-# counts: MA-L=40507 MA-L-repeats-dropped=3 MA-M=6633 MA-S=7288 withheld=3
+# fetched: 2026-12-08
+# counts: MA-L=40543 MA-L-repeats-dropped=3 MA-M=6647 MA-S=7298 withheld=3
 000000	XEROX CORPORATION
 000001	XEROX CORPORATION
 000002	XEROX CORPORATION
@@ -14211,6 +14211,7 @@
 0851F2	Sagemcom Broadband SAS
 085240	EbV Elektronikbau- und Vertriebs GmbH
 08524E	Shenzhen Fangcheng Baiyi Technology Co., Ltd.
+0853B1	Hangzhou Ezviz Software Co.,Ltd.
 085411	Hangzhou Hikvision Digital Technology Co.,Ltd.
 0854BB	SHENZHEN CHUANGWEI-RGB ELECTRONICS CO.,LTD
 085531	Routerboard.com
@@ -14358,6 +14359,7 @@
 08A6BC	Amazon Technologies Inc.
 08A6F7	Espressif Inc.
 08A7C0	Vantiva USA LLC
+08A7E9	Cisco Systems, Inc
 08A842	Huawei Device Co., Ltd.
 08A8A1	Cyclotronics Power Concepts, Inc
 08A95A	AzureWave Technology Inc.
@@ -14672,6 +14674,7 @@
 0C45C6B	Hefei BOE Vision-electronic Technology Co.,Ltd.
 0C45C6C	LambdaConcept
 0C45C6D	Shenzhen Jingheng Digital Technology Co., Ltd.
+0C45C6E	Depths For Safety international and investment
 0C469D	MS Sedco
 0C473D	Hitron Technologies. Inc
 0C47A9	IEEE Registration Authority
@@ -15099,6 +15102,7 @@
 0CF2F5	Sichuan AI-Link Technology Co., Ltd.
 0CF346	Xiaomi Communications Co Ltd
 0CF361	Java Information
+0CF370	ITEL MOBILE LIMITED
 0CF3EE	EM Microelectronic
 0CF405	Beijing Signalway Technologies Co.,Ltd
 0CF475	Zliide Technologies ApS
@@ -17589,6 +17593,7 @@
 208C0A	Apple, Inc.
 208C47	Tenstorrent Inc
 208C86	HUAWEI TECHNOLOGIES CO.,LTD
+208D04	UNIONMAN TECHNOLOGY CO.,LTD
 20906F	Shenzhen Tencent Computer System Co., Ltd.
 209148	Texas Instruments
 20918A	PROFALUX
@@ -17931,6 +17936,7 @@
 24497B	Innovative Converged Devices Inc
 244AF8	Silicon Laboratories
 244B03	Samsung Electronics Co.,Ltd
+244B56	BroadLink (Hangzhou) Technology Co., Ltd.
 244B81	Samsung Electronics Co.,Ltd
 244BF1	HUAWEI TECHNOLOGIES CO.,LTD
 244BFE	ASUSTek COMPUTER INC.
@@ -20005,7 +20011,7 @@
 340B40	MIOS ELETTRONICA SRL
 340CED	Moduel AB
 340E22	Apple, Inc.
-340F66	Web Sensing LLC
+340F66	TigerByte Cyber Inc.
 34105D	Texas Instruments
 3410BE	Apple, Inc.
 3410D0	HUAWEI TECHNOLOGIES CO.,LTD
@@ -20505,6 +20511,7 @@
 34E1D1D	HI-TECH.ORG
 34E1D1E	Annapurna labs
 34E1D7	NXP Semiconductors Taiwan Ltd.
+34E2FC	Hegel Music System AS
 34E2FD	Apple, Inc.
 34E380	Genexis B.V.
 34E3DA	Hoval Aktiengesellschaft
@@ -23388,6 +23395,7 @@
 4C56DF	Targus US LLC
 4C5739	Samsung Electronics Co.,Ltd
 4C57CA	Apple, Inc.
+4C5A40	CIG SHANGHAI CO LTD
 4C5BB3	Silicon Laboratories
 4C5CDF	ITEL MOBILE LIMITED
 4C5D3C	Cisco Systems, Inc
@@ -24794,6 +24802,7 @@
 54C57A	Sunnovo International Limited
 54C6A6	Hubei Yangtze Mason Semiconductor Technology Co., Ltd.
 54C6FF	New H3C Technologies Co., Ltd
+54C71E	Xiaomi Communications Co Ltd
 54C80F	TP-LINK TECHNOLOGIES CO.,LTD.
 54C8CC	Shenzhen SDG Telecom Equipment Co.,Ltd.
 54C9DF	FN-LINK TECHNOLOGY LIMITED
@@ -24891,6 +24900,7 @@
 5800BB	Juniper Networks
 5800E3	Liteon Technology Corporation
 580205	AzureWave Technology Inc.
+5802E6	Nanjing RISC-V Institute Co., Ltd.
 5803FB	Hangzhou Hikvision Digital Technology Co.,Ltd.
 58044F	TP-Link Systems Inc.
 580454	ICOMM HK LIMITED
@@ -25953,6 +25963,7 @@
 5CF51A	Zhejiang Dahua Technology Co., Ltd.
 5CF53A	Zhongge Smart Technology(Shanghai) Co., Ltd
 5CF5DA	Apple, Inc.
+5CF616	Phyplus Technology (Shanghai) Co., Ltd
 5CF6DC	Samsung Electronics Co.,Ltd
 5CF796	New H3C Technologies Co., Ltd
 5CF7C3	SYNTECH (HK) TECHNOLOGY LIMITED
@@ -26843,6 +26854,7 @@
 64AE0C	Cisco Systems, Inc
 64AE88	Polytec GmbH
 64AEF1	Qingdao Hisense Electronics Co.,Ltd.
+64AFED	StorMagic Ltd
 64B0A6	Apple, Inc.
 64B0E8	Huawei Device Co., Ltd.
 64B21D	Chengdu Phycom Tech Co., Ltd.
@@ -27474,6 +27486,7 @@
 68FEDA	Fiberhome Telecommunication Technologies Co.,LTD
 68FEF7	Apple, Inc.
 68FF7B	TP-LINK TECHNOLOGIES CO.,LTD.
+6C001E	ACCTON TECHNOLOGY CORPORATION
 6C006B	Samsung Electronics Co.,Ltd
 6C0273	Shenzhen Jin Yun Video Equipment Co., Ltd.
 6C028C	HUAWEI TECHNOLOGIES CO.,LTD
@@ -28196,6 +28209,7 @@
 7058A4	Actiontec Electronics Inc.
 705957	Medallion Instrumentation Systems
 705986	OOO TTV
+7059F3	AM Telecom co., Ltd.
 705A0F	Hewlett Packard
 705A6F	IEEE Registration Authority
 705A6F0	Thyracont Vacuum Instruments GmbH
@@ -34675,6 +34689,7 @@
 807786D	Applied Energy Technologies Pvt Ltd
 807786E	Arc networks pvt ltd
 8077A4	TECNO MOBILE LIMITED
+8077D0	Shenzhen YOUHUA Technology Co., Ltd
 807871	ASKEY COMPUTER CORP
 807933	Aigentec Technology(Zhejiang) Co., Ltd.
 80795D	Infinix mobility limited
@@ -34723,6 +34738,7 @@
 808698	Netronics Technologies Inc.
 8086D9	Samsung Electronics Co.,Ltd
 8086F2	Intel Corporate
+80878F	Xiaomi Communications Co Ltd
 808800	zte corporation
 808917	TP-LINK TECHNOLOGIES CO.,LTD.
 808943	Samsung Electronics Co.,Ltd
@@ -35355,6 +35371,7 @@
 84C807	ADVA Optical Networking Ltd.
 84C8A0	Hui Zhou Gaoshengda Technology Co.,LTD
 84C8B1	Incognito Software Systems Inc.
+84C976	Shanghai Qinyun Electronic Technology Co., Ltd.
 84C9B2	D-Link International
 84C9C6	SHENZHEN GONGJIN ELECTRONICS CO.,LT
 84CB85	EM Microelectronic
@@ -36266,6 +36283,7 @@
 8C1F640D5	RealD, Inc.
 8C1F640D6	AVD INNOVATION LIMITED
 8C1F640D8	Power Electronics Espana, S.L.
+8C1F640DB	GBS COMMUNICATIONS, LLC
 8C1F640DE	ACE TECH
 8C1F640DF	Leidos
 8C1F640E0	Autopharma
@@ -36474,6 +36492,7 @@
 8C1F641FC	Yu Heng Electric CO. TD
 8C1F641FE	Burk Technology
 8C1F641FF	ReCar LLC DBA Slate Auto
+8C1F64200	Power Electronics Espana, S.L.
 8C1F64201	Hiwin Mikrosystem Corp.
 8C1F64203	ENTOSS Co.,Ltd
 8C1F64204	castcore
@@ -37455,6 +37474,7 @@
 8C1F6472C	Antai technology Co.,Ltd
 8C1F6472D	Hills Health Solutions
 8C1F6472F	GMV Aerospace and Defence SAU
+8C1F64730	LLC Trikom
 8C1F64731	ehoosys Co.,LTD.
 8C1F64733	Video Network Security
 8C1F64734	ZKTECO EUROPE
@@ -37546,6 +37566,7 @@
 8C1F647A9	FemtoTools AG
 8C1F647AA	XSENSOR Technology Corp.
 8C1F647AB	DEUTA Werke GmbH
+8C1F647AC	Entron Technology (Shanghai) Inc.
 8C1F647AE	D-E-K GmbH & Co.KG
 8C1F647AF	E VISION INDIA PVT LTD
 8C1F647B0	AXID SYSTEM
@@ -37707,6 +37728,7 @@
 8C1F64879	ASHIDA Electronics Pvt. Ltd
 8C1F6487B	JSE s.r.o.
 8C1F6487C	ENA Solution
+8C1F6487D	YNERLAB
 8C1F64880	MB connect line GmbH Fernwartungssysteme
 8C1F64881	Flextronics International Kft
 8C1F64882	TMY TECHNOLOGY INC.
@@ -37925,6 +37947,7 @@
 8C1F649AD	Potter Electric Signal Co. LLC
 8C1F649AF	Advanced Mechatronics GmbH
 8C1F649B0	Karman
+8C1F649B1	Falco Systems LLC
 8C1F649B2	Emerson Rosemount Analytical
 8C1F649B3	Böckelt GmbH
 8C1F649B5	BERKELEY NUCLEONICS CORP
@@ -38012,6 +38035,7 @@
 8C1F64A27	NAPINO CONTINENTAL VEHICLE ELCTRONICS PRIVATE LIMITED
 8C1F64A28	Monnit Corporation
 8C1F64A29	Ringtail Security
+8C1F64A2A	SRGNXT LLP
 8C1F64A2B	WENet Vietnam Joint Stock company
 8C1F64A2D	ACSL Ltd.
 8C1F64A2E	EA Elektro-Automatik GmbH
@@ -38023,6 +38047,7 @@
 8C1F64A34	Potter Electric Signal Co. LLC
 8C1F64A35	Joust Security Inc.
 8C1F64A36	DONGGUAN GAGO ELECTRONICS CO.,LTD
+8C1F64A37	Superb Optotronics Ltd.
 8C1F64A38	NuGrid Power
 8C1F64A39	MG s.r.l.
 8C1F64A3B	Fujian Satlink Electronics Co., Ltd
@@ -38636,6 +38661,7 @@
 8C1F64D69	ADiCo Corporation
 8C1F64D6C	Packetalk LLC
 8C1F64D6D	Viettel High Tech
+8C1F64D6E	Mobile Technologies Inc
 8C1F64D6F	ARKTRON ELECTRONICS
 8C1F64D71	Computech International
 8C1F64D73	BRS Sistemas Eletrônicos
@@ -38897,6 +38923,7 @@
 8C1F64EDB	ADL Systems
 8C1F64EDC	Infosoft Digital Design and Services P L
 8C1F64EDD	OnDis Solutions Ltd
+8C1F64EDE	Immutable Synergy
 8C1F64EDF	Xlera Solutions, LLC
 8C1F64EE0	CEM Ltd
 8C1F64EE1	PuS GmbH und Co. KG
@@ -39538,6 +39565,7 @@
 8CD54A	TAIYO YUDEN CO.,LTD
 8CD628	Ikor Metering
 8CD67F	EM Microelectronic
+8CD689	Sagemcom Broadband SAS
 8CD9D6	Xiaomi Communications Co Ltd
 8CDB25	ESG Solutions
 8CDC02	zte corporation
@@ -39712,6 +39740,7 @@
 902E16	LCFC(Hefei) Electronics Technology co., ltd
 902E1C	Intel Corporate
 902E87	LabJack
+902F46	Zyxel Communications Corporation
 9030D6	Quectel Wireless Solutions Co.,Ltd.
 90314B	AltoBeam Inc.
 903196	SHENZHEN IP-COM NETWORKS CO.,LTD.
@@ -39928,6 +39957,7 @@
 9094E4	D-Link International
 909507	HUAWEI TECHNOLOGIES CO.,LTD
 9096F3	BUFFALO.INC
+90972E	Cisco Systems, Inc
 9097D5	Espressif Inc.
 9097F3	Samsung Electronics Co.,Ltd
 909838	Huawei Device Co., Ltd.
@@ -41128,6 +41158,7 @@
 98C0EB	Global Regency Ltd
 98C377	Espressif Inc.
 98C3D2	Ningbo Sanxing Medical Electric Co.,Ltd
+98C400	Cisco Systems, Inc
 98C5B3	New H3C Technologies Co., Ltd
 98C5DB	Ericsson AB
 98C7A4	Shenzhen HS Fiber Communication Equipment CO., LTD
@@ -42439,6 +42470,7 @@ A43828	HUAWEI TECHNOLOGIES CO.,LTD
 A43831	RF elements s.r.o.
 A438CC	Nintendo Co.,Ltd
 A438FC	Plastic Logic
+A439A2	IoTronix Technologies Sdn. Bhd.
 A439B3	Beijing Xiaomi Mobile Software Co., Ltd
 A439B6	SHENZHEN PEIZHE MICROELECTRONICS CO .LTD
 A43A39	AURORA TECHNOLOGIES CO.,LTD.
@@ -42622,6 +42654,7 @@ A46E79	DFT System Co.Ltd
 A46EA7	DX ANTENNA CO.,LTD.
 A470D6	Motorola Mobility LLC, a Lenovo Company
 A47174	HUAWEI TECHNOLOGIES CO.,LTD
+A47258	Quectel Wireless Solutions Co.,Ltd.
 A473AB	Extreme Networks, Inc.
 A475B9	Samsung Electronics Co.,Ltd
 A47733	Google, Inc.
@@ -42912,6 +42945,7 @@ A8016D	Aiwa Corporation
 A80180	IMAGO Technologies GmbH
 A802DB	zte corporation
 A8032A	Espressif Inc.
+A803CC	Samsung Electronics Co.,Ltd
 A80556	vivo Mobile Communication Co., Ltd.
 A80577	Netlist, Inc.
 A80600	Samsung Electronics Co.,Ltd
@@ -44003,6 +44037,7 @@ B04AB4	Motorola Mobility LLC, a Lenovo Company
 B04B68	NAKAYO Inc
 B04BBF	PT HAN SUNG ELECTORONICS INDONESIA
 B04C05	Fresenius Medical Care Deutschland GmbH
+B04C26	Annapurna labs
 B04E26	TP-LINK TECHNOLOGIES CO.,LTD.
 B04F13	Dell Inc.
 B04F3C	Genuine Optics
@@ -44217,6 +44252,20 @@ B0C4E7	Samsung Electronics Co.,Ltd
 B0C53C	Cisco Systems, Inc
 B0C554	D-Link International
 B0C559	Samsung Electronics Co.,Ltd
+B0C593	IEEE Registration Authority
+B0C5930	Chengdu Zhongchuang Chengye Technology Co., Ltd.
+B0C5931	NSComm Technology Limited
+B0C5932	MB SRL
+B0C5933	Rongmeng Yueshi (Shanghai) Sports Technology Co., Ltd.
+B0C5934	LANDERT Group AG
+B0C5935	Lens Technology (Xiangtan) Co.,Ltd
+B0C5937	Shenzhen Macloud Intelligent Technology Co.,Ltd
+B0C5938	ShenZhen Rti-Tek co., Ltd.
+B0C5939	FlexHome.Energy GmbH
+B0C593A	Suzhou Inovance Automotive Co.,Ltd
+B0C593B	Henan Yuxin Precision Technology Co.,Ltd
+B0C593C	ESAVVO INTERNATIONAL LIMITED
+B0C593D	AMKmotion GmbH + Co. KG
 B0C5CA	IEEE Registration Authority
 B0C5CA0	EM-Tech
 B0C5CA1	IVK-SAYANY
@@ -46492,6 +46541,7 @@ C43AA5	AzureWave Technology Inc.
 C43ABE	Sony Corporation
 C43C3C	CYBELEC SA
 C43CB0	SHENZHEN BILIAN ELECTRONIC CO.，LTD
+C43CE7	Shenzhen Feasycom Co., Ltd
 C43CEA	BUFFALO.INC
 C43D1A	Intel Corporate
 C43DC7	NETGEAR
@@ -49844,6 +49894,7 @@ DC309C	Heyrex Limited
 DC3130	3onedata Technology Co. Ltd.
 DC31D1	vivo Mobile Communication Co., Ltd.
 DC3262	Nanjing Qinheng Microelectronics Co., Ltd.
+DC3297	Xiaomi Communications Co Ltd
 DC330D	QING DAO HAIER TELECOM CO.,LTD.
 DC330E	Qingdao Haier Technology Co.Ltd
 DC333D	Huawei Device Co., Ltd.
@@ -50146,6 +50197,7 @@ DCCD18	Nintendo Co.,Ltd
 DCCD2F	Seiko Epson Corporation
 DCCD66	NXP Semiconductor (Tianjin) LTD.
 DCCD74	Japan E.M.Solutions Co., Ltd.
+DCCD83	CJ intelligent technology LTD.
 DCCE41	FE GLOBAL HONG KONG LIMITED
 DCCEBC	Shenzhen JSR Technology Co.,Ltd.
 DCCEC1	Cisco Systems, Inc
@@ -50382,6 +50434,7 @@ E0382DC	SiLAND Chengdu Technology Co., Ltd
 E0382DD	KEPLER COMMUNICATIONS INC.
 E0382DE	Anysafe
 E0383F	zte corporation
+E038B0	Cisco Systems, Inc
 E039D7	Plexxi, Inc.
 E03AAA	Intel Corporate
 E03C1C	IEEE Registration Authority
@@ -50650,6 +50703,7 @@ E0C401	EM Microelectronic
 E0C58F	China Mobile IOT Company Limited
 E0C63C	Sichuan Tianyi Comheart Telecom Co.,LTD
 E0C6B3	MilDef AB
+E0C71B	Iton Technology Corp.
 E0C767	Apple, Inc.
 E0C79D	Texas Instruments
 E0C7DB	Espressif Systems (Singapore) Pte. Ltd
@@ -51381,6 +51435,7 @@ E866C4	Diamanti
 E86819	HUAWEI TECHNOLOGIES CO.,LTD
 E868B1	GUANGDONG OPPO MOBILE TELECOMMUNICATIONS CORP.,LTD
 E868E7	Espressif Inc.
+E868EC	CHINA DRAGON TECHNOLOGY LIMITED
 E86A64	LCFC(Hefei) Electronics Technology co., ltd
 E86BEA	Espressif Inc.
 E86CC7	IEEE Registration Authority
@@ -51641,6 +51696,7 @@ E8E1E2	Energotest
 E8E49D	Nexthop Systems Inc.
 E8E5D6	Samsung Electronics Co.,Ltd
 E8E609	Chongqing Zhouhai intelligent technology CO., Ltd
+E8E65D	ACCTON TECHNOLOGY CORPORATION
 E8E732	Alcatel-Lucent Enterprise
 E8E770	Warp9 Tech Design, Inc.
 E8E776	Shenzhen Kootion Technology Co., Ltd
@@ -51771,6 +51827,7 @@ EC1AC3	Ugreen Group Limited
 EC1B5F	Hewlett Packard Enterprise
 EC1BBD	Silicon Laboratories
 EC1BCF	Brain Technologies, Inc.
+EC1BF1	Sagemcom Broadband SAS
 EC1BFA	EM Microelectronic
 EC1C5D	Siemens AG
 EC1D53	HUAWEI TECHNOLOGIES CO.,LTD
@@ -52452,6 +52509,7 @@ F04F7C	Amazon Technologies Inc.
 F04FE0	Vizio, Inc
 F05136	TCT mobile ltd
 F051EA	Fitbit, Inc.
+F0524D	Samsung Electronics Co.,Ltd
 F05494	Honeywell Connected Building
 F05501	Huawei Device Co., Ltd.
 F05582	Arashi Vision Inc.
@@ -53498,6 +53556,7 @@ F83E95	HUAWEI TECHNOLOGIES CO.,LTD
 F83EB0	Arcadyan Corporation
 F83F51	Samsung Electronics Co.,Ltd
 F84068	SZ DJI Ronin Technology Co., Ltd.
+F8424A	Espressif Systems (Singapore) Pte. Ltd
 F84288	Apple, Inc.
 F842FB	Yasuda Joho Co.,ltd.
 F843EE	Espressif Inc.
@@ -54365,6 +54424,7 @@ FCDB21	SAMSARA NETWORKS INC
 FCDB96	ENERVALLEY CO., LTD
 FCDBB3	Murata Manufacturing Co., Ltd.
 FCDC4A	G-Wearables Corp.
+FCDC55	Espressif Systems (Singapore) Pte. Ltd
 FCDD55	Shenzhen WeWins wireless Co.,Ltd
 FCDE90	Samsung Electronics Co.,Ltd
 FCDEC5	Texas Instruments

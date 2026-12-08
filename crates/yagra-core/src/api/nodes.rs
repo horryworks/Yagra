@@ -3295,7 +3295,7 @@ pub(super) struct NodeAddressChanged {
     request_body = NodeAddress,
     responses(
         (status = 200, description = "Address changed; what became of the node's config backup", body = NodeAddressChanged),
-        (status = 400, description = "Not an IP address, or the unspecified address (`invalid_address`)", body = super::error::ErrorBody),
+        (status = 400, description = "Not an address a node can be monitored at: not an IP literal, or the unspecified, a loopback, a link-local or a multicast address (`invalid_address`)", body = super::error::ErrorBody),
         (status = 401, description = "No valid bearer token", body = super::error::ErrorBody),
         (status = 403, description = "Role lacks ManageConfig", body = super::error::ErrorBody),
         (status = 404, description = "No such node, or the node is outside the caller's scope", body = super::error::ErrorBody),
