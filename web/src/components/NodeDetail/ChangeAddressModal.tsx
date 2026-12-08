@@ -154,7 +154,8 @@ export function ChangeAddressModal({
           </p>
         );
       case 'same':
-        return <Callout>{t('changeAddress.check.same', { address: target })}</Callout>;
+        // A good answer is a plain status line: a box with a bar reads as a caution.
+        return <p className="form-status">{t('changeAddress.check.same', { address: target })}</p>;
       case 'different':
         return (
           <Callout tone="warning">

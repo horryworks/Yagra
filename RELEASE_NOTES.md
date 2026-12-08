@@ -12,7 +12,7 @@
 
 ### New Features
 
-- **Move a monitored node to another of its addresses, without losing its history.** More ▸ Change address… on a device node lists every IP address the device reports on its ports; pick one (or type another) and Yagra reads the device there with the node's own credential and says whether the same device answered before you save. Metrics, alerts, thresholds and maintenance windows carry on, and the node stays in its folder. A switched-on config backup carries on at the new address when the change is made by a signed-in person who can switch the backup on; changed by an API token, it stops until switched on again. API: `PUT /api/v1/nodes/{node_id}/address` (new), and `POST /api/v1/nodes/{node_id}/rediscover` takes an optional `address`.
+- **Move a monitored node to another of its addresses, without losing its history.** More ▸ Change address… on a device node lists every IP address the device reports on its ports; pick one (or type another) and Yagra reads the device there with the node's own credential and says whether the same device answered before you save. Metrics, alerts, thresholds and maintenance windows carry on, and the node stays in its folder. A switched-on config backup carries on at the new address when the change is made by a signed-in person who can switch the backup on; changed by an API token, it stops until switched on again. Loopback, link-local and multicast addresses are neither offered nor accepted. API: `PUT /api/v1/nodes/{node_id}/address` (new), and `POST /api/v1/nodes/{node_id}/rediscover` takes an optional `address`.
 
 ### Improvements
 

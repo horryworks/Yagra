@@ -3338,17 +3338,30 @@ async fn set_node_address(
     Ok(Json(NodeAddressChanged { backup }))
 }
 
-/// An address a node may be monitored at: an IP literal, and not the unspecified address, which
-/// is how "this node has no address" is stored (ADR-175). Also what Rediscover reads a device at
-/// before a move.
+/// An address a node may be monitored at: an IP literal that names one device from a poller.
+/// Also what Rediscover reads a device at before a move.
+///
+/// Refused (ADR-281): the unspecified address, which is how "this node has no address" is stored
+/// (ADR-175); a loopback, which would have the poller ask itself — a device reports one on every
+/// `InLoopBack0`; a link-local address, which names nothing outside its own link; and a multicast
+/// group. An IPv4 address written IPv6-mapped is judged as the IPv4 address it is.
 pub(super) fn parse_node_address(raw: &str) -> Result<IpAddr, ApiError> {
     match raw.trim().parse::<IpAddr>() {
-        Ok(ip) if !ip.is_unspecified() => Ok(ip),
+        Ok(ip) if monitorable(ip) => Ok(ip),
         _ => Err(ApiError::bad_request(
             "invalid_address",
             format!("address {raw:?} is not an IP address a node can be monitored at"),
         )),
     }
+}
+
+fn monitorable(ip: IpAddr) -> bool {
+    let ip = ip.to_canonical();
+    let link_local = match ip {
+        IpAddr::V4(v4) => v4.is_link_local(),
+        IpAddr::V6(v6) => v6.is_unicast_link_local(),
+    };
+    !(ip.is_unspecified() || ip.is_loopback() || ip.is_multicast() || link_local)
 }
 
 /// Move MANY nodes to one poll-pool at once.
@@ -3782,6 +3795,30 @@ mod tests {
     use axum::http::{header::AUTHORIZATION, Request};
     use tower::ServiceExt;
     use yagra_common::{Principal, Role, Scope};
+
+    /// ADR-281: an address a node is moved to names one device from a poller.
+    #[test]
+    fn a_node_is_monitored_only_at_an_address_that_names_one_device() {
+        for ok in ["192.0.2.10", " 198.51.100.1 ", "2001:db8::10", "10.0.0.1"] {
+            assert!(parse_node_address(ok).is_ok(), "{ok}");
+        }
+        for bad in [
+            "",
+            "sw-01.example.com",
+            "0.0.0.0",
+            "::",
+            "127.0.0.1",
+            "127.1.2.3",
+            "::1",
+            "::ffff:127.0.0.1",
+            "169.254.10.1",
+            "fe80::1",
+            "224.0.0.5",
+            "ff02::1",
+        ] {
+            assert!(parse_node_address(bad).is_err(), "{bad}");
+        }
+    }
 
     fn poll_request(token: Option<&str>) -> Request<Body> {
         let mut b = Request::builder()
@@ -4925,7 +4962,14 @@ mod tests {
         assert_eq!(address().await, "2001:db8::30");
 
         // Not an address a node can be monitored at.
-        for bad in ["sw-01.example.com", "0.0.0.0", "::"] {
+        for bad in [
+            "sw-01.example.com",
+            "0.0.0.0",
+            "::",
+            "127.0.0.1",
+            "::1",
+            "169.254.1.1",
+        ] {
             let (status, body) = send(
                 &st,
                 "PUT",

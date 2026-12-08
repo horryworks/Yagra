@@ -30,7 +30,8 @@ function canonical(ip: string): string {
 
 /**
  * Every address the device reports, in port order, once each, without the one the node is
- * monitored at now — choosing it would change nothing.
+ * monitored at now — choosing it would change nothing — and without the ones that do not name the
+ * device from a poller (see {@link monitorable}).
  */
 export function addressCandidates(
   ports: readonly CandidatePort[],
@@ -41,7 +42,7 @@ export function addressCandidates(
   for (const p of ports) {
     for (const a of p.addresses ?? []) {
       const key = canonical(a.ip);
-      if (seen.has(key)) continue;
+      if (seen.has(key) || typedAddress(a.ip) === null) continue;
       seen.add(key);
       out.push({ ip: a.ip, port: p.if_name ?? `if${p.ifindex}` });
     }
@@ -67,19 +68,42 @@ function isIpv6(s: string): boolean {
   }
 }
 
+/** The four octets of a dotted IPv4 address already checked by `isIpv4`. */
+function octets(s: string): number[] {
+  return s.split('.').map(Number);
+}
+
 /**
- * The typed text as an address a node may be monitored at, or `null`. The unspecified addresses
- * are refused: `0.0.0.0` is how "this node has no address" is stored (ADR-175). The server
- * decides as well; this only keeps the check and Save from starting on a typo.
+ * Whether an address names one device from a poller — the rule `api/nodes.rs::monitorable` holds
+ * on the server (ADR-281). Not the unspecified address (how "no address" is stored, ADR-175), not
+ * a loopback (the poller would ask itself; a device reports `127.0.0.1` on its `InLoopBack0`), not
+ * link-local, not multicast. An IPv4 address written IPv6-mapped is judged as IPv4.
+ */
+function monitorable(s: string): boolean {
+  if (isIpv4(s)) {
+    const [a, b] = octets(s);
+    return !(a === 0 || a === 127 || (a === 169 && b === 254) || (a >= 224 && a <= 239));
+  }
+  // The WHATWG parser writes the address in its shortest lower-case form, IPv4-mapped included.
+  const host = new URL(`http://[${s}]/`).hostname.slice(1, -1);
+  const mapped = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(host);
+  if (mapped) {
+    const hi = parseInt(mapped[1], 16);
+    const lo = parseInt(mapped[2], 16);
+    return monitorable(`${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`);
+  }
+  return !(host === '::' || host === '::1' || /^fe[89ab]/.test(host) || host.startsWith('ff'));
+}
+
+/**
+ * The typed text as an address a node may be monitored at, or `null`. The server decides as well;
+ * this keeps the check and Save from starting on a typo or on an address no poller can reach the
+ * device at.
  */
 export function typedAddress(text: string): string | null {
   const s = text.trim();
-  if (isIpv4(s)) return s === '0.0.0.0' ? null : s;
-  if (isIpv6(s)) {
-    const host = new URL(`http://[${s}]/`).hostname;
-    return host === '[::]' ? null : s;
-  }
-  return null;
+  if (!isIpv4(s) && !isIpv6(s)) return null;
+  return monitorable(s) ? s : null;
 }
 
 /** What the dialog says about the device at the address picked. */

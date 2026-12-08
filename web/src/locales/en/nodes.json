@@ -959,7 +959,7 @@
     "savedBackupWithheld": "Address changed. Config backup is stopped until it is switched on again.",
     "check": {
       "checking": "Reading the device at {{address}}…",
-      "same": "The same device answered at {{address}}.",
+      "same": "{{address}} responded.",
       "different": "A different device answered at {{address}} ({{name}}).",
       "silent": "Nothing answered SNMP at {{address}}.",
       "unknown": "Could not read the device at that address."

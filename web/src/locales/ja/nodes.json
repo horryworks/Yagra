@@ -955,7 +955,7 @@
     "savedBackupWithheld": "アドレスを変更しました。config 回収は、オンにし直すまで止まります。",
     "check": {
       "checking": "{{address}} の機器を読んでいます…",
-      "same": "{{address}} で同じ機器が応答しました。",
+      "same": "{{address}} が応答しました。",
       "different": "{{address}} で別の機器が応答しました（{{name}}）。",
       "silent": "{{address}} では SNMP の応答がありません。",
       "unknown": "そのアドレスの機器を読めませんでした。"

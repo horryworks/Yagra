@@ -63,6 +63,29 @@ describe('addressCandidates', () => {
     expect(addressCandidates(ports, '192.0.2.1').map((c) => c.ip)).not.toContain('192.0.2.1');
   });
 
+  it('leaves out loopback, link-local and multicast addresses', () => {
+    const odd = [
+      {
+        ifindex: 2,
+        if_name: 'InLoopBack0',
+        addresses: [
+          { ip: '127.0.0.1', prefix_len: 8 },
+          { ip: '::1', prefix_len: 128 },
+        ],
+      },
+      {
+        ifindex: 6,
+        if_name: 'GE0/0/3',
+        addresses: [
+          { ip: 'fe80::1', prefix_len: 64 },
+          { ip: '169.254.0.1', prefix_len: 16 },
+          { ip: '192.0.2.1', prefix_len: 24 },
+        ],
+      },
+    ];
+    expect(addressCandidates(odd, '10.0.0.1')).toEqual([{ ip: '192.0.2.1', port: 'GE0/0/3' }]);
+  });
+
   it('offers nothing for a device that reports no address', () => {
     expect(addressCandidates([], '192.0.2.1')).toEqual([]);
   });
@@ -85,6 +108,15 @@ describe('typedAddress', () => {
       '2001:db8:::1',
       '0.0.0.0',
       '::',
+      '127.0.0.1',
+      '127.1.2.3',
+      '::1',
+      '::ffff:127.0.0.1',
+      '169.254.10.1',
+      'fe80::1',
+      'FE80::1',
+      '224.0.0.5',
+      'ff02::1',
     ]) {
       expect(typedAddress(bad), bad).toBeNull();
     }
