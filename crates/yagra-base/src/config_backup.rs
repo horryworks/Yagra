@@ -394,6 +394,19 @@ fn attempt_of(r: &sqlx::postgres::PgRow) -> Result<Attempt, sqlx::Error> {
 }
 
 /// PostgreSQL-backed store for the config-backup tables.
+/// What moving a node to another address did to its config backup (ADR-281).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AddressMoveBackup {
+    /// The backup is not switched on for this node; nothing to carry.
+    NotSwitchedOn,
+    /// The backup goes on at the new address.
+    Carried,
+    /// The backup is switched on but its logins are withheld until someone switches it on again:
+    /// the caller could not have switched it on, or it was already withheld before the move.
+    Withheld,
+}
+
 pub struct ConfigBackupRepo {
     pool: PgPool,
 }
@@ -402,6 +415,65 @@ impl ConfigBackupRepo {
     #[must_use]
     pub fn new(pool: PgPool) -> Self {
         Self { pool }
+    }
+
+    /// Move a node to another address (ADR-281), and say what that did to its config backup.
+    ///
+    /// The address is written here rather than in `NodeRepo` because the one decision that makes
+    /// this more than an `UPDATE` belongs to this table: whether the lock moves with the address.
+    /// `bound_address` is the address the node's logins may be handed to (ADR-210 stage 5); a node
+    /// whose address no longer matches it is withheld from oxidized until someone switches the
+    /// backup on again.
+    ///
+    /// With `carry_lock`, a lock that was in step with the old address follows the node to the new
+    /// one, so the backup goes on. The caller passes it only for someone who could have switched
+    /// the backup on themselves (ADR-281 decision 6). A lock already out of step is never moved:
+    /// that node was withheld before this change, and an address change is not a way to release
+    /// it. `None` when the node does not exist.
+    pub async fn move_node_address(
+        &self,
+        node: Uuid,
+        address: IpAddr,
+        carry_lock: bool,
+    ) -> anyhow::Result<Option<AddressMoveBackup>> {
+        let mut tx = self.pool.begin().await?;
+        let old: Option<String> =
+            sqlx::query_scalar("SELECT host(address) FROM nodes WHERE id = $1 FOR UPDATE")
+                .bind(node)
+                .fetch_optional(&mut *tx)
+                .await?;
+        let Some(old) = old else {
+            return Ok(None);
+        };
+        sqlx::query("UPDATE nodes SET address = $2::inet, updated_at = now() WHERE id = $1")
+            .bind(node)
+            .bind(address.to_string())
+            .execute(&mut *tx)
+            .await?;
+        let lock: Option<(bool, bool)> = sqlx::query_as(
+            "SELECT enabled, bound_address IS NOT DISTINCT FROM $2::inet              FROM node_config_backup WHERE node_id = $1",
+        )
+        .bind(node)
+        .bind(&old)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let outcome = match lock {
+            None | Some((false, _)) => AddressMoveBackup::NotSwitchedOn,
+            Some((true, false)) => AddressMoveBackup::Withheld,
+            Some((true, true)) if !carry_lock => AddressMoveBackup::Withheld,
+            Some((true, true)) => {
+                sqlx::query(
+                    "UPDATE node_config_backup SET bound_address = $2::inet, updated_at = now()                      WHERE node_id = $1",
+                )
+                .bind(node)
+                .bind(address.to_string())
+                .execute(&mut *tx)
+                .await?;
+                AddressMoveBackup::Carried
+            }
+        };
+        tx.commit().await?;
+        Ok(Some(outcome))
     }
 
     /// A node's configuration, or `None` when nobody configured one (the node is not fetched).
@@ -1825,6 +1897,80 @@ mod tests {
             Some(got[0])
         );
         assert_eq!(repo.stale_watch_node(off).await.expect("read"), None);
+    }
+
+    /// ADR-281 decision 6: the lock follows the node only for someone who could have switched the
+    /// backup on, and never releases a node that was already withheld.
+    #[sqlx::test(migrator = "crate::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn moving_a_node_carries_its_backup_lock_only_when_asked(pool: PgPool) {
+        let repo = ConfigBackupRepo::new(pool.clone());
+        let ip = |s: &str| s.parse::<IpAddr>().expect("ip");
+        let node = crate::pgtest::node(&pool, "sw-01", 1, None).await;
+        let address = || async {
+            sqlx::query_scalar::<_, String>("SELECT host(address) FROM nodes WHERE id = $1")
+                .bind(node)
+                .fetch_one(&pool)
+                .await
+                .expect("address")
+        };
+
+        // No backup configured: the address moves and there is nothing to carry.
+        assert_eq!(
+            repo.move_node_address(node, ip("192.0.2.20"), true)
+                .await
+                .expect("move"),
+            Some(AddressMoveBackup::NotSwitchedOn)
+        );
+        assert_eq!(address().await, "192.0.2.20");
+
+        let cfg = on(BackupInput::Ssh, Some("ios"));
+        assert!(repo.put(node, &cfg, true).await.expect("put"));
+        // Carried: the backup goes on at the new address.
+        assert_eq!(
+            repo.move_node_address(node, ip("192.0.2.21"), true)
+                .await
+                .expect("move"),
+            Some(AddressMoveBackup::Carried)
+        );
+        assert_eq!(address().await, "192.0.2.21");
+        assert!(!repo.address_changed(node).await.expect("changed"));
+
+        // Not carried: withheld, exactly as an address changed by any other writer.
+        assert_eq!(
+            repo.move_node_address(node, ip("2001:db8::21"), false)
+                .await
+                .expect("move"),
+            Some(AddressMoveBackup::Withheld)
+        );
+        assert_eq!(address().await, "2001:db8::21");
+        assert!(repo.address_changed(node).await.expect("changed"));
+
+        // Already withheld: a second move by someone allowed does not release it.
+        assert_eq!(
+            repo.move_node_address(node, ip("192.0.2.22"), true)
+                .await
+                .expect("move"),
+            Some(AddressMoveBackup::Withheld)
+        );
+        assert!(repo.address_changed(node).await.expect("changed"));
+
+        // Switched off: nothing to carry.
+        let mut off = cfg.clone();
+        off.enabled = false;
+        assert!(repo.put(node, &off, false).await.expect("put"));
+        assert_eq!(
+            repo.move_node_address(node, ip("192.0.2.23"), true)
+                .await
+                .expect("move"),
+            Some(AddressMoveBackup::NotSwitchedOn)
+        );
+        assert_eq!(
+            repo.move_node_address(Uuid::new_v4(), ip("192.0.2.24"), true)
+                .await
+                .expect("move"),
+            None
+        );
     }
 
     #[sqlx::test(migrator = "crate::repo::MIGRATIONS")]

@@ -62,6 +62,7 @@ use yagra_common::{DnsCheckConfig, Node, NodeId, NodeKind, NodeRows, NodeState, 
     preview_move_by_subtree,
     move_nodes_by_prefix,
     set_node_pool,
+    set_node_address,
     bulk_set_node_pool,
     preview_name_from_device,
     apply_name_from_device,
@@ -108,6 +109,7 @@ pub(crate) fn routes() -> Router<ApiState> {
         .route("/api/v1/nodes/:node_id/notes", put(set_node_notes))
         .route("/api/v1/nodes/:node_id/group", put(set_node_group))
         .route("/api/v1/nodes/:node_id/pool", put(set_node_pool))
+        .route("/api/v1/nodes/:node_id/address", put(set_node_address))
         .route("/api/v1/nodes/:node_id/placement", put(place_node))
 }
 
@@ -3257,6 +3259,98 @@ async fn set_node_pool(
     node_write_result(found, id)
 }
 
+/// The address a node should be monitored at from now on (ADR-281).
+#[derive(Deserialize, utoipa::ToSchema)]
+pub(super) struct NodeAddress {
+    /// An IPv4 or IPv6 address, written as a literal.
+    address: String,
+}
+
+/// What changing a node's address did.
+#[derive(Serialize, utoipa::ToSchema)]
+pub(super) struct NodeAddressChanged {
+    /// What became of the node's config backup: it goes on at the new address (`carried`), its
+    /// logins are withheld until someone switches it on again (`withheld`), or it is not switched
+    /// on (`not_switched_on`).
+    backup: yagra_base::config_backup::AddressMoveBackup,
+}
+
+/// `PUT /api/v1/nodes/:node_id/address` — monitor a device node at another of its addresses
+/// (ADR-281). The node keeps its id, so its metrics, alerts, thresholds and maintenance windows
+/// carry on; the folder is left as it is (decision 4).
+///
+/// A field of its own rather than one more in [`set_node_bindings`], whose body replaces the
+/// profile and credential. Only a `device` node: a Meraki node and a controller-managed AP have
+/// their address written by a sync, and a URL or DNS monitor's address means something else.
+///
+/// ⚠️ The config-backup lock (`bound_address`) moves with the address only for a caller who could
+/// have switched the backup on: a signed-in person who manages credentials and sees every folder
+/// (decision 6, the gate of ADR-210 decision 73). For anyone else — an API token above all — the
+/// backup stops, exactly as for an address changed by any other writer, so changing an address is
+/// never a way to send the node's logins somewhere new.
+#[utoipa::path(
+    put, path = "/api/v1/nodes/{node_id}/address", tag = "nodes",
+    params(("node_id" = Uuid, Path, description = "Node id")),
+    request_body = NodeAddress,
+    responses(
+        (status = 200, description = "Address changed; what became of the node's config backup", body = NodeAddressChanged),
+        (status = 400, description = "Not an IP address, or the unspecified address (`invalid_address`)", body = super::error::ErrorBody),
+        (status = 401, description = "No valid bearer token", body = super::error::ErrorBody),
+        (status = 403, description = "Role lacks ManageConfig", body = super::error::ErrorBody),
+        (status = 404, description = "No such node, or the node is outside the caller's scope", body = super::error::ErrorBody),
+        (status = 409, description = "`not_a_device`: a URL, DNS, Meraki or controller-managed AP node, whose address is not this kind of address", body = super::error::ErrorBody),
+        (status = 503, description = "This deployment has no write side (skeleton mode)", body = super::error::ErrorBody),
+    ),
+)]
+async fn set_node_address(
+    _perm: RequireManageConfig,
+    _visible: VisibleNode,
+    Scoped(scope): Scoped,
+    may_hand_out: super::config_backup::MayHandOutLogins,
+    admin: Admin,
+    Path(id): Path<Uuid>,
+    Json(body): Json<NodeAddress>,
+) -> ApiResult<Json<NodeAddressChanged>> {
+    let address = parse_node_address(&body.address)?;
+    let kind = NodeKind::resolve(super::checks::current_node_rows(&admin, id).await?);
+    if kind != NodeKind::Device {
+        return Err(ApiError::conflict(
+            "not_a_device",
+            format!(
+                "a {} node's address is not chosen by hand",
+                kind.display_name()
+            ),
+        ));
+    }
+    let carry_lock = may_hand_out.allowed() && scope.is_all();
+    let backup = admin
+        .config_backup
+        .move_node_address(id, address, carry_lock)
+        .await
+        .map_err(|e| {
+            ApiError::from_internal(
+                e.as_ref(),
+                "set node address",
+                "failed to change the address",
+            )
+        })?
+        .ok_or_else(|| ApiError::not_found("node_not_found", format!("no node {id}")))?;
+    Ok(Json(NodeAddressChanged { backup }))
+}
+
+/// An address a node may be monitored at: an IP literal, and not the unspecified address, which
+/// is how "this node has no address" is stored (ADR-175). Also what Rediscover reads a device at
+/// before a move.
+pub(super) fn parse_node_address(raw: &str) -> Result<IpAddr, ApiError> {
+    match raw.trim().parse::<IpAddr>() {
+        Ok(ip) if !ip.is_unspecified() => Ok(ip),
+        _ => Err(ApiError::bad_request(
+            "invalid_address",
+            format!("address {raw:?} is not an IP address a node can be monitored at"),
+        )),
+    }
+}
+
 /// Move MANY nodes to one poll-pool at once.
 #[derive(Deserialize, utoipa::ToSchema)]
 pub(super) struct BulkNodePool {
@@ -4072,6 +4166,7 @@ mod tests {
             ("PUT", format!("/api/v1/nodes/{id}/bindings")),
             ("PUT", format!("/api/v1/nodes/{id}/group")),
             ("PUT", format!("/api/v1/nodes/{id}/pool")),
+            ("PUT", format!("/api/v1/nodes/{id}/address")),
             ("PUT", format!("/api/v1/nodes/{id}/placement")),
             ("POST", format!("/api/v1/nodes/{id}/poll")),
         ]
@@ -4773,6 +4868,76 @@ mod tests {
         let (status, list) = send(&st, "GET", "/api/v1/nodes", &tok, None).await;
         assert_eq!(status, axum::http::StatusCode::OK, "{list}");
         assert!(list.to_string().contains("core-sw-01"), "{list}");
+    }
+
+    /// Moving a node to another address answers 200 and writes the row, and the config backup's
+    /// lock follows only a signed-in person (ADR-281 decision 6): the same move by an API token
+    /// stops the backup.
+    #[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn moving_a_node_keeps_its_backup_only_for_a_person(pool: sqlx::PgPool) {
+        use crate::api::tests_support::{account_token, live_state, send};
+        use axum::http::StatusCode;
+        let st = live_state(pool.clone()).await;
+        let node = yagra_base::pgtest::node(&pool, "sw-01", 1, None).await;
+        let (operator, _) =
+            account_token(&st, "fixture-operator", yagra_common::Role::Operator).await;
+        let backup = format!("/api/v1/nodes/{node}/config-backup");
+        let on = serde_json::json!({"enabled": true, "input": "ssh", "model_override": "ios"});
+        let (status, body) = send(&st, "PUT", &backup, &operator, Some(on)).await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+        let address = || async {
+            sqlx::query_scalar::<_, String>("SELECT host(address) FROM nodes WHERE id = $1")
+                .bind(node)
+                .fetch_one(&pool)
+                .await
+                .expect("address")
+        };
+
+        let path = format!("/api/v1/nodes/{node}/address");
+        let (status, body) = send(
+            &st,
+            "PUT",
+            &path,
+            &operator,
+            Some(serde_json::json!({ "address": "192.0.2.30" })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["backup"], "carried", "{body}");
+        assert_eq!(address().await, "192.0.2.30");
+
+        let mint = serde_json::json!({ "name": "ci", "role": "operator", "surfaces": ["rest"] });
+        let (admin, _) = account_token(&st, "fixture-admin", yagra_common::Role::Admin).await;
+        let (status, body) = send(&st, "POST", "/api/v1/api-tokens", &admin, Some(mint)).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        let api_token = body["token"].as_str().expect("the raw token").to_owned();
+        let (status, body) = send(
+            &st,
+            "PUT",
+            &path,
+            &api_token,
+            Some(serde_json::json!({ "address": "2001:db8::30" })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["backup"], "withheld", "{body}");
+        assert_eq!(address().await, "2001:db8::30");
+
+        // Not an address a node can be monitored at.
+        for bad in ["sw-01.example.com", "0.0.0.0", "::"] {
+            let (status, body) = send(
+                &st,
+                "PUT",
+                &path,
+                &operator,
+                Some(serde_json::json!({ "address": bad })),
+            )
+            .await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}: {body}");
+            assert_eq!(body["error"]["code"], "invalid_address", "{body}");
+        }
+        assert_eq!(address().await, "2001:db8::30");
     }
 
     /// A list row names the node's device profile, so the folder list can show it and mark the

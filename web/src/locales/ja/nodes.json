@@ -261,6 +261,7 @@
     "more": "その他",
     "pool": "ポーラープール…",
     "rediscover": "再検出…",
+    "changeAddress": "アドレスを変更…",
     "nameFromDevice": "名前を sysName に合わせる…",
     "moveByPrefix": "IP レンジで移動…",
     "delete": "削除…",
@@ -941,6 +942,28 @@
     "ungroupedOption": "— 未分類 —",
     "titleMany": "{{count}} 件のノードを移動",
     "partial": "{{requested}} 件のうち {{moved}} 件を移動しました。残りは見つかりませんでした。"
+  },
+  "changeAddress": {
+    "title": "{{name}} のアドレスを変更",
+    "now": "今のアドレス",
+    "choices": "新しいアドレス",
+    "other": "ほかのアドレス",
+    "typed": "アドレス",
+    "save": "アドレスを変更",
+    "saveAnyway": "それでも変更",
+    "saved": "アドレスを変更しました。",
+    "savedBackupWithheld": "アドレスを変更しました。config 回収は、オンにし直すまで止まります。",
+    "check": {
+      "checking": "{{address}} の機器を読んでいます…",
+      "same": "{{address}} で同じ機器が応答しました。",
+      "different": "{{address}} で別の機器が応答しました（{{name}}）。",
+      "silent": "{{address}} では SNMP の応答がありません。",
+      "unknown": "そのアドレスの機器を読めませんでした。"
+    },
+    "err": {
+      "check": "機器の読み取りを始められませんでした。",
+      "save": "アドレスを変更できませんでした。"
+    }
   },
   "rediscover": {
     "title": "{{name}} を再検出",

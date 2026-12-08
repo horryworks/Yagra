@@ -237,6 +237,7 @@ import type {
   RediscoverApplyBody,
   RediscoverView,
   StartedRediscovery,
+  NodeAddressChanged,
   ReceptionAccepted,
   ReceptionSettings,
   WebuiUrl,
@@ -1578,6 +1579,10 @@ export const api = {
   setNodePool: (id: string, pool: string): Promise<void> =>
     apiPut('/api/v1/nodes/{node_id}/pool', { path: { node_id: id }, body: { pool } }),
 
+  /** Monitor a device node at another address (ADR-281). Says what became of its config backup. */
+  setNodeAddress: (id: string, address: string): Promise<NodeAddressChanged> =>
+    apiPut('/api/v1/nodes/{node_id}/address', { path: { node_id: id }, body: { address } }),
+
   /** Poll MANY nodes now, in one request (ADR-124 Inc.12) — the batch form of `pollNode`.
    *
    *  ⚠️ `dispatched` can be lower than `requested`: an id may name a node deleted since the page
@@ -2240,9 +2245,14 @@ export const api = {
   lockReclassify: (nodeIds: string[], locked: boolean): Promise<ReclassifyLocked> =>
     apiPost('/api/v1/reclassify/lock', { body: { node_ids: nodeIds, locked } }),
 
-  /** Nodes ▸ Rediscover (ADR-186): re-read one node with its own credential, on its own pool. */
-  startRediscovery: (nodeId: string): Promise<StartedRediscovery> =>
-    apiPost('/api/v1/nodes/{node_id}/rediscover', { path: { node_id: nodeId } }),
+  /** Nodes ▸ Rediscover (ADR-186): re-read one node with its own credential, on its own pool.
+   *  With `address`, read the device there instead: the identity check before a node moves to
+   *  another of its addresses (ADR-281). */
+  startRediscovery: (nodeId: string, address?: string): Promise<StartedRediscovery> =>
+    apiPost('/api/v1/nodes/{node_id}/rediscover', {
+      path: { node_id: nodeId },
+      query: address === undefined ? undefined : { address },
+    }),
 
   /** Where a rediscovery is, and the comparison once the device answered. */
   getRediscovery: (nodeId: string, scanId: string): Promise<RediscoverView> =>

@@ -1008,6 +1008,8 @@ export type RediscoverApplyBody = components['schemas']['RediscoverApplyBody'];
 
 /** What `POST /api/v1/nodes/{node_id}/rediscover` answers: the scan to read, and the pool it runs on. */
 export type StartedRediscovery = components['schemas']['StartedRediscovery'];
+export type NodeAddressChanged = components['schemas']['NodeAddressChanged'];
+export type AddressMoveBackup = components['schemas']['AddressMoveBackup'];
 
 /** What an accepted Apply wrote. */
 export type RediscoverApplied = components['schemas']['RediscoverApplied'];

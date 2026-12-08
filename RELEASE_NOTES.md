@@ -10,6 +10,10 @@
 
 ## Unreleased
 
+### New Features
+
+- **Move a monitored node to another of its addresses, without losing its history.** More ▸ Change address… on a device node lists every IP address the device reports on its ports; pick one (or type another) and Yagra reads the device there with the node's own credential and says whether the same device answered before you save. Metrics, alerts, thresholds and maintenance windows carry on, and the node stays in its folder. A switched-on config backup carries on at the new address when the change is made by a signed-in person who can switch the backup on; changed by an API token, it stops until switched on again. API: `PUT /api/v1/nodes/{node_id}/address` (new), and `POST /api/v1/nodes/{node_id}/rediscover` takes an optional `address`.
+
 ### Improvements
 
 - **A clock offset or an unsaved-configuration time reads as a length of time.** An alert on a value counted in seconds said `was 1.3G` on the Alerts list and printed the raw number in its notification. It now reads `was 45y 152d 21h` (a minus sign when the clock is behind), `above 1m`, and under a minute `-0.4s`.

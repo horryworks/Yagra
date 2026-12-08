@@ -32,6 +32,7 @@ describe('nodeHeaderActions', () => {
       'moveByPrefix',
       'pool',
       'rediscover',
+      'changeAddress',
       'nameFromDevice',
       'delete',
     ]);
@@ -59,6 +60,12 @@ describe('nodeHeaderActions', () => {
   it('offers Rediscover and the device name only for a device', () => {
     const url = nodeHeaderActions(all, { kind: 'url', name: 'x', sys_name: 'y' }, ranged).more;
     expect(url).not.toContain('rediscover');
+    expect(url).not.toContain('changeAddress');
+    for (const kind of ['meraki', 'wireless_ap', 'dns'] as const) {
+      expect(nodeHeaderActions(all, { ...device, kind }, ranged).more).not.toContain(
+        'changeAddress',
+      );
+    }
     expect(url).not.toContain('nameFromDevice');
   });
 

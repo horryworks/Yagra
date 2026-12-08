@@ -261,6 +261,7 @@
     "more": "More",
     "pool": "Poller pool…",
     "rediscover": "Rediscover…",
+    "changeAddress": "Change address…",
     "nameFromDevice": "Name from device…",
     "moveByPrefix": "Move by IP range…",
     "delete": "Delete…",
@@ -945,6 +946,28 @@
     "ungroupedOption": "— Ungrouped —",
     "titleMany": "Move {{count}} nodes",
     "partial": "Moved {{moved}} of {{requested}}. The rest could not be found."
+  },
+  "changeAddress": {
+    "title": "Change address of {{name}}",
+    "now": "Current address",
+    "choices": "New address",
+    "other": "Another address",
+    "typed": "Address",
+    "save": "Change address",
+    "saveAnyway": "Change anyway",
+    "saved": "Address changed.",
+    "savedBackupWithheld": "Address changed. Config backup is stopped until it is switched on again.",
+    "check": {
+      "checking": "Reading the device at {{address}}…",
+      "same": "The same device answered at {{address}}.",
+      "different": "A different device answered at {{address}} ({{name}}).",
+      "silent": "Nothing answered SNMP at {{address}}.",
+      "unknown": "Could not read the device at that address."
+    },
+    "err": {
+      "check": "Could not start reading the device.",
+      "save": "Failed to change the address."
+    }
   },
   "rediscover": {
     "title": "Rediscover {{name}}",

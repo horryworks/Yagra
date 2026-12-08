@@ -674,6 +674,12 @@ impl axum::extract::FromRequestParts<ApiState> for MayHandOutLogins {
 }
 
 impl MayHandOutLogins {
+    /// The answer without refusing: changing a node's address asks it to decide whether the
+    /// backup's lock moves with the address (ADR-281 decision 6).
+    pub(super) fn allowed(&self) -> bool {
+        self.0
+    }
+
     fn check(&self) -> Result<(), ApiError> {
         if self.0 {
             return Ok(());

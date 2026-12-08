@@ -20,7 +20,7 @@ use std::collections::HashMap;
 use std::time::Instant;
 
 use axum::{
-    extract::Path,
+    extract::{Path, Query},
     http::StatusCode,
     routing::{get, post},
     Json, Router,
@@ -207,12 +207,22 @@ fn scan_not_found() -> ApiError {
     )
 }
 
+/// Where to read the device. Absent = the node's own address.
+#[derive(Debug, Deserialize, utoipa::IntoParams)]
+pub(crate) struct RediscoverTarget {
+    /// Read the device at this address instead of the node's own: the identity check before the
+    /// node moves there (ADR-281 decision 3). The node's credential goes to it, as it would after
+    /// the move.
+    #[serde(default)]
+    address: Option<String>,
+}
+
 #[utoipa::path(
     post, path = "/api/v1/nodes/{node_id}/rediscover", tag = "nodes",
-    params(("node_id" = Uuid, Path, description = "Node id")),
+    params(("node_id" = Uuid, Path, description = "Node id"), RediscoverTarget),
     responses(
         (status = 202, description = "Re-read started on the node's own pool; read the comparison by scan id", body = StartedRediscovery),
-        (status = 400, description = "The node's bound credential is missing or unusable", body = super::error::ErrorBody),
+        (status = 400, description = "The node's bound credential is missing or unusable, or `address` is not an IP address (`invalid_address`)", body = super::error::ErrorBody),
         (status = 401, description = "No valid bearer token", body = super::error::ErrorBody),
         (status = 403, description = "Role lacks ManageConfig", body = super::error::ErrorBody),
         (status = 404, description = "No such node, or not one the caller can see", body = super::error::ErrorBody),
@@ -228,7 +238,13 @@ async fn start_rediscovery(
     // standby would send real SNMP at the device and never see the answer.
     _leader: Leader,
     Path(node_id): Path<Uuid>,
+    Query(target): Query<RediscoverTarget>,
 ) -> ApiResult<(StatusCode, Json<StartedRediscovery>)> {
+    let target = target
+        .address
+        .as_deref()
+        .map(super::nodes::parse_node_address)
+        .transpose()?;
     let node = admin
         .repo
         .get_node(node_id)
@@ -276,7 +292,13 @@ async fn start_rediscovery(
     }
     let scan_id = admin
         .discovery
-        .start_rediscovery(node_id, node.address, communities, credentials, &pool)
+        .start_rediscovery(
+            node_id,
+            target.unwrap_or(node.address),
+            communities,
+            credentials,
+            &pool,
+        )
         .await
         .map_err(|e| {
             ApiError::from_internal(

@@ -1343,6 +1343,7 @@ pub(crate) const ROUTES: &[(&str, &str, Scoping, Mcp)] = &[
         NO_MCP_WRITE,
     ),
     ("PUT", "/api/v1/nodes/:node_id/notes", NodeScoped, NO_MCP_WRITE),
+    ("PUT", "/api/v1/nodes/:node_id/address", NodeScoped, NO_MCP_WRITE),
     (
         "GET",
         "/api/v1/nodes/:node_id/collection",

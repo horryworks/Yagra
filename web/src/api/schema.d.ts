@@ -3063,6 +3063,36 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/nodes/{node_id}/address": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * `PUT /api/v1/nodes/:node_id/address` — monitor a device node at another of its addresses
+         *     (ADR-281). The node keeps its id, so its metrics, alerts, thresholds and maintenance windows
+         *     carry on; the folder is left as it is (decision 4).
+         * @description A field of its own rather than one more in [`set_node_bindings`], whose body replaces the
+         *     profile and credential. Only a `device` node: a Meraki node and a controller-managed AP have
+         *     their address written by a sync, and a URL or DNS monitor's address means something else.
+         *
+         *     ⚠️ The config-backup lock (`bound_address`) moves with the address only for a caller who could
+         *     have switched the backup on: a signed-in person who manages credentials and sees every folder
+         *     (decision 6, the gate of ADR-210 decision 73). For anyone else — an API token above all — the
+         *     backup stops, exactly as for an address changed by any other writer, so changing an address is
+         *     never a way to send the node's logins somewhere new.
+         */
+        put: operations["set_node_address"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/nodes/{node_id}/assignment": {
         parameters: {
             query?: never;
@@ -6262,6 +6292,12 @@ export interface components {
             address: string;
             group_ids: string[];
         };
+        /**
+         * @description PostgreSQL-backed store for the config-backup tables.
+         *     What moving a node to another address did to its config backup (ADR-281).
+         * @enum {string}
+         */
+        AddressMoveBackup: "not_switched_on" | "carried" | "withheld";
         /** @description One address, and the single folder whose IP range contains it. */
         AddressProposal: {
             address: string;
@@ -12621,6 +12657,20 @@ export interface components {
             requested_at?: string | null;
             /** @description When the run in flight began; `null` while the request waits for the leader's loop. */
             started_at?: string | null;
+        };
+        /** @description The address a node should be monitored at from now on (ADR-281). */
+        NodeAddress: {
+            /** @description An IPv4 or IPv6 address, written as a literal. */
+            address: string;
+        };
+        /** @description What changing a node's address did. */
+        NodeAddressChanged: {
+            /**
+             * @description What became of the node's config backup: it goes on at the new address (`carried`), its
+             *     logins are withheld until someone switches it on again (`withheld`), or it is not switched
+             *     on (`not_switched_on`).
+             */
+            backup: components["schemas"]["AddressMoveBackup"];
         };
         /**
          * @description `GET /api/v1/nodes/:id/assignment` — the node's effective pool, where that pool came from, and
@@ -29282,6 +29332,87 @@ export interface operations {
             };
         };
     };
+    set_node_address: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Node id */
+                node_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NodeAddress"];
+            };
+        };
+        responses: {
+            /** @description Address changed; what became of the node's config backup */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeAddressChanged"];
+                };
+            };
+            /** @description Not an IP address, or the unspecified address (`invalid_address`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description No valid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Role lacks ManageConfig */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description No such node, or the node is outside the caller's scope */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description `not_a_device`: a URL, DNS, Meraki or controller-managed AP node, whose address is not this kind of address */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description This deployment has no write side (skeleton mode) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
     node_assignment: {
         parameters: {
             query?: never;
@@ -32064,7 +32195,14 @@ export interface operations {
     };
     start_rediscovery: {
         parameters: {
-            query?: never;
+            query?: {
+                /**
+                 * @description Read the device at this address instead of the node's own: the identity check before the
+                 *     node moves there (ADR-281 decision 3). The node's credential goes to it, as it would after
+                 *     the move.
+                 */
+                address?: string | null;
+            };
             header?: never;
             path: {
                 /** @description Node id */
@@ -32083,7 +32221,7 @@ export interface operations {
                     "application/json": components["schemas"]["StartedRediscovery"];
                 };
             };
-            /** @description The node's bound credential is missing or unusable */
+            /** @description The node's bound credential is missing or unusable, or `address` is not an IP address (`invalid_address`) */
             400: {
                 headers: {
                     [name: string]: unknown;

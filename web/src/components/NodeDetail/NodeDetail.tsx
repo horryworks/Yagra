@@ -31,6 +31,7 @@ import { Button } from '../ui/Button';
 import { ConfirmDeleteModal } from '../ui/ConfirmDeleteModal';
 import { BoxIcon } from '../ui/icons';
 import { EditNodeModal } from './EditNodeModal';
+import { ChangeAddressModal } from './ChangeAddressModal';
 import { OverviewTab } from './OverviewTab';
 import { InterfacesTab } from './InterfacesTab';
 import { StateAlertsButton } from './StateAlertsButton';
@@ -391,15 +392,17 @@ export function NodeDetail({
 
   // Poll now: dispatch an immediate poll, then re-fetch the readings a few seconds later and again
   // once the identity and row names the same press reads have had time to arrive (ADR-149).
-  const pollNow = () => {
+  // `lead` is said before the poll's own line: what the press that asked for the poll did.
+  const pollNow = (lead?: string) => {
     setPolling(true);
     setPollMsg(null);
     api
       .pollNode(nodeId)
       .then((r) => {
         const n = r.dispatched;
+        const said = t('detail.pollDispatched', { count: n });
         setPollMsg({
-          text: t('detail.pollDispatched', { count: n }),
+          text: lead ? `${lead} ${said}` : said,
           tone: 'info',
         });
         for (const ms of POLL_NOW_REFRESH_MS) {
@@ -482,6 +485,7 @@ export function NodeDetail({
       case 'moveByPrefix':
       case 'pool':
       case 'rediscover':
+      case 'changeAddress':
       case 'nameFromDevice':
         return { key, label: t(`detail.${key}`), onSelect: () => setDialog(key) };
     }
@@ -600,7 +604,7 @@ export function NodeDetail({
           <div className="nd-actions">
             {header.primary.map((key) =>
               key === 'pollNow' ? (
-                <Button key={key} variant="outline" onClick={pollNow} disabled={polling}>
+                <Button key={key} variant="outline" onClick={() => pollNow()} disabled={polling}>
                   {polling ? t('detail.polling') : t('detail.pollNow')}
                 </Button>
               ) : (
@@ -737,6 +741,25 @@ export function NodeDetail({
           onApplied={() => {
             setDialog(null);
             changed();
+          }}
+        />
+      )}
+      {dialog === 'changeAddress' && (
+        <ChangeAddressModal
+          nodeId={nodeId}
+          name={node.name}
+          address={node.address}
+          sysName={node.sys_name}
+          interfaces={interfaces}
+          onClose={() => setDialog(null)}
+          onSaved={(backup) => {
+            setDialog(null);
+            changed();
+            // Read the device at its new address now rather than at the next interval (ADR-281
+            // decision 7), and say what became of its config backup when that is news.
+            pollNow(
+              backup === 'withheld' ? t('changeAddress.savedBackupWithheld') : t('changeAddress.saved'),
+            );
           }}
         />
       )}

@@ -26,6 +26,7 @@ export const NODE_HEADER_MORE = [
   'moveByPrefix',
   'pool',
   'rediscover',
+  'changeAddress',
   'nameFromDevice',
   'delete',
 ] as const;
@@ -35,7 +36,13 @@ export type NodeHeaderMore = (typeof NODE_HEADER_MORE)[number];
  *  renaming a key there fails to compile here rather than leaving a dialog nothing opens. */
 export type NodeHeaderDialog = Extract<
   NodeHeaderPrimary | NodeHeaderMore,
-  'maintenance' | 'pool' | 'rediscover' | 'nameFromDevice' | 'move' | 'moveByPrefix'
+  | 'maintenance'
+  | 'pool'
+  | 'rediscover'
+  | 'changeAddress'
+  | 'nameFromDevice'
+  | 'move'
+  | 'moveByPrefix'
 >;
 
 export interface NodeHeaderCaps {
@@ -73,6 +80,8 @@ export function nodeHeaderActions(
     pool: caps.canConfig,
     // Both re-read what the device itself says, so only a device has an answer to give.
     rediscover: caps.canConfig && device,
+    // Only a device's address is chosen by hand: a sync writes a Meraki node's and an AP's (ADR-281).
+    changeAddress: caps.canConfig && device,
     nameFromDevice: caps.canConfig && deviceNameOffer(node, node.name) !== null,
     delete: caps.canConfig,
   };
