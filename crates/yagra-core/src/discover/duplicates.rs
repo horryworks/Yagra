@@ -22,7 +22,7 @@
 //! | Kind | Strength | What it says |
 //! |---|---|---|
 //! | `address` | strong | two device nodes are monitored at the same address — unless each is bound to a different Meraki device (a warm-spare MX pair, ADR-164 decision 28) |
-//! | `serial` | strong | a chassis serial (one member of a stack's list) or a Meraki serial is shared |
+//! | `serial` | strong | a chassis serial (one member of a stack's list) or a Meraki serial is shared — unless each list also names a serial the other lacks, which is two devices sharing a child such as a dual-homed FEX (Inc.2) |
 //! | `own_ip` | strong | each node's own interface-address list names the other's monitored address |
 //! | `own_ip_one_way` | weak | one list names the other's address, and the other has no list to confirm |
 //! | `arp_mac` | strong | some router's ARP cache resolves both monitored addresses to one MAC |
@@ -192,7 +192,8 @@ pub enum DuplicateConfidence {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, utoipa::ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum DuplicateContradiction {
-    /// Two members both report a serial number, and none of them is shared.
+    /// Two members both report a serial number, and each reports one the other does not — none
+    /// shared, or only a child both carry (ADR-148 Inc.2).
     SerialDiffers,
     /// Two members both report a `sysObjectID`, and they differ — the devices are different models.
     ModelDiffers,
@@ -321,6 +322,21 @@ pub fn serial_parts(raw: &str) -> Vec<String> {
     parts.sort();
     parts.dedup();
     parts
+}
+
+/// Whether two nodes' serial lists say they are different devices (decision 4, ADR-148 Inc.2).
+///
+/// True when both lists are non-empty and **each names a serial the other lacks**. One device
+/// registered twice reads the same list both times, or — read at different moments while a stack
+/// gained a member — one list holding the other; neither has a serial of its own. Two devices that
+/// share a child each still carry their own chassis: a Nexus 5k lists every FEX it drives as a
+/// chassis row (ADR-147 Inc.11), so two 5ks with a dual-homed FEX overlap on its serial. This looks
+/// at neither the order of the list nor any product name.
+fn serials_differ(a: &[String], b: &[String]) -> bool {
+    !a.is_empty()
+        && !b.is_empty()
+        && a.iter().any(|s| !b.contains(s))
+        && b.iter().any(|s| !a.contains(s))
 }
 
 fn serial_identifies(serial: &str) -> bool {
@@ -494,6 +510,22 @@ pub fn find(candidates: &[DuplicateInput], obs: &Observations) -> Findings {
     let mut ignored: Vec<Ignored> = Vec::new();
     let mut items: Vec<(DuplicateEvidenceKind, String, BTreeSet<usize>)> = Vec::new();
     for ((kind, value), nodes) in shared {
+        // A serial counts only between nodes whose lists do not each name a device the other
+        // lacks: two parents sharing a child (a dual-homed FEX) carry its serial and are still two
+        // devices (ADR-148 Inc.2).
+        let nodes: BTreeSet<usize> = if kind == DuplicateEvidenceKind::Serial {
+            nodes
+                .iter()
+                .copied()
+                .filter(|&i| {
+                    nodes
+                        .iter()
+                        .any(|&j| j != i && !serials_differ(&serials[i], &serials[j]))
+                })
+                .collect()
+        } else {
+            nodes
+        };
         if nodes.len() < 2 {
             continue;
         }
@@ -664,8 +696,7 @@ fn build_group(
     let mut contradictions: BTreeSet<DuplicateContradiction> = BTreeSet::new();
     for (x, &a) in members.iter().enumerate() {
         for &b in &members[x + 1..] {
-            let (sa, sb) = (&serials[a], &serials[b]);
-            if !sa.is_empty() && !sb.is_empty() && !sa.iter().any(|s| sb.contains(s)) {
+            if serials_differ(&serials[a], &serials[b]) {
                 contradictions.insert(DuplicateContradiction::SerialDiffers);
             }
             let model = |i: usize| {
@@ -803,10 +834,13 @@ fn note<'n>(
 ///   `existing` and are not judged again here.
 ///
 /// The rules, and why each one is the strength it is:
-/// - **A shared serial** is [`DuplicateConfidence::Exact`], whatever else either side reports: a
-///   chassis serial (one member of a stack's list) names one device (Inc.5 decision 3).
-/// - **Two serials that share nothing** end the pair: both devices said who they are, and they are
-///   different (Inc.5 decision 4, ADR-148's `SerialDiffers`).
+/// - **A shared serial** is [`DuplicateConfidence::Exact`], whatever else either side reports, once
+///   the next rule has not ended the pair: a chassis serial (one member of a stack's list) names
+///   one device (Inc.5 decision 3).
+/// - **Two serial lists that each name a serial the other lacks** end the pair: both devices said
+///   who they are, and they are different (Inc.5 decision 4, ADR-148's `SerialDiffers`). That
+///   includes two lists overlapping only on a child both carry, such as a dual-homed FEX
+///   (ADR-148 Inc.2), so this rule runs before a shared serial is believed.
 /// - **The interface list** is `confident` only when both sides report the same `sysObjectID`. On
 ///   its own it is one direction of ADR-148's `own_ip` — a candidate has no list to confirm it — and
 ///   sites that reuse one private address plan put the same address on different routers.
@@ -874,21 +908,17 @@ pub fn same_device_candidates(
             if node.address == c.address {
                 continue;
             }
-            let shares_serial = evidence.contains(&DuplicateEvidenceKind::Serial);
-            if !shares_serial {
-                let node_serials = node
-                    .serial_number
-                    .as_deref()
-                    .map(serial_parts)
-                    .unwrap_or_default();
-                // Both said who they are, and it is not the same device (decision 4).
-                if !cand_serials.is_empty()
-                    && !node_serials.is_empty()
-                    && !node_serials.iter().any(|s| cand_serials.contains(s))
-                {
-                    continue;
-                }
+            let node_serials = node
+                .serial_number
+                .as_deref()
+                .map(serial_parts)
+                .unwrap_or_default();
+            // Both said who they are, and it is not the same device (decision 4) — also when the
+            // two lists overlap on a child both of them carry (ADR-148 Inc.2).
+            if serials_differ(&cand_serials, &node_serials) {
+                continue;
             }
+            let shares_serial = evidence.contains(&DuplicateEvidenceKind::Serial);
             let node_oid = oid_key(node.sys_object_id.as_deref());
             let same_model = match (cand_oid, node_oid) {
                 (Some(a), Some(b)) if a != b && !shares_serial => continue,
@@ -996,12 +1026,12 @@ mod tests {
 
     #[test]
     fn a_shared_serial_groups_two_addresses_and_a_stack_member_counts() {
+        // The second registration read one member only — a list the first one holds. A pair whose
+        // lists each name a member the other lacks is two devices since Inc.2; see
+        // `two_parents_sharing_a_child_are_two_devices`.
         let nodes = [
             with_serial(node(1, "stack-lo0", "10.0.0.1"), "FCW1929B68S, FCW1931A06Z"),
-            with_serial(
-                node(2, "stack-vlan1", "192.168.1.1"),
-                "fcw1931a06z, FCW1929B6BP",
-            ),
+            with_serial(node(2, "stack-vlan1", "192.168.1.1"), "fcw1931a06z"),
         ];
         let f = find(&nodes, &Observations::default());
         assert_eq!(f.total, 1);
@@ -1013,6 +1043,95 @@ mod tests {
             g.contradictions.is_empty(),
             "a shared member is not a differing serial"
         );
+    }
+
+    /// Two Nexus 5ks with the same FEX dual-homed to both: each lists its own chassis and the FEX,
+    /// so the lists overlap on the FEX and each names a chassis the other lacks (Inc.2).
+    #[test]
+    fn two_parents_sharing_a_child_are_two_devices() {
+        let nodes = [
+            with_serial(
+                node(1, "agg-1", "10.0.0.1"),
+                "PAR0000A001, FEX0000X001, FEX0000X002",
+            ),
+            with_serial(
+                node(2, "agg-2", "10.0.0.2"),
+                "PAR0000B001, FEX0000X001, FEX0000X002",
+            ),
+        ];
+        let f = find(&nodes, &Observations::default());
+        assert_eq!(f.total, 0, "{:?}", f.groups);
+        assert!(
+            f.ignored.is_empty(),
+            "a dropped pair is not an ignored value"
+        );
+    }
+
+    /// Something else joins the two parents: the group is listed, but the serials say otherwise.
+    #[test]
+    fn parents_sharing_a_child_at_one_address_are_contradicted() {
+        let nodes = [
+            with_serial(node(1, "agg-1", "10.0.0.1"), "PAR0000A001, FEX0000X001"),
+            with_serial(node(2, "agg-2", "10.0.0.1"), "PAR0000B001, FEX0000X001"),
+        ];
+        let f = find(&nodes, &Observations::default());
+        assert_eq!(f.total, 1);
+        let g = &f.groups[0];
+        assert_eq!(kinds(g), [DuplicateEvidenceKind::Address]);
+        assert_eq!(g.confidence, DuplicateConfidence::Possible);
+        assert!(g
+            .contradictions
+            .contains(&DuplicateContradiction::SerialDiffers));
+    }
+
+    /// One parent registered twice, beside the other parent of its FEX: the twice-registered pair
+    /// is a group, and the other parent is not drawn into it by the FEX.
+    #[test]
+    fn a_parent_registered_twice_is_grouped_without_its_partner() {
+        let nodes = [
+            with_serial(node(1, "agg-1", "10.0.0.1"), "PAR0000A001, FEX0000X001"),
+            with_serial(
+                node(2, "agg-1-mgmt", "10.0.1.1"),
+                "PAR0000A001, FEX0000X001",
+            ),
+            with_serial(node(3, "agg-2", "10.0.0.2"), "PAR0000B001, FEX0000X001"),
+        ];
+        let f = find(&nodes, &Observations::default());
+        assert_eq!(f.total, 1);
+        let g = &f.groups[0];
+        assert_eq!(g.confidence, DuplicateConfidence::Confident);
+        let mut members: Vec<Uuid> = g.evidence.iter().flat_map(|e| e.nodes.clone()).collect();
+        members.sort();
+        members.dedup();
+        assert_eq!(members, [id(1), id(2)]);
+    }
+
+    /// A stack read again after it gained a member: one list holds the other, and nothing on
+    /// either side is its own — still one device.
+    #[test]
+    fn a_stack_that_gained_a_member_is_still_one_device() {
+        let nodes = [
+            with_serial(node(1, "stack-lo0", "10.0.0.1"), "FDO0000A1BC, FDO0000B2CD"),
+            with_serial(
+                node(2, "stack-vlan1", "10.0.1.1"),
+                "FDO0000B2CD, FDO0000C3DE, FDO0000A1BC",
+            ),
+        ];
+        let f = find(&nodes, &Observations::default());
+        assert_eq!(f.total, 1);
+        assert_eq!(f.groups[0].confidence, DuplicateConfidence::Confident);
+        assert!(f.groups[0].contradictions.is_empty());
+    }
+
+    #[test]
+    fn serials_differ_only_when_each_side_has_its_own() {
+        let list = |raw: &str| serial_parts(raw);
+        assert!(serials_differ(&list("AAA1, XXX1"), &list("BBB1, XXX1")));
+        assert!(serials_differ(&list("AAA1"), &list("BBB1")));
+        assert!(!serials_differ(&list("AAA1, XXX1"), &list("XXX1")));
+        assert!(!serials_differ(&list("XXX1, AAA1"), &list("aaa1, xxx1")));
+        assert!(!serials_differ(&list("AAA1"), &[]));
+        assert!(!serials_differ(&[], &[]));
     }
 
     #[test]
@@ -1821,6 +1940,33 @@ mod tests {
             &[(ip("198.51.100.1"), node.clone())],
             &[node],
             &[],
+        );
+        assert!(found.is_empty(), "{found:?}");
+    }
+
+    /// Scanning the second Nexus 5k of a pair that shares a FEX: it is known by the FEX's serial,
+    /// and it is still not the node already monitored (ADR-148 Inc.2).
+    #[test]
+    fn a_candidate_sharing_only_a_child_with_a_node_is_not_that_node() {
+        let node = known_by(
+            device(1, "agg-1", "192.0.2.1", Some(NEXUS)),
+            "PAR0000A001, FEX0000X001",
+        );
+        let keys = candidate_serial_keys(["PAR0000B001, FEX0000X001"]);
+        let found = same_device_candidates(
+            &[cand_serial(
+                "198.51.100.1",
+                Some(NEXUS),
+                "PAR0000B001, FEX0000X001",
+            )],
+            &HashSet::new(),
+            &[],
+            &[],
+            &keys
+                .iter()
+                .filter(|k| k.as_str() == "FEX0000X001")
+                .map(|k| serialed(k, &node))
+                .collect::<Vec<_>>(),
         );
         assert!(found.is_empty(), "{found:?}");
     }
