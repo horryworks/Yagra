@@ -150,7 +150,25 @@ export function identityVerdict(
   }
 }
 
-/** Save asks for a second press only when the check did not say "same" (ADR-281 decision 3). */
+/**
+ * Whether Save may be pressed (ADR-281 decision 3, revised). Only once the check has answered, and
+ * only when something answered SNMP there: a node moved to an address nothing answers at goes dark.
+ * A different device may still be taken — a replaced chassis changes its name and model — but
+ * Save then says "Change anyway".
+ */
+export function saveAllowed(verdict: IdentityVerdict): boolean {
+  switch (verdict) {
+    case 'same':
+    case 'different':
+      return true;
+    case 'checking':
+    case 'silent':
+    case 'unknown':
+      return false;
+  }
+}
+
+/** Save is the "Change anyway" press: something answered, and it is not this device. */
 export function saveNeedsConfirm(verdict: IdentityVerdict): boolean {
-  return verdict !== 'same';
+  return verdict === 'different';
 }

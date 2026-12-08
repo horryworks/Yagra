@@ -4,6 +4,7 @@ import type { RediscoverComparison } from '../../types/api';
 import {
   addressCandidates,
   identityVerdict,
+  saveAllowed,
   saveNeedsConfirm,
   typedAddress,
 } from './changeAddress';
@@ -153,10 +154,18 @@ describe('identityVerdict', () => {
     expect(identityVerdict('lost', null, 'x')).toBe('unknown');
   });
 
-  it('asks for a second press unless the device answered as itself', () => {
-    expect(saveNeedsConfirm('same')).toBe(false);
-    for (const v of ['checking', 'different', 'silent', 'unknown'] as const) {
-      expect(saveNeedsConfirm(v)).toBe(true);
+  it('lets Save be pressed only once something answered SNMP at the address', () => {
+    expect(saveAllowed('same')).toBe(true);
+    expect(saveAllowed('different')).toBe(true);
+    for (const v of ['checking', 'silent', 'unknown'] as const) {
+      expect(saveAllowed(v), v).toBe(false);
+    }
+  });
+
+  it('turns Save into "Change anyway" only for a different device', () => {
+    expect(saveNeedsConfirm('different')).toBe(true);
+    for (const v of ['same', 'checking', 'silent', 'unknown'] as const) {
+      expect(saveNeedsConfirm(v), v).toBe(false);
     }
   });
 });

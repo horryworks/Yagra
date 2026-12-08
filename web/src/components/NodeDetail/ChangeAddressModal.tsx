@@ -20,6 +20,7 @@ import { keepPolling, phaseOf, REDISCOVER_POLL_MS } from '../NodeTree/rediscover
 import {
   addressCandidates,
   identityVerdict,
+  saveAllowed,
   saveNeedsConfirm,
   typedAddress,
   type IdentityVerdict,
@@ -191,7 +192,7 @@ export function ChangeAddressModal({
           onSubmit={save}
           submitLabel={confirm ? t('changeAddress.saveAnyway') : t('changeAddress.save')}
           variant={confirm ? 'danger' : 'primary'}
-          canSubmit={target !== null}
+          canSubmit={target !== null && verdict !== null && saveAllowed(verdict)}
         />
       }
     >
