@@ -30,7 +30,7 @@ import { useCan, useNodeTabStore } from '../store';
 import { usePrefsStore } from '../prefs';
 import { setNodeTreePinnedOnly, setNodeTreeWithNodesOnly } from '../serverPrefs';
 import { usePinsStore } from '../pinsStore';
-import { bothViews, focusView, pinnedView } from '../lib/pins';
+import { bothViews, focusView, nothingPinned, pinnedView } from '../lib/pins';
 import { marksOf } from '../lib/configBackupMarks';
 import { useLoad } from '../lib/useLoad';
 import { useViewportMode } from '../lib/viewport';
@@ -1481,6 +1481,7 @@ export function NodesPage() {
             pinnedOnly={pinnedOnly}
             withNodesOnly={withNodesOnly}
             focus={treeFocus}
+            focusAloneEmpty={netboxView !== undefined && nothingPinned(netboxView)}
             onClearFocus={() => setNetboxMissing(false)}
             onShowEmptyFolders={() => setNodeTreeWithNodesOnly(false)}
             keepGroups={createdGroups}

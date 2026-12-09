@@ -122,6 +122,31 @@ export function focusView(groups: readonly NodeGroup[], groupIds: ReadonlySet<st
   return pinnedView(groups, groupIds, new Set(), []);
 }
 
+/**
+ * What the tree says when the NetBox switch leaves it empty (ADR-100 decision 12).
+ *
+ * - `loading`: the folders have not arrived, so "none missing" is not yet known - an empty folder
+ *   list builds an empty view too.
+ * - `noneMissing`: the switch on its own keeps nothing, so every folder NetBox made is still in it.
+ * - `nothingPinned`: Pinned only is on and nothing is pinned - the pin hint, as without the switch.
+ * - `none`: missing folders exist but Pinned only keeps none of them. A blank body, as a filter with
+ *   no match draws; the chips above say what is narrowing it.
+ */
+export type FocusEmpty = 'loading' | 'noneMissing' | 'nothingPinned' | 'none';
+
+export function focusEmptyReason(opts: {
+  loading: boolean;
+  /** The NetBox switch's view before Pinned only narrowed it. */
+  aloneEmpty: boolean;
+  /** Pinned only is on and the account has pinned nothing. */
+  nothingPinned: boolean;
+}): FocusEmpty {
+  if (opts.loading) return 'loading';
+  if (opts.aloneEmpty) return 'noneMissing';
+  if (opts.nothingPinned) return 'nothingPinned';
+  return 'none';
+}
+
 /** Nothing is pinned — Pinned only then says how to pin rather than drawing an empty tree
  *  (ADR-055 R6: say it where the operator is looking). */
 export function nothingPinned(view: PinnedView): boolean {

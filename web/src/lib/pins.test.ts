@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   bothViews,
+  focusEmptyReason,
   focusView,
   nothingPinned,
   pinnedGroupShown,
@@ -129,5 +130,26 @@ describe('the NetBox switch and Pinned only together (ADR-100 decision 12)', () 
   it('keeps nothing when the pins and the NetBox folders do not meet', () => {
     const pins = pinnedView(GROUPS, ids('osaka'), ids(), []);
     expect(nothingPinned(bothViews(GROUPS, pins, [], focusView(GROUPS, ids('tokyo'))))).toBe(true);
+  });
+});
+
+describe('what the tree says when the NetBox switch leaves it empty (ADR-100 decision 12)', () => {
+  it('says nothing about NetBox before the folders have arrived', () => {
+    // An empty folder list builds an empty view, which is not "none missing".
+    expect(focusEmptyReason({ loading: true, aloneEmpty: true, nothingPinned: false })).toBe('loading');
+  });
+
+  it('says every NetBox folder is still listed only when the switch alone keeps none', () => {
+    expect(focusEmptyReason({ loading: false, aloneEmpty: true, nothingPinned: false })).toBe(
+      'noneMissing',
+    );
+    // Missing folders exist, Pinned only keeps none of them: not a claim about NetBox.
+    expect(focusEmptyReason({ loading: false, aloneEmpty: false, nothingPinned: false })).toBe('none');
+  });
+
+  it('keeps the pin hint when Pinned only is on with nothing pinned', () => {
+    expect(focusEmptyReason({ loading: false, aloneEmpty: false, nothingPinned: true })).toBe(
+      'nothingPinned',
+    );
   });
 });

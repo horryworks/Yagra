@@ -81,7 +81,7 @@ import { menuPointBelow } from '../../lib/longPress';
 import { useNoHover } from '../../lib/viewport';
 import { WrenchIcon, PinIcon, ConfigFileIcon } from '../ui/icons';
 import { unreachableCount } from '../ui/statusMark';
-import { nothingPinned, type PinnedView } from '../../lib/pins';
+import { focusEmptyReason, nothingPinned, type PinnedView } from '../../lib/pins';
 import type { BackupMark } from '../../lib/configBackupMarks';
 import { HealthBar } from '../HealthBar/HealthBar';
 import {
@@ -366,6 +366,9 @@ interface Props {
   /** A narrower view than the pins, already combined with them when Pinned only is on too - the
    *  NetBox switch (ADR-100 decision 12). Omit when nothing asks for one. */
   focus?: PinnedView;
+  /** Whether `focus` keeps nothing before Pinned only narrowed it - every folder NetBox made is still
+   *  in NetBox. Only that case may say so; an empty combination is not a claim about NetBox. */
+  focusAloneEmpty?: boolean;
   /** Turn `focus` off - the button on the empty pane it leaves when it keeps nothing. */
   onClearFocus?: () => void;
   /** The nodes whose configuration is backed up, and how that is going (ADR-210 stage 3). A node
@@ -457,6 +460,7 @@ export function NodeTree({
   backups,
   pinnedOnly,
   focus,
+  focusAloneEmpty,
   onClearFocus,
   withNodesOnly,
   onShowEmptyFolders,
@@ -507,6 +511,15 @@ export function NodeTree({
   // Pinned only narrows the tree as well (ADR-146).
   // So does the NetBox switch, which arrives already combined with Pinned only (ADR-100 decision 12).
   const pinnedFilter = focus ?? (pinnedOnly ? pins : undefined);
+  // Why the NetBox switch left the tree empty, when it did - the sentence depends on it.
+  const focusEmpty =
+    focus && nothingPinned(focus)
+      ? focusEmptyReason({
+          loading: loading === true,
+          aloneEmpty: focusAloneEmpty === true,
+          nothingPinned: pinnedOnly === true && pins !== undefined && nothingPinned(pins),
+        })
+      : null;
   // …and so does Folders with nodes only (ADR-159). Built through a memo because `flattenTree`'s
   // option is an object: a fresh literal every render would rebuild the whole flat list on every
   // render, which is the cost `liveTreeNodes` and the memo below exist to avoid.
@@ -2301,9 +2314,11 @@ export function NodeTree({
           // Empty flat list: a blank body while filtering with no matches, else loading / empty-state.
           // Pinned only with nothing pinned says how to pin instead (ADR-146, ADR-055 R6) — a blank
           // pane after pressing a button reads as a broken button.
-          focus && nothingPinned(focus) ? (
-            // The NetBox switch keeps nothing: every folder NetBox made is still in it. Say so, and
-            // offer the way back (ADR-100 decision 12).
+          focusEmpty === 'loading' ? (
+            <p className="muted ntree-empty">{t('tree.loadingNodes')}</p>
+          ) : focusEmpty === 'noneMissing' ? (
+            // The NetBox switch on its own keeps nothing: every folder NetBox made is still in it.
+            // Say so, and offer the way back (ADR-100 decision 12).
             <div className="muted ntree-empty">
               <EmptyState
                 text={t('tree.netboxMissingEmpty')}
@@ -2316,7 +2331,9 @@ export function NodeTree({
                 }
               />
             </div>
-          ) : pinnedFilter && nothingPinned(pinnedFilter) ? (
+          ) : focusEmpty === 'nothingPinned' ? (
+            <p className="muted ntree-empty">{t('tree.pinnedEmpty')}</p>
+          ) : focusEmpty === 'none' ? null : pinnedFilter && nothingPinned(pinnedFilter) ? (
             <p className="muted ntree-empty">{t('tree.pinnedEmpty')}</p>
           ) : withNodesOnly && groups.length > 0 && !filtering && !loading ? (
             // Folders exist; the switch is what is hiding them. Say so, and offer the way back
