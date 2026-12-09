@@ -10,9 +10,14 @@
 
 ## Unreleased
 
-### Improvements
+## v0.3.99 — See which folders NetBox no longer lists, and the port behind each address when changing a node's address
+
+### New Features
 
 - **See which folders NetBox no longer lists.** A folder NetBox made whose site was deleted in NetBox or is no longer Active now shows its NetBox letter struck through in the inventory tree, and says so at the top of its pane. The inventory filter gains **No longer synced from NetBox**, which keeps just those folders, and the count on Settings ▸ Integrations ▸ NetBox opens the tree with it set. The folders and their nodes are still never deleted for you. `GET /api/v1/node-groups` and MCP `list_node_groups` carry the mark as `netbox_missing`.
+
+### Improvements
+
 - **Change address names the ports.** The current address and every address offered show the port they are on and its description (`Fa0 · Uplink`), or the port alone when it has none.
 
 ### Security
