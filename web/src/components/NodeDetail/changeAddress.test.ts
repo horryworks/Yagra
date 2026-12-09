@@ -4,6 +4,8 @@ import type { RediscoverComparison } from '../../types/api';
 import {
   addressCandidates,
   identityVerdict,
+  portLabel,
+  portOfAddress,
   saveAllowed,
   saveNeedsConfirm,
   typedAddress,
@@ -35,10 +37,16 @@ function comparison(over: Partial<RediscoverComparison> = {}): RediscoverCompari
 
 describe('addressCandidates', () => {
   const ports = [
-    { ifindex: 1, if_name: 'Vlanif10', addresses: [{ ip: '192.0.2.1', prefix_len: 24 }] },
+    {
+      ifindex: 1,
+      if_name: 'Vlanif10',
+      if_alias: ' Management ',
+      addresses: [{ ip: '192.0.2.1', prefix_len: 24 }],
+    },
     {
       ifindex: 2,
       if_name: 'Vlanif20',
+      if_alias: '',
       addresses: [
         { ip: '198.51.100.1', prefix_len: 24 },
         { ip: '2001:DB8::1', prefix_len: 64 },
@@ -51,11 +59,24 @@ describe('addressCandidates', () => {
 
   it('lists every address the device reports, with its port, in port order', () => {
     expect(addressCandidates(ports, '10.0.0.1')).toEqual([
-      { ip: '192.0.2.1', port: 'Vlanif10' },
-      { ip: '198.51.100.1', port: 'Vlanif20' },
-      { ip: '2001:DB8::1', port: 'Vlanif20' },
-      { ip: '203.0.113.1', port: 'if3' },
+      { ip: '192.0.2.1', port: 'Vlanif10', alias: 'Management' },
+      { ip: '198.51.100.1', port: 'Vlanif20', alias: null },
+      { ip: '2001:DB8::1', port: 'Vlanif20', alias: null },
+      { ip: '203.0.113.1', port: 'if3', alias: null },
     ]);
+  });
+
+  it('names the port the node is monitored at now, or none when no port reports it', () => {
+    expect(portOfAddress(ports, '198.51.100.1')).toEqual({ port: 'Vlanif20', alias: null });
+    expect(portOfAddress(ports, '2001:db8::1')).toEqual({ port: 'Vlanif20', alias: null });
+    expect(portOfAddress(ports, '192.0.2.1')).toEqual({ port: 'Vlanif10', alias: 'Management' });
+    expect(portOfAddress(ports, '10.0.0.1')).toBeNull();
+    expect(portOfAddress([], '192.0.2.1')).toBeNull();
+  });
+
+  it('writes a port as its name and description, or its name alone', () => {
+    expect(portLabel({ port: 'Fa0', alias: 'Uplink to r1' })).toBe('Fa0 · Uplink to r1');
+    expect(portLabel({ port: 'Gi0/2', alias: null })).toBe('Gi0/2');
   });
 
   it('leaves out the address the node is monitored at now, however it is spelled', () => {
@@ -84,7 +105,9 @@ describe('addressCandidates', () => {
         ],
       },
     ];
-    expect(addressCandidates(odd, '10.0.0.1')).toEqual([{ ip: '192.0.2.1', port: 'GE0/0/3' }]);
+    expect(addressCandidates(odd, '10.0.0.1')).toEqual([
+      { ip: '192.0.2.1', port: 'GE0/0/3', alias: null },
+    ]);
   });
 
   it('offers nothing for a device that reports no address', () => {

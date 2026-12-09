@@ -10,17 +10,43 @@
 import type { InterfaceAddress, RediscoverComparison } from '../../types/api';
 import type { Phase } from '../NodeTree/rediscoverState';
 
-/** One address the device reports, and the port it is on. */
-export interface AddressCandidate {
-  ip: string;
+/** A port, as the dialog names it: its name, and its description (ifAlias) when it has one. */
+export interface PortName {
   port: string;
+  alias: string | null;
+}
+
+/** One address the device reports, and the port it is on. */
+export interface AddressCandidate extends PortName {
+  ip: string;
 }
 
 /** The fields read from an interfaces row — structural, so a test needs no full row. */
 export interface CandidatePort {
   ifindex: number;
   if_name?: string | null;
+  if_alias?: string | null;
   addresses?: InterfaceAddress[] | null;
+}
+
+function portName(p: CandidatePort): PortName {
+  const alias = p.if_alias?.trim();
+  return { port: p.if_name ?? `if${p.ifindex}`, alias: alias ? alias : null };
+}
+
+/** `Fa0 · Uplink to r1`, or `Fa0` alone when the port has no description. */
+export function portLabel(p: PortName): string {
+  return p.alias ? `${p.port} · ${p.alias}` : p.port;
+}
+
+/**
+ * The port that carries the address the node is monitored at now, or `null` when none reports it —
+ * a node monitored through NAT, or one whose port addresses have not been read yet.
+ */
+export function portOfAddress(ports: readonly CandidatePort[], address: string): PortName | null {
+  const key = canonical(address);
+  const p = ports.find((r) => (r.addresses ?? []).some((a) => canonical(a.ip) === key));
+  return p ? portName(p) : null;
 }
 
 /** Spelled the way the server stores it, so `2001:DB8::1` and `2001:db8::1` are one address. */
@@ -44,7 +70,7 @@ export function addressCandidates(
       const key = canonical(a.ip);
       if (seen.has(key) || typedAddress(a.ip) === null) continue;
       seen.add(key);
-      out.push({ ip: a.ip, port: p.if_name ?? `if${p.ifindex}` });
+      out.push({ ip: a.ip, ...portName(p) });
     }
   }
   return out;

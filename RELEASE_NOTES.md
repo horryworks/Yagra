@@ -10,6 +10,10 @@
 
 ## Unreleased
 
+### Improvements
+
+- **Change address names the ports.** The current address and every address offered show the port they are on and its description (`Fa0 · Uplink`), or the port alone when it has none.
+
 ## v0.3.98 — Move a monitored node to another of its addresses without losing its history, and alert values in seconds read as lengths of time
 
 ### New Features

@@ -16,10 +16,13 @@ import { FormError, FormFooter } from '../ui/FormFooter';
 import { Field, TextInput } from '../ui/Field';
 import { ChoiceGroup, FieldGroup, FieldValue, Fields, type Choice } from '../ui/FormLayout';
 import { Callout } from '../ui/Section';
+import { ClippedText } from '../ui/ClippedText';
 import { keepPolling, phaseOf, REDISCOVER_POLL_MS } from '../NodeTree/rediscoverState';
 import {
   addressCandidates,
   identityVerdict,
+  portLabel,
+  portOfAddress,
   saveAllowed,
   saveNeedsConfirm,
   typedAddress,
@@ -52,6 +55,7 @@ export function ChangeAddressModal({
 }) {
   const { t } = useTranslation('nodes');
   const candidates = useMemo(() => addressCandidates(interfaces, address), [interfaces, address]);
+  const currentPort = useMemo(() => portOfAddress(interfaces, address), [interfaces, address]);
   const [choice, setChoice] = useState<string | null>(candidates[0]?.ip ?? null);
   const [typed, setTyped] = useState('');
   const [settledTyped, setSettledTyped] = useState<string | null>(null);
@@ -140,7 +144,8 @@ export function ChangeAddressModal({
     ...candidates.map((c) => ({
       value: c.ip,
       label: <span className="mono">{c.ip}</span>,
-      detail: c.port,
+      // Device-supplied text, drawn as a text child. One line, cut with its whole text as the title.
+      detail: <ClippedText text={portLabel(c)} />,
     })),
     ...(candidates.length > 0 ? [{ value: OTHER, label: t('changeAddress.other') }] : []),
   ];
@@ -197,7 +202,10 @@ export function ChangeAddressModal({
       }
     >
       <Fields>
-        <Field label={t('changeAddress.now')}>
+        <Field
+          label={t('changeAddress.now')}
+          status={currentPort ? <ClippedText text={portLabel(currentPort)} /> : undefined}
+        >
           <FieldValue>
             <span className="mono">{address}</span>
           </FieldValue>
