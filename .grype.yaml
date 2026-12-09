@@ -873,3 +873,28 @@ ignore:
     package:
       name: libssl3
       version: 3.5.9-r0
+  # ── The 2026-12-09 scan: oxidized's glibc, with no fixed upstream image (ADR-215 increment 6) ──
+  # oxidized/oxidized:0.38.1 (rebuilt 2026-12-04) is still the newest release and carries glibc
+  # 2.41-12+deb13u5; trixie has the fix in deb13u6. Checked against Debian's tracker text (2026-12-09):
+  # CVE-2026-84243 needs an attacker to set LANGUAGE (and another locale) and plant a .mo file the
+  # process reads; the composition sets oxidized's environment and nothing forwards one into it or
+  # writes files there. CVE-2026-136270 is OUTPUT_CHARSET reaching a setuid program, which needs a
+  # shell inside the container first. Yagra's own core and poller take the fix in their Dockerfile.
+  # libc6 2.41-12+deb13u5 (oxidized/oxidized:0.38.1): as above
+  - vulnerability: CVE-2026-84243
+    package:
+      name: libc6
+      version: 2.41-12+deb13u5
+  - vulnerability: CVE-2026-136270
+    package:
+      name: libc6
+      version: 2.41-12+deb13u5
+  # libc-bin 2.41-12+deb13u5 (oxidized/oxidized:0.38.1): same as libc6
+  - vulnerability: CVE-2026-84243
+    package:
+      name: libc-bin
+      version: 2.41-12+deb13u5
+  - vulnerability: CVE-2026-136270
+    package:
+      name: libc-bin
+      version: 2.41-12+deb13u5

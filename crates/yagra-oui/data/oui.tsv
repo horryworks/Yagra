@@ -3,8 +3,8 @@
 #   https://standards-oui.ieee.org/oui/oui.csv
 #   https://standards-oui.ieee.org/oui28/mam.csv
 #   https://standards-oui.ieee.org/oui36/oui36.csv
-# fetched: 2026-12-08
-# counts: MA-L=40543 MA-L-repeats-dropped=3 MA-M=6647 MA-S=7298 withheld=3
+# fetched: 2026-12-09
+# counts: MA-L=40553 MA-L-repeats-dropped=3 MA-M=6647 MA-S=7298 withheld=3
 000000	XEROX CORPORATION
 000001	XEROX CORPORATION
 000002	XEROX CORPORATION
@@ -18094,6 +18094,7 @@
 2486F4	Ctek, Inc.
 248707	SEnergy Corporation
 248894	shenzhen lensun Communication Technology LTD
+248910	TECNO MOBILE LIMITED
 248A07	Mellanox Technologies, Inc.
 248AB3	ICTK Co., Ltd.
 248BE0	Sichuan Tianyi Comheart Telecom Co.,LTD
@@ -18241,6 +18242,7 @@
 24D81E	MirWifi,Joint-Stock Company
 24D904	Sichuan Changhong Network Technologies Co., Ltd.
 24D921	Avaya Inc
+24D976	Routerboard.com
 24DA11	NO NDA Inc
 24DA33	HUAWEI TECHNOLOGIES CO.,LTD
 24DA9B	Motorola Mobility LLC, a Lenovo Company
@@ -21080,6 +21082,7 @@
 38ECE4	Samsung Electronics Co.,Ltd
 38ED18	Cisco Systems, Inc
 38EE9D	Anedo Ltd.
+38EEC4	Google, Inc.
 38EFE3	INGENICO TERMINALS SAS
 38F098	Vapor Stone Rail Systems
 38F0BB	CompuSoft A/S
@@ -22379,6 +22382,7 @@
 4456E2	Sichuan Tianyi Comheart Telecom Co.,LTD
 44579F	Beijing Xiaomi Mobile Software Co., Ltd
 445829	Cisco SPVTG
+4458E4	Motorola Mobility LLC, a Lenovo Company
 445925	Square Inc.
 445943	zte corporation
 44599F	Criticare Systems, Inc
@@ -22978,6 +22982,7 @@
 487B6B	HUAWEI TECHNOLOGIES CO.,LTD
 487D2E	TP-LINK TECHNOLOGIES CO.,LTD.
 487E48	Earda Technologies co Ltd
+487E6A	Chipsea Technologies (Shenzhen) Corp.
 487F80	FRITZ! Technology GmbH
 488002	Cisco Systems, Inc
 48814E	E&M SOLUTION CO,.Ltd
@@ -27460,6 +27465,7 @@
 68EFAB	Vention
 68EFBD	Cisco Systems, Inc
 68EFDC	Apple, Inc.
+68F017	Google, Inc.
 68F06D	ALONG INDUSTRIAL CO., LIMITED
 68F0B5	Honor Device Co., Ltd.
 68F0BC	Shenzhen LiWiFi Technology Co., Ltd
@@ -43307,6 +43313,7 @@ A8D6D9	CLOUD NETWORK TECHNOLOGY SINGAPORE PTE. LTD.
 A8D828	Ascensia Diabetes Care
 A8D861	ITEL MOBILE LIMITED
 A8D88A	Wyconn
+A8D88D	Motorola Mobility LLC, a Lenovo Company
 A8DA01	Shenzhen NUOLIJIA Digital Technology Co.,Ltd
 A8DA0C	SERVERCOM (INDIA) PRIVATE LIMITED
 A8DB03	SAMSUNG ELECTRO-MECHANICS(THAILAND)
@@ -46288,6 +46295,7 @@ C0B8B1	BitBox Ltd
 C0B8E6	Ruijie Networks Co.,LTD
 C0BA1F	Xiamen Milesight IoT Co., Ltd.
 C0BAE6	Zenitel GB Ltd
+C0BAED	Baovix Technology Co.,Ltd
 C0BC9A	HUAWEI TECHNOLOGIES CO.,LTD
 C0BD42	ZPA Smart Energy a.s.
 C0BDC8	Samsung Electronics Co.,Ltd
@@ -48917,6 +48925,7 @@ D43127	Ruijie Networks Co.,LTD
 D4319D	Sinwatec
 D43260	GoPro
 D43266	Fike Corporation
+D433C4	Earda Technologies co Ltd
 D4351D	Vantiva Technologies Belgium
 D43538	Beijing Xiaomi Mobile Software Co., Ltd
 D4354A	ALAXALA Networks Corporation
@@ -53411,6 +53420,7 @@ F8042E	SAMSUNG ELECTRO-MECHANICS(THAILAND)
 F8051C	DRS Imaging and Targeting Solutions
 F80584	EM Microelectronic
 F8075D	Huawei Device Co., Ltd.
+F807AF	Nanjing Qinheng Microelectronics Co., Ltd.
 F8084F	Sagemcom Broadband SAS
 F809A4	Henan Thinker Rail Transportation Research Inc.
 F80BBE	Commscope

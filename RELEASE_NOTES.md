@@ -15,6 +15,10 @@
 - **See which folders NetBox no longer lists.** A folder NetBox made whose site was deleted in NetBox or is no longer Active now shows its NetBox letter struck through in the inventory tree, and says so at the top of its pane. The inventory filter gains **No longer synced from NetBox**, which keeps just those folders, and the count on Settings ▸ Integrations ▸ NetBox opens the tree with it set. The folders and their nodes are still never deleted for you. `GET /api/v1/node-groups` and MCP `list_node_groups` carry the mark as `netbox_missing`.
 - **Change address names the ports.** The current address and every address offered show the port they are on and its description (`Fa0 · Uplink`), or the port alone when it has none.
 
+### Security
+
+- **glibc security fix in the core and poller images.** They now carry glibc 2.36-9+deb12u15, which fixes CVE-2026-136270, and their build fails if it does not get it. The bundled oxidized has no release with the fixed glibc yet; its two findings cannot be reached from outside the container and are listed as such in the weekly scan.
+
 ## v0.3.98 — Move a monitored node to another of its addresses without losing its history, and alert values in seconds read as lengths of time
 
 ### New Features
