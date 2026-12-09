@@ -30,7 +30,7 @@ import { useCan, useNodeTabStore } from '../store';
 import { usePrefsStore } from '../prefs';
 import { setNodeTreePinnedOnly, setNodeTreeWithNodesOnly } from '../serverPrefs';
 import { usePinsStore } from '../pinsStore';
-import { pinnedView } from '../lib/pins';
+import { bothViews, focusView, pinnedView } from '../lib/pins';
 import { marksOf } from '../lib/configBackupMarks';
 import { useLoad } from '../lib/useLoad';
 import { useViewportMode } from '../lib/viewport';
@@ -55,10 +55,12 @@ import {
   isAttentionOnly,
   isInventoryFiltered,
   readInventoryFilters,
+  readNetboxMissing,
   toggleAttention,
   TREE_SEARCH_KEY,
   truncationNotice,
   writeInventoryFilters,
+  writeNetboxMissing,
 } from './inventoryFilters';
 import { InventoryFilterButton, InventoryFilterChips, type InventoryFilterProps } from './InventoryFilterMenu';
 import { defaultFilters, type FilterState } from '../lib/columnFilter';
@@ -454,6 +456,34 @@ export function NodesPage() {
     void usePinsStore.getState().load();
   }, []);
 
+  // The NetBox switch (ADR-100 decision 12): only the folders NetBox made and its last good sync no
+  // longer saw, whole, with the folders above them as a path - Pinned only's shape over another set.
+  // Offered only where NetBox keeps a folder at all; a link that asks for it elsewhere still narrows
+  // (to nothing, which the tree says).
+  const hasNetboxFolders = useMemo(() => groups.some((g) => g.origin === 'netbox'), [groups]);
+  const netboxMissing = readNetboxMissing(searchParams);
+  const setNetboxMissing = useCallback(
+    (on: boolean) => {
+      const params = new URLSearchParams(searchParams);
+      writeNetboxMissing(params, on);
+      setSearchParams(params, { replace: true });
+    },
+    [searchParams, setSearchParams],
+  );
+  const netboxView = useMemo(
+    () =>
+      netboxMissing
+        ? focusView(groups, new Set(groups.filter((g) => g.netbox_missing).map((g) => g.id)))
+        : undefined,
+    [netboxMissing, groups],
+  );
+  /** What the tree keeps: the NetBox folders, and with Pinned only on as well, only what both keep. */
+  const treeFocus = useMemo(
+    () =>
+      netboxView && pinnedOnly && pins ? bothViews(groups, pins, pinNodes, netboxView) : netboxView,
+    [netboxView, pinnedOnly, pins, groups, pinNodes],
+  );
+
   // Folders with nodes only (ADR-159): hide every folder with no node below it. Held on the account
   // like Pinned only, so it survives a reload — which is what makes the next line necessary.
   const withNodesOnly = usePrefsStore((s) => s.nodeTreeWithNodesOnly) === true;
@@ -484,6 +514,7 @@ export function NodesPage() {
     if (withNodesOnly) setNodeTreeWithNodesOnly(false);
     const params = new URLSearchParams(searchParams);
     writeInventoryFilters(filterCols, params, defaultFilters(filterCols));
+    writeNetboxMissing(params, false);
     assignTerm(params, '');
     setSearchParams(params, { replace: true });
   }, [filterCols, pinnedOnly, withNodesOnly, searchParams, setSearchParams, assignTerm]);
@@ -501,6 +532,9 @@ export function NodesPage() {
     onAttention: () => pressAttention(false),
     hideEmpty: withNodesOnly,
     onHideEmpty: setNodeTreeWithNodesOnly,
+    hasNetboxFolders,
+    netboxMissing,
+    onNetboxMissing: setNetboxMissing,
     onClearAll: clearAllFilters,
     searching: filter.trim() !== '',
   };
@@ -1085,7 +1119,7 @@ export function NodesPage() {
   // Every control that hides rows, not only the four `filtering` counts: Pinned only and Folders
   // with nodes only hide the selection just as well. A reveal fires only when the LAST one goes —
   // clearing one of two would otherwise scroll a tree the operator is still narrowing.
-  const narrowedAny = filtering || pinnedOnly || withNodesOnly;
+  const narrowedAny = filtering || pinnedOnly || withNodesOnly || netboxMissing;
   const wasNarrowed = useRef(narrowedAny);
   const revealSeq = useRef(0);
   // Pinned only counts only once the pins have loaded, so after a reload it comes into force a
@@ -1446,6 +1480,8 @@ export function NodesPage() {
             backups={backupMarks}
             pinnedOnly={pinnedOnly}
             withNodesOnly={withNodesOnly}
+            focus={treeFocus}
+            onClearFocus={() => setNetboxMissing(false)}
             onShowEmptyFolders={() => setNodeTreeWithNodesOnly(false)}
             keepGroups={createdGroups}
             // Not permission-gated: pinning is the account's own navigation (ADR-146).

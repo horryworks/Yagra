@@ -197,6 +197,11 @@ pub struct GroupSummary {
     /// The integration that made this folder and still keeps it, or `null` for one a person made
     /// (ADR-164 Inc.7). See [`GroupOrigin`] for what "still keeps" means.
     pub origin: Option<GroupOrigin>,
+    /// True when NetBox made this folder and the last successful sync of its server did not see
+    /// it: the site was deleted in NetBox, or it is no longer Active (ADR-100 decisions 5, 11,
+    /// 12). The same comparison `NetboxRepo::count_missing` counts, so the folders marked are the
+    /// folders counted. Nothing deletes a folder for it - a person decides.
+    pub netbox_missing: bool,
     /// The IANA time zone a person set on this folder, or null (ADR-226 decision 5).
     pub time_zone: Option<String>,
     /// The zone the NetBox Site this folder mirrors names, or null. It wins over `time_zone`
@@ -985,8 +990,9 @@ impl GroupRepo {
                     // all and the empty answer is then a single index-less scan of nothing.
                     prefixes: Vec::new(),
                     notes: row.try_get("notes")?,
-                    // Filled by `attach_origin` below.
+                    // Filled by `attach_origin` below, both of them.
                     origin: None,
+                    netbox_missing: false,
                     time_zone: row.try_get("time_zone")?,
                     netbox_time_zone: row.try_get("netbox_time_zone")?,
                     // Overwritten wholesale by `resolve_group_time_zone` below.
@@ -1017,12 +1023,14 @@ impl GroupRepo {
     /// deployment with neither integration — most of them — pays one scan of three empty tables.
     async fn attach_origin(&self, groups: &mut [GroupSummary]) -> anyhow::Result<()> {
         let rows = sqlx::query(
-            "SELECT 'netbox' AS source, group_id, NULL::uuid AS org, NULL::text AS network \
-               FROM netbox_groups \
+            "SELECT 'netbox' AS source, g.group_id, NULL::uuid AS org, NULL::text AS network, \
+                    (s.last_sync_at IS NOT NULL AND g.last_seen_at < s.last_sync_at) AS missing \
+               FROM netbox_groups g JOIN netbox_servers s ON s.id = g.server_id \
              UNION ALL \
-             SELECT 'meraki_org', group_id, id, NULL::text FROM meraki_orgs \
+             SELECT 'meraki_org', group_id, id, NULL::text, false FROM meraki_orgs \
              UNION ALL \
-             SELECT 'meraki_network', NULL::uuid, org_id, network_id FROM meraki_org_networks",
+             SELECT 'meraki_network', NULL::uuid, org_id, network_id, false \
+               FROM meraki_org_networks",
         )
         .fetch_all(&self.pool)
         .await?;
@@ -1031,13 +1039,21 @@ impl GroupRepo {
         }
         let mut meraki = std::collections::HashSet::new();
         let mut netbox = std::collections::HashSet::new();
+        // The folders NetBox made and its last good sync did not see (ADR-100 decision 12). The
+        // `missing` expression is `NetboxRepo::count_missing`'s, so the mark and the count agree.
+        let mut netbox_missing = std::collections::HashSet::new();
         for row in rows {
             let source: String = row.try_get("source")?;
             let group: Option<Uuid> = row.try_get("group_id")?;
             let org: Option<Uuid> = row.try_get("org")?;
             let network: Option<String> = row.try_get("network")?;
             match (source.as_str(), org, network) {
-                ("netbox", _, _) => netbox.extend(group),
+                ("netbox", _, _) => {
+                    if row.try_get::<bool, _>("missing")? {
+                        netbox_missing.extend(group);
+                    }
+                    netbox.extend(group);
+                }
                 // The stored pointer and the derived id are the same folder by construction. Both,
                 // because the pointer goes NULL when the folder is deleted (`ON DELETE SET NULL`)
                 // and the import that re-creates it at the derived id re-points it a moment later.
@@ -1052,6 +1068,9 @@ impl GroupRepo {
             }
         }
         resolve_group_origin(groups, &meraki, &netbox);
+        for g in groups.iter_mut() {
+            g.netbox_missing = netbox_missing.contains(&g.id);
+        }
         Ok(())
     }
 
@@ -2023,6 +2042,7 @@ mod tests {
             prefixes: Vec::new(),
             notes: None,
             origin: None,
+            netbox_missing: false,
             time_zone: None,
             netbox_time_zone: None,
             effective_time_zone: None,

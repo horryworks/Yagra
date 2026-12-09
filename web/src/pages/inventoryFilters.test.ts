@@ -19,7 +19,10 @@ import {
   inventoryQuery,
   isAttentionOnly,
   isInventoryFiltered,
+  NETBOX_MISSING_HREF,
+  NETBOX_MISSING_KEY,
   NODE_STATE_FILTERS,
+  readNetboxMissing,
   readInventoryFilters,
   TAG_MATCH_COLUMN,
   tagMatchOf,
@@ -28,6 +31,7 @@ import {
   withTagMatch,
   withTags,
   writeInventoryFilters,
+  writeNetboxMissing,
 } from './inventoryFilters';
 
 const t = ((k: string) => k) as unknown as TFunction;
@@ -400,5 +404,33 @@ describe('has any / has all on the tag filter (ADR-267)', () => {
       { kind: 'tags', values: ['core'], all: false },
     ]);
     expect(inventoryChips(COLS, f({ [TAG_MATCH_COLUMN]: 'all' }), none)).toEqual([]);
+  });
+});
+
+describe('the NetBox switch (ADR-100 decision 12)', () => {
+  it('is on only for the one value, and off deletes the key', () => {
+    expect(readNetboxMissing(new URLSearchParams(''))).toBe(false);
+    expect(readNetboxMissing(new URLSearchParams(`${NETBOX_MISSING_KEY}=yes`))).toBe(false);
+    const p = new URLSearchParams('q=tokyo');
+    writeNetboxMissing(p, true);
+    expect(readNetboxMissing(p)).toBe(true);
+    writeNetboxMissing(p, false);
+    expect(p.toString()).toBe('q=tokyo');
+  });
+
+  it('is what the NetBox page links to', () => {
+    const [path, query] = NETBOX_MISSING_HREF.split('?');
+    expect(path).toBe('/nodes');
+    expect(readNetboxMissing(new URLSearchParams(query))).toBe(true);
+  });
+
+  it('has a chip of its own, after Pinned only', () => {
+    expect(
+      inventoryChips(COLS, defaultFilters(COLS), {
+        pinnedOnly: true,
+        hideEmpty: false,
+        netboxMissing: true,
+      }),
+    ).toEqual([{ kind: 'pinned' }, { kind: 'netboxMissing' }]);
   });
 });

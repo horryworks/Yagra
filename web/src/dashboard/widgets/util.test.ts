@@ -57,6 +57,7 @@ const group = (id: string, parent_id: string | null = null, pin?: string): NodeG
   name: id,
   group_type: 'site',
   prefixes: [],
+  netbox_missing: false,
   parent_id,
   sort_order: 0,
   latitude: pin === id ? 35 : null,

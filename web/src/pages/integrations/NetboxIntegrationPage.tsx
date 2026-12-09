@@ -17,6 +17,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router-dom';
 import { api, errMsg } from '../../services/api';
 import { useCan } from '../../store';
 import type { NetboxServer, NetboxSiteIdFields, NetboxTestResult } from '../../types/api';
@@ -52,6 +53,7 @@ import {
 import { done, step } from '../../lib/submitState';
 import { useSubmit } from '../../lib/useSubmit';
 import { FormError, FormFooter } from '../../components/ui/FormFooter';
+import { NETBOX_MISSING_HREF } from '../inventoryFilters';
 import './NetboxIntegrationPage.css';
 
 /** The form behind both add and edit. One component because the two differ in exactly two things —
@@ -398,11 +400,12 @@ function ServerRow({
         {summary.kind === 'ok' && (
           <>
             <span>{t('netbox.sync.ok', { at: formatTimestamp(Date.parse(summary.at)) })}</span>
-            {/* Marked, never auto-deleted — ADR-100 decision 5. The operator decides. */}
+            {/* Marked, never auto-deleted — ADR-100 decision 5. The operator decides, in the tree:
+                the count opens it narrowed to those folders (decision 12). */}
             {summary.missing > 0 && (
-              <span className="netbox-missing">
+              <Link className="netbox-missing" to={NETBOX_MISSING_HREF}>
                 {t('netbox.sync.missing', { count: summary.missing })}
-              </span>
+              </Link>
             )}
           </>
         )}

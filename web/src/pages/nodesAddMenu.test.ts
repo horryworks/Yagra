@@ -8,6 +8,7 @@ const group = (id: string, name: string, parent: string | null = null): NodeGrou
   name,
   group_type: 'generic',
   prefixes: [],
+  netbox_missing: false,
   parent_id: parent,
   sort_order: 0,
   latitude: null,

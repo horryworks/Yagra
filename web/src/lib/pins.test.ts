@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { describe, expect, it } from 'vitest';
 import {
+  bothViews,
+  focusView,
   nothingPinned,
   pinnedGroupShown,
   pinnedNodeShown,
@@ -92,5 +94,40 @@ describe('withMember', () => {
     expect([...added].sort()).toEqual(['a', 'b']);
     expect([...removed]).toEqual(['b']);
     expect([...before]).toEqual(['a']);
+  });
+});
+
+describe('the NetBox switch and Pinned only together (ADR-100 decision 12)', () => {
+  it('keeps a NetBox folder whole and the folders above it as a path', () => {
+    const v = focusView(GROUPS, ids('tokyo'));
+    expect([...v.subtree].sort()).toEqual(['rack', 'tokyo']);
+    expect([...v.ancestors]).toEqual(['japan']);
+    expect(nothingPinned(v)).toBe(false);
+    expect(nothingPinned(focusView(GROUPS, ids()))).toBe(true);
+  });
+
+  it('keeps only what both keep, and works the path out again', () => {
+    // Pinned: the whole of Japan, and a node in US. NetBox no longer lists Tokyo.
+    const pins = pinnedView(GROUPS, ids('japan'), ids('n-us'), [{ id: 'n-us', group_id: 'us' }]);
+    const both = bothViews(GROUPS, pins, [{ id: 'n-us', group_id: 'us' }], focusView(GROUPS, ids('tokyo')));
+    expect([...both.subtree].sort()).toEqual(['rack', 'tokyo']);
+    expect([...both.ancestors]).toEqual(['japan']);
+    // The pinned node in US is outside every NetBox folder, so the AND drops it and its path.
+    expect(both.nodes.size).toBe(0);
+    expect(pinnedGroupShown(both, 'us')).toBe(false);
+  });
+
+  it('keeps a pinned node that sits inside a NetBox folder, with its path', () => {
+    const pins = pinnedView(GROUPS, ids(), ids('n1'), [{ id: 'n1', group_id: 'rack' }]);
+    const both = bothViews(GROUPS, pins, [{ id: 'n1', group_id: 'rack' }], focusView(GROUPS, ids('tokyo')));
+    expect(both.subtree.size).toBe(0);
+    expect([...both.ancestors].sort()).toEqual(['japan', 'rack', 'tokyo']);
+    expect(pinnedNodeShown(both, { id: 'n1', group_id: 'rack' })).toBe(true);
+    expect(pinnedNodeShown(both, { id: 'n2', group_id: 'rack' })).toBe(false);
+  });
+
+  it('keeps nothing when the pins and the NetBox folders do not meet', () => {
+    const pins = pinnedView(GROUPS, ids('osaka'), ids(), []);
+    expect(nothingPinned(bothViews(GROUPS, pins, [], focusView(GROUPS, ids('tokyo'))))).toBe(true);
   });
 });

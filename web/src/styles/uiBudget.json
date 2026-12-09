@@ -116,7 +116,7 @@
       "why": "before ADR-246"
     },
     "components/NodeTree/NodeTree.css": {
-      "lines": 875,
+      "lines": 886,
       "why": "before ADR-246"
     },
     "components/NodeTree/RediscoverModal.css": {

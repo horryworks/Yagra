@@ -79,7 +79,7 @@ import {
 import { runFilters } from '../troubleshoot/runFilters';
 import { scheduleFilters } from '../troubleshoot/scheduleFilters';
 import { nodeTabFilterPrefix } from '../components/NodeDetail/tabs';
-import { TREE_SEARCH_KEY } from '../pages/inventoryFilters';
+import { NETBOX_MISSING_KEY, TREE_SEARCH_KEY } from '../pages/inventoryFilters';
 import { GROUP_MAP_SEARCH_KEY } from '../components/TopologyMap/topologyLevel';
 import { CHANNEL_FILTER_PREFIX, ROUTING_RULE_FILTER_PREFIX } from '../pages/routingFilters';
 import { CANDIDATE_FILTER_PREFIX, ENDPOINT_FILTER_PREFIX } from '../pages/discoveryFilters';
@@ -402,7 +402,7 @@ const NODE_TABS: readonly RouteTable[] = [
 const ROUTES: readonly Route[] = [
   {
     path: '/nodes',
-    own: ['sel', 'tab', TREE_SEARCH_KEY, GROUP_MAP_SEARCH_KEY, PORT_PARAM],
+    own: ['sel', 'tab', TREE_SEARCH_KEY, NETBOX_MISSING_KEY, GROUP_MAP_SEARCH_KEY, PORT_PARAM],
     tables: [{ entries: ['inventoryFilterSpecs'], prefix: '' }, ...NODE_TABS],
   },
   { path: '/nodes/:nodeId', own: ['tab', PORT_PARAM], tables: NODE_TABS },

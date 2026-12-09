@@ -3093,6 +3093,17 @@ mod tests {
             1,
             "…and is counted as no longer in NetBox"
         );
+        // …and the folder list marks exactly that folder, so the tree can say which one the count
+        // means (decision 12).
+        let marked: Vec<Uuid> = yagra_base::groups::GroupRepo::new(pool.clone())
+            .list()
+            .await
+            .expect("list")
+            .into_iter()
+            .filter(|g| g.netbox_missing)
+            .map(|g| g.id)
+            .collect();
+        assert_eq!(marked, vec![site7], "the mark and the count are one rule");
         assert!(
             folder_prefixes(&pool, site7).await.is_empty(),
             "a subnet of a site that is not active must not stay a Discovery target"

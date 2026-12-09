@@ -54,6 +54,7 @@ const group = (
   name,
   group_type: 'generic',
   prefixes: [],
+  netbox_missing: false,
   parent_id: parent,
   sort_order,
   latitude: null,

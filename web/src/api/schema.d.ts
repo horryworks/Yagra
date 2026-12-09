@@ -10147,6 +10147,13 @@ export interface components {
             longitude?: number | null;
             name: string;
             /**
+             * @description True when NetBox made this folder and the last successful sync of its server did not see
+             *     it: the site was deleted in NetBox, or it is no longer Active (ADR-100 decisions 5, 11,
+             *     12). The same comparison `NetboxRepo::count_missing` counts, so the folders marked are the
+             *     folders counted. Nothing deletes a folder for it - a person decides.
+             */
+            netbox_missing: boolean;
+            /**
              * @description The zone the NetBox Site this folder mirrors names, or null. It wins over `time_zone`
              *     whenever it is set, and the editor shows it read-only (ADR-226 decision 6).
              */

@@ -56,6 +56,11 @@ export interface InventoryFilterProps {
   onAttention: () => void;
   hideEmpty: boolean;
   onHideEmpty: (on: boolean) => void;
+  /** Whether NetBox keeps any folder here. Without one the NetBox switch is not offered. */
+  hasNetboxFolders: boolean;
+  /** Only the folders NetBox no longer lists (ADR-100 decision 12). Held in the URL. */
+  netboxMissing: boolean;
+  onNetboxMissing: (on: boolean) => void;
   /** Clears everything above, and the search term, in one URL write. */
   onClearAll: () => void;
   /** Whether the search box is narrowing too — counted by "Clear all filters". */
@@ -72,7 +77,7 @@ function Switch({
   checked: boolean;
   onChange: (on: boolean) => void;
   label: string;
-  hint: string;
+  hint?: string;
   icon?: ReactNode;
 }) {
   return (
@@ -98,6 +103,7 @@ export function InventoryFilterButton(p: InventoryFilterProps) {
   const count = inventoryChips(p.columns, p.filters, {
     pinnedOnly: p.pinnedOnly,
     hideEmpty: p.hideEmpty,
+    netboxMissing: p.netboxMissing,
   }).length;
 
   const dismiss = (restoreFocus: boolean) => {
@@ -157,6 +163,13 @@ export function InventoryFilterButton(p: InventoryFilterProps) {
               label={t('inventory.withNodesOnly')}
               hint={t('inventory.withNodesOnlyHint')}
             />
+            {(p.hasNetboxFolders || p.netboxMissing) && (
+              <Switch
+                checked={p.netboxMissing}
+                onChange={p.onNetboxMissing}
+                label={t('inventory.netboxMissing')}
+              />
+            )}
           </div>
           {p.columns.map((c) => {
             // The tag column has no options of its own: it searches the server (ADR-265).
@@ -226,6 +239,7 @@ export function InventoryFilterChips(p: InventoryFilterProps) {
   const chips = inventoryChips(p.columns, p.filters, {
     pinnedOnly: p.pinnedOnly,
     hideEmpty: p.hideEmpty,
+    netboxMissing: p.netboxMissing,
   });
   if (chips.length === 0 && !p.searching) return null;
 
@@ -233,6 +247,8 @@ export function InventoryFilterChips(p: InventoryFilterProps) {
     switch (c.kind) {
       case 'pinned':
         return t('inventory.pinnedOnly');
+      case 'netboxMissing':
+        return t('inventory.netboxMissing');
       case 'attention':
         return t('inventory.needAttentionOnly');
       case 'hideEmpty':
@@ -260,6 +276,8 @@ export function InventoryFilterChips(p: InventoryFilterProps) {
     switch (c.kind) {
       case 'pinned':
         return p.onPinnedOnly(false);
+      case 'netboxMissing':
+        return p.onNetboxMissing(false);
       case 'attention':
         return p.onAttention();
       case 'hideEmpty':
@@ -304,7 +322,7 @@ export function InventoryFilterChips(p: InventoryFilterProps) {
       <ClearFilters
         columns={p.columns}
         filters={p.filters}
-        extraActive={p.searching || p.pinnedOnly || p.hideEmpty}
+        extraActive={p.searching || p.pinnedOnly || p.hideEmpty || p.netboxMissing}
         onClear={p.onClearAll}
       />
     </div>

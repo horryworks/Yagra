@@ -724,6 +724,11 @@ pub struct NodeGroupDto {
     /// back by the next sync.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub origin: Option<yagra_base::groups::GroupOrigin>,
+    /// Present and true when NetBox made this folder and its last successful sync no longer saw
+    /// the site - deleted in NetBox, or no longer Active. The folder and its nodes stay until a
+    /// person removes them (ADR-100 decision 12).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub netbox_missing: bool,
     /// The IANA zone a person set on this folder, or null (ADR-226 decision 5).
     pub time_zone: Option<String>,
     /// The zone the NetBox Site this folder mirrors names, or null. It wins over `time_zone`
@@ -760,6 +765,7 @@ impl NodeGroupDto {
             effective_tags: g.effective_tags.clone(),
             notes: g.notes.clone(),
             origin: g.origin,
+            netbox_missing: g.netbox_missing,
             time_zone: g.time_zone.clone(),
             netbox_time_zone: g.netbox_time_zone.clone(),
             effective_time_zone: g.effective_time_zone.clone(),
@@ -1638,6 +1644,7 @@ mod tests {
             }],
             notes: Some("key at reception".to_owned()),
             origin: Some(yagra_base::groups::GroupOrigin::Meraki),
+            netbox_missing: false,
             time_zone: None,
             netbox_time_zone: Some("Asia/Tokyo".to_owned()),
             effective_time_zone: Some("Asia/Tokyo".to_owned()),

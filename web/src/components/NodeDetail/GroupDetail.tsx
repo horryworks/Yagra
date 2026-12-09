@@ -7,8 +7,9 @@
 // every member row open what they name (ADR-142).
 
 import { useMemo } from 'react';
-import { useTranslation } from 'react-i18next';
+import { Trans, useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
+import { Callout } from '../ui/Section';
 import { api } from '../../services/api';
 import { useLoad } from '../../lib/useLoad';
 import { thresholdRulesHref } from '../../pages/thresholdQuery';
@@ -277,6 +278,17 @@ export function GroupDetail({
       </div>
 
       <div className="nd-grpbody">
+        {/* NetBox made this folder and no longer lists it (ADR-100 decision 12). A state of the
+            folder, so a status band; deleting it stays a person's call (decision 5). */}
+        {group.netbox_missing && (
+          <Callout tone="warning" status className="nd-netbox-missing">
+            <Trans
+              t={t}
+              i18nKey="groupDetail.netboxMissing"
+              components={{ lnk: <Link to="/settings/integrations/netbox" /> }}
+            />
+          </Callout>
+        )}
         {/* First in the body (ADR-239): how to get in and who holds the key is what a person opens
             a site to find, and it is written right here rather than in the Edit folder dialog. */}
         <InlineNotes

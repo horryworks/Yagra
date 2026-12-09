@@ -89,6 +89,39 @@ export function pinnedNodeShown(
   return view.nodes.has(node.id) || (node.group_id != null && view.subtree.has(node.group_id));
 }
 
+/**
+ * What two such views keep together - both switches on at once (ADR-100 decision 12: Pinned only
+ * and the NetBox switch narrow the same tree, so they are an AND, as Pinned only and Folders with
+ * nodes only are).
+ *
+ * Built from seeds rather than by intersecting the four sets, because the folders kept as a path
+ * have to be worked out again: a folder above a pin and above a NetBox folder is not necessarily
+ * above anything both keep. What both keep whole is a folder one view keeps whole that sits inside
+ * the other's whole subtree, and a node one view names that sits inside the other's.
+ *
+ * `aNodes` are `a`'s named nodes with their folders (a view built by `focusView` names none).
+ */
+export function bothViews(
+  groups: readonly NodeGroup[],
+  a: PinnedView,
+  aNodes: readonly Pick<NodeSummary, 'id' | 'group_id'>[],
+  b: PinnedView,
+): PinnedView {
+  const seedGroups = new Set<string>();
+  for (const id of a.groups) if (b.subtree.has(id)) seedGroups.add(id);
+  for (const id of b.groups) if (a.subtree.has(id)) seedGroups.add(id);
+  const seedNodes = aNodes.filter(
+    (n) => a.nodes.has(n.id) && n.group_id != null && b.subtree.has(n.group_id),
+  );
+  return pinnedView(groups, seedGroups, new Set(seedNodes.map((n) => n.id)), seedNodes);
+}
+
+/** The view that keeps `groupIds` whole and the folders above them as a path - the same shape
+ *  Pinned only draws, for a set of folders that is not the account's pins (the NetBox switch). */
+export function focusView(groups: readonly NodeGroup[], groupIds: ReadonlySet<string>): PinnedView {
+  return pinnedView(groups, groupIds, new Set(), []);
+}
+
 /** Nothing is pinned — Pinned only then says how to pin rather than drawing an empty tree
  *  (ADR-055 R6: say it where the operator is looking). */
 export function nothingPinned(view: PinnedView): boolean {

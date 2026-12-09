@@ -714,6 +714,17 @@ button.ntree-supp-icon:hover {
   background: color-mix(in srgb, var(--brand-netbox-ink) 14%, transparent);
 }
 
+/* A folder NetBox made and no longer lists (ADR-100 decision 12): the same letter, struck through
+   on a dashed outline in plain ink. Not a status colour - it says nothing about any device, and a
+   warning hue beside the folder's tally would read as one. */
+.ntree-badge.is-detached {
+  color: var(--text-secondary);
+  background: transparent;
+  outline: 1px dashed var(--text-tertiary);
+  outline-offset: -1px;
+  text-decoration: line-through;
+}
+
 /* A brand drawn as its one letter (`BRAND_MONOGRAMS`): a square, so every letter is the same width
    and the column stays straight. */
 .ntree-badge.is-mono {

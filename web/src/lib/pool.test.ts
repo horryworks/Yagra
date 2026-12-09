@@ -26,6 +26,7 @@ const group = (over: Partial<NodeGroup> = {}): NodeGroup => ({
   name: 'Tokyo',
   group_type: 'site',
   prefixes: [],
+  netbox_missing: false,
   parent_id: null,
   sort_order: 0,
   latitude: null,

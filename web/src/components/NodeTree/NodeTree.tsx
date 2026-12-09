@@ -363,6 +363,11 @@ interface Props {
   pins?: PinnedView;
   /** Show only what `pins` keeps: pinned folders whole, pinned nodes, and the folders above both. */
   pinnedOnly?: boolean;
+  /** A narrower view than the pins, already combined with them when Pinned only is on too - the
+   *  NetBox switch (ADR-100 decision 12). Omit when nothing asks for one. */
+  focus?: PinnedView;
+  /** Turn `focus` off - the button on the empty pane it leaves when it keeps nothing. */
+  onClearFocus?: () => void;
   /** The nodes whose configuration is backed up, and how that is going (ADR-210 stage 3). A node
    *  not in it draws no mark. Omit while the list is unavailable. */
   backups?: ReadonlyMap<string, BackupMark>;
@@ -451,6 +456,8 @@ export function NodeTree({
   pins,
   backups,
   pinnedOnly,
+  focus,
+  onClearFocus,
   withNodesOnly,
   onShowEmptyFolders,
   keepGroups,
@@ -498,7 +505,8 @@ export function NodeTree({
   // name reveals its whole subtree, members included.
   const q = filterTerm(filter ?? '');
   // Pinned only narrows the tree as well (ADR-146).
-  const pinnedFilter = pinnedOnly ? pins : undefined;
+  // So does the NetBox switch, which arrives already combined with Pinned only (ADR-100 decision 12).
+  const pinnedFilter = focus ?? (pinnedOnly ? pins : undefined);
   // …and so does Folders with nodes only (ADR-159). Built through a memo because `flattenTree`'s
   // option is an object: a fresh literal every render would rebuild the whole flat list on every
   // render, which is the cost `liveTreeNodes` and the memo below exist to avoid.
@@ -1214,6 +1222,12 @@ export function NodeTree({
     // Null for a folder a person made — and for an origin this build does not know (see the lib).
     const origin = groupOriginOf(group);
     const originBrand = origin ? GROUP_ORIGIN_BADGE_BRANDS[origin] : null;
+    // A NetBox folder NetBox no longer lists says so in the same place (ADR-100 decision 12).
+    const originLabel = !origin
+      ? ''
+      : group.netbox_missing
+        ? t('inventory.netboxMissing')
+        : t(`tree.origin.${origin}`);
     return (
       <div
         id={rowDomId({ kind: 'group', id: group.id })}
@@ -1289,10 +1303,10 @@ export function NodeTree({
             not reliably read out. */}
         {origin && (
           <span
-            className={`ntree-badge${brandBadgeClass(originBrand)}${originBrand ? ' is-mono' : ''}`}
+            className={`ntree-badge${brandBadgeClass(originBrand)}${originBrand ? ' is-mono' : ''}${group.netbox_missing ? ' is-detached' : ''}`}
             role="img"
-            title={t(`tree.origin.${origin}`)}
-            aria-label={t(`tree.origin.${origin}`)}
+            title={originLabel}
+            aria-label={originLabel}
           >
             {originBrand ? BRAND_MONOGRAMS[originBrand] : GROUP_ORIGIN_BADGES[origin]}
           </span>
@@ -2287,7 +2301,22 @@ export function NodeTree({
           // Empty flat list: a blank body while filtering with no matches, else loading / empty-state.
           // Pinned only with nothing pinned says how to pin instead (ADR-146, ADR-055 R6) — a blank
           // pane after pressing a button reads as a broken button.
-          pinnedFilter && nothingPinned(pinnedFilter) ? (
+          focus && nothingPinned(focus) ? (
+            // The NetBox switch keeps nothing: every folder NetBox made is still in it. Say so, and
+            // offer the way back (ADR-100 decision 12).
+            <div className="muted ntree-empty">
+              <EmptyState
+                text={t('tree.netboxMissingEmpty')}
+                action={
+                  onClearFocus && (
+                    <Button type="button" variant="outline" onClick={onClearFocus}>
+                      {t('tree.showAllFolders')}
+                    </Button>
+                  )
+                }
+              />
+            </div>
+          ) : pinnedFilter && nothingPinned(pinnedFilter) ? (
             <p className="muted ntree-empty">{t('tree.pinnedEmpty')}</p>
           ) : withNodesOnly && groups.length > 0 && !filtering && !loading ? (
             // Folders exist; the switch is what is hiding them. Say so, and offer the way back

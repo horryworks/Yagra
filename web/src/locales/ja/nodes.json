@@ -100,6 +100,7 @@
     "pinnedOnlyHint": "ピン留めした項目と、その上のグループ",
     "withNodesOnly": "空のグループを隠す",
     "withNodesOnlyHint": "この画面で作ったグループは開き直すまで表示",
+    "netboxMissing": "NetBox から同期されなくなったグループ",
     "needAttentionOnly": "要対応",
     "filterMenu": {
       "label": "インベントリの絞り込み",
@@ -776,6 +777,7 @@
     "deliveringUntil": "{{time}} まで配信"
   },
   "groupDetail": {
+    "netboxMissing": "<lnk>NetBox の最後の同期</lnk>に、このグループは含まれていませんでした。",
     "health": "ヘルス",
     "members": "メンバー",
     "noNodes": "このグループにはノードがありません。",
@@ -910,6 +912,8 @@
     "unreachableCount": "到達不能 {{count}} 台",
     "withNodesEmpty": "すべてのグループが空のため、隠れています。",
     "pinnedEmpty": "ピン留めはまだありません（ノードかグループの右クリックで付けられます）。",
+    "netboxMissingEmpty": "NetBox が作ったグループは、すべて NetBox にあります。",
+    "showAllFolders": "すべてのグループを表示",
     "pinFailed": "ピン留めを変更できませんでした",
     "menuFor": "{{name}} の操作",
     "menuRoot": "ツリーの操作",

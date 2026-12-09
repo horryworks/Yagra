@@ -38023,7 +38023,8 @@
           "tags",
           "tags_excluded",
           "effective_tags",
-          "prefixes"
+          "prefixes",
+          "netbox_missing"
         ],
         "properties": {
           "delivery": {
@@ -38102,6 +38103,10 @@
           },
           "name": {
             "type": "string"
+          },
+          "netbox_missing": {
+            "type": "boolean",
+            "description": "True when NetBox made this folder and the last successful sync of its server did not see\nit: the site was deleted in NetBox, or it is no longer Active (ADR-100 decisions 5, 11,\n12). The same comparison `NetboxRepo::count_missing` counts, so the folders marked are the\nfolders counted. Nothing deletes a folder for it - a person decides."
           },
           "netbox_time_zone": {
             "type": [

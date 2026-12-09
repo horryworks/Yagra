@@ -48,6 +48,30 @@ import type { TFunction } from 'i18next';
  *  `q` on this route fails there rather than silently sharing the term. */
 export const TREE_SEARCH_KEY = 'q';
 
+/** The URL key of the NetBox switch (ADR-100 decision 12): `?netbox=missing` keeps only the folders
+ *  NetBox made and its last good sync no longer saw, with the folders above them as a path.
+ *
+ *  In the URL rather than on the account, unlike Pinned only, because the NetBox page links to the
+ *  tree with it set: the count there says how many, this says which. Owned by `/nodes` in the route
+ *  ledger of `filterSpecRegistry.test.ts`. */
+export const NETBOX_MISSING_KEY = 'netbox';
+const NETBOX_MISSING_VALUE = 'missing';
+
+/** The tree narrowed to the folders NetBox no longer lists - what the NetBox page's count links to. */
+export const NETBOX_MISSING_HREF = `/nodes?${NETBOX_MISSING_KEY}=${NETBOX_MISSING_VALUE}`;
+
+/** Whether the URL asks for the NetBox switch. Any other value is ignored, as a token this build
+ *  does not know is everywhere else on this screen. */
+export function readNetboxMissing(params: URLSearchParams): boolean {
+  return params.get(NETBOX_MISSING_KEY) === NETBOX_MISSING_VALUE;
+}
+
+/** Turn the NetBox switch on or off in `params`; off deletes the key. */
+export function writeNetboxMissing(params: URLSearchParams, on: boolean): void {
+  if (on) params.set(NETBOX_MISSING_KEY, NETBOX_MISSING_VALUE);
+  else params.delete(NETBOX_MISSING_KEY);
+}
+
 /** The states offered in the filter, in the order they are shown. */
 export const NODE_STATE_FILTERS: readonly NodeState[] = DISPLAY_ORDER;
 
@@ -325,6 +349,8 @@ export function writeInventoryFilters(
 /** One thing currently narrowing (or reshaping) the tree, in the order the row shows them. */
 export type InventoryChip =
   | { kind: 'pinned' }
+  /** Only the folders NetBox no longer lists (ADR-100 decision 12). */
+  | { kind: 'netboxMissing' }
   | { kind: 'attention' }
   | { kind: 'column'; key: string; values: string[] }
   /** The tag column, which says between its tags whether any or every one is needed (ADR-267). */
@@ -343,10 +369,11 @@ export type InventoryChip =
 export function inventoryChips(
   columns: readonly FilterableColumn<never>[],
   filters: FilterState,
-  opts: { pinnedOnly: boolean; hideEmpty: boolean },
+  opts: { pinnedOnly: boolean; hideEmpty: boolean; netboxMissing?: boolean },
 ): InventoryChip[] {
   const out: InventoryChip[] = [];
   if (opts.pinnedOnly) out.push({ kind: 'pinned' });
+  if (opts.netboxMissing === true) out.push({ kind: 'netboxMissing' });
   const attention = isAttentionOnly(filters);
   if (attention) out.push({ kind: 'attention' });
   for (const c of columns) {

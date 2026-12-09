@@ -100,6 +100,7 @@
     "pinnedOnlyHint": "Pinned nodes and folders, with the folders above",
     "withNodesOnly": "Hide empty folders",
     "withNodesOnlyHint": "A folder you create here stays until you reload",
+    "netboxMissing": "No longer synced from NetBox",
     "needAttentionOnly": "Needs attention",
     "filterMenu": {
       "label": "Filter the inventory",
@@ -778,6 +779,7 @@
     "deliveringUntil": "Delivering until {{time}}"
   },
   "groupDetail": {
+    "netboxMissing": "The last <lnk>NetBox sync</lnk> did not include this folder.",
     "health": "Health",
     "members": "Members",
     "noNodes": "No nodes in this group.",
@@ -914,6 +916,8 @@
     "unreachableCount": "{{count}} unreachable",
     "withNodesEmpty": "Every folder is empty, so all of them are hidden.",
     "pinnedEmpty": "Nothing is pinned yet — right-click a node or folder to pin it.",
+    "netboxMissingEmpty": "Every folder NetBox made is still in NetBox.",
+    "showAllFolders": "Show all folders",
     "pinFailed": "failed to change the pin",
     "menuFor": "Actions for {{name}}",
     "menuRoot": "Tree actions",
