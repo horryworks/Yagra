@@ -76,6 +76,7 @@ describe('the refresh cadence is POLL_INTERVAL_MS', () => {
   const DECLARED: Record<string, string> = {
     'lib/sharedPoll.ts': 'the declaration',
     'dashboard/widgets/util.ts': "a chart's query step for a range of an hour or less — a resolution, not a refresh",
+    'pages/memberRetry.ts': 'the second wait of a failed folder\'s backoff (ADR-125 Inc.2) — a one-off retry, not a refresh',
   };
   const NEEDLE = new RegExp(`\\b15${'_?'}000\\b`);
 

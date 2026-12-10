@@ -234,6 +234,115 @@ describe('useLazyGroupMembers', () => {
       await new Promise((r) => setTimeout(r, 50));
     });
     expect(getGroupNodes.mock.calls.filter((c) => c[0] === 'g1')).toHaveLength(1);
+    // The bounded retry (ADR-125 Inc.2) waits seconds before asking again; nothing here may.
+  });
+
+  describe('the bounded automatic retry (ADR-125 Inc.2)', () => {
+    // The case it exists for: an upgrade restarts core, the folders on screen fail while it is down,
+    // and before this they stayed "Could not load this folder's nodes" until a browser reload.
+    const ONE = { ...OPTS, groups: [group('g1'), group('g2')], visibleGroupKeys: ['g1'] };
+    const callsFor = (key: string) => getGroupNodes.mock.calls.filter((c) => c[0] === key).length;
+    /** Run the timers forward and let every answer and re-render settle. */
+    const advance = (ms: number) =>
+      act(async () => {
+        await vi.advanceTimersByTimeAsync(ms);
+      });
+    /** `g1` (and any key in `failing`) answers with the given sequence; the ungrouped bucket loads. */
+    const answer = (byKey: Record<string, Array<'fail' | 'ok'>>) => {
+      const seen: Record<string, number> = {};
+      getGroupNodes.mockImplementation((id: string | null) => {
+        const key = id ?? '';
+        const plan = byKey[key];
+        if (!plan) return Promise.resolve({ nodes: [], truncated: false });
+        const i = seen[key] ?? 0;
+        seen[key] = i + 1;
+        const step = plan[Math.min(i, plan.length - 1)];
+        return step === 'ok'
+          ? Promise.resolve({ nodes: [node(`${key}-n`)], truncated: false })
+          : Promise.reject(new Error('core is restarting'));
+      });
+    };
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('asks a failed folder again after the first wait, and shows it once it answers', async () => {
+      answer({ g1: ['fail', 'ok'] });
+      const { useLazyGroupMembers } = await import('./useLazyGroupMembers');
+      const { result } = renderHook(() => useLazyGroupMembers(ONE));
+      await advance(0);
+      expect(callsFor('g1')).toBe(1);
+      expect(result.current.failedGroups.has('g1')).toBe(true);
+
+      await advance(4_999);
+      expect(callsFor('g1')).toBe(1);
+      await advance(1);
+      expect(callsFor('g1')).toBe(2);
+      expect(result.current.loadedGroups.has('g1')).toBe(true);
+      expect(result.current.failedGroups.has('g1')).toBe(false);
+    });
+
+    it('🚨 stops after four retries — a folder that stays broken is not asked for ever', async () => {
+      // The loop ADR-125 decision 2 closed must stay closed: the retry empties the failed set
+      // itself, so a count that restarted on "empty" would ask every 5 seconds without end.
+      answer({ g1: ['fail'] });
+      const { useLazyGroupMembers } = await import('./useLazyGroupMembers');
+      const { result } = renderHook(() => useLazyGroupMembers(ONE));
+      await advance(0);
+      for (const wait of [5_000, 15_000, 45_000, 90_000]) await advance(wait);
+      expect(callsFor('g1')).toBe(5);
+
+      await advance(10 * 60_000);
+      expect(callsFor('g1')).toBe(5);
+      // The operator's Retry is what is left, as before.
+      expect(result.current.failedGroups.has('g1')).toBe(true);
+    });
+
+    it('starts the count over once the retried folders have loaded', async () => {
+      answer({ g1: ['fail', 'fail', 'ok'], g2: ['fail'] });
+      const { useLazyGroupMembers } = await import('./useLazyGroupMembers');
+      const { result, rerender } = renderHook((p: typeof ONE) => useLazyGroupMembers(p), {
+        initialProps: ONE,
+      });
+      await advance(0);
+      await advance(5_000);
+      await advance(15_000);
+      expect(result.current.loadedGroups.has('g1')).toBe(true);
+
+      // A new outage, later: it gets the first wait again, not the third.
+      rerender({ ...ONE, visibleGroupKeys: ['g1', 'g2'] });
+      await advance(0);
+      expect(callsFor('g2')).toBe(1);
+      await advance(5_000);
+      expect(callsFor('g2')).toBe(2);
+    });
+
+    it('asks a failed folder again at once when the live stream reconnects', async () => {
+      answer({ g1: ['fail', 'ok'] });
+      const { useLazyGroupMembers } = await import('./useLazyGroupMembers');
+      const { result } = renderHook(() => useLazyGroupMembers(ONE));
+      await advance(0);
+      expect(callsFor('g1')).toBe(1);
+
+      act(() => result.current.refresh());
+      await advance(0);
+      expect(callsFor('g1')).toBe(2);
+      expect(result.current.loadedGroups.has('g1')).toBe(true);
+    });
+
+    it('asks nothing once the screen is gone', async () => {
+      answer({ g1: ['fail'] });
+      const { useLazyGroupMembers } = await import('./useLazyGroupMembers');
+      const { unmount } = renderHook(() => useLazyGroupMembers(ONE));
+      await advance(0);
+      unmount();
+      await advance(10 * 60_000);
+      expect(callsFor('g1')).toBe(1);
+    });
   });
 
   it('a whole screenful of folders leaves in one request', async () => {

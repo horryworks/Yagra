@@ -10,6 +10,10 @@
 
 ## Unreleased
 
+### Bug Fixes
+
+- **Nodes: folders that failed to load during an upgrade now load again on their own.** While core restarts, the folders on screen could stay at "Could not load this folder's nodes." until the browser was reloaded. The tree now asks again after 5, 15, 45 and 90 seconds, and at once when the live connection comes back; a folder that keeps failing still shows Retry.
+
 ## v0.3.99 — See which folders NetBox no longer lists, and the port behind each address when changing a node's address
 
 ### New Features
