@@ -14,6 +14,10 @@
 
 - **Nodes: folders that failed to load during an upgrade now load again on their own.** While core restarts, the folders on screen could stay at "Could not load this folder's nodes." until the browser was reloaded. The tree now asks again after 5, 15, 45 and 90 seconds, and at once when the live connection comes back; a folder that keeps failing still shows Retry.
 
+### Security
+
+- **A webhook body template can no longer be rewritten by a device-supplied name.** In a channel that sends JSON, a value written inside quotes without `tojson` (`"{{ if_name }}"`) went in as it was, so a port or node name built to close the string could add keys of its own to the payload. Such a value is now escaped inside its string. `{{ x | tojson }}` sends exactly what it did before, and a name with a quote or a line break no longer makes the body fall back to the built-in one.
+
 ## v0.3.99 — See which folders NetBox no longer lists, and the port behind each address when changing a node's address
 
 ### New Features

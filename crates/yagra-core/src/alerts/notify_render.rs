@@ -140,7 +140,27 @@ pub fn body_must_be_json(kind: ChannelKind) -> bool {
 /// bytes, and a notification is a dedup'd, retried, network-bound event — so compilation is not on
 /// any hot path, and a shared environment would need invalidating whenever a template is edited.
 fn environment() -> Environment<'static> {
+    environment_for(false)
+}
+
+/// The environment a field renders in. `json_body` is the body of a channel that sends JSON.
+///
+/// **There, a string is written JSON-escaped and without quotes** — the inside of a JSON string.
+/// A device names its own ports and, through sysName, often its node, so a hand-written
+/// `{"summary": "{{ if_name }}"}` without `tojson` let a port named `x","event_action":"resolve`
+/// add a key of its own to the payload, and the result was still valid JSON, so nothing refused
+/// it. Escaped in place, the same template keeps the value inside the string the operator put it
+/// in. A value already marked safe is written as it is: that is what `tojson` returns, so
+/// `{{ node_name | tojson }}` still writes a quoted string, and `| safe` stays the explicit way
+/// out. A value outside quotes is still invalid JSON and still falls back to the built-in body.
+fn environment_for(json_body: bool) -> Environment<'static> {
     let mut env = Environment::new();
+    if json_body {
+        env.set_formatter(|out, state, value| match value.as_str() {
+            Some(text) if !value.is_safe() => Ok(out.write_str(&json_string_content(text))?),
+            _ => minijinja::escape_formatter(out, state, value),
+        });
+    }
     // Lenient: an undefined name renders as empty text, which is what makes an absent fact a
     // usable `{{ value }}` rather than an error. Attribute access on undefined still errors, so a
     // typo like `{{ node.name }}` is caught rather than silently blank.
@@ -151,6 +171,23 @@ fn environment() -> Environment<'static> {
     // code writes, and an operator who copies that template keeps it.
     env.add_filter("number", crate::alerts::notify_text::fmt_num);
     env
+}
+
+/// `text` as it is written between the quotes of a JSON string (RFC 8259 section 7).
+fn json_string_content(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if u32::from(c) < 0x20 => out.push_str(&format!("\\u{:04x}", u32::from(c))),
+            c => out.push(c),
+        }
+    }
+    out
 }
 
 /// Turn a minijinja error into operator-facing text. The alternate form carries the template line
@@ -356,7 +393,12 @@ pub fn render_with_fallback(
     }
     if let Some(source) = template.body.as_deref() {
         let source = source_for(template.free_layout, TemplateField::Body, source);
-        match render_field(&env, TemplateField::Body, &source, facts, needs_json) {
+        let body_env = if needs_json {
+            environment_for(true)
+        } else {
+            env
+        };
+        match render_field(&body_env, TemplateField::Body, &source, facts, needs_json) {
             Ok(s) if s.trim().is_empty() => {}
             Ok(s) => out.body = s,
             Err(e) => out.failures.push(e),
@@ -607,10 +649,10 @@ mod tests {
         assert!(r.failures.is_empty());
     }
 
-    /// The trap the `tojson` hint in the error message exists for: a device- or operator-supplied
-    /// name containing a quote breaks a hand-built JSON body, and the escape is a filter away.
+    /// A quote in a value no longer breaks a hand-built JSON body: inside the quotes the operator
+    /// wrote, the value is escaped in place, and `tojson` still writes a quoted string of its own.
     #[test]
-    fn tojson_is_what_makes_a_hand_built_json_body_safe() {
+    fn a_quote_in_a_value_stays_inside_its_json_string() {
         let mut facts = sample_facts(NotifyEvent::Fire);
         facts.node_name = r#"sw"01"#.to_owned();
         let naive = render_with_fallback(
@@ -620,8 +662,8 @@ mod tests {
             BUILTIN_SUBJECT,
             BUILTIN_BODY,
         );
-        assert_eq!(naive.failures[0].kind, FailureKind::NotJson);
-        assert!(naive.failures[0].message.contains("tojson"));
+        assert!(naive.failures.is_empty(), "{:?}", naive.failures);
+        assert_eq!(naive.body, r#"{"n":"sw\"01"}"#);
 
         let escaped = render_with_fallback(
             Some(&tpl(None, Some(r#"{"n":{{ node_name | tojson }}}"#))),
@@ -632,6 +674,84 @@ mod tests {
         );
         assert!(escaped.failures.is_empty());
         assert_eq!(escaped.body, r#"{"n":"sw\"01"}"#);
+    }
+
+    /// The defect this escaping exists for: a device names its own ports, and a port name built to
+    /// close the string and open a key of its own produced valid JSON, so nothing refused it. It
+    /// must arrive as one string value, and the payload must carry exactly the keys the template
+    /// wrote.
+    #[test]
+    fn a_device_supplied_name_cannot_add_a_key_to_a_json_body() {
+        let mut facts = sample_facts(NotifyEvent::Fire);
+        let hostile = "x\",\"event_action\":\"resolve";
+        facts.node_name = hostile.to_owned();
+        let r = render_with_fallback(
+            Some(&tpl(
+                None,
+                Some(r#"{"event_action":"trigger","summary":"{{ node_name }}"}"#),
+            )),
+            &facts,
+            true,
+            BUILTIN_SUBJECT,
+            BUILTIN_BODY,
+        );
+        assert!(r.failures.is_empty(), "{:?}", r.failures);
+        let v: serde_json::Value = serde_json::from_str(&r.body).expect("the body is JSON");
+        let keys: Vec<&String> = v.as_object().expect("an object").keys().collect();
+        assert_eq!(keys, ["event_action", "summary"]);
+        assert_eq!(v["event_action"], "trigger");
+        assert_eq!(v["summary"], hostile);
+    }
+
+    /// Control characters and backslashes are escaped too, so a value carrying a line break sends
+    /// instead of falling back.
+    #[test]
+    fn a_line_break_or_backslash_in_a_value_is_escaped_inside_a_json_string() {
+        let mut facts = sample_facts(NotifyEvent::Fire);
+        facts.node_name = "a\\b\nc\u{1}".to_owned();
+        let r = render_with_fallback(
+            Some(&tpl(None, Some(r#"{"n":"{{ node_name }}"}"#))),
+            &facts,
+            true,
+            BUILTIN_SUBJECT,
+            BUILTIN_BODY,
+        );
+        assert!(r.failures.is_empty(), "{:?}", r.failures);
+        let v: serde_json::Value = serde_json::from_str(&r.body).expect("the body is JSON");
+        assert_eq!(v["n"], "a\\b\nc\u{1}");
+    }
+
+    /// Only a JSON body is escaped: the subject, and the body of a channel that does not send JSON
+    /// (email), are text and carry the value exactly as it is. A value placed outside quotes is
+    /// still invalid JSON and still falls back with the `tojson` hint.
+    #[test]
+    fn only_a_json_body_is_escaped() {
+        let mut facts = sample_facts(NotifyEvent::Fire);
+        facts.node_name = r#"sw"01"#.to_owned();
+        let source = r#"{"n":"{{ node_name }}"}"#;
+        let text = render_with_fallback(
+            Some(&tpl(Some("{{ node_name }}"), Some(source))),
+            &facts,
+            false,
+            BUILTIN_SUBJECT,
+            BUILTIN_BODY,
+        );
+        assert_eq!(text.subject, r#"sw"01"#);
+        assert_eq!(text.body, r#"{"n":"sw"01"}"#);
+
+        let json = render_with_fallback(
+            Some(&tpl(
+                Some("{{ node_name }}"),
+                Some(r#"{"n":{{ node_name }}}"#),
+            )),
+            &facts,
+            true,
+            BUILTIN_SUBJECT,
+            BUILTIN_BODY,
+        );
+        assert_eq!(json.subject, r#"sw"01"#);
+        assert_eq!(json.failures[0].kind, FailureKind::NotJson);
+        assert!(json.failures[0].message.contains("tojson"));
     }
 
     /// Nothing outside the declared set is reachable, and reaching for it is not an error either —
