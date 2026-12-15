@@ -898,3 +898,26 @@ ignore:
     package:
       name: libc-bin
       version: 2.41-12+deb13u5
+  # ── The 2026-12-14 scan (ADR-215 increment 7, user decision 2026-12-15: record and continue) ──
+  # clickhouse/clickhouse-server:26.8 (rebuilt 2026-12-14, still glibc 2.35-0ubuntu3.18; Ubuntu has
+  # 3.19): CVE-2026-136270 is OUTPUT_CHARSET reaching a setuid program, which needs a shell inside the
+  # container first. The composition decides clickhouse's environment and nothing runs a command in
+  # it. Goes when the floating tag is rebuilt on 3.19 (the version then stops matching).
+  # libc6 2.35-0ubuntu3.18 (clickhouse/clickhouse-server:26.8): as above
+  - vulnerability: CVE-2026-136270
+    package:
+      name: libc6
+      version: 2.35-0ubuntu3.18
+  # libc-bin 2.35-0ubuntu3.18 (clickhouse/clickhouse-server:26.8): same as libc6
+  - vulnerability: CVE-2026-136270
+    package:
+      name: libc-bin
+      version: 2.35-0ubuntu3.18
+  # github.com/klauspost/compress v1.20.0 (docker:29.10.0-cli): a crafted zstd frame panics the
+  # decoder. In the updater the CLI only drives the host's daemon, which is what pulls and unpacks
+  # layers; nothing hands the CLI untrusted zstd, and the outcome is a crash, not code execution.
+  # docker:29.10.2-cli scans clean and goes in on or after 2026-12-19 (ADR-211 decision 5's wait).
+  - vulnerability: GHSA-fpmh-frq8-7rj8
+    package:
+      name: github.com/klauspost/compress
+      version: v1.20.0

@@ -22,6 +22,8 @@
 
 - **A webhook body template can no longer be rewritten by a device-supplied name.** In a channel that sends JSON, a value written inside quotes without `tojson` (`"{{ if_name }}"`) went in as it was, so a port or node name built to close the string could add keys of its own to the payload. Such a value is now escaped inside its string. `{{ x | tojson }}` sends exactly what it did before, and a name with a quote or a line break no longer makes the body fall back to the built-in one.
 
+- **The email library is updated to lettre 0.11.26.** It fixes five advisories (RUSTSEC-2026-0665 to 0669), among them a line break in an SMTP command argument or a header name turning into an extra command or header, and a slow conversion of line endings in a long message body. Email notifications are sent exactly as before.
+
 ## v0.3.99 — See which folders NetBox no longer lists, and the port behind each address when changing a node's address
 
 ### New Features
