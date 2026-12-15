@@ -31,7 +31,9 @@ use super::*;
 pub(super) struct TopFlowsParams {
     /// The exporter node's UUID. Omit for the whole fleet (top_flows only; flow_fanout requires it).
     pub(super) node_id: Option<Uuid>,
-    /// Aggregation: talkers, conversations, ports, protocols, or as (default talkers).
+    /// Aggregation: talkers, conversations, ports, protocols, series, as, exporters (traffic per
+    /// exporter node), or top-flows (flows per exporter, source, destination, port and protocol).
+    /// Default talkers.
     pub(super) kind: Option<String>,
     /// Window start, Unix seconds (default: one hour ago).
     pub(super) from: Option<i64>,
@@ -136,8 +138,9 @@ impl YagraMcp {
     #[tool(
         description = "Top traffic flows from the flow tier. Omit `node_id` for the whole fleet, or \
                        give one to look at a single exporter — which is where flow analysis is \
-                       usually done. `kind` is talkers|conversations|ports|protocols|series|as \
-                       (default talkers). `from`/`to` are Unix seconds (default: last hour); `limit` \
+                       usually done. `kind` is talkers|conversations|ports|protocols|series|as|\
+                       exporters|top-flows (default talkers); exporters and top-flows rows carry \
+                       the exporter's `node_id`, so they say where traffic was seen. `from`/`to` are Unix seconds (default: last hour); `limit` \
                        is 1–1000 (default 100). Optional drill-down filters: `proto`, `port`, `peer` \
                        (an IP), `asn`; for kind=as, `dir` is src|dst (default dst). Conversations/as \
                        rows carry resolved AS names when the IP→ASN table is loaded. The fleet-wide \

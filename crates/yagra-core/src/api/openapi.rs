@@ -453,7 +453,7 @@ mod tests {
         }
         assert_eq!(
             carries.len(),
-            6,
+            8,
             "parsed {carries:?} out of the FlowRows enum — the parser stopped matching"
         );
 
@@ -481,7 +481,7 @@ mod tests {
         }
         assert_eq!(
             produces.len(),
-            6,
+            8,
             "parsed {produces:?} out of flow_agg_rows — the parser stopped matching"
         );
 
@@ -527,6 +527,43 @@ mod tests {
             checked, 6,
             "only {checked} flow_endpoints! invocation(s) were parsed — the twelve routes this \
              test covers are not all being checked"
+        );
+
+        // 4. The fleet-only invocations (ADR-282): five arguments, the aggregation third-from-last
+        //    is second and the row type fourth.
+        let mut fleet_only = 0usize;
+        for inv in production.split("fleet_flow_endpoint!(").skip(1) {
+            let args: Vec<&str> = inv
+                .split_once("\n);")
+                .expect("an unterminated fleet_flow_endpoint! invocation")
+                .0
+                .lines()
+                .map(str::trim)
+                .filter(|l| !l.is_empty())
+                .collect();
+            assert_eq!(args.len(), 5, "fleet_flow_endpoint! was passed {args:?}");
+            let agg = args[1]
+                .strip_prefix("FlowAgg::")
+                .and_then(|a| a.strip_suffix(','))
+                .unwrap_or_else(|| panic!("argument 2 is the aggregation; got {:?}", args[1]));
+            let documented = args[3]
+                .strip_suffix(',')
+                .filter(|r| !r.is_empty() && r.chars().all(|c| c.is_ascii_alphanumeric()))
+                .unwrap_or_else(|| panic!("argument 4 is the row type; got {:?}", args[3]));
+            let variant = produces
+                .get(agg)
+                .unwrap_or_else(|| panic!("flow_agg_rows has no arm for FlowAgg::{agg}"));
+            assert_eq!(
+                Some(&documented.to_owned()),
+                carries.get(variant),
+                "the route for FlowAgg::{agg} documents `Vec<{documented}>`, but flow_agg_rows \
+                 builds FlowRows::{variant}"
+            );
+            fleet_only += 1;
+        }
+        assert_eq!(
+            fleet_only, 2,
+            "parsed {fleet_only} fleet_flow_endpoint! invocation(s)"
         );
     }
 }

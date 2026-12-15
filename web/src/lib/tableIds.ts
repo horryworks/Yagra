@@ -57,6 +57,12 @@ export const TABLE_IDS = [
   // Events
   'events.log',
   'events.sources',
+  // Flows (ADR-282): one id per view, because each view has its own columns
+  'flows.as',
+  'flows.conversations',
+  'flows.exporters',
+  'flows.ports',
+  'flows.sources',
   // Reports
   'reports.definitions',
   'reports.runs',

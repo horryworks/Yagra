@@ -258,6 +258,55 @@ pub struct FlowPoint {
     pub packets: u64,
 }
 
+/// One exporter's traffic in the window (ADR-282): the row of the Flows screen's Exporters view.
+///
+/// The fleet aggregations above all group by something that is not the exporter, so none of them
+/// can say *where* traffic was seen. This one groups by `node_id` and nothing else.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+pub struct FlowExporterAgg {
+    /// The node the exporter maps to.
+    pub node_id: Uuid,
+    /// Bytes.
+    pub bytes: u64,
+    /// Packets.
+    pub packets: u64,
+    /// Distinct flows.
+    pub flows: u64,
+    /// Start of the newest bucket this exporter sent **inside the window**, Unix ms. An exporter
+    /// that stopped before the window began is not a row at all.
+    pub last_seen_unix_ms: i64,
+}
+
+/// One flow as one exporter saw it (ADR-282): exporter, source, destination, destination port and
+/// protocol, with summed traffic — the Flows screen's Conversations view.
+///
+/// Not [`FlowConversation`]: that pair is grouped by `(src, dst)` alone, which the node's Sankey and
+/// existing API clients rely on. A flow that crossed two exporters is two rows here, one per
+/// exporter, which is what lets the screen say where it was counted.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+pub struct FlowDetail {
+    /// The node of the exporter that reported it.
+    pub node_id: Uuid,
+    /// Source address.
+    pub src: String,
+    /// Destination address.
+    pub dst: String,
+    /// Destination port.
+    pub dst_port: u16,
+    /// IP protocol number.
+    pub proto: u8,
+    /// Destination autonomous-system number (0 = unknown).
+    pub dst_asn: u32,
+    /// Destination AS organization name, if resolvable (filled at the API layer).
+    pub dst_as_name: Option<String>,
+    /// Bytes.
+    pub bytes: u64,
+    /// Packets.
+    pub packets: u64,
+    /// Distinct flows.
+    pub flows: u64,
+}
+
 /// The flow persistence + query seam (ADR-031). See the module docs.
 #[async_trait]
 pub trait FlowStore: Send + Sync {
@@ -316,6 +365,10 @@ pub trait FlowStore: Send + Sync {
     /// Per-source fan-out (distinct destinations / destination ports), highest fan-out first —
     /// the scan/worm signal (`flow_scan`, `flow_fanout`).
     async fn fanout_by_src(&self, q: &FlowQuery) -> anyhow::Result<Vec<FlowFanout>>;
+    /// Traffic per exporter node, most bytes first (ADR-282).
+    async fn top_exporters(&self, q: &FlowQuery) -> anyhow::Result<Vec<FlowExporterAgg>>;
+    /// Top flows per exporter — `(node, src, dst, dst_port, proto)` — by bytes (ADR-282).
+    async fn top_flow_details(&self, q: &FlowQuery) -> anyhow::Result<Vec<FlowDetail>>;
 }
 
 // ─── Helpers ────────────────────────────────────────────────────────────────────────
@@ -442,6 +495,36 @@ fn conversations_sql(q: &FlowQuery) -> String {
          FROM flow_records
          WHERE {scope}ts >= toDateTime({from}) AND ts <= toDateTime({to}){filters}
          GROUP BY src_ip, dst_ip ORDER BY bytes DESC LIMIT {limit} FORMAT JSONEachRow"
+    )
+}
+
+/// Build the per-exporter SQL (ADR-282). `max(ts)` is read back as Unix seconds so the JSON carries
+/// a number rather than ClickHouse's server-local `DateTime` string.
+fn exporters_sql(q: &FlowQuery) -> String {
+    let (from, to) = window_secs(q.from_unix_ms, q.to_unix_ms);
+    let limit = q.limit.clamp(1, FLOW_QUERY_LIMIT_MAX);
+    let filters = flow_filters_sql(q);
+    let scope = node_scope_sql(q.node_id);
+    format!(
+        "SELECT node_id AS n, sum(bytes) AS bytes, sum(packets) AS packets, sum(flows) AS flows, toUnixTimestamp(max(ts)) AS last
+         FROM flow_records
+         WHERE {scope}ts >= toDateTime({from}) AND ts <= toDateTime({to}){filters}
+         GROUP BY node_id ORDER BY bytes DESC LIMIT {limit} FORMAT JSONEachRow"
+    )
+}
+
+/// Build the per-exporter top-flows SQL (ADR-282). Aliases never reuse a column name, for the reason
+/// [`conversations_sql`] gives: an aggregate aliased `dst_as` would capture the AS drill-down filter.
+fn flow_details_sql(q: &FlowQuery) -> String {
+    let (from, to) = window_secs(q.from_unix_ms, q.to_unix_ms);
+    let limit = q.limit.clamp(1, FLOW_QUERY_LIMIT_MAX);
+    let filters = flow_filters_sql(q);
+    let scope = node_scope_sql(q.node_id);
+    format!(
+        "SELECT node_id AS n, src_ip AS s, dst_ip AS d, dst_port AS p, proto AS pr, any(dst_as) AS dst_asn, sum(bytes) AS bytes, sum(packets) AS packets, sum(flows) AS flows
+         FROM flow_records
+         WHERE {scope}ts >= toDateTime({from}) AND ts <= toDateTime({to}){filters}
+         GROUP BY node_id, src_ip, dst_ip, dst_port, proto ORDER BY bytes DESC LIMIT {limit} FORMAT JSONEachRow"
     )
 }
 
@@ -827,6 +910,49 @@ impl FlowStore for ChStore {
             .collect())
     }
 
+    async fn top_exporters(&self, q: &FlowQuery) -> anyhow::Result<Vec<FlowExporterAgg>> {
+        let sql = exporters_sql(q);
+        Ok(self
+            .query_json(&sql)
+            .await?
+            .iter()
+            // A row whose node id does not parse is dropped rather than shown under a nil id: the
+            // column is a `UUID`, so this does not happen, and inventing a node would be worse.
+            .filter_map(|v| {
+                Some(FlowExporterAgg {
+                    node_id: j_str(v, "n").parse().ok()?,
+                    bytes: j_u64(v, "bytes"),
+                    packets: j_u64(v, "packets"),
+                    flows: j_u64(v, "flows"),
+                    last_seen_unix_ms: j_i64(v, "last").saturating_mul(1000),
+                })
+            })
+            .collect())
+    }
+
+    async fn top_flow_details(&self, q: &FlowQuery) -> anyhow::Result<Vec<FlowDetail>> {
+        let sql = flow_details_sql(q);
+        Ok(self
+            .query_json(&sql)
+            .await?
+            .iter()
+            .filter_map(|v| {
+                Some(FlowDetail {
+                    node_id: j_str(v, "n").parse().ok()?,
+                    src: normalize_ch_ip(&j_str(v, "s")),
+                    dst: normalize_ch_ip(&j_str(v, "d")),
+                    dst_port: u16::try_from(j_u64(v, "p")).ok()?,
+                    proto: u8::try_from(j_u64(v, "pr")).ok()?,
+                    dst_asn: u32::try_from(j_u64(v, "dst_asn")).unwrap_or(0),
+                    dst_as_name: None, // resolved by the API layer
+                    bytes: j_u64(v, "bytes"),
+                    packets: j_u64(v, "packets"),
+                    flows: j_u64(v, "flows"),
+                })
+            })
+            .collect())
+    }
+
     async fn top_ports(&self, q: &FlowQuery) -> anyhow::Result<Vec<FlowPortAgg>> {
         let (from, to) = window_secs(q.from_unix_ms, q.to_unix_ms);
         let limit = q.limit.clamp(1, FLOW_QUERY_LIMIT_MAX);
@@ -1082,6 +1208,66 @@ impl FlowStore for InMemoryFlowStore {
                 },
             )
             .collect();
+        out.sort_by_key(|r| std::cmp::Reverse(r.bytes));
+        out.truncate(q.limit.clamp(1, FLOW_QUERY_LIMIT_MAX) as usize);
+        Ok(out)
+    }
+
+    async fn top_exporters(&self, q: &FlowQuery) -> anyhow::Result<Vec<FlowExporterAgg>> {
+        use std::collections::HashMap;
+        let mut agg: HashMap<Uuid, FlowExporterAgg> = HashMap::new();
+        for r in self.in_window(q) {
+            let e = agg.entry(r.node_id).or_insert(FlowExporterAgg {
+                node_id: r.node_id,
+                bytes: 0,
+                packets: 0,
+                flows: 0,
+                last_seen_unix_ms: i64::MIN,
+            });
+            e.bytes += r.bytes;
+            e.packets += r.packets;
+            e.flows += u64::from(r.flows);
+            // The store keeps seconds, so the fake reports the bucket start at second precision too.
+            e.last_seen_unix_ms = e
+                .last_seen_unix_ms
+                .max(r.ts_unix_ms.div_euclid(1000) * 1000);
+        }
+        let mut out: Vec<FlowExporterAgg> = agg.into_values().collect();
+        out.sort_by_key(|r| std::cmp::Reverse(r.bytes));
+        out.truncate(q.limit.clamp(1, FLOW_QUERY_LIMIT_MAX) as usize);
+        Ok(out)
+    }
+
+    async fn top_flow_details(&self, q: &FlowQuery) -> anyhow::Result<Vec<FlowDetail>> {
+        use std::collections::HashMap;
+        type Key = (Uuid, String, String, u16, u8);
+        let mut agg: HashMap<Key, FlowDetail> = HashMap::new();
+        for r in self.in_window(q) {
+            let key = (
+                r.node_id,
+                r.src_ip.to_string(),
+                r.dst_ip.to_string(),
+                r.dst_port,
+                r.proto,
+            );
+            let e = agg.entry(key.clone()).or_insert(FlowDetail {
+                node_id: key.0,
+                src: key.1,
+                dst: key.2,
+                dst_port: key.3,
+                proto: key.4,
+                dst_asn: 0,
+                dst_as_name: None,
+                bytes: 0,
+                packets: 0,
+                flows: 0,
+            });
+            e.bytes += r.bytes;
+            e.packets += r.packets;
+            e.flows += u64::from(r.flows);
+            e.dst_asn = r.dst_as;
+        }
+        let mut out: Vec<FlowDetail> = agg.into_values().collect();
         out.sort_by_key(|r| std::cmp::Reverse(r.bytes));
         out.truncate(q.limit.clamp(1, FLOW_QUERY_LIMIT_MAX) as usize);
         Ok(out)
@@ -1468,6 +1654,77 @@ mod tests {
         // Still windowed and grouped across all nodes.
         assert!(sql.contains("WHERE ts >= toDateTime(0)"), "{sql}");
         assert!(sql.contains("GROUP BY src_ip, dst_ip"), "{sql}");
+    }
+
+    fn fleet_query() -> FlowQuery {
+        FlowQuery {
+            node_id: None,
+            from_unix_ms: 0,
+            to_unix_ms: 100_000,
+            limit: 10,
+            proto: Vec::new(),
+            dst_port: Vec::new(),
+            peer: Vec::new(),
+            asn: Vec::new(),
+        }
+    }
+
+    /// ADR-282: the two per-exporter queries keep `node_id` in the `GROUP BY`, which is the whole
+    /// reason they exist — the six fleet aggregations lose it.
+    #[test]
+    fn per_exporter_queries_group_by_the_node() {
+        let mut q = fleet_query();
+        q.asn = vec![64500];
+        let sql = exporters_sql(&q);
+        assert!(sql.contains("GROUP BY node_id ORDER BY"), "{sql}");
+        assert!(sql.contains("toUnixTimestamp(max(ts)) AS last"), "{sql}");
+        let sql = flow_details_sql(&q);
+        assert!(
+            sql.contains("GROUP BY node_id, src_ip, dst_ip, dst_port, proto"),
+            "{sql}"
+        );
+        // The AS filter stays bound to the column: no aggregate is aliased `dst_as`.
+        assert!(!sql.contains("AS dst_as,"), "{sql}");
+        assert!(
+            sql.contains("src_as IN (64500) OR dst_as IN (64500)"),
+            "{sql}"
+        );
+    }
+
+    #[tokio::test]
+    async fn in_memory_per_exporter_queries_keep_each_exporter_apart() {
+        let store = InMemoryFlowStore::default();
+        let (a, b) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        store
+            .insert_batch(&[
+                row(a, "10.0.0.2", "192.0.2.10", 443, 6, 1000, 1_000),
+                row(a, "10.0.0.2", "192.0.2.10", 443, 6, 500, 61_500),
+                row(b, "10.0.0.2", "192.0.2.10", 443, 6, 300, 2_000),
+                row(b, "10.0.0.3", "192.0.2.53", 53, 17, 100, 3_000),
+            ])
+            .await
+            .unwrap();
+        let ex = store.top_exporters(&fleet_query()).await.unwrap();
+        assert_eq!(ex.len(), 2);
+        assert_eq!((ex[0].node_id, ex[0].bytes), (a, 1500));
+        assert_eq!(
+            ex[0].last_seen_unix_ms, 61_000,
+            "second precision, newest bucket"
+        );
+        assert_eq!((ex[1].node_id, ex[1].bytes, ex[1].flows), (b, 400, 2));
+
+        // The same flow seen by two exporters is two rows, one per exporter.
+        let d = store.top_flow_details(&fleet_query()).await.unwrap();
+        assert_eq!(d.len(), 3);
+        assert_eq!((d[0].node_id, d[0].bytes, d[0].dst_port), (a, 1500, 443));
+        assert_eq!((d[1].node_id, d[1].bytes), (b, 300));
+        assert_eq!((d[2].dst_port, d[2].proto), (53, 17));
+
+        // Drill-down filters narrow both.
+        let mut q = fleet_query();
+        q.dst_port = vec![53];
+        assert_eq!(store.top_exporters(&q).await.unwrap().len(), 1);
+        assert_eq!(store.top_flow_details(&q).await.unwrap().len(), 1);
     }
 
     #[tokio::test]

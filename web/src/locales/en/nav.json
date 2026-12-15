@@ -5,6 +5,7 @@
     "topology": "Topology",
     "alerts": "Alerts",
     "events": "Events",
+    "flows": "Flows",
     "troubleshoot": "Troubleshoot",
     "settings": "Settings"
   },
@@ -46,6 +47,9 @@
     "all": "Events",
     "webhooks": "Webhook sources",
     "forwarding": "Forwarding"
+  },
+  "flows": {
+    "all": "All flows"
   },
   "troubleshoot": {
     "all": "Tools",
@@ -89,6 +93,7 @@
     "eventsAll": "Passive monitoring — syslog, SNMP traps and webhook events as they arrive",
     "eventsWebhooks": "Senders authorized to POST events to Yagra over HTTP",
     "eventsForwarding": "Relay syslog, traps and flow to collectors or BigQuery",
+    "flowsAll": "Traffic flows from every exporter — NetFlow, IPFIX and sFlow",
     "alertsMaintenance": "Planned work — node enters maintenance, excluded from SLA",
     "troubleshootRuns": "Background analysis jobs and their reports",
     "troubleshootFindings": "What the analyses have found, across every run",

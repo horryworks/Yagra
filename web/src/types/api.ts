@@ -277,6 +277,12 @@ export type FlowTalker = components['schemas']['FlowTalker'];
  *  `*_as_name` is filled when the IP→ASN table resolves it. */
 export type FlowConversation = components['schemas']['FlowConversation'];
 
+/** One exporter's traffic in the window (`/flow/exporters`, ADR-282). */
+export type FlowExporterAgg = components['schemas']['FlowExporterAgg'];
+
+/** One flow as one exporter saw it (`/flow/top-flows`, ADR-282). */
+export type FlowDetail = components['schemas']['FlowDetail'];
+
 /** A destination-port aggregate (`/nodes/:id/flow/top-ports`). */
 export type FlowPortAgg = components['schemas']['FlowPortAgg'];
 

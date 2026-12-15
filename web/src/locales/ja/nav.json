@@ -5,6 +5,7 @@
     "topology": "トポロジ",
     "alerts": "アラート",
     "events": "イベント",
+    "flows": "フロー",
     "troubleshoot": "トラブルシュート",
     "settings": "設定"
   },
@@ -46,6 +47,9 @@
     "all": "イベント",
     "webhooks": "Webhook 送信元",
     "forwarding": "転送"
+  },
+  "flows": {
+    "all": "すべてのフロー"
   },
   "troubleshoot": {
     "all": "診断ツール",
@@ -89,6 +93,7 @@
     "eventsAll": "受動監視 — 自分から取りに行かず届く syslog・SNMP トラップ・webhook",
     "eventsWebhooks": "HTTP でイベントを送ってくる、許可済みの送信元",
     "eventsForwarding": "受信データを外部コレクタや BigQuery へ送出",
+    "flowsAll": "全エクスポータのトラフィックフロー（NetFlow・IPFIX・sFlow）",
     "alertsMaintenance": "計画作業 — ノードをメンテナンス状態にして SLA から除外",
     "troubleshootRuns": "バックグラウンドで動く分析ジョブとそのレポート",
     "troubleshootFindings": "これまでの全実行で見つかった検出結果",

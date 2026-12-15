@@ -10,6 +10,15 @@
 
 ## Unreleased
 
+### New Features
+
+- **A Flows tab lists every exporter's traffic in one place**, between Events and Troubleshoot. It opens on the exporters, with how much each sent and when the last flow arrived — an exporter that stopped shows it in its Last received. The same traffic can be grouped by conversation (with the exporter that saw it), source, destination port or destination AS; a row opens the exporter's Flow tab, or the conversations narrowed to that value. The window, the grouping and the filters are in the address, so a narrowed view is a link. Accounts limited to some folders are not shown the fleet-wide lists, as before.
+- **Two new flow endpoints keep the exporter in each row**: `GET /api/v1/flow/exporters` and `GET /api/v1/flow/top-flows`. The MCP tool `top_flows` takes them as `kind=exporters` and `kind=top-flows`.
+
+### Improvements
+
+- The top bar's tabs sit closer together in a window narrower than 1180px, and below about 1000px the tab row scrolls sideways on its own, so the search box and the user menu stay on the screen.
+
 ### Bug Fixes
 
 - A node whose Flow tab has no flows now stays on "no flows". Every refresh used to swap the tab to the empty charts and tables for the length of the request and back, so the tab flickered every few seconds.

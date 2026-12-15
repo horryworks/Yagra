@@ -249,6 +249,8 @@ describe('hand-rolled loading state does not spread', () => {
     'pages/useFilterSearch.ts': TYPEAHEAD,
     'components/NodeDetail/FlowTab.tsx':
       'six reads at once, each allowed to fail alone, re-run on every range or filter change',
+    'pages/FlowsPage.tsx':
+      'two reads at once (the trend and the view list), re-run on every view, range or filter change',
     'pages/NodesPage.tsx':
       'the folder list and the caches under it are re-read together, and the flag gates lazy reads',
     'components/Rca/RcaModal.tsx': 'not a read: the flag is an LLM explanation being generated (POST)',

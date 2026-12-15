@@ -265,9 +265,8 @@ export const NAV: NavSection[] = [
     // `'/' + section.key`, so a screen at `/alerts/events` cannot light an `Events` tab. Old
     // addresses redirect (`MovedTo`, which keeps the query string).
     //
-    // ⚠️ The name does not cover flow, which also arrives on its own and which Forwarding also
-    // relays. It fits today's screens — there is no flow LIST, only the node's Flow tab and the
-    // widgets — and it is chosen knowing that building one is the moment to revisit the name.
+    // Flow is not here: it has a tab of its own (ADR-282), because the data is a different store
+    // and a different shape. Forwarding stays here although it relays flow too.
     key: 'events',
     labelKey: 'sections.events',
     path: '/events',
@@ -290,6 +289,25 @@ export const NAV: NavSection[] = [
             labelKey: 'events.forwarding',
             descKey: 'descriptions.eventsForwarding',
             path: '/events/forwarding',
+            implemented: true,
+          },
+        ],
+      },
+    ],
+  },
+  {
+    // Every exporter's traffic in one list (ADR-282). Between Events and Troubleshoot: it is
+    // received data like Events, and the flow analyses are one tab along.
+    key: 'flows',
+    labelKey: 'sections.flows',
+    path: '/flows',
+    groups: [
+      {
+        items: [
+          {
+            labelKey: 'flows.all',
+            descKey: 'descriptions.flowsAll',
+            path: '/flows',
             implemented: true,
           },
         ],

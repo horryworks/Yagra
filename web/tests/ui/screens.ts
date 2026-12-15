@@ -193,6 +193,10 @@ export const SCREEN_EXPECT: Record<string, Expect> = {
   '/alerts': MARKER,
   '/alerts/history': MARKER,
   '/events': MARKER,
+  // The Exporters view names each row by the batch name lookup, whose mock answers the ids it
+  // generated rather than this list's (as on Config backups), so no `ymock-` name reaches it. A
+  // drawn row is what says the list it was given arrived.
+  '/flows': { kind: 'locator', sel: '.dt-row' },
   '/alerts/rules': MARKER,
   '/alerts/routing': MARKER,
   '/alerts/rules/events': MARKER,

@@ -7259,6 +7259,137 @@
         }
       }
     },
+    "/api/v1/flow/exporters": {
+      "get": {
+        "tags": [
+          "flow"
+        ],
+        "operationId": "get_flow_exporters",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "description": "Window start, Unix seconds. Defaults to one hour before `to`.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "Window end, Unix seconds. Defaults to now.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Maximum rows for a top-N aggregation. Clamped to 1..=1000.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "proto",
+            "in": "query",
+            "description": "IP protocol numbers to include, comma-separated (`6` or `6,17`). At most 8; a value that is\nnot a protocol number is rejected rather than ignored.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "port",
+            "in": "query",
+            "description": "Destination ports to include, comma-separated (`443` or `80,443`). At most 8; a value that is\nnot a port is rejected rather than ignored.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "peer",
+            "in": "query",
+            "description": "Peer addresses to include, comma-separated. A row matches when one of these is its source\n**or** its destination. At most 8; a value that is not an IP address is rejected.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "asn",
+            "in": "query",
+            "description": "AS numbers to include, comma-separated. A row matches when one of these is its source or\ndestination AS; `0` is the unknown-AS bucket. At most 8; a non-numeric value is rejected.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "dir",
+            "in": "query",
+            "description": "Which AS side `top-as` aggregates on: `src`, or `dst` (the default).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Exporter nodes ranked by traffic, each with the start of its newest bucket in the window",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FlowExporterAgg"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role lacks the read permission, or the caller is limited to some folders",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Flow monitoring is not enabled (no flow store configured)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/flow/protocols": {
       "get": {
         "tags": [
@@ -7631,6 +7762,137 @@
           },
           "403": {
             "description": "Role lacks the read permission",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Flow monitoring is not enabled (no flow store configured)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/flow/top-flows": {
+      "get": {
+        "tags": [
+          "flow"
+        ],
+        "operationId": "get_flow_top_flows",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "description": "Window start, Unix seconds. Defaults to one hour before `to`.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "Window end, Unix seconds. Defaults to now.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Maximum rows for a top-N aggregation. Clamped to 1..=1000.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "proto",
+            "in": "query",
+            "description": "IP protocol numbers to include, comma-separated (`6` or `6,17`). At most 8; a value that is\nnot a protocol number is rejected rather than ignored.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "port",
+            "in": "query",
+            "description": "Destination ports to include, comma-separated (`443` or `80,443`). At most 8; a value that is\nnot a port is rejected rather than ignored.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "peer",
+            "in": "query",
+            "description": "Peer addresses to include, comma-separated. A row matches when one of these is its source\n**or** its destination. At most 8; a value that is not an IP address is rejected.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "asn",
+            "in": "query",
+            "description": "AS numbers to include, comma-separated. A row matches when one of these is its source or\ndestination AS; `0` is the unknown-AS bucket. At most 8; a non-numeric value is rejected.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "dir",
+            "in": "query",
+            "description": "Which AS side `top-as` aggregates on: `src`, or `dst` (the default).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Flows ranked by traffic, one row per exporter, source, destination, destination port and protocol",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FlowDetail"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role lacks the read permission, or the caller is limited to some folders",
             "content": {
               "application/json": {
                 "schema": {
@@ -37248,6 +37510,120 @@
             "type": "integer",
             "format": "int32",
             "description": "Source autonomous-system number (0 = unknown).",
+            "minimum": 0
+          }
+        }
+      },
+      "FlowDetail": {
+        "type": "object",
+        "description": "One flow as one exporter saw it (ADR-282): exporter, source, destination, destination port and\nprotocol, with summed traffic — the Flows screen's Conversations view.\n\nNot [`FlowConversation`]: that pair is grouped by `(src, dst)` alone, which the node's Sankey and\nexisting API clients rely on. A flow that crossed two exporters is two rows here, one per\nexporter, which is what lets the screen say where it was counted.",
+        "required": [
+          "node_id",
+          "src",
+          "dst",
+          "dst_port",
+          "proto",
+          "dst_asn",
+          "bytes",
+          "packets",
+          "flows"
+        ],
+        "properties": {
+          "bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Bytes.",
+            "minimum": 0
+          },
+          "dst": {
+            "type": "string",
+            "description": "Destination address."
+          },
+          "dst_as_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Destination AS organization name, if resolvable (filled at the API layer)."
+          },
+          "dst_asn": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Destination autonomous-system number (0 = unknown).",
+            "minimum": 0
+          },
+          "dst_port": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Destination port.",
+            "minimum": 0
+          },
+          "flows": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Distinct flows.",
+            "minimum": 0
+          },
+          "node_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The node of the exporter that reported it."
+          },
+          "packets": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Packets.",
+            "minimum": 0
+          },
+          "proto": {
+            "type": "integer",
+            "format": "int32",
+            "description": "IP protocol number.",
+            "minimum": 0
+          },
+          "src": {
+            "type": "string",
+            "description": "Source address."
+          }
+        }
+      },
+      "FlowExporterAgg": {
+        "type": "object",
+        "description": "One exporter's traffic in the window (ADR-282): the row of the Flows screen's Exporters view.\n\nThe fleet aggregations above all group by something that is not the exporter, so none of them\ncan say *where* traffic was seen. This one groups by `node_id` and nothing else.",
+        "required": [
+          "node_id",
+          "bytes",
+          "packets",
+          "flows",
+          "last_seen_unix_ms"
+        ],
+        "properties": {
+          "bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Bytes.",
+            "minimum": 0
+          },
+          "flows": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Distinct flows.",
+            "minimum": 0
+          },
+          "last_seen_unix_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Start of the newest bucket this exporter sent **inside the window**, Unix ms. An exporter\nthat stopped before the window began is not a row at all."
+          },
+          "node_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The node the exporter maps to."
+          },
+          "packets": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Packets.",
             "minimum": 0
           }
         }

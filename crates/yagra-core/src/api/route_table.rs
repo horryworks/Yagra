@@ -799,11 +799,19 @@ pub(crate) const ROUTES: &[(&str, &str, Scoping, Mcp)] = &[
         GroupFiltered,
         Tool("get_fleet_summary"),
     ),
-    // The six fleet-wide flow aggregations. `top_flows` takes an optional `node_id` and mirrors the
-    // REST refusal for a group-scoped caller when it is omitted (ADR-042 I1).
+    // The fleet-wide flow aggregations. `top_flows` takes an optional `node_id` and mirrors the
+    // REST refusal for a group-scoped caller when it is omitted (ADR-042 I1). `exporters` and
+    // `top-flows` keep the exporter in the row (ADR-282) and are refused to a scoped caller all the
+    // same — see `fleet_flow_endpoint!`.
     (
         "GET",
         "/api/v1/flow/conversations",
+        PRE_AGGREGATED,
+        Tool("top_flows"),
+    ),
+    (
+        "GET",
+        "/api/v1/flow/exporters",
         PRE_AGGREGATED,
         Tool("top_flows"),
     ),
@@ -822,6 +830,12 @@ pub(crate) const ROUTES: &[(&str, &str, Scoping, Mcp)] = &[
     (
         "GET",
         "/api/v1/flow/top-as",
+        PRE_AGGREGATED,
+        Tool("top_flows"),
+    ),
+    (
+        "GET",
+        "/api/v1/flow/top-flows",
         PRE_AGGREGATED,
         Tool("top_flows"),
     ),

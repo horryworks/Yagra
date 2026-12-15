@@ -75,6 +75,8 @@ import type {
   FleetWatch,
   FlowAsAgg,
   FlowConversation,
+  FlowDetail,
+  FlowExporterAgg,
   FlowFilters,
   FlowPoint,
   FlowPortAgg,
@@ -2820,6 +2822,16 @@ export const api = {
   getFlowTopAs: (
     opts: { from: number; to: number; limit?: number; dir?: 'src' | 'dst' } & FlowFilters,
   ): Promise<FlowAsAgg[]> => apiGet('/api/v1/flow/top-as', { query: flowQuery(opts) }),
+
+  /** Traffic per exporter node, most bytes first (the Flows screen, ADR-282). */
+  getFlowExporters: (
+    opts: { from: number; to: number; limit?: number } & FlowFilters,
+  ): Promise<FlowExporterAgg[]> => apiGet('/api/v1/flow/exporters', { query: flowQuery(opts) }),
+
+  /** Top flows, one row per exporter, source, destination, port and protocol (ADR-282). */
+  getFlowTopFlows: (
+    opts: { from: number; to: number; limit?: number } & FlowFilters,
+  ): Promise<FlowDetail[]> => apiGet('/api/v1/flow/top-flows', { query: flowQuery(opts) }),
 
   /** Maintenance windows (nodes covered by an active one are in `maintenance` state). */
   listMaintenanceWindows: (): Promise<MaintenanceWindow[]> => apiGet('/api/v1/maintenance-windows'),

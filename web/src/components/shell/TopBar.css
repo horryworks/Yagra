@@ -25,21 +25,39 @@
   letter-spacing: 0.02em;
 }
 
+/* The tab row gives way before the right-hand group, and scrolls (scrollbar hidden: it would cover
+   the underline) when even the compact spacing does not fit (ADR-282: eight tabs at 1000px). */
 .topbar-tabs {
   display: flex;
   align-items: stretch;
   height: 100%;
   gap: var(--space-1);
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 
 .topbar-tab {
   display: flex;
+  flex: none;
   align-items: center;
+  white-space: nowrap;
   padding: 0 var(--space-3);
   color: var(--text-secondary);
   font-size: var(--font-md);
   border-bottom: 2px solid transparent;
   transition: color var(--transition);
+}
+
+/* Compact spacing below 1180px, so all eight tabs still fit a 1000px window without scrolling. */
+@media (max-width: 1180px) {
+  .topbar {
+    gap: var(--space-3);
+  }
+
+  .topbar-tab {
+    padding: 0 var(--space-2);
+  }
 }
 
 .topbar-tab:hover {

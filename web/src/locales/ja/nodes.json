@@ -371,6 +371,26 @@
     "disabled": "フロー監視は無効です。コアに YAGRA_CLICKHOUSE_URL、ポーラーに YAGRA_FLOW_BIND を設定してください。",
     "loadError": "フローデータの読み込みに失敗しました。"
   },
+  "flowsPage": {
+    "viewAria": "まとめ方",
+    "view": {
+      "exporters": "エクスポータ",
+      "conversations": "会話",
+      "sources": "送信元",
+      "ports": "宛先ポート",
+      "as": "AS"
+    },
+    "col": {
+      "exporter": "エクスポータ",
+      "folder": "フォルダ",
+      "lastReceived": "最後の受信",
+      "port": "ポート",
+      "seenOn": "観測した機器",
+      "flows": "フロー数",
+      "as": "宛先 AS"
+    },
+    "scoped": "全エクスポータのフローは、すべてのフォルダを見られるアカウントにだけ表示します。ノードの「フロー」タブを開いてください。"
+  },
   "editNode": {
     "section": {
       "check": "監視の内容",

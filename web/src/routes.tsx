@@ -62,6 +62,7 @@ const TopologyRoutes = lazy(() => import('./routeGroups/topology'));
 const TroubleshootRoutes = lazy(() => import('./routeGroups/troubleshoot'));
 const SettingsRoutes = lazy(() => import('./routeGroups/settings'));
 const EventsRoutes = lazy(() => import('./routeGroups/events'));
+const FlowsRoutes = lazy(() => import('./routeGroups/flows'));
 
 /** Credentials, lazily — a group of one, and the only per-PAGE split here.
  *
@@ -207,6 +208,8 @@ export function AppRoutes() {
           {/* Events — only Forwarding is behind this; the two static `events` paths above outrank
               the splat, the same way `settings` does. */}
           <Route path="events/*" element={<EventsRoutes />} />
+          {/* Flows — every exporter's traffic (ADR-282). */}
+          <Route path="flows/*" element={<FlowsRoutes />} />
           <Route path="nodes/credentials" element={<CredentialsPage />} />
         </Route>
 

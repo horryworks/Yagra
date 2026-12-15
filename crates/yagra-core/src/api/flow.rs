@@ -18,7 +18,8 @@
 use super::extract::{RequireView, Scoped, VisibleNode};
 use super::{ApiError, ApiResult, ApiState, DEFAULT_RANGE_SECS};
 use crate::passive::flowstore::{
-    FlowAsAgg, FlowConversation, FlowPoint, FlowPortAgg, FlowProtoAgg, FlowTalker,
+    FlowAsAgg, FlowConversation, FlowDetail, FlowExporterAgg, FlowPoint, FlowPortAgg, FlowProtoAgg,
+    FlowTalker,
 };
 use axum::{
     extract::{Path, Query, State},
@@ -43,7 +44,9 @@ use uuid::Uuid;
     get_flow_conversations,
     get_flow_top_ports,
     get_flow_protocols,
-    get_flow_top_as
+    get_flow_top_as,
+    get_flow_exporters,
+    get_flow_top_flows
 ))]
 pub(super) struct Doc;
 
@@ -82,6 +85,10 @@ pub(super) fn routes() -> Router<ApiState> {
         .route("/api/v1/flow/top-ports", get(get_flow_top_ports))
         .route("/api/v1/flow/protocols", get(get_flow_protocols))
         .route("/api/v1/flow/top-as", get(get_flow_top_as))
+        // Fleet-wide and per exporter — the Flows screen (ADR-282). No per-node twin: on one node
+        // the exporter is already fixed, and its Flow tab reads the six above.
+        .route("/api/v1/flow/exporters", get(get_flow_exporters))
+        .route("/api/v1/flow/top-flows", get(get_flow_top_flows))
 }
 
 /// Time-window + limit query for the flow endpoints. `from`/`to` are Unix seconds (defaulting to
@@ -275,6 +282,19 @@ pub(crate) fn resolve_conversation_as_names(
     }
 }
 
+/// Fill the destination AS name of each per-exporter flow (ADR-282), as
+/// [`resolve_conversation_as_names`] does for a conversation.
+fn resolve_flow_detail_as_names(st: &ApiState, rows: &mut [FlowDetail]) {
+    let db = st.ipasn.read().unwrap().clone();
+    if let Some(db) = &db {
+        for r in rows.iter_mut() {
+            if r.dst_asn != 0 {
+                r.dst_as_name = db.name_of(r.dst_asn).map(str::to_owned);
+            }
+        }
+    }
+}
+
 /// Fill AS-aggregate `name` fields from the hot-swappable IP→ASN table.
 pub(crate) fn resolve_as_names(st: &ApiState, rows: &mut [crate::passive::flowstore::FlowAsAgg]) {
     let db = st.ipasn.read().unwrap().clone();
@@ -287,8 +307,9 @@ pub(crate) fn resolve_as_names(st: &ApiState, rows: &mut [crate::passive::flowst
     }
 }
 
-/// The six flow aggregations the API exposes. Adding a seventh is a variant here, an arm in
-/// [`flow_agg_rows`] and in [`FlowRows`], and the two route lines in [`routes`].
+/// The flow aggregations the API exposes. Adding one is a variant here, an arm in
+/// [`flow_agg_rows`] and in [`FlowRows`], and its route line(s) in [`routes`]. The last two keep the
+/// exporter in the row (ADR-282) and are served fleet-wide only.
 #[derive(Clone, Copy)]
 pub(crate) enum FlowAgg {
     Series,
@@ -297,6 +318,8 @@ pub(crate) enum FlowAgg {
     TopPorts,
     Protocols,
     TopAs,
+    Exporters,
+    TopFlows,
 }
 
 impl FlowAgg {
@@ -310,10 +333,13 @@ impl FlowAgg {
             "ports" | "top-ports" => Ok(Self::TopPorts),
             "protocols" => Ok(Self::Protocols),
             "as" | "top-as" => Ok(Self::TopAs),
+            "exporters" => Ok(Self::Exporters),
+            "top-flows" | "flows" => Ok(Self::TopFlows),
             other => Err(ApiError::bad_request(
                 "invalid_kind",
                 format!(
-                    "kind must be series|talkers|conversations|ports|protocols|as, got {other:?}"
+                    "kind must be series|talkers|conversations|ports|protocols|as|exporters|\
+                     top-flows, got {other:?}"
                 ),
             )),
         }
@@ -336,6 +362,8 @@ pub(crate) enum FlowRows {
     Ports(Vec<crate::passive::flowstore::FlowPortAgg>),
     Protocols(Vec<crate::passive::flowstore::FlowProtoAgg>),
     As(Vec<crate::passive::flowstore::FlowAsAgg>),
+    Exporters(Vec<crate::passive::flowstore::FlowExporterAgg>),
+    Flows(Vec<crate::passive::flowstore::FlowDetail>),
 }
 
 impl FlowRows {
@@ -349,6 +377,8 @@ impl FlowRows {
             Self::Ports(r) => Json(r).into_response(),
             Self::Protocols(r) => Json(r).into_response(),
             Self::As(r) => Json(r).into_response(),
+            Self::Exporters(r) => Json(r).into_response(),
+            Self::Flows(r) => Json(r).into_response(),
         }
     }
 }
@@ -369,6 +399,10 @@ impl FlowAgg {
             (Self::Protocols, true) => "fleet protocols",
             (Self::TopAs, false) => "top-as",
             (Self::TopAs, true) => "fleet top-as",
+            (Self::Exporters, false) => "exporters",
+            (Self::Exporters, true) => "fleet exporters",
+            (Self::TopFlows, false) => "top-flows",
+            (Self::TopFlows, true) => "fleet top-flows",
         }
     }
 }
@@ -454,6 +488,20 @@ pub(crate) async fn flow_agg_rows(
                 .map_err(|e| flow_query_failed(what, &e))?;
             resolve_as_names(st, &mut rows);
             FlowRows::As(rows)
+        }
+        FlowAgg::Exporters => FlowRows::Exporters(
+            store
+                .top_exporters(fq)
+                .await
+                .map_err(|e| flow_query_failed(what, &e))?,
+        ),
+        FlowAgg::TopFlows => {
+            let mut rows = store
+                .top_flow_details(fq)
+                .await
+                .map_err(|e| flow_query_failed(what, &e))?;
+            resolve_flow_detail_as_names(st, &mut rows);
+            FlowRows::Flows(rows)
         }
     })
 }
@@ -570,6 +618,52 @@ flow_endpoints!(
     "Autonomous systems ranked by traffic, names resolved"
 );
 
+/// Define a **fleet-only** handler for one aggregation whose rows keep the exporter (ADR-282). The
+/// same guard, scope refusal and body as the fleet half of [`flow_endpoints!`]; there is no per-node
+/// twin. `openapi.rs` reads these invocations as it reads the paired ones.
+macro_rules! fleet_flow_endpoint {
+    ($fleet_fn:ident, $agg:expr, $fleet_path:tt, $row:ident, $desc:tt) => {
+        #[doc = concat!("`GET ", $fleet_path, "` — fleet-wide, one row per exporter.")]
+        #[utoipa::path(
+            get, path = $fleet_path, tag = "flow",
+            params(FlowRangeQuery),
+            responses(
+                (status = 200, description = $desc, body = Vec<$row>),
+                (status = 401, description = "No valid bearer token", body = super::error::ErrorBody),
+                (status = 403, description = "Role lacks the read permission, or the caller is limited to some folders", body = super::error::ErrorBody),
+                (status = 503, description = "Flow monitoring is not enabled (no flow store configured)", body = super::error::ErrorBody),
+            ),
+        )]
+        async fn $fleet_fn(
+            _view: RequireView,
+            Scoped(scope): Scoped,
+            State(st): State<ApiState>,
+            Query(q): Query<FlowRangeQuery>,
+        ) -> ApiResult<Response> {
+            // ADR-282 decision 4: refused to a scoped caller like the six fleet aggregations, even
+            // though these rows carry a node id. Narrowing a top-N after the store cut it would
+            // return a short list that looks complete.
+            fleet_flow_is_unattributed(&scope)?;
+            run_flow_agg(&st, None, &q, $agg).await
+        }
+    };
+}
+
+fleet_flow_endpoint!(
+    get_flow_exporters,
+    FlowAgg::Exporters,
+    "/api/v1/flow/exporters",
+    FlowExporterAgg,
+    "Exporter nodes ranked by traffic, each with the start of its newest bucket in the window"
+);
+fleet_flow_endpoint!(
+    get_flow_top_flows,
+    FlowAgg::TopFlows,
+    "/api/v1/flow/top-flows",
+    FlowDetail,
+    "Flows ranked by traffic, one row per exporter, source, destination, destination port and protocol"
+);
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -601,6 +695,8 @@ mod tests {
             "/api/v1/flow/top-ports",
             "/api/v1/flow/protocols",
             "/api/v1/flow/top-as",
+            "/api/v1/flow/exporters",
+            "/api/v1/flow/top-flows",
             "/api/v1/nodes/00000000-0000-0000-0000-000000000000/flow/series",
             "/api/v1/nodes/00000000-0000-0000-0000-000000000000/flow/top-as",
         ] {
@@ -745,6 +841,111 @@ mod tests {
             flow_as_dir(&with_dir(None)),
             crate::passive::flowstore::AsDir::Dst
         ));
+    }
+
+    /// A private deployment with an in-memory flow store holding two exporters' rows.
+    async fn state_with_two_exporters() -> (ApiState, Uuid, Uuid) {
+        use crate::passive::flowstore::{FlowRow, FlowStore, InMemoryFlowStore};
+        let (a, b) = (Uuid::from_u128(11), Uuid::from_u128(12));
+        let mk = |node: Uuid, src: &str, port: u16, bytes: u64, ts: i64| FlowRow {
+            node_id: node,
+            ts_unix_ms: ts,
+            exporter_ip: "192.0.2.1".parse().unwrap(),
+            if_index: 2,
+            src_ip: src.parse().unwrap(),
+            dst_ip: "198.51.100.7".parse().unwrap(),
+            src_port: 40000,
+            dst_port: port,
+            proto: 6,
+            tos: 0,
+            src_as: 0,
+            dst_as: 0,
+            bytes,
+            packets: bytes / 100,
+            flows: 1,
+        };
+        let store = InMemoryFlowStore::default();
+        store
+            .insert_batch(&[
+                mk(a, "10.0.0.2", 443, 5000, 10_000),
+                mk(b, "10.0.0.2", 443, 700, 20_000),
+                mk(b, "10.0.0.9", 22, 300, 30_000),
+            ])
+            .await
+            .unwrap();
+        let mut st = private_state();
+        st.flows = Some(std::sync::Arc::new(store));
+        (st, a, b)
+    }
+
+    #[tokio::test]
+    async fn the_exporters_endpoint_answers_one_row_per_exporter() {
+        use crate::api::tests_support::{send, token};
+        let (st, a, b) = state_with_two_exporters().await;
+        let viewer = token(&st, yagra_common::Role::Viewer);
+        let (status, json) = send(
+            &st,
+            "GET",
+            "/api/v1/flow/exporters?from=0&to=100",
+            &viewer,
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{json}");
+        let rows = json.as_array().expect("a bare array");
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0]["node_id"], a.to_string());
+        assert_eq!(rows[0]["bytes"], 5000);
+        assert_eq!(rows[1]["node_id"], b.to_string());
+        assert_eq!(rows[1]["bytes"], 1000);
+        assert_eq!(rows[1]["last_seen_unix_ms"], 30_000);
+    }
+
+    #[tokio::test]
+    async fn the_top_flows_endpoint_keeps_the_exporter_and_takes_the_drill_downs() {
+        use crate::api::tests_support::{send, token};
+        let (st, a, b) = state_with_two_exporters().await;
+        let viewer = token(&st, yagra_common::Role::Viewer);
+        let (status, json) = send(
+            &st,
+            "GET",
+            "/api/v1/flow/top-flows?from=0&to=100&port=443",
+            &viewer,
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{json}");
+        let rows = json.as_array().expect("a bare array");
+        // One flow, two exporters: two rows, and the port filter removed the ssh one.
+        assert_eq!(rows.len(), 2);
+        assert_eq!(
+            (rows[0]["node_id"].as_str(), rows[0]["dst_port"].as_u64()),
+            (Some(a.to_string().as_str()), Some(443))
+        );
+        assert_eq!(rows[1]["node_id"], b.to_string());
+        assert_eq!(rows[1]["src"], "10.0.0.2");
+        assert_eq!(rows[1]["proto"], 6);
+    }
+
+    #[tokio::test]
+    async fn a_caller_limited_to_some_folders_is_refused_the_per_exporter_lists() {
+        use crate::api::tests_support::{scoped_token, send};
+        let (st, _, _) = state_with_two_exporters().await;
+        let scoped = scoped_token(&st, &[Uuid::new_v4()]);
+        for uri in ["/api/v1/flow/exporters", "/api/v1/flow/top-flows"] {
+            let (status, _) = send(&st, "GET", uri, &scoped, None).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{uri}");
+        }
+    }
+
+    #[test]
+    fn the_two_per_exporter_kinds_parse() {
+        assert!(matches!(
+            FlowAgg::parse("exporters"),
+            Ok(FlowAgg::Exporters)
+        ));
+        assert!(matches!(FlowAgg::parse("top-flows"), Ok(FlowAgg::TopFlows)));
+        assert!(FlowAgg::parse("exporter").is_err());
     }
 
     #[test]

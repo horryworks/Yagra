@@ -164,8 +164,8 @@
       "why": "before ADR-246"
     },
     "components/shell/TopBar.css": {
-      "lines": 122,
-      "why": "before ADR-246"
+      "lines": 140,
+      "why": "before ADR-246; +18 for the tab row that gives way and compacts below 1180px, which an eighth tab needed (ADR-282)"
     },
     "components/shell/UserMenu.css": {
       "lines": 67,

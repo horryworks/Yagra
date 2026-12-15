@@ -1537,6 +1537,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/flow/exporters": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["get_flow_exporters"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/flow/protocols": {
         parameters: {
             query?: never;
@@ -1577,6 +1593,22 @@ export interface paths {
             cookie?: never;
         };
         get: operations["get_flow_top_as"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/flow/top-flows": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["get_flow_top_flows"];
         put?: never;
         post?: never;
         delete?: never;
@@ -9665,6 +9697,91 @@ export interface components {
              * @description Source autonomous-system number (0 = unknown).
              */
             src_asn: number;
+        };
+        /**
+         * @description One flow as one exporter saw it (ADR-282): exporter, source, destination, destination port and
+         *     protocol, with summed traffic — the Flows screen's Conversations view.
+         *
+         *     Not [`FlowConversation`]: that pair is grouped by `(src, dst)` alone, which the node's Sankey and
+         *     existing API clients rely on. A flow that crossed two exporters is two rows here, one per
+         *     exporter, which is what lets the screen say where it was counted.
+         */
+        FlowDetail: {
+            /**
+             * Format: int64
+             * @description Bytes.
+             */
+            bytes: number;
+            /** @description Destination address. */
+            dst: string;
+            /** @description Destination AS organization name, if resolvable (filled at the API layer). */
+            dst_as_name?: string | null;
+            /**
+             * Format: int32
+             * @description Destination autonomous-system number (0 = unknown).
+             */
+            dst_asn: number;
+            /**
+             * Format: int32
+             * @description Destination port.
+             */
+            dst_port: number;
+            /**
+             * Format: int64
+             * @description Distinct flows.
+             */
+            flows: number;
+            /**
+             * Format: uuid
+             * @description The node of the exporter that reported it.
+             */
+            node_id: string;
+            /**
+             * Format: int64
+             * @description Packets.
+             */
+            packets: number;
+            /**
+             * Format: int32
+             * @description IP protocol number.
+             */
+            proto: number;
+            /** @description Source address. */
+            src: string;
+        };
+        /**
+         * @description One exporter's traffic in the window (ADR-282): the row of the Flows screen's Exporters view.
+         *
+         *     The fleet aggregations above all group by something that is not the exporter, so none of them
+         *     can say *where* traffic was seen. This one groups by `node_id` and nothing else.
+         */
+        FlowExporterAgg: {
+            /**
+             * Format: int64
+             * @description Bytes.
+             */
+            bytes: number;
+            /**
+             * Format: int64
+             * @description Distinct flows.
+             */
+            flows: number;
+            /**
+             * Format: int64
+             * @description Start of the newest bucket this exporter sent **inside the window**, Unix ms. An exporter
+             *     that stopped before the window began is not a row at all.
+             */
+            last_seen_unix_ms: number;
+            /**
+             * Format: uuid
+             * @description The node the exporter maps to.
+             */
+            node_id: string;
+            /**
+             * Format: int64
+             * @description Packets.
+             */
+            packets: number;
         };
         /** @description A trend point: bytes/packets for one protocol at one 5-minute bucket. */
         FlowPoint: {
@@ -23601,6 +23718,82 @@ export interface operations {
             };
         };
     };
+    get_flow_exporters: {
+        parameters: {
+            query?: {
+                /** @description Window start, Unix seconds. Defaults to one hour before `to`. */
+                from?: number;
+                /** @description Window end, Unix seconds. Defaults to now. */
+                to?: number;
+                /** @description Maximum rows for a top-N aggregation. Clamped to 1..=1000. */
+                limit?: number;
+                /**
+                 * @description IP protocol numbers to include, comma-separated (`6` or `6,17`). At most 8; a value that is
+                 *     not a protocol number is rejected rather than ignored.
+                 */
+                proto?: string;
+                /**
+                 * @description Destination ports to include, comma-separated (`443` or `80,443`). At most 8; a value that is
+                 *     not a port is rejected rather than ignored.
+                 */
+                port?: string;
+                /**
+                 * @description Peer addresses to include, comma-separated. A row matches when one of these is its source
+                 *     **or** its destination. At most 8; a value that is not an IP address is rejected.
+                 */
+                peer?: string;
+                /**
+                 * @description AS numbers to include, comma-separated. A row matches when one of these is its source or
+                 *     destination AS; `0` is the unknown-AS bucket. At most 8; a non-numeric value is rejected.
+                 */
+                asn?: string;
+                /** @description Which AS side `top-as` aggregates on: `src`, or `dst` (the default). */
+                dir?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Exporter nodes ranked by traffic, each with the start of its newest bucket in the window */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FlowExporterAgg"][];
+                };
+            };
+            /** @description No valid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Role lacks the read permission, or the caller is limited to some folders */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Flow monitoring is not enabled (no flow store configured) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
     get_flow_protocols: {
         parameters: {
             query?: {
@@ -23810,6 +24003,82 @@ export interface operations {
                 };
             };
             /** @description Role lacks the read permission */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Flow monitoring is not enabled (no flow store configured) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    get_flow_top_flows: {
+        parameters: {
+            query?: {
+                /** @description Window start, Unix seconds. Defaults to one hour before `to`. */
+                from?: number;
+                /** @description Window end, Unix seconds. Defaults to now. */
+                to?: number;
+                /** @description Maximum rows for a top-N aggregation. Clamped to 1..=1000. */
+                limit?: number;
+                /**
+                 * @description IP protocol numbers to include, comma-separated (`6` or `6,17`). At most 8; a value that is
+                 *     not a protocol number is rejected rather than ignored.
+                 */
+                proto?: string;
+                /**
+                 * @description Destination ports to include, comma-separated (`443` or `80,443`). At most 8; a value that is
+                 *     not a port is rejected rather than ignored.
+                 */
+                port?: string;
+                /**
+                 * @description Peer addresses to include, comma-separated. A row matches when one of these is its source
+                 *     **or** its destination. At most 8; a value that is not an IP address is rejected.
+                 */
+                peer?: string;
+                /**
+                 * @description AS numbers to include, comma-separated. A row matches when one of these is its source or
+                 *     destination AS; `0` is the unknown-AS bucket. At most 8; a non-numeric value is rejected.
+                 */
+                asn?: string;
+                /** @description Which AS side `top-as` aggregates on: `src`, or `dst` (the default). */
+                dir?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Flows ranked by traffic, one row per exporter, source, destination, destination port and protocol */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FlowDetail"][];
+                };
+            };
+            /** @description No valid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Role lacks the read permission, or the caller is limited to some folders */
             403: {
                 headers: {
                     [name: string]: unknown;

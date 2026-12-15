@@ -372,6 +372,26 @@
     "disabled": "Flow monitoring is off — set YAGRA_CLICKHOUSE_URL on core and YAGRA_FLOW_BIND on a poller.",
     "loadError": "Failed to load flow data."
   },
+  "flowsPage": {
+    "viewAria": "Group by",
+    "view": {
+      "exporters": "Exporters",
+      "conversations": "Conversations",
+      "sources": "Sources",
+      "ports": "Destination ports",
+      "as": "AS"
+    },
+    "col": {
+      "exporter": "Exporter",
+      "folder": "Folder",
+      "lastReceived": "Last received",
+      "port": "Port",
+      "seenOn": "Seen on",
+      "flows": "Flows",
+      "as": "Destination AS"
+    },
+    "scoped": "Flows across every exporter are shown only to accounts that can see every folder. Open a node’s Flow tab instead."
+  },
   "editNode": {
     "section": {
       "check": "What this monitors",
