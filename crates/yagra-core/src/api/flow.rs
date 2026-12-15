@@ -157,6 +157,32 @@ pub(crate) fn fleet_flow_is_unattributed(scope: &super::scope::NodeScope) -> Res
     )
 }
 
+/// Refuse a group-scoped caller one fleet-wide aggregation, with the reason that is true for it.
+///
+/// The six grouped by address, port, protocol or AS lose the exporter, which is what
+/// [`fleet_flow_is_unattributed`] says. The two per-exporter lists (ADR-282) keep it, so that
+/// sentence would be false for them; they are refused because narrowing a top-N the store has
+/// already cut returns a short list that reads as complete.
+pub(crate) fn fleet_flow_refusal(
+    scope: &super::scope::NodeScope,
+    agg: FlowAgg,
+) -> Result<(), ApiError> {
+    match agg {
+        FlowAgg::Series
+        | FlowAgg::TopTalkers
+        | FlowAgg::Conversations
+        | FlowAgg::TopPorts
+        | FlowAgg::Protocols
+        | FlowAgg::TopAs => fleet_flow_is_unattributed(scope),
+        FlowAgg::Exporters | FlowAgg::TopFlows => super::scope::require_fleet_wide(
+            scope,
+            "the fleet-wide per-exporter lists are a top-N cut across every exporter, so narrowing \
+             them to the folders you can see would show a short list as if it were complete; \
+             query a specific node's flow instead",
+        ),
+    }
+}
+
 /// Map a flow-store error to a `500` without leaking the internal error to the client
 /// (security.md).
 fn flow_query_failed(what: &str, e: &anyhow::Error) -> ApiError {
@@ -641,9 +667,9 @@ macro_rules! fleet_flow_endpoint {
             Query(q): Query<FlowRangeQuery>,
         ) -> ApiResult<Response> {
             // ADR-282 decision 4: refused to a scoped caller like the six fleet aggregations, even
-            // though these rows carry a node id. Narrowing a top-N after the store cut it would
-            // return a short list that looks complete.
-            fleet_flow_is_unattributed(&scope)?;
+            // though these rows carry a node id — with a reason of its own, because "no exporter
+            // attribution survives" is not true here.
+            fleet_flow_refusal(&scope, $agg)?;
             run_flow_agg(&st, None, &q, $agg).await
         }
     };
@@ -933,8 +959,12 @@ mod tests {
         let (st, _, _) = state_with_two_exporters().await;
         let scoped = scoped_token(&st, &[Uuid::new_v4()]);
         for uri in ["/api/v1/flow/exporters", "/api/v1/flow/top-flows"] {
-            let (status, _) = send(&st, "GET", uri, &scoped, None).await;
+            let (status, json) = send(&st, "GET", uri, &scoped, None).await;
             assert_eq!(status, StatusCode::FORBIDDEN, "{uri}");
+            // The reason must be true for a list that does carry the exporter.
+            let msg = json["error"]["message"].as_str().unwrap_or_default();
+            assert!(msg.contains("per-exporter"), "{uri}: {msg}");
+            assert!(!msg.contains("no exporter attribution"), "{uri}: {msg}");
         }
     }
 

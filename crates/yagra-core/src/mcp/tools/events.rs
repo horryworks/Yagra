@@ -165,6 +165,12 @@ impl YagraMcp {
         scope: &NodeScope,
     ) -> Result<CallToolResult, McpError> {
         const TOOL: &str = "top_flows";
+        // The kind is read first so a fleet-wide refusal can give the reason that is true for it
+        // (ADR-282). Reading it discloses nothing about the deployment.
+        let agg = match crate::api::flow::FlowAgg::parse(p.kind.as_deref().unwrap_or("talkers")) {
+            Ok(a) => a,
+            Err(e) => return tool_api_error(TOOL, &e),
+        };
         match p.node_id {
             Some(node_id) => {
                 if let Some(deny) = deny_invisible_node(&self.state, scope, TOOL, node_id) {
@@ -178,18 +184,14 @@ impl YagraMcp {
             // refused without learning whether this deployment runs a flow tier at all. Reversed,
             // the availability note becomes an oracle for the deployment's configuration.
             None => {
-                if let Err(e) = crate::api::flow::fleet_flow_is_unattributed(scope) {
+                if let Err(e) = crate::api::flow::fleet_flow_refusal(scope, agg) {
                     return tool_api_error(TOOL, &e);
                 }
             }
         }
-        // The six-arm dispatch, the AS-name fill and the store's availability gate all live in
+        // The dispatch, the AS-name fill and the store's availability gate all live in
         // `api::flow` now. This tool used to re-implement all three, and that copy had lost the
         // limit clamp.
-        let agg = match crate::api::flow::FlowAgg::parse(p.kind.as_deref().unwrap_or("talkers")) {
-            Ok(a) => a,
-            Err(e) => return tool_api_error(TOOL, &e),
-        };
         let dir = if p.dir.as_deref() == Some("src") {
             AsDir::Src
         } else {
