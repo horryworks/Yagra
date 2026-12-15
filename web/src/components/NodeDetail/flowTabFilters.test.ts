@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import {
   FLOW_FILTER_MAX,
   chartIgnoresFilters,
+  flowAnswerIsEmpty,
   flowFilterColumns,
   flowFilterLabels,
   flowFilters,
@@ -200,5 +201,17 @@ describe('toRows', () => {
 
   it('renders nothing for an empty answer rather than throwing', () => {
     expect(toRows([], (x: { n: string }) => x.n, () => 0)).toEqual([]);
+  });
+});
+
+describe('flowAnswerIsEmpty', () => {
+  it('says nothing before the first answer', () => {
+    expect(flowAnswerIsEmpty(false, [[], []])).toBe(false);
+  });
+  it('is empty once an answer arrived with no rows anywhere', () => {
+    expect(flowAnswerIsEmpty(true, [[], [], []])).toBe(true);
+  });
+  it('is not empty when any list holds a row', () => {
+    expect(flowAnswerIsEmpty(true, [[], [1], []])).toBe(false);
   });
 });

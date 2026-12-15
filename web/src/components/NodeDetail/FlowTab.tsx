@@ -22,6 +22,7 @@ import {
   chartIgnoresFilters,
   flowFilterColumns,
   flowFilterLabels,
+  flowAnswerIsEmpty,
   flowFilters,
   flowQueryFilters,
   toggleFlowValue,
@@ -76,6 +77,8 @@ export function FlowTab({ node }: { node: NodeDetail }) {
   const { filters, setFilters } = useFilterParams(filterCols, nodeTabFilterPrefix('flow'));
   const [asDir, setAsDir] = useState<'src' | 'dst'>('dst');
   const [loading, setLoading] = useState(true);
+  // Set by the first answer and never cleared: a refresh in flight must not undo the empty state.
+  const [answered, setAnswered] = useState(false);
   const [disabled, setDisabled] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [series, setSeries] = useState<FlowPoint[]>([]);
@@ -157,6 +160,7 @@ export function FlowTab({ node }: { node: NodeDetail }) {
           : null,
       );
       setXRange([from, to]);
+      setAnswered(true);
       setLoading(false);
     });
     return () => {
@@ -232,14 +236,7 @@ export function FlowTab({ node }: { node: NodeDetail }) {
     );
   }
 
-  const isEmpty =
-    !loading &&
-    series.length === 0 &&
-    talkers.length === 0 &&
-    convos.length === 0 &&
-    ports.length === 0 &&
-    protos.length === 0 &&
-    asAgg.length === 0;
+  const isEmpty = flowAnswerIsEmpty(answered, [series, talkers, convos, ports, protos, asAgg]);
 
   // The trend reads the proto-only rollup, so port/peer/AS narrow only the tabular + Sankey views.
   const showChartHint = chartIgnoresFilters(filters);

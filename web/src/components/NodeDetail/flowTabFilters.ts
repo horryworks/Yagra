@@ -182,3 +182,13 @@ export const toRows = <T,>(
   value: (x: T) => number,
 ): RankedRow[] =>
   items.map((x) => ({ label: label(x), value: value(x), valueText: formatBytes(value(x)) }));
+
+/** Whether the Flow tab shows its "no flows" state instead of the charts and tables.
+ *
+ *  It asks whether an answer has **ever** arrived, not whether one is in flight. Every refresh tick
+ *  re-asks the six queries, and gating on "not loading" made a node with no flows swap to the full,
+ *  empty layout for the length of each round trip and back again — a flicker every few seconds.
+ *  Before the first answer there is nothing to judge, so the layout (with its loading table) shows. */
+export function flowAnswerIsEmpty(answered: boolean, lists: readonly (readonly unknown[])[]): boolean {
+  return answered && lists.every((l) => l.length === 0);
+}

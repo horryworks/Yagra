@@ -10,6 +10,10 @@
 
 ## Unreleased
 
+### Bug Fixes
+
+- A node whose Flow tab has no flows now stays on "no flows". Every refresh used to swap the tab to the empty charts and tables for the length of the request and back, so the tab flickered every few seconds.
+
 ## v0.3.100 — Folders that failed during an upgrade load again on their own, and a device-supplied name can no longer rewrite a webhook body
 
 ### Improvements
