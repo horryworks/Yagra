@@ -26,6 +26,8 @@ export interface CandidatePort {
   ifindex: number;
   if_name?: string | null;
   if_alias?: string | null;
+  /** IF-MIB ifOperStatus: `1` is up. Absent while the port's state has not been read. */
+  oper_status?: number | null;
   addresses?: InterfaceAddress[] | null;
 }
 
@@ -57,7 +59,9 @@ function canonical(ip: string): string {
 /**
  * Every address the device reports, in port order, once each, without the one the node is
  * monitored at now — choosing it would change nothing — and without the ones that do not name the
- * device from a poller (see {@link monitorable}).
+ * device from a poller (see {@link monitorable}). A port known to be down offers none of its
+ * addresses: nothing answers there, and opening the dialog would read the first candidate at once.
+ * A port whose state has not been read yet is offered — nothing says it is down.
  */
 export function addressCandidates(
   ports: readonly CandidatePort[],
@@ -66,6 +70,7 @@ export function addressCandidates(
   const seen = new Set([canonical(current)]);
   const out: AddressCandidate[] = [];
   for (const p of ports) {
+    if (p.oper_status != null && p.oper_status !== 1) continue;
     for (const a of p.addresses ?? []) {
       const key = canonical(a.ip);
       if (seen.has(key) || typedAddress(a.ip) === null) continue;

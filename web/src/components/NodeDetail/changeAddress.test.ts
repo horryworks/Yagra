@@ -110,6 +110,23 @@ describe('addressCandidates', () => {
     ]);
   });
 
+  it('leaves out a port known to be down, and keeps one whose state is not read yet', () => {
+    const states = [
+      { ifindex: 1, if_name: 'GE0/0/0', oper_status: 2, addresses: [{ ip: '192.0.2.1', prefix_len: 24 }] },
+      { ifindex: 2, if_name: 'GE0/0/2', oper_status: 1, addresses: [{ ip: '192.0.2.2', prefix_len: 24 }] },
+      { ifindex: 3, if_name: 'GE0/0/3', oper_status: 7, addresses: [{ ip: '192.0.2.3', prefix_len: 24 }] },
+      { ifindex: 4, if_name: 'GE0/0/4', oper_status: null, addresses: [{ ip: '192.0.2.4', prefix_len: 24 }] },
+      { ifindex: 5, if_name: 'GE0/0/5', addresses: [{ ip: '192.0.2.5', prefix_len: 24 }] },
+    ];
+    expect(addressCandidates(states, '10.0.0.1').map((c) => c.ip)).toEqual([
+      '192.0.2.2',
+      '192.0.2.4',
+      '192.0.2.5',
+    ]);
+    // The current address still names its port when that port is down.
+    expect(portOfAddress(states, '192.0.2.1')).toEqual({ port: 'GE0/0/0', alias: null });
+  });
+
   it('offers nothing for a device that reports no address', () => {
     expect(addressCandidates([], '192.0.2.1')).toEqual([]);
   });
