@@ -10,6 +10,8 @@
 
 ## Unreleased
 
+## v0.3.100 — Folders that failed during an upgrade load again on their own, and a device-supplied name can no longer rewrite a webhook body
+
 ### Improvements
 
 - **Change address no longer offers the addresses of a port that is down.** Nothing answers there, and the dialog read the first address offered as soon as it opened. A port whose state has not been read yet is still offered.
