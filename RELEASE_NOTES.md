@@ -12,11 +12,12 @@
 
 ### New Features
 
-- **A Flows tab lists every exporter's traffic in one place**, between Events and Troubleshoot. It opens on the exporters, with how much each sent and when the last flow arrived — an exporter that stopped shows it in its Last received. The same traffic can be grouped by conversation (with the exporter that saw it), source, destination port or destination AS; a row opens the exporter's Flow tab, or the conversations narrowed to that value. The window, the grouping and the filters are in the address, so a narrowed view is a link. Accounts limited to some folders are not shown the fleet-wide lists, as before.
+- **A Flows tab lists every exporter's traffic in one place**, between Events and Troubleshoot. It opens on the exporters, with how much each sent and when the last flow arrived — an exporter that stopped shows it in its Last received. The same traffic can be grouped by conversation (with the exporter that saw it), source, destination port or destination AS; a row opens the exporter's Flow tab, or the conversations narrowed to that value. The grouping and the filters are in the address, so a narrowed view is a link; the time window is the screen's own range buttons. Accounts limited to some folders are not shown the fleet-wide lists, as before.
 - **Two new flow endpoints keep the exporter in each row**: `GET /api/v1/flow/exporters` and `GET /api/v1/flow/top-flows`. The MCP tool `top_flows` takes them as `kind=exporters` and `kind=top-flows`.
 
 ### Improvements
 
+- **The dashboard's flow cards now open the Flows tab.** A card's title opens the grouping it summarizes (Top talkers → sources, Top ports → destination ports, Top AS → AS, Conversations → conversations, Protocol mix and the trend → the Flows tab); a row, or a protocol in the mix's legend, opens the conversations narrowed to that value. The Flows tab keeps its own time window, so the list may cover a longer span than the card's last hour.
 - The top bar's tabs sit closer together in a window narrower than 1180px, and below about 1000px the tab row scrolls sideways on its own, so the search box and the user menu stay on the screen.
 
 ### Bug Fixes

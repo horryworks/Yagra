@@ -11,6 +11,7 @@ import {
   asEventAction,
   asEventKind,
   eventsDrill,
+  flowsDrill,
   folderDrill,
   hourStartOf,
   interfaceDrill,
@@ -74,5 +75,27 @@ describe('dashboard drill links', () => {
     expect(metricChartHref({ nodeId: 'n1', metric: 'cpu' })).toBe(
       '/nodes/n1?tab=collection&collection.metric=cpu',
     );
+  });
+});
+
+describe('flow widget links (ADR-282 Inc.2)', () => {
+  it('open the Flows screen on the view a card summarizes, the first view as a bare URL', () => {
+    expect(flowsDrill()).toBe('/flows');
+    expect(flowsDrill({ view: 'exporters' })).toBe('/flows');
+    expect(flowsDrill({ view: 'sources' })).toBe('/flows?view=sources');
+  });
+
+  it('narrow Conversations with the keys the screen reads, written the way it writes them', () => {
+    const p = params(flowsDrill({ view: 'conversations', peer: ' 2001:DB8::1 ', port: 443, asn: 0, proto: 6 }));
+    expect(p.get('view')).toBe('conversations');
+    expect(p.get('peer')).toBe('2001:db8::1');
+    expect(p.get('port')).toBe('443');
+    // AS 0 is the "unknown AS" row, a value the screen can select, so it must not be dropped.
+    expect(p.get('asn')).toBe('0');
+    expect(p.get('proto')).toBe('6');
+  });
+
+  it('drop an address the screen would refuse rather than open a filter that answers 400', () => {
+    expect(params(flowsDrill({ view: 'conversations', peer: 'not-an-ip' })).has('peer')).toBe(false);
   });
 });

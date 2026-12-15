@@ -423,6 +423,7 @@ const ROUTES: readonly Route[] = [
     tables: [{ entries: ['classificationRuleFilters'], prefix: '' }],
   },
   { path: '/events', own: ['node_id'], tables: [{ entries: ['eventFilters'], prefix: '' }] },
+  { path: '/flows', own: ['view'], tables: [{ entries: ['flowFilters'], prefix: '' }] },
   { path: '/events/webhooks', own: [], tables: [{ entries: ['eventSourceFilters'], prefix: '' }] },
   { path: '/events/forwarding', own: [], tables: [{ entries: ['forwardingFilters'], prefix: '' }] },
   {

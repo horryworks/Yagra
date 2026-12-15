@@ -84,6 +84,7 @@ import {
   asEventKind,
   DOWN_STATES,
   eventsDrill,
+  flowsDrill,
   metricChartHref,
   nodesInStates,
 } from './widgets/drill';
@@ -596,6 +597,7 @@ export const REGISTRY: WidgetDefinition[] = [
     allowedRowSpans: [1, 2, 3],
     reads: ['GET /api/v1/flow/top-talkers'],
     Component: FlowTopTalkersWidget,
+    titleHref: () => flowsDrill({ view: 'sources' }),
   },
   {
     type: 'flow-top-as',
@@ -608,6 +610,7 @@ export const REGISTRY: WidgetDefinition[] = [
     allowedRowSpans: [1, 2, 3],
     reads: ['GET /api/v1/flow/top-as'],
     Component: FlowTopAsWidget,
+    titleHref: () => flowsDrill({ view: 'as' }),
     Actions: FlowAsDirActions,
   },
   {
@@ -621,6 +624,7 @@ export const REGISTRY: WidgetDefinition[] = [
     allowedRowSpans: [1, 2, 3],
     reads: ['GET /api/v1/flow/top-ports'],
     Component: FlowTopPortsWidget,
+    titleHref: () => flowsDrill({ view: 'ports' }),
   },
   {
     type: 'flow-proto-mix',
@@ -632,6 +636,7 @@ export const REGISTRY: WidgetDefinition[] = [
     allowedSpans: [4, 6],
     reads: ['GET /api/v1/flow/protocols'],
     Component: FlowProtoMixWidget,
+    titleHref: () => flowsDrill(),
   },
   {
     type: 'flow-conversations',
@@ -644,6 +649,7 @@ export const REGISTRY: WidgetDefinition[] = [
     allowedRowSpans: [1, 2, 3],
     reads: ['GET /api/v1/flow/conversations'],
     Component: FlowConversationsWidget,
+    titleHref: () => flowsDrill({ view: 'conversations' }),
   },
   {
     type: 'flow-trend',
@@ -656,6 +662,7 @@ export const REGISTRY: WidgetDefinition[] = [
     allowedRowSpans: [1, 2],
     reads: ['GET /api/v1/flow/series'],
     Component: FlowTrendWidget,
+    titleHref: () => flowsDrill(),
   },
   {
     type: 'site-matrix',

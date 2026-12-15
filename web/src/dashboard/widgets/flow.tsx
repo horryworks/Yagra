@@ -3,7 +3,9 @@
 // top talkers / AS / ports / protocol mix, a conversations Sankey, and a throughput trend. All read
 // the fleet `/flow/*` endpoints (ClickHouse behind core); when flow monitoring isn't enabled those
 // 503 and each widget shows a "not configured" gate (like the AuditWidget's 403 gate). Bytes are the
-// ranking dimension everywhere (matching the per-node Flow tab).
+// ranking dimension everywhere (matching the per-node Flow tab). A ranked row or a donut slice opens
+// the Flows screen's Conversations narrowed to it; a card's title opens the view it summarizes
+// (ADR-282 Inc.2, `drill.ts::flowsDrill`).
 
 import { useTranslation } from 'react-i18next';
 import { Select } from '../../components/ui/Field';
@@ -17,6 +19,7 @@ import type { ViewActionProps, WidgetProps } from '../types';
 import { Donut, type DonutSegment } from '../primitives/Donut';
 import { RankedBars, type RankedRow } from '../primitives/RankedBars';
 import { usePolled } from '../usePolled';
+import { flowsDrill } from './drill';
 import { flowDirOf as dirOf, flowTrendSeries, trailingSecs } from './util';
 
 /** Trailing window for the flow widgets (last hour). */
@@ -40,6 +43,7 @@ export function FlowTopTalkersWidget() {
     label: e.addr,
     value: e.bytes,
     valueText: formatBytes(e.bytes),
+    href: flowsDrill({ view: 'conversations', peer: e.addr }),
   }));
   return <RankedBars rows={rows} empty={t('widgets.flow.empty')} />;
 }
@@ -76,6 +80,7 @@ export function FlowTopAsWidget({ instance }: WidgetProps) {
     value: e.bytes,
     valueText: formatBytes(e.bytes),
     color: 'var(--series-2)',
+    href: flowsDrill({ view: 'conversations', asn: e.asn }),
   }));
   return <RankedBars rows={rows} empty={t('widgets.flow.empty')} />;
 }
@@ -90,6 +95,7 @@ export function FlowTopPortsWidget() {
     value: e.bytes,
     valueText: formatBytes(e.bytes),
     color: 'var(--series-3)',
+    href: flowsDrill({ view: 'conversations', port: e.port }),
   }));
   return <RankedBars rows={rows} empty={t('widgets.flow.empty')} />;
 }
@@ -105,6 +111,7 @@ export function FlowProtoMixWidget() {
     label: protoName(e.proto),
     value: e.bytes,
     color: PALETTE[i % PALETTE.length],
+    href: flowsDrill({ view: 'conversations', proto: e.proto }),
   }));
   const total = data.reduce((n, e) => n + e.bytes, 0);
   return <Donut segments={segments} centerValue={formatSi(total)} centerSub={t('widgets.flow.bytes')} />;

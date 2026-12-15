@@ -25,6 +25,8 @@ import {
 } from '../../types/api';
 import type { WidgetSettings } from '../types';
 import { readSelection } from './metricChart';
+import { ipToken } from '../../components/NodeDetail/flowTabFilters';
+import { FLOW_VIEW_PARAM, FLOW_VIEWS, type FlowView } from '../../pages/flowsView';
 
 /** `path?k=v&…`, dropping empty values so a link never carries a key at its default. */
 function withQuery(path: string, params: Record<string, string | undefined>): string {
@@ -124,6 +126,22 @@ export function asEventAction(key: string): EventAction | undefined {
   return (EVENT_ACTIONS as readonly string[]).includes(key) ? (key as EventAction) : undefined;
 }
 
+/** The Flows screen on one view, narrowed to one value (ADR-282 Inc.2). The values are written the
+ *  way the screen's own drill-down writes them: a number as its digits, an address through the same
+ *  `ipToken` a typed one passes, so a widget's row and the screen's row cannot name a value twice. */
+export function flowsDrill(
+  q: { view?: FlowView; peer?: string; port?: number; asn?: number; proto?: number } = {},
+): string {
+  const num = (n: number | undefined) => (n == null ? undefined : String(n));
+  return withQuery('/flows', {
+    [FLOW_VIEW_PARAM]: q.view && q.view !== FLOW_VIEWS[0] ? q.view : undefined,
+    peer: q.peer == null ? undefined : (ipToken(q.peer.trim()) ?? undefined),
+    port: num(q.port),
+    asn: num(q.asn),
+    proto: num(q.proto),
+  });
+}
+
 /** Maintenance windows, narrowed to names containing `name`. */
 export function maintenanceDrill(name: string): string {
   return withQuery('/alerts/maintenance', { name });
@@ -153,4 +171,7 @@ export const DRILL_SAMPLES: readonly string[] = [
   eventsDrill({ action: 'fired' }),
   eventsDrill({ hourFromUnix: 1_700_000_000 }),
   maintenanceDrill('nightly'),
+  flowsDrill({ view: 'sources' }),
+  flowsDrill({ view: 'conversations', peer: '192.0.2.1' }),
+  flowsDrill({ view: 'conversations', port: 443, asn: 64496, proto: 6 }),
 ];
