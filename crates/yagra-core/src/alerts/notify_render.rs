@@ -23,7 +23,7 @@
 //! execution because the render is a synchronous call on the notify worker where a wall-clock
 //! timeout is not expressible. See the `minijinja` entry in the workspace `Cargo.toml`.
 
-use minijinja::{Environment, UndefinedBehavior};
+use minijinja::{AutoEscape, Environment, UndefinedBehavior};
 use yagra_common::AlertFacts;
 
 use crate::alerts::notifications::ChannelKind;
@@ -153,11 +153,24 @@ fn environment() -> Environment<'static> {
 /// in. A value already marked safe is written as it is: that is what `tojson` returns, so
 /// `{{ node_name | tojson }}` still writes a quoted string, and `| safe` stays the explicit way
 /// out. A value outside quotes is still invalid JSON and still falls back to the built-in body.
+///
+/// The escaping is an auto-escape mode of its own, not only a formatter. minijinja marks the text a
+/// `{% set %}` block captured as safe only while some escape mode is on; under none it
+/// comes back a plain string, and the formatter escaped that text a second time, so
+/// `{% set b %}{"n":"{{ node_name }}"}{% endset %}{{ b }}` sent `{\"n\":…` and fell back. An
+/// `{% autoescape false %}` scope writes its values as they are, like `| safe`. ⚠️ A filter's result
+/// is not safe whatever it was given, so a `{% filter trim %}` block around JSON is escaped again
+/// and falls back — it cannot be told apart from `{{ node_name | trim }}`, which must be escaped.
 fn environment_for(json_body: bool) -> Environment<'static> {
     let mut env = Environment::new();
     if json_body {
-        env.set_formatter(|out, state, value| match value.as_str() {
-            Some(text) if !value.is_safe() => Ok(out.write_str(&json_string_content(text))?),
+        env.set_auto_escape_callback(|_| JSON_STRING);
+        env.set_formatter(|out, state, value| match state.auto_escape() {
+            JSON_STRING => match value.as_str() {
+                Some(text) if !value.is_safe() => Ok(out.write_str(&json_string_content(text))?),
+                // A safe string, a number, a list, none: written as `AutoEscape::None` writes it.
+                _ => Ok(write!(out, "{value}")?),
+            },
             _ => minijinja::escape_formatter(out, state, value),
         });
     }
@@ -172,6 +185,9 @@ fn environment_for(json_body: bool) -> Environment<'static> {
     env.add_filter("number", crate::alerts::notify_text::fmt_num);
     env
 }
+
+/// The escape mode of a JSON channel's body: a string is written as the inside of a JSON string.
+const JSON_STRING: AutoEscape = AutoEscape::Custom("json-string");
 
 /// `text` as it is written between the quotes of a JSON string (RFC 8259 section 7).
 fn json_string_content(text: &str) -> String {
@@ -719,6 +735,43 @@ mod tests {
         assert!(r.failures.is_empty(), "{:?}", r.failures);
         let v: serde_json::Value = serde_json::from_str(&r.body).expect("the body is JSON");
         assert_eq!(v["n"], "a\\b\nc\u{1}");
+    }
+
+    /// Text a `{% set %}` block captured has had its values
+    /// escaped once already, and is written as it is — escaping it again turned the whole body's
+    /// quotes into `\"` and sent the built-in body instead. `| e` and `{% autoescape false %}`
+    /// behave as they say.
+    #[test]
+    fn text_built_inside_the_template_is_not_escaped_twice() {
+        let mut facts = sample_facts(NotifyEvent::Fire);
+        facts.node_name = r#"sw"01"#.to_owned();
+        for source in [
+            r#"{% set b %}{"n":"{{ node_name }}"}{% endset %}{{ b }}"#,
+            r#"{"n":"{{ node_name | e }}"}"#,
+        ] {
+            let r = render_with_fallback(
+                Some(&tpl(None, Some(source))),
+                &facts,
+                true,
+                BUILTIN_SUBJECT,
+                BUILTIN_BODY,
+            );
+            assert!(r.failures.is_empty(), "{source}: {:?}", r.failures);
+            let v: serde_json::Value = serde_json::from_str(&r.body).expect("the body is JSON");
+            assert_eq!(v["n"], r#"sw"01"#, "{source}");
+        }
+
+        let raw = render_with_fallback(
+            Some(&tpl(
+                None,
+                Some(r#"{% autoescape false %}{"n":{{ node_name }}}{% endautoescape %}"#),
+            )),
+            &facts,
+            true,
+            BUILTIN_SUBJECT,
+            BUILTIN_BODY,
+        );
+        assert_eq!(raw.failures[0].kind, FailureKind::NotJson);
     }
 
     /// Only a JSON body is escaped: the subject, and the body of a channel that does not send JSON

@@ -96,6 +96,13 @@ export interface LazyGroupMembers {
   retry: (key: string) => void;
 }
 
+/** Cancel the armed member retry, if any. */
+function stopTimer(timer: { current: ReturnType<typeof setTimeout> | null }): void {
+  if (timer.current === null) return;
+  clearTimeout(timer.current);
+  timer.current = null;
+}
+
 export function useLazyGroupMembers(opts: {
   groups: NodeGroup[];
   /** False while the group skeleton is still loading: there is no tree to walk yet. */
@@ -147,11 +154,21 @@ export function useLazyGroupMembers(opts: {
    *  the failed set is empty.** The retry itself empties that set, so resetting on "empty" would
    *  restart the count on every attempt: a folder that stays broken would be asked every 5 seconds
    *  for ever, which is the loop ADR-125 decision 2 exists to prevent. Nor does one success reset
-   *  it, for the same reason with one broken folder among working ones. */
-  const autoRetry = useRef<{ attempt: number; outstanding: Set<string> }>({
+   *  it, for the same reason with one broken folder among working ones.
+   *
+   *  ⚠️ **`outstanding` holds only the keys the retry actually asked for again.** A folder that
+   *  failed and then scrolled off screen is cleared by the retry but not fetched, so it can never
+   *  load; kept, it pinned the count above 0 and the next outage got fewer retries or none.
+   *  `cleared` marks the render right after a retry, when the fetch effects have queued what they
+   *  will ask and the rest can be dropped. */
+  const autoRetry = useRef<{ attempt: number; outstanding: Set<string>; cleared: boolean }>({
     attempt: 0,
     outstanding: new Set(),
+    cleared: false,
   });
+  /** The pending retry, if one is armed, and the failed set it will clear when it fires. */
+  const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const failedNow = useRef<Set<string>>(new Set());
 
   /** The fetch queue: keys waiting for a slot, and the keys occupying one.
    *
@@ -405,7 +422,8 @@ export function useLazyGroupMembers(opts: {
     // ⚠️ The failures go too, or a folder that failed once stays failed until the page is
     // reloaded — including across the write that might have fixed it.
     setFailedGroups(new Set());
-    autoRetry.current = { attempt: 0, outstanding: new Set() };
+    stopTimer(retryTimer);
+    autoRetry.current = { attempt: 0, outstanding: new Set(), cleared: false };
   }, []);
 
   /** The groups loaded so far, for `refresh` — a ref, so `refresh` keeps one identity. */
@@ -435,7 +453,8 @@ export function useLazyGroupMembers(opts: {
     pump();
     // A reconnect is the sign the server is back (ADR-125 Inc.2): the folders that failed while it
     // was gone are asked again now, through the viewport fetch, and the backoff starts over.
-    autoRetry.current = { attempt: 0, outstanding: new Set() };
+    stopTimer(retryTimer);
+    autoRetry.current = { attempt: 0, outstanding: new Set(), cleared: false };
     setFailedGroups((prev) => (prev.size === 0 ? prev : new Set()));
   }, [pump]);
 
@@ -503,24 +522,50 @@ export function useLazyGroupMembers(opts: {
     });
   }, []);
 
-  // The backoff (ADR-125 Inc.2). One timer at most: it is re-armed when the failed set changes, so
-  // a folder failing during the wait moves the retry later rather than adding a second one. When it
-  // fires it clears every failure, and the viewport fetch asks again for the ones on screen. With
-  // every attempt spent, `retryDelayMs` answers null and the failed rows wait for the operator.
+  // Right after a retry: keep in `outstanding` only the folders the fetch effects above queued
+  // again (or that have loaded). This effect must stay below them — effects run in the order they
+  // are declared, and the queue is a ref they fill synchronously. With nothing left to wait for, the
+  // count starts over, as it would once every retried folder had loaded.
   useEffect(() => {
-    if (failedGroups.size === 0) return undefined;
+    const r = autoRetry.current;
+    if (!r.cleared) return;
+    r.cleared = false;
+    const q = queue.current;
+    const done = loaded.current;
+    const kept = [...r.outstanding].filter(
+      (k) => q.waiting.includes(k) || q.inflight.has(k) || done.has(k),
+    );
+    autoRetry.current = kept.every((k) => done.has(k))
+      ? { attempt: 0, outstanding: new Set(), cleared: false }
+      : { attempt: r.attempt, outstanding: new Set(kept), cleared: false };
+  }, [failedGroups]);
+
+  // The backoff (ADR-125 Inc.2). One timer at most, armed by the first failure of an attempt: a
+  // folder failing during the wait joins that retry. 🚨 It used to be re-armed on every change to
+  // the failed set, so an operator scrolling through a tree whose folders kept failing pushed the
+  // retry back each time, and it never fired. When it fires it clears every failure, and the fetch
+  // effects ask again for the ones on screen. With every attempt spent, `retryDelayMs` answers null
+  // and the failed rows wait for the operator.
+  useEffect(() => {
+    failedNow.current = failedGroups;
+    if (failedGroups.size === 0 || retryTimer.current !== null) return;
     const delay = retryDelayMs(autoRetry.current.attempt);
-    if (delay === null) return undefined;
-    const keys = [...failedGroups];
-    const h = setTimeout(() => {
+    if (delay === null) return;
+    retryTimer.current = setTimeout(() => {
+      retryTimer.current = null;
+      const keys = [...failedNow.current];
+      if (keys.length === 0) return;
       autoRetry.current = {
         attempt: autoRetry.current.attempt + 1,
         outstanding: new Set([...autoRetry.current.outstanding, ...keys]),
+        cleared: true,
       };
       setFailedGroups((prev) => (prev.size === 0 ? prev : new Set()));
     }, delay);
-    return () => clearTimeout(h);
   }, [failedGroups]);
+
+  // The screen is gone: no retry may fire after it.
+  useEffect(() => () => stopTimer(retryTimer), []);
 
   // The count starts over once every folder a retry asked for again has loaded — the server is
   // answering, so a later failure is a new outage and gets the whole backoff again.
@@ -528,7 +573,7 @@ export function useLazyGroupMembers(opts: {
     const r = autoRetry.current;
     if (r.outstanding.size === 0) return;
     for (const k of r.outstanding) if (!loadedGroups.has(k)) return;
-    autoRetry.current = { attempt: 0, outstanding: new Set() };
+    autoRetry.current = { attempt: 0, outstanding: new Set(), cleared: false };
   }, [loadedGroups]);
 
   const nodes = useMemo(() => Object.values(loadedNodes).flat(), [loadedNodes]);

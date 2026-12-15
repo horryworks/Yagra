@@ -321,6 +321,51 @@ describe('useLazyGroupMembers', () => {
       expect(callsFor('g2')).toBe(2);
     });
 
+    it('starts the count over when a folder that failed left the screen before the retry', async () => {
+      // `g1` fails and scrolls away; the retry clears it without asking, so it can never load.
+      // Counted as outstanding, it held the count at 1 and its next failure waited 15 s, not 5.
+      answer({ g1: ['fail'] });
+      const { useLazyGroupMembers } = await import('./useLazyGroupMembers');
+      const AWAY = { ...ONE, visibleGroupKeys: [] as string[] };
+      const { rerender } = renderHook((p: typeof ONE) => useLazyGroupMembers(p), {
+        initialProps: ONE,
+      });
+      await advance(0);
+      expect(callsFor('g1')).toBe(1);
+
+      rerender(AWAY);
+      await advance(5_000);
+      expect(callsFor('g1')).toBe(1);
+
+      rerender(ONE);
+      await advance(0);
+      expect(callsFor('g1')).toBe(2);
+      await advance(5_000);
+      expect(callsFor('g1')).toBe(3);
+    });
+
+    it('a folder failing during the wait joins the retry instead of putting it off', async () => {
+      // An operator scrolling during an outage makes a new folder fail every few seconds; a timer
+      // re-armed on each one never fired.
+      answer({ g1: ['fail'], g2: ['fail'] });
+      const askedFor = (key: string) =>
+        callsFor(key) +
+        getGroupNodesBatch.mock.calls.filter((c) => (c[0] as string[]).includes(key)).length;
+      const { useLazyGroupMembers } = await import('./useLazyGroupMembers');
+      const { rerender } = renderHook((p: typeof ONE) => useLazyGroupMembers(p), {
+        initialProps: ONE,
+      });
+      await advance(0);
+      await advance(3_000);
+      rerender({ ...ONE, visibleGroupKeys: ['g1', 'g2'] });
+      await advance(0);
+      expect(askedFor('g2')).toBe(1);
+
+      await advance(2_000);
+      expect(askedFor('g1')).toBe(2);
+      expect(askedFor('g2')).toBe(2);
+    });
+
     it('asks a failed folder again at once when the live stream reconnects', async () => {
       answer({ g1: ['fail', 'ok'] });
       const { useLazyGroupMembers } = await import('./useLazyGroupMembers');
