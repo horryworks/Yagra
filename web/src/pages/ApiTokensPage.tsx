@@ -62,7 +62,7 @@ import { useClientFilters } from '../lib/useClientFilters';
 import { DEFAULT_TOKEN_SORT, TOKEN_SORT_KEYS, tokenFilters, tokenSortValues } from './apiTokenFilters';
 import { TimeCell } from '../components/ui/tableCells';
 import { OverflowMenu } from '../components/ui/OverflowMenu';
-import { TrashIcon } from '../components/ui/icons';
+import { PowerIcon, TrashIcon } from '../components/ui/icons';
 import './ApiTokensPage.css';
 import { roleTone } from './tokenForm';
 import { done } from '../lib/submitState';
@@ -81,15 +81,21 @@ const STATE_TONE: Record<TokenState, 'up' | 'neutral' | 'warning'> = {
 };
 
 /** Table columns. Renderers close over `t`, so the caller rebuilds them on a language switch.
- *  `onRevoke` is `null` when the viewer isn't an admin (no row actions rendered then).
+ *  `actions` is `null` when the viewer isn't an admin (no row actions rendered then). A live row
+ *  offers revoke and a revoked row offers delete — never both (ADR-283).
  *
  *  `now` is the caller's, not this function's: the filter specs and the status badge both derive a
  *  token's state from it, and two readings would let a row be filtered as `active` and rendered as
  *  `expired` in the same paint. */
+interface RowActions {
+  revoke: (row: ApiTokenSummary) => void;
+  remove: (row: ApiTokenSummary) => void;
+}
+
 function tokenColumns(
   t: TFunction,
   now: Date,
-  onRevoke: ((row: ApiTokenSummary) => void) | null,
+  actions: RowActions | null,
 ): Column<ApiTokenSummary>[] {
   const filters = tokenFilters(t, now);
   const cols: Column<ApiTokenSummary>[] = [
@@ -218,25 +224,31 @@ function tokenColumns(
   // Attached by key rather than written into each literal, so a column with no spec simply has no
   // filter control and a spec with no column is a visible mismatch here rather than a silent no-op.
   for (const c of cols) c.filter = filters[c.key];
-  if (onRevoke) {
+  if (actions) {
     cols.push({
       key: 'actions',
       header: t('cols.actions'),
       width: '96px',
       align: 'right',
-      render: (r) =>
-        r.revoked_at ? null : (
-          <OverflowMenu
-            actions={[
-              {
-                label: t('revoke.action'),
-                icon: <TrashIcon />,
-                danger: true,
-                onClick: () => onRevoke(r),
-              },
-            ]}
-          />
-        ),
+      render: (r) => (
+        <OverflowMenu
+          actions={[
+            r.revoked_at
+              ? {
+                  label: t('delete.action'),
+                  icon: <TrashIcon />,
+                  danger: true,
+                  onClick: () => actions.remove(r),
+                }
+              : {
+                  label: t('revoke.action'),
+                  icon: <PowerIcon />,
+                  danger: true,
+                  onClick: () => actions.revoke(r),
+                },
+          ]}
+        />
+      ),
     });
   }
   return cols;
@@ -494,6 +506,31 @@ function RevokeTokenModal({
   );
 }
 
+/** Confirm + delete a revoked token's record (ADR-283). */
+function DeleteTokenModal({
+  token,
+  onClose,
+  onDone,
+}: {
+  token: ApiTokenSummary;
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const { t } = useTranslation('settings-tokens');
+  return (
+    <ConfirmDeleteModal
+      title={t('delete.title')}
+      confirmLabel={t('delete.action')}
+      onConfirm={() => api.deleteRevokedApiToken(token.id)}
+      errorFallback={t('err.delete')}
+      onClose={onClose}
+      onDone={onDone}
+    >
+      {t('delete.confirm', { name: token.name })}
+    </ConfirmDeleteModal>
+  );
+}
+
 export function ApiTokensPage() {
   const { t } = useTranslation('settings-tokens');
   const authed = useAuthStore((s) => s.authed);
@@ -501,6 +538,7 @@ export function ApiTokensPage() {
   const [adding, setAdding] = useState(false);
   const [created, setCreated] = useState<CreatedApiToken | null>(null);
   const [revoking, setRevoking] = useState<ApiTokenSummary | null>(null);
+  const [deleting, setDeleting] = useState<ApiTokenSummary | null>(null);
   const tokens = useLoad(() => api.listApiTokens(), [], {
     initial: [] as ApiTokenSummary[],
     enabled: authed,
@@ -535,7 +573,7 @@ export function ApiTokensPage() {
   }, [tokensReload, ownersReload]);
 
   const columns = useMemo(
-    () => tokenColumns(t, now, canUsers ? (r) => setRevoking(r) : null),
+    () => tokenColumns(t, now, canUsers ? { revoke: setRevoking, remove: setDeleting } : null),
     [t, now, canUsers],
   );
   // URL-backed: one table on this route, so the column keys are free and a filtered view can be
@@ -627,6 +665,16 @@ export function ApiTokensPage() {
           onClose={() => setRevoking(null)}
           onDone={() => {
             setRevoking(null);
+            load();
+          }}
+        />
+      )}
+      {deleting && (
+        <DeleteTokenModal
+          token={deleting}
+          onClose={() => setDeleting(null)}
+          onDone={() => {
+            setDeleting(null);
             load();
           }}
         />

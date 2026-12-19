@@ -424,6 +424,7 @@ pub(crate) const ROUTES: &[(&str, &str, Scoping, Mcp)] = &[
     ),
     ("POST", "/api/v1/api-tokens", ADMIN_CFG, NO_MCP_WRITE),
     ("DELETE", "/api/v1/api-tokens/:id", ADMIN_CFG, NO_MCP_WRITE),
+    ("DELETE", "/api/v1/api-tokens/revoked/:id", ADMIN_CFG, NO_MCP_WRITE),
     (
         "GET",
         "/api/v1/audit",

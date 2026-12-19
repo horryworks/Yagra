@@ -119,6 +119,17 @@ impl TokenAuth {
     }
 }
 
+/// What [`ApiTokenStore::delete_revoked`] found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeleteRevoked {
+    /// The revoked row is gone.
+    Deleted,
+    /// The token still authenticates; it has to be revoked first.
+    StillLive,
+    /// No row with that id (never existed, or already deleted).
+    Absent,
+}
+
 /// PostgreSQL-backed store of API tokens.
 pub struct ApiTokenStore {
     pool: PgPool,
@@ -233,6 +244,30 @@ impl ApiTokenStore {
         .execute(&self.pool)
         .await?;
         Ok(res.rows_affected() > 0)
+    }
+
+    /// Remove a **revoked** token's row for good (ADR-283). A live token is never deleted here:
+    /// stopping a credential is [`Self::revoke`]'s job alone, so deleting cannot become a quieter
+    /// way to do it. The audit log names a token by its label, so its past rows survive this.
+    pub async fn delete_revoked(&self, id: Uuid) -> anyhow::Result<DeleteRevoked> {
+        let res = sqlx::query("DELETE FROM api_tokens WHERE id = $1 AND revoked_at IS NOT NULL")
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        if res.rows_affected() > 0 {
+            return Ok(DeleteRevoked::Deleted);
+        }
+        let live: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM api_tokens WHERE id = $1 AND revoked_at IS NULL)",
+        )
+        .bind(id)
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(if live {
+            DeleteRevoked::StillLive
+        } else {
+            DeleteRevoked::Absent
+        })
     }
 
     /// Resolve a raw bearer token presented at `want` into a [`TokenAuth`], or `None` if it may not

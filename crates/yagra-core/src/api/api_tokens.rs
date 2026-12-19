@@ -37,7 +37,12 @@ const MAX_TOKEN_NAME_CHARS: usize = 128;
 
 /// This domain's slice of the OpenAPI document (ADR-035), merged by [`super::openapi::document`].
 #[derive(utoipa::OpenApi)]
-#[openapi(paths(list_api_tokens, create_api_token, revoke_api_token))]
+#[openapi(paths(
+    list_api_tokens,
+    create_api_token,
+    revoke_api_token,
+    delete_revoked_api_token
+))]
 pub(super) struct Doc;
 
 /// The API-token routes, merged into `/api/v1` by [`super::router`].
@@ -48,6 +53,10 @@ pub(super) fn routes() -> Router<ApiState> {
             get(list_api_tokens).post(create_api_token),
         )
         .route("/api/v1/api-tokens/:id", delete(revoke_api_token))
+        .route(
+            "/api/v1/api-tokens/revoked/:id",
+            delete(delete_revoked_api_token),
+        )
 }
 
 /// Request body for `POST /api/v1/api-tokens`.
@@ -324,6 +333,40 @@ async fn revoke_api_token(
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[utoipa::path(
+    delete, path = "/api/v1/api-tokens/revoked/{id}", tag = "api-tokens",
+    params(("id" = Uuid, Path, description = "API token id")),
+    responses(
+        (status = 204, description = "The revoked token's record is deleted; an unknown id also answers 204"),
+        (status = 401, description = "No valid bearer token", body = super::error::ErrorBody),
+        (status = 403, description = "Role below Admin", body = super::error::ErrorBody),
+        (status = 409, description = "`token_not_revoked`: the token still authenticates; revoke it first", body = super::error::ErrorBody),
+        (status = 503, description = "Skeleton mode has no token store", body = super::error::ErrorBody),
+    ),
+)]
+/// Delete a revoked personal access token's record, which also frees its name for reuse.
+///
+/// Only a revoked token can be deleted: a token that still authenticates answers `409`, so
+/// stopping a credential is always the revoke above. Past audit-log rows name the token by its
+/// label and are kept.
+async fn delete_revoked_api_token(
+    _guard: RequireManageUsers,
+    admin: Admin,
+    Path(id): Path<Uuid>,
+) -> ApiResult<StatusCode> {
+    use yagra_auth::apitokens::DeleteRevoked;
+    let outcome = admin.api_tokens.delete_revoked(id).await.map_err(|e| {
+        ApiError::from_internal(e.as_ref(), "delete API token", "failed to delete API token")
+    })?;
+    match outcome {
+        DeleteRevoked::Deleted | DeleteRevoked::Absent => Ok(StatusCode::NO_CONTENT),
+        DeleteRevoked::StillLive => Err(ApiError::conflict(
+            "token_not_revoked",
+            "the token still authenticates; revoke it before deleting it",
+        )),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -337,6 +380,7 @@ mod tests {
             ("GET", "/api/v1/api-tokens".to_owned()),
             ("POST", "/api/v1/api-tokens".to_owned()),
             ("DELETE", format!("/api/v1/api-tokens/{ID}")),
+            ("DELETE", format!("/api/v1/api-tokens/revoked/{ID}")),
         ]
     }
 
@@ -542,6 +586,59 @@ mod tests {
             !list.to_string().contains(&raw),
             "the list handed the raw token back"
         );
+    }
+
+    /// Delete is refused while the token is live, accepted once it is revoked, and frees the name
+    /// (ADR-283).
+    #[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn a_token_is_deleted_only_after_it_is_revoked(pool: sqlx::PgPool) {
+        use crate::api::tests_support::{account_token, live_state, send};
+        use axum::http::StatusCode as S;
+        let st = live_state(pool.clone()).await;
+        let (tok, _) = account_token(&st, "fixture-admin", yagra_common::Role::Admin).await;
+        let mint = || serde_json::json!({ "name": "ci", "role": "viewer" });
+        let (status, body) = send(&st, "POST", "/api/v1/api-tokens", &tok, Some(mint())).await;
+        assert_eq!(status, S::CREATED, "{body}");
+        let id = body["id"].as_str().expect("the new id").to_owned();
+        let raw = body["token"].as_str().expect("the raw token").to_owned();
+
+        let del = format!("/api/v1/api-tokens/revoked/{id}");
+        let (status, body) = send(&st, "DELETE", &del, &tok, None).await;
+        assert_eq!(status, S::CONFLICT, "{body}");
+        assert_eq!(body["error"]["code"], "token_not_revoked", "{body}");
+        assert_eq!(yagra_base::pgtest::rows(&pool, "api_tokens").await, 1);
+        // Refusing the delete left the token working.
+        let admin = st.admin.as_ref().expect("live state");
+        let live = admin.api_tokens.verify(&raw, TokenSurface::Mcp).await;
+        assert!(
+            live.is_some(),
+            "a refused delete must leave the token working"
+        );
+
+        let (status, _) = send(
+            &st,
+            "DELETE",
+            &format!("/api/v1/api-tokens/{id}"),
+            &tok,
+            None,
+        )
+        .await;
+        assert_eq!(status, S::NO_CONTENT);
+        assert_eq!(
+            yagra_base::pgtest::rows(&pool, "api_tokens").await,
+            1,
+            "revoke keeps the row"
+        );
+
+        let (status, _) = send(&st, "DELETE", &del, &tok, None).await;
+        assert_eq!(status, S::NO_CONTENT);
+        assert_eq!(yagra_base::pgtest::rows(&pool, "api_tokens").await, 0);
+        let (status, _) = send(&st, "DELETE", &del, &tok, None).await;
+        assert_eq!(status, S::NO_CONTENT, "deleting again is a no-op");
+
+        let (status, body) = send(&st, "POST", "/api/v1/api-tokens", &tok, Some(mint())).await;
+        assert_eq!(status, S::CREATED, "the name is free again: {body}");
     }
 
     /// The idle window is reported for a token whose owner signs in through an IdP, and only then.

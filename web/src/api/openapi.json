@@ -1773,6 +1773,73 @@
         }
       }
     },
+    "/api/v1/api-tokens/revoked/{id}": {
+      "delete": {
+        "tags": [
+          "api-tokens"
+        ],
+        "summary": "Delete a revoked personal access token's record, which also frees its name for reuse.",
+        "description": "Only a revoked token can be deleted: a token that still authenticates answers `409`, so\nstopping a credential is always the revoke above. Past audit-log rows name the token by its\nlabel and are kept.",
+        "operationId": "delete_revoked_api_token",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "API token id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The revoked token's record is deleted; an unknown id also answers 204"
+          },
+          "401": {
+            "description": "No valid bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role below Admin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`token_not_revoked`: the token still authenticates; revoke it first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Skeleton mode has no token store",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/api-tokens/{id}": {
       "delete": {
         "tags": [

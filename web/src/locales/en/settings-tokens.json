@@ -92,6 +92,11 @@
     "confirm": "Revoke the token \"{{name}}\"? Any client using it loses access immediately.",
     "action": "Revoke"
   },
+  "delete": {
+    "title": "Delete token",
+    "confirm": "Delete the token \"{{name}}\" for good? This cannot be undone.",
+    "action": "Delete"
+  },
   "count_one": "{{count}} token",
   "count_other": "{{count}} tokens",
   "err": {
@@ -99,6 +104,7 @@
     "create": "Failed to create the token",
     "revoke": "Failed to revoke the token",
     "duplicate": "A token with that name already exists",
-    "noSurface": "Choose at least one surface the token can be used for"
+    "noSurface": "Choose at least one surface the token can be used for",
+    "delete": "Failed to delete the token"
   }
 }

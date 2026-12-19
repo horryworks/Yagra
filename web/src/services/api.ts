@@ -3195,6 +3195,10 @@ export const api = {
   revokeApiToken: (id: string): Promise<void> =>
     apiDelete('/api/v1/api-tokens/{id}', { path: { id } }),
 
+  /** Delete a revoked API token's record for good (ADR-283); a live token answers 409. */
+  deleteRevokedApiToken: (id: string): Promise<void> =>
+    apiDelete('/api/v1/api-tokens/revoked/{id}', { path: { id } }),
+
   // ── Forwarding (Settings ▸ Forwarding, ManageConfig) — the passive-data tee (ADR-034) ──
   /** List forwarding destinations (never the stored secret). */
   listForwardDestinations: (): Promise<ForwardDestination[]> =>

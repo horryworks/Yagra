@@ -1752,6 +1752,17 @@ describe('api client', () => {
     expect(init.method).toBe('DELETE');
   });
 
+  it('deletes a revoked API token via DELETE under /revoked (url-encoded)', async () => {
+    const spy = vi
+      .fn()
+      .mockResolvedValue({ ok: true, status: 204, json: async () => undefined } as Response);
+    globalThis.fetch = spy;
+    await api.deleteRevokedApiToken('tok/1');
+    const [url, init] = spy.mock.calls[0];
+    expect(url).toBe('/api/v1/api-tokens/revoked/tok%2F1');
+    expect(init.method).toBe('DELETE');
+  });
+
   // ── AI-assisted RCA (ADR-029) ──
 
   it('reads the LLM config with its provider choices, and never a credential', async () => {
