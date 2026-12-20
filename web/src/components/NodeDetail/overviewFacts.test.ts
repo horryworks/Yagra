@@ -55,6 +55,7 @@ describe('overview fact rows', () => {
       'model',
       'deviceClass',
       'serialNumber',
+      'osVersion',
       'profile',
       'credential',
     ]);
@@ -98,9 +99,12 @@ describe('overview fact rows', () => {
     }
     // A Meraki device has a real management address and reported maker/model, but no sysUpTime.
     expect(visibleFactRows('meraki', true)).not.toContain('uptime');
-    // The OS version comes from the SNMP identity probe (ADR-138), which only a device runs.
+    // The OS version comes from the SNMP identity probe on a device (ADR-138) and from the
+    // Dashboard's firmware on a Meraki node (ADR-285); no other kind has one.
     for (const kind of NODE_KINDS) {
-      expect(visibleFactRows(kind, true).includes('osVersion'), kind).toBe(kind === 'device');
+      expect(visibleFactRows(kind, true).includes('osVersion'), kind).toBe(
+        kind === 'device' || kind === 'meraki',
+      );
     }
     expect(visibleFactRows('meraki', true)).toContain('address');
     // A Meraki node shows the serial it was imported with, a device the one ENTITY-MIB reports

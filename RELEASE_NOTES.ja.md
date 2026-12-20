@@ -10,6 +10,10 @@
 
 ## Unreleased
 
+### 新機能
+
+- **Meraki のノードが、機器の動いている OS のバージョンを記録するようになりました。** 在庫の同期が Dashboard の `firmware` 欄から読み、Meraki の書き方のまま（`wireless-29-5-1` など）、SNMP の機器と同じ「OS バージョン」欄に入れます。ノード詳細の概要に Meraki のノードでもこの行が出ます。`GET /api/v1/nodes/inventory`・`GET /api/v1/nodes/{node_id}`・MCP の `get_node_status` では `os_version` として返ります。更新は同期 1 回（5 分）以内に追います。同期が取り込んだばかりのノードは、次の同期で入ります。数字を 1 つも含まない値（`Not running configured version` など）は記録しません。一覧に版が無いときは、記録済みの値をそのまま残します。
+
 ## v0.3.101 — 全エクスポーターの通信を 1 か所に並べる Flows タブ、API がノードの機器の種類を返す
 
 ### 新機能

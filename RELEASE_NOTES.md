@@ -10,6 +10,10 @@
 
 ## Unreleased
 
+### New Features
+
+- **A Meraki node now records the OS version its device runs.** The inventory sync takes it from the Dashboard's `firmware` field, spelled as Meraki spells it (`wireless-29-5-1`), and keeps it in the same OS Version field an SNMP device uses: the node detail's Overview now shows the row for Meraki nodes, and `GET /api/v1/nodes/inventory`, `GET /api/v1/nodes/{node_id}` and the MCP tool `get_node_status` carry it as `os_version`. It follows an upgrade within one sync (five minutes); a node imported by a sync gets its version on the next one. A value with no digit in it, such as `Not running configured version`, is not recorded, and a listing that names no version leaves the recorded one in place.
+
 ## v0.3.101 — A Flows tab lists every exporter's traffic, and the API says what kind of device each node is
 
 ### New Features

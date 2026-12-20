@@ -3690,6 +3690,7 @@ mod tests {
                 lan_ip: ip.map(|a| a.parse().expect("ip")),
                 online: true,
                 mac: None,
+                firmware: None,
             },
             first_online: true,
             imported_at: None,

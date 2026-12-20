@@ -211,6 +211,22 @@ pub struct MerakiDeviceInfo {
     /// Measured on a real organization: all 3,252 devices carried one. `None` when absent or not
     /// shaped like a MAC.
     pub mac: Option<String>,
+    /// `firmware`, the version the device runs, spelled as Meraki spells it (`wireless-29-5-1`) and
+    /// only trimmed (ADR-285 decision 3). `None` when absent, blank, or a sentence rather than a
+    /// version — a value with no digit in it, such as `Not running configured version` (decision 4).
+    pub firmware: Option<String>,
+}
+
+/// The version in a device's `firmware` field, or `None` when it carries none (ADR-285 decision 4).
+/// Pure.
+///
+/// Meraki answers a sentence in that field for some devices (`Not running configured version`,
+/// `Firmware locked. Please contact support`). A version always has a digit in it; those sentences
+/// never do, and storing one would show it where a version belongs.
+#[must_use]
+pub fn firmware_version(raw: &str) -> Option<String> {
+    let v = raw.trim();
+    v.bytes().any(|b| b.is_ascii_digit()).then(|| v.to_owned())
 }
 
 // ── Session: one per collect / control call ─────────────────────────────────────────────────
@@ -2703,6 +2719,10 @@ fn parse_device_info(it: &Value) -> Option<MerakiDeviceInfo> {
             .get("mac")
             .and_then(Value::as_str)
             .and_then(crate::meraki_neighbors::canonical_mac),
+        firmware: it
+            .get("firmware")
+            .and_then(Value::as_str)
+            .and_then(firmware_version),
     })
 }
 
@@ -3934,8 +3954,35 @@ mod tests {
         assert_eq!(d.serial, "Q2-A");
         assert_eq!(d.product_type, "appliance");
         assert_eq!(d.lan_ip.as_deref(), Some("10.0.0.1"));
+        assert_eq!(d.firmware, None, "no firmware field, no version");
         // A row without a serial is not a usable device.
         assert!(parse_device_info(&json!({"name": "x"})).is_none());
+    }
+
+    #[test]
+    fn a_devices_firmware_is_kept_as_meraki_spells_it() {
+        let d = parse_device_info(&json!({
+            "serial": "Q2-AP", "productType": "wireless", "networkId": "N_1",
+            "firmware": " wireless-29-5-1 "
+        }))
+        .unwrap();
+        assert_eq!(d.firmware.as_deref(), Some("wireless-29-5-1"));
+        // ADR-285 decision 4: a sentence in the field is not a version.
+        for sentence in [
+            "Not running configured version",
+            "Firmware locked. Please contact support",
+            "",
+            "   ",
+        ] {
+            assert_eq!(firmware_version(sentence), None, "{sentence:?}");
+        }
+        assert_eq!(
+            firmware_version("MX 18.107.2").as_deref(),
+            Some("MX 18.107.2")
+        );
+        // Not a string: nothing to say.
+        let n = parse_device_info(&json!({"serial": "Q2-B", "firmware": 29})).unwrap();
+        assert_eq!(n.firmware, None);
     }
 
     #[test]

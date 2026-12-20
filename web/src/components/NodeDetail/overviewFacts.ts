@@ -59,11 +59,11 @@ const DEVICE_IDENTITY: readonly FactRow[] = [
 ];
 
 export const FACT_ROWS_BY_KIND: Record<NodeKind, readonly FactRow[]> = {
-  // `osVersion` is read by the SNMP identity probe (ADR-138), so only a device has one. A Meraki
-  // node is not SNMP-polled and its org collector reports no version, so the row would be a dash
-  // on every one of them.
+  // `osVersion` is read by the SNMP identity probe on a device (ADR-138), and taken from the
+  // Dashboard's `firmware` by the inventory sync on a Meraki node (ADR-285). Nothing reports one
+  // for the other kinds, so the row would be a dash on every one of them.
   device: [...PLACEMENT, ...DEVICE_IDENTITY, 'osVersion', 'uptime'],
-  meraki: [...PLACEMENT, ...DEVICE_IDENTITY],
+  meraki: [...PLACEMENT, ...DEVICE_IDENTITY, 'osVersion'],
   // An imported AP (ADR-064): its address, maker and model follow what its controller reports. No
   // credential — nothing polls it — and no serial row, because the node-level serial is read from
   // ENTITY-MIB, which nobody walks on an AP; the AP list carries the controller's serial instead.

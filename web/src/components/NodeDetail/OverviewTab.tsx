@@ -1168,7 +1168,8 @@ function useFacts(
     // keeps no chassis serial for this device, or it has not been read yet.
     serialNumber: { label: t('field.serialNumber'), value: node.serial_number || '—', mono: true },
     // Observed, not configured (ADR-138): the poller re-reads it hourly, so it can trail an upgrade
-    // by up to an hour, and a dash means the version table does not know this device.
+    // by up to an hour, and a dash means the version table does not know this device. A Meraki
+    // node's is the Dashboard's `firmware`, followed by the inventory sync (ADR-285).
     osVersion: { label: t('field.osVersion'), value: node.os_version || '—', mono: true },
     // The generic profile is where a device lands when no rule recognised it, so the row offers
     // to make it one of its own (ADR-231 decision 7) — to whoever may.

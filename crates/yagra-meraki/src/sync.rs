@@ -1853,6 +1853,7 @@ mod tests {
                 .iter()
                 .map(|(serial, availability)| MerakiInventoryDevice {
                     info: MerakiDeviceInfo {
+                        firmware: None,
                         serial: (*serial).into(),
                         name: format!("dev-{serial}"),
                         model: Some("MX67".into()),
@@ -2140,6 +2141,7 @@ mod tests {
         use crate::inventory::HaPair;
         let device = |serial: &str, product: &str, net: &str| MerakiInventoryDevice {
             info: MerakiDeviceInfo {
+                firmware: None,
                 serial: serial.into(),
                 name: format!("dev-{serial}"),
                 model: Some("MX85".into()),
@@ -2807,6 +2809,7 @@ mod tests {
                 .collect(),
             devices: vec![MerakiInventoryDevice {
                 info: MerakiDeviceInfo {
+                    firmware: None,
                     serial: serial.into(),
                     name: name.into(),
                     model: Some("MR46".into()),
@@ -2892,6 +2895,94 @@ mod tests {
         assert_eq!((third.written, third.followed), (0, 0), "{third:?}");
     }
 
+    /// `listing_of`, with the device running `firmware`.
+    fn listing_running(firmware: Option<&str>) -> MerakiInventory {
+        let mut l = listing_of("Q2-A", "ap-1", "N_1", Some("10.0.0.1"));
+        l.devices[0].info.firmware = firmware.map(str::to_owned);
+        l
+    }
+
+    async fn os_version_of(pool: &sqlx::PgPool, serial: &str) -> Option<String> {
+        sqlx::query_scalar(
+            "SELECT n.os_version FROM nodes n JOIN meraki_devices d ON d.node_id = n.id \
+             WHERE d.serial = $1",
+        )
+        .bind(serial)
+        .fetch_one(pool)
+        .await
+        .expect("the device's node")
+    }
+
+    /// ADR-285: the version the listing names reaches the node's OS Version — on the sync after the
+    /// import, without waking the scheduler, and a listing that names none keeps it.
+    #[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn a_meraki_nodes_os_version_follows_the_dashboards_firmware(pool: sqlx::PgPool) {
+        let r = rig(&pool, Ok(listing_running(Some("wireless-29-5-1")))).await;
+        let first = r
+            .sync
+            .sync_org_scheduled(&r.org().await)
+            .await
+            .expect("first sync");
+        assert_eq!(first.imported, 1);
+
+        let second = r
+            .sync
+            .sync_org_scheduled(&r.org().await)
+            .await
+            .expect("second sync");
+        assert_eq!(
+            os_version_of(&pool, "Q2-A").await.as_deref(),
+            Some("wireless-29-5-1")
+        );
+        assert_eq!(
+            second.followed, 0,
+            "a version is not a followed node: {second:?}"
+        );
+
+        // An upgrade: recorded, and not counted as a followed node — `followed` is what bumps the
+        // configuration generation, which a version must not (decision 6). The generation itself is
+        // process-wide and other tests move it, so the cause is asserted rather than the counter.
+        r.directory
+            .now_answers(Ok(listing_running(Some("wireless-30-1"))));
+        let third = r
+            .sync
+            .sync_org_scheduled(&r.org().await)
+            .await
+            .expect("third sync");
+        assert_eq!(
+            os_version_of(&pool, "Q2-A").await.as_deref(),
+            Some("wireless-30-1")
+        );
+        assert_eq!(third.followed, 0, "{third:?}");
+
+        // A listing with no version, or a sentence where it belongs, leaves it (decisions 4 and 5).
+        // The sentence is dropped by the transport's parser, so it arrives here as `None` too.
+        r.directory.now_answers(Ok(listing_running(None)));
+        r.sync
+            .sync_org_scheduled(&r.org().await)
+            .await
+            .expect("fourth sync");
+        assert_eq!(
+            os_version_of(&pool, "Q2-A").await.as_deref(),
+            Some("wireless-30-1")
+        );
+
+        // The statement's own guard: a plan naming the version already stored changes nothing.
+        let same = crate::inventory::SyncPlan {
+            follows: vec![crate::inventory::NodeFollow {
+                serial: "Q2-A".into(),
+                rename: None,
+                address: None,
+                network_id: None,
+                os_version: Some("wireless-30-1".into()),
+            }],
+            ..Default::default()
+        };
+        let applied = r.inventory.apply(r.org, &same).await.expect("apply");
+        assert_eq!((applied.followed, applied.versions), (0, 0));
+    }
+
     /// A name an operator chose survives Meraki's rename — decided by the plan when the sync reads
     /// the node after the rename, and by the statement when the rename lands in between.
     #[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
@@ -2920,6 +3011,7 @@ mod tests {
                 rename: Some(("ap-1".into(), "lobby-ap".into())),
                 address: None,
                 network_id: None,
+                os_version: None,
             }],
             ..Default::default()
         };
@@ -2975,6 +3067,7 @@ mod tests {
                 lan_ip: lan_ip.map(|ip| ip.parse().expect("ip")),
                 online: true,
                 mac: None,
+                firmware: None,
             };
         let bound_at = chrono::DateTime::from_timestamp(1_800_000_000, 0).expect("in range");
         let first = SyncPlan {
@@ -3402,6 +3495,7 @@ mod tests {
         pgtest::prefix(&pool, home, "192.168.50.0/24").await;
         let mx = |serial: &str, network: &str| MerakiInventoryDevice {
             info: MerakiDeviceInfo {
+                firmware: None,
                 serial: serial.into(),
                 name: format!("mx-{serial}"),
                 model: Some("MX67".into()),
@@ -3450,6 +3544,7 @@ mod tests {
         let device =
             |serial: &str, name: &str, product_type: &str, network: &str| MerakiInventoryDevice {
                 info: MerakiDeviceInfo {
+                    firmware: None,
                     serial: serial.into(),
                     name: name.into(),
                     model: None,
@@ -3513,6 +3608,7 @@ mod tests {
             devices: (0..n)
                 .map(|i| MerakiInventoryDevice {
                     info: MerakiDeviceInfo {
+                        firmware: None,
                         serial: format!("Q2-{i:03}"),
                         name: format!("mx-{i:03}"),
                         model: Some("MX67".into()),
@@ -3606,6 +3702,7 @@ mod tests {
         let mut listing = sites(2);
         listing.devices.push(MerakiInventoryDevice {
             info: MerakiDeviceInfo {
+                firmware: None,
                 serial: "Q2-AP".into(),
                 name: "ap-1".into(),
                 model: Some("MR46".into()),

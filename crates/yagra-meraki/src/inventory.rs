@@ -47,6 +47,9 @@ pub struct SeenDevice {
     /// The device's MAC as the Dashboard lists it, rendered `aa:bb:cc:dd:ee:ff` — what a
     /// neighbour row with no management address is matched by (ADR-180 Inc.3).
     pub mac: Option<String>,
+    /// The version the device runs, as the listing's `firmware` says it (ADR-285). `None` when the
+    /// listing carries none — which leaves a recorded version alone (decision 5).
+    pub firmware: Option<String>,
     /// Whether Meraki reports the device up *in this listing* (online or alerting).
     pub online: bool,
 }
@@ -70,6 +73,7 @@ impl SeenDevice {
             network_id: d.info.network_id.clone(),
             lan_ip,
             mac: d.info.mac.clone(),
+            firmware: d.info.firmware.clone(),
             online: d.availability.is_some_and(|a| a.is_up()),
         }
     }
@@ -470,6 +474,9 @@ pub struct BoundNode {
     pub address: IpAddr,
     /// The network the binding names. Written once at import, so it goes stale when a device moves.
     pub network_id: String,
+    /// The node's recorded OS version (`nodes.os_version`), which this sync is the only writer of
+    /// for a Meraki node (ADR-285).
+    pub os_version: Option<String>,
 }
 
 /// What one imported node takes from Meraki in this sync. At least one field is set.
@@ -484,6 +491,8 @@ pub struct NodeFollow {
     pub address: Option<IpAddr>,
     /// The network to record on the binding.
     pub network_id: Option<String>,
+    /// The OS version to record on the node (ADR-285).
+    pub os_version: Option<String>,
 }
 
 /// Decide what a node follows, from the stored row, what this listing says, and the node as it
@@ -498,6 +507,8 @@ pub struct NodeFollow {
 ///   renamed by a person, or drifted before this existed; the two cannot be told apart, so neither
 ///   is touched.
 /// - **The binding's network** is a copy with no other writer, so it is simply kept current.
+/// - **The OS version** (ADR-285) is compared with the node's current one, like the address. A
+///   listing that carries none moves nothing: absence is not evidence that the device has none.
 ///
 /// The folder is never part of it (decision 6).
 #[must_use]
@@ -514,12 +525,19 @@ pub fn plan_follow(
     let address = device.lan_ip.filter(|ip| *ip != node.address);
     let network_id = (!device.network_id.is_empty() && device.network_id != node.network_id)
         .then(|| device.network_id.clone());
-    (rename.is_some() || address.is_some() || network_id.is_some()).then(|| NodeFollow {
-        serial: device.serial.clone(),
-        rename,
-        address,
-        network_id,
-    })
+    let os_version = device
+        .firmware
+        .clone()
+        .filter(|v| node.os_version.as_deref() != Some(v.as_str()));
+    (rename.is_some() || address.is_some() || network_id.is_some() || os_version.is_some()).then(
+        || NodeFollow {
+            serial: device.serial.clone(),
+            rename,
+            address,
+            network_id,
+            os_version,
+        },
+    )
 }
 
 /// What one sync writes. Empty when nothing changed, which is the ordinary case.
@@ -548,7 +566,13 @@ pub struct Applied {
     pub rows: u64,
     /// Nodes that took something from Meraki — counted once each, and only when a statement
     /// actually changed a row. Zero is what keeps the configuration generation still.
+    ///
+    /// ⚠️ A new OS version alone is not counted here but in [`Self::versions`]: a version is
+    /// neither sent to a poller nor read by the connectivity graph, so a firmware roll-out across
+    /// an organization must not wake the scheduler (ADR-285 decision 6).
     pub followed: u32,
+    /// Nodes whose recorded OS version changed (ADR-285).
+    pub versions: u32,
 }
 
 /// How many times [`MerakiInventoryRepo::apply`] has changed the inventory in this process (ADR-191
@@ -995,7 +1019,8 @@ impl MerakiInventoryRepo {
     /// does not parse as an address.
     pub async fn bound(&self, org: Uuid) -> anyhow::Result<HashMap<String, BoundNode>> {
         let rows = sqlx::query(
-            "SELECT d.serial, d.created_at, d.network_id, n.name, host(n.address) AS address \
+            "SELECT d.serial, d.created_at, d.network_id, n.name, host(n.address) AS address, \
+                    n.os_version \
              FROM meraki_devices d JOIN nodes n ON n.id = d.node_id \
              WHERE d.org_id = $1",
         )
@@ -1012,6 +1037,7 @@ impl MerakiInventoryRepo {
                         name: r.try_get("name")?,
                         address: address.parse()?,
                         network_id: r.try_get("network_id")?,
+                        os_version: r.try_get("os_version")?,
                     },
                 ))
             })
@@ -1091,6 +1117,7 @@ impl MerakiInventoryRepo {
         }
 
         let mut followed = 0u32;
+        let mut versions = 0u32;
         for f in &plan.follows {
             let mut changed = false;
             if let Some((from, to)) = &f.rename {
@@ -1138,6 +1165,22 @@ impl MerakiInventoryRepo {
                     > 0;
             }
             followed += u32::from(changed);
+            if let Some(version) = &f.os_version {
+                let wrote = sqlx::query(
+                    "UPDATE nodes SET os_version = $3, updated_at = now() \
+                     FROM meraki_devices d \
+                     WHERE d.org_id = $1 AND d.serial = $2 AND nodes.id = d.node_id \
+                       AND nodes.os_version IS DISTINCT FROM $3",
+                )
+                .bind(org)
+                .bind(&f.serial)
+                .bind(version)
+                .execute(&mut *tx)
+                .await?
+                .rows_affected()
+                    > 0;
+                versions += u32::from(wrote);
+            }
         }
         tx.commit().await?;
         // After the commit, so a derivation woken by it reads the rows it was woken for.
@@ -1147,6 +1190,7 @@ impl MerakiInventoryRepo {
         Ok(Applied {
             rows: touched,
             followed,
+            versions,
         })
     }
 
@@ -1378,6 +1422,7 @@ mod tests {
             network_id: "N_1".into(),
             lan_ip: Some("10.0.0.1".parse().expect("ip")),
             mac: None,
+            firmware: None,
             online,
         }
     }
@@ -1439,6 +1484,7 @@ mod tests {
                 .lan_ip
                 .unwrap_or(IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED)),
             network_id: d.network_id.clone(),
+            os_version: d.firmware.clone(),
         }
     }
 
@@ -1597,9 +1643,62 @@ mod tests {
                 rename: Some(("dev-Q2-A".into(), "lobby-ap".into())),
                 address: None,
                 network_id: None,
+                os_version: None,
             }]
         );
         assert_eq!(plan.writes.len(), 1, "the row takes the new name too");
+    }
+
+    /// ADR-285: the listing's firmware reaches the node when it differs, and only then. The
+    /// inventory row is not rewritten for it — the version is not stored there (decision 2).
+    #[test]
+    fn a_new_firmware_reaches_the_node_and_no_firmware_moves_nothing() {
+        let was = SeenDevice {
+            firmware: Some("wireless-29-5-1".into()),
+            ..seen("Q2-A", true)
+        };
+        let bound = bound_as(&was, node_of(&was));
+        assert!(plan_sync(&[imported_as(&was)], std::slice::from_ref(&was), &bound).is_empty());
+
+        let upgraded = SeenDevice {
+            firmware: Some("wireless-30-1".into()),
+            ..was.clone()
+        };
+        let plan = plan_sync(&[imported_as(&was)], &[upgraded], &bound);
+        assert_eq!(
+            plan.follows,
+            [NodeFollow {
+                serial: "Q2-A".into(),
+                rename: None,
+                address: None,
+                network_id: None,
+                os_version: Some("wireless-30-1".into()),
+            }]
+        );
+        assert!(plan.writes.is_empty(), "{:?}", plan.writes);
+
+        // Absent from the listing: the recorded version is not evidence of anything to undo.
+        let silent = SeenDevice {
+            firmware: None,
+            ..was.clone()
+        };
+        assert!(plan_sync(&[imported_as(&was)], &[silent], &bound).is_empty());
+
+        // A node with no version yet takes the first one listed.
+        let unversioned = BoundNode {
+            os_version: None,
+            ..node_of(&was)
+        };
+        let plan = plan_sync(
+            &[imported_as(&was)],
+            std::slice::from_ref(&was),
+            &bound_as(&was, unversioned),
+        );
+        assert_eq!(plan.follows.len(), 1);
+        assert_eq!(
+            plan.follows[0].os_version.as_deref(),
+            Some("wireless-29-5-1")
+        );
     }
 
     /// …and the other direction: a person renamed the node, so Meraki's rename stays in the
@@ -1751,6 +1850,7 @@ mod tests {
                 rename: None,
                 address: None,
                 network_id: Some("N_2".into()),
+                os_version: None,
             }]
         );
     }
@@ -1878,6 +1978,7 @@ mod tests {
     fn a_serial_listed_twice_is_taken_once_and_online_means_up() {
         let device = |serial: &str, name: &str, availability| MerakiInventoryDevice {
             info: MerakiDeviceInfo {
+                firmware: None,
                 serial: serial.into(),
                 name: name.into(),
                 model: None,
@@ -2135,6 +2236,7 @@ mod tests {
         let device = |serial: &str, product_type: &str, network: &str, lan_ip: Option<&str>| {
             MerakiInventoryDevice {
                 info: MerakiDeviceInfo {
+                    firmware: None,
                     serial: serial.into(),
                     name: serial.into(),
                     model: None,
