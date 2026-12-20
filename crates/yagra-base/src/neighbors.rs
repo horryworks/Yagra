@@ -45,6 +45,31 @@ pub struct NeighborChange {
     pub format_changed: bool,
 }
 
+/// [`NeighborRepo::advertised_capabilities`]'s statement. `$1` is the addresses as text, `$2` one
+/// containment probe per address ([`mgmt_addr_probes`]).
+///
+/// The `@> ANY($2)` clause is what the GIN index of migration 0201 answers, so only the rows naming
+/// one of the addresses are unpacked; without it the read walked every neighbour of every node in
+/// the fleet, on every inventory page and node detail (ADR-284). `(neighbors -> 'neighbors')` must
+/// stay spelled exactly as the index's expression, or the planner cannot use it.
+const ADVERTISED_CAPABILITIES_SQL: &str = concat!(
+    "SELECT DISTINCT n->>'remote_mgmt_addr' AS addr, c AS cap ",
+    "FROM node_neighbors, ",
+    "jsonb_array_elements(coalesce(neighbors->'neighbors', '[]'::jsonb)) n, ",
+    "jsonb_array_elements_text(coalesce(n->'capabilities', '[]'::jsonb)) c ",
+    "WHERE (neighbors -> 'neighbors') @> ANY($2::jsonb[]) ",
+    "AND n->>'remote_mgmt_addr' = ANY($1::text[])",
+);
+
+/// One `[{"remote_mgmt_addr": <address>}]` document per address: what a neighbour array containing
+/// a row with that management address contains.
+fn mgmt_addr_probes(addresses: &[String]) -> Vec<serde_json::Value> {
+    addresses
+        .iter()
+        .map(|a| serde_json::json!([{ "remote_mgmt_addr": a }]))
+        .collect()
+}
+
 /// PostgreSQL-backed store for node adjacency: current set and change history.
 pub struct NeighborRepo {
     pool: PgPool,
@@ -216,16 +241,11 @@ impl NeighborRepo {
         if addresses.is_empty() {
             return Ok(out);
         }
-        let rows = sqlx::query(concat!(
-            "SELECT DISTINCT n->>'remote_mgmt_addr' AS addr, c AS cap ",
-            "FROM node_neighbors, ",
-            "jsonb_array_elements(coalesce(neighbors->'neighbors', '[]'::jsonb)) n, ",
-            "jsonb_array_elements_text(coalesce(n->'capabilities', '[]'::jsonb)) c ",
-            "WHERE n->>'remote_mgmt_addr' = ANY($1::text[])",
-        ))
-        .bind(addresses)
-        .fetch_all(&self.pool)
-        .await?;
+        let rows = sqlx::query(ADVERTISED_CAPABILITIES_SQL)
+            .bind(addresses)
+            .bind(mgmt_addr_probes(addresses))
+            .fetch_all(&self.pool)
+            .await?;
         for row in rows {
             let addr: Option<String> = row.try_get("addr")?;
             let cap: Option<String> = row.try_get("cap")?;
@@ -577,6 +597,90 @@ mod tests {
         assert!(
             !changes[0].format_changed,
             "a change at an unchanged format was marked as a respelling"
+        );
+    }
+
+    /// ADR-284: the device-class read finds the rows naming an address, merges their capabilities
+    /// per address, ignores rows about other addresses — and reaches them through migration 0201's
+    /// index rather than by unpacking every node's neighbours.
+    #[sqlx::test(migrator = "crate::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn advertised_capabilities_reads_only_the_addresses_asked_through_the_index(
+        pool: sqlx::PgPool,
+    ) {
+        use yagra_common::NeighborCapability as C;
+        let repo = NeighborRepo::new(pool.clone());
+        let heard = |port: &str, chassis: &str, addr: &str, caps: Vec<C>| {
+            let mut n = full_neighbor(port, chassis);
+            n.remote_mgmt_addr = Some(addr.to_owned());
+            n.capabilities = caps;
+            n
+        };
+        let a = pgtest::node(&pool, "sw-01", 1, None).await;
+        let b = pgtest::node(&pool, "sw-02", 2, None).await;
+        repo.record_observation(
+            a,
+            &NeighborSet::new(
+                vec![
+                    heard("Gi0/1", "aa:bb:cc:00:00:01", "192.0.2.4", vec![C::Router]),
+                    heard("Gi0/2", "aa:bb:cc:00:00:02", "192.0.2.9", vec![C::Phone]),
+                ],
+                1,
+            ),
+        )
+        .await
+        .expect("a");
+        repo.record_observation(
+            b,
+            &NeighborSet::new(
+                vec![heard(
+                    "Gi0/7",
+                    "aa:bb:cc:00:00:01",
+                    "192.0.2.4",
+                    vec![C::Bridge, C::Router],
+                )],
+                1,
+            ),
+        )
+        .await
+        .expect("b");
+
+        let got = repo
+            .advertised_capabilities(&["192.0.2.4".to_owned(), "2001:db8::1".to_owned()])
+            .await
+            .expect("read");
+        assert_eq!(got.len(), 1, "{got:?}");
+        assert_eq!(
+            got[&"192.0.2.4".parse::<std::net::IpAddr>().unwrap()],
+            vec![C::Router, C::Bridge],
+            "both neighbours' rows, merged, deduplicated and in declaration order"
+        );
+        assert!(repo
+            .advertised_capabilities(&[])
+            .await
+            .expect("empty")
+            .is_empty());
+
+        // With sequential scans priced out, the planner takes the index if the statement can use it
+        // at all. The shape before 0201 (the address compared only after unpacking) could not, and
+        // fell back to the scan whatever it cost.
+        let mut conn = pool.acquire().await.expect("conn");
+        sqlx::query("SET enable_seqscan = off")
+            .execute(&mut *conn)
+            .await
+            .expect("set");
+        let addrs = vec!["192.0.2.4".to_owned()];
+        let plan: Vec<String> =
+            sqlx::query_scalar(&format!("EXPLAIN {ADVERTISED_CAPABILITIES_SQL}"))
+                .bind(&addrs)
+                .bind(mgmt_addr_probes(&addrs))
+                .fetch_all(&mut *conn)
+                .await
+                .expect("explain");
+        let plan = plan.join("\n");
+        assert!(
+            plan.contains("node_neighbors_entries_idx"),
+            "the device-class read does not use migration 0201's index:\n{plan}"
         );
     }
 

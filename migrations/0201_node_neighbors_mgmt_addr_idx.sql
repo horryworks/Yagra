@@ -1,0 +1,21 @@
+-- 0201_node_neighbors_mgmt_addr_idx - find the neighbour rows that name an address without reading
+-- every row (ADR-284).
+--
+-- reversible: additive only - one index, nothing narrowed and nothing rewritten. An older core never
+-- names it, so rolling the binary back leaves it in place and unused, and rolling forward again finds
+-- it. No `schema_compat` floor, for the reason 0108 records: every release from 0.2.2 on tolerates a
+-- database carrying migrations it does not embed.
+--
+-- WHY
+-- A node's device class reads what its neighbours heard it advertise over LLDP/CDP
+-- (`NeighborRepo::advertised_capabilities`), on every inventory page, every node detail and every
+-- MCP `get_node_status`. The rows are matched on `remote_mgmt_addr`, which sits inside the
+-- `neighbors` document's array, so without this index each of those reads unpacked every
+-- neighbour of every node in the fleet. The query asks `neighbors->'neighbors' @> [{ address }]`,
+-- which a `jsonb_path_ops` GIN index on that expression answers; the expression here and in the
+-- query must stay identical, or the planner will not use it.
+--
+-- Plain `CREATE INDEX` rather than `CONCURRENTLY`: sqlx runs each migration in a transaction, where
+-- `CONCURRENTLY` is refused. The table holds one row per node, so the build is short.
+CREATE INDEX IF NOT EXISTS node_neighbors_entries_idx
+    ON node_neighbors USING GIN ((neighbors -> 'neighbors') jsonb_path_ops);
