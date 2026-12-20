@@ -898,26 +898,141 @@ ignore:
     package:
       name: libc-bin
       version: 2.41-12+deb13u5
-  # ── The 2026-12-14 scan (ADR-215 increment 7, user decision 2026-12-15: record and continue) ──
-  # clickhouse/clickhouse-server:26.8 (rebuilt 2026-12-14, still glibc 2.35-0ubuntu3.18; Ubuntu has
-  # 3.19): CVE-2026-136270 is OUTPUT_CHARSET reaching a setuid program, which needs a shell inside the
-  # container first. The composition decides clickhouse's environment and nothing runs a command in
-  # it. Goes when the floating tag is rebuilt on 3.19 (the version then stops matching).
-  # libc6 2.35-0ubuntu3.18 (clickhouse/clickhouse-server:26.8): as above
-  - vulnerability: CVE-2026-136270
+  # ── The 2026-12-20 scan (ADR-215 increment 8, user decision 2026-12-20: fix what can be fixed and continue) ──
+  # Yagra's own three take their fixes in the Dockerfiles (busybox 1.37.0-r35, shadow 1:4.13.1). The
+  # 12-14 rules for clickhouse's glibc and the docker CLI's klauspost/compress went: clickhouse 26.8
+  # was rebuilt and scans clean, and the updater moved to docker:29.10.2-cli. Also moved today, each
+  # past ADR-211 decision 5's wait: victoria-metrics v1.158.0, victoria-logs v1.56.0 (scans clean) and
+  # alpine 3.25.0 (3.25.1 is four days old). What is left has no fixed upstream image yet, and none of
+  # it reaches Yagra, judged against each advisory's text (2026-12-20):
+  # busybox: CVE-2026-38753 is a use-after-free in awk's sub() on a crafted AWK script, 38754 and 38755
+  # heap overflows in ash (ifsbreakup, evalcommand) on crafted shell input, 124747 wget resuming an FTP
+  # download. Every script these containers run is the image's own entrypoint or one this composition
+  # ships; the updater checks each request field with `grep -Eq` before a shell sees it, and nothing
+  # here fetches over FTP (ipasn-updater uses HTTPS).
+  # busybox 1.38.0-r9 (alpine:3.25.0, docker:29.10.2-cli, nats:2-alpine, postgres:17-alpine, victoria-metrics:v1.158.0): as above
+  - vulnerability: CVE-2026-38753
     package:
-      name: libc6
-      version: 2.35-0ubuntu3.18
-  # libc-bin 2.35-0ubuntu3.18 (clickhouse/clickhouse-server:26.8): same as libc6
-  - vulnerability: CVE-2026-136270
+      name: busybox
+      version: 1.38.0-r9
+  - vulnerability: CVE-2026-38755
     package:
-      name: libc-bin
-      version: 2.35-0ubuntu3.18
-  # github.com/klauspost/compress v1.20.0 (docker:29.10.0-cli): a crafted zstd frame panics the
-  # decoder. In the updater the CLI only drives the host's daemon, which is what pulls and unpacks
-  # layers; nothing hands the CLI untrusted zstd, and the outcome is a crash, not code execution.
-  # docker:29.10.2-cli scans clean and goes in on or after 2026-12-19 (ADR-211 decision 5's wait).
-  - vulnerability: GHSA-fpmh-frq8-7rj8
+      name: busybox
+      version: 1.38.0-r9
+  - vulnerability: CVE-2026-124747
     package:
-      name: github.com/klauspost/compress
-      version: v1.20.0
+      name: busybox
+      version: 1.38.0-r9
+  # busybox-binsh 1.38.0-r9 (alpine:3.25.0, docker:29.10.2-cli, nats:2-alpine, postgres:17-alpine, victoria-metrics:v1.158.0): same as busybox
+  - vulnerability: CVE-2026-38753
+    package:
+      name: busybox-binsh
+      version: 1.38.0-r9
+  - vulnerability: CVE-2026-38755
+    package:
+      name: busybox-binsh
+      version: 1.38.0-r9
+  - vulnerability: CVE-2026-124747
+    package:
+      name: busybox-binsh
+      version: 1.38.0-r9
+  # ssl_client 1.38.0-r9 (alpine:3.25.0, docker:29.10.2-cli, nats:2-alpine, postgres:17-alpine, victoria-metrics:v1.158.0): same as busybox
+  - vulnerability: CVE-2026-38753
+    package:
+      name: ssl_client
+      version: 1.38.0-r9
+  - vulnerability: CVE-2026-38755
+    package:
+      name: ssl_client
+      version: 1.38.0-r9
+  - vulnerability: CVE-2026-124747
+    package:
+      name: ssl_client
+      version: 1.38.0-r9
+  # busybox 1.37.0-r20 (redis:7-alpine): as above
+  - vulnerability: CVE-2026-38753
+    package:
+      name: busybox
+      version: 1.37.0-r20
+  - vulnerability: CVE-2026-38754
+    package:
+      name: busybox
+      version: 1.37.0-r20
+  - vulnerability: CVE-2026-38755
+    package:
+      name: busybox
+      version: 1.37.0-r20
+  - vulnerability: CVE-2026-124747
+    package:
+      name: busybox
+      version: 1.37.0-r20
+  # busybox-binsh 1.37.0-r20 (redis:7-alpine): same as busybox
+  - vulnerability: CVE-2026-38753
+    package:
+      name: busybox-binsh
+      version: 1.37.0-r20
+  - vulnerability: CVE-2026-38754
+    package:
+      name: busybox-binsh
+      version: 1.37.0-r20
+  - vulnerability: CVE-2026-38755
+    package:
+      name: busybox-binsh
+      version: 1.37.0-r20
+  - vulnerability: CVE-2026-124747
+    package:
+      name: busybox-binsh
+      version: 1.37.0-r20
+  # ssl_client 1.37.0-r20 (redis:7-alpine): same as busybox
+  - vulnerability: CVE-2026-38753
+    package:
+      name: ssl_client
+      version: 1.37.0-r20
+  - vulnerability: CVE-2026-38754
+    package:
+      name: ssl_client
+      version: 1.37.0-r20
+  - vulnerability: CVE-2026-38755
+    package:
+      name: ssl_client
+      version: 1.37.0-r20
+  - vulnerability: CVE-2026-124747
+    package:
+      name: ssl_client
+      version: 1.37.0-r20
+  # stdlib go1.27.4 (docker:29.10.2-cli, victoria-metrics:v1.158.0): fixed in Go 1.27.5 (2026-12-08); GO-2026-7051 is excessive CPU in net/http's IDNA handling, and the release's other fixes are net/http denial-of-service issues. victoria-metrics publishes no port and is spoken to only by core on the composition's network; the docker CLI serves no HTTP. No release of either is built with 1.27.5 yet
+  - vulnerability: GO-2026-7037
+    package:
+      name: stdlib
+      version: go1.27.4
+  - vulnerability: GO-2026-7038
+    package:
+      name: stdlib
+      version: go1.27.4
+  - vulnerability: GO-2026-7051
+    package:
+      name: stdlib
+      version: go1.27.4
+  - vulnerability: GO-2026-7052
+    package:
+      name: stdlib
+      version: go1.27.4
+  # golang.org/x/net v0.60.0 (docker:29.10.2-cli): GO-2026-7051, the IDNA CPU issue above, fixed in 0.64.0; same reach
+  - vulnerability: GO-2026-7051
+    package:
+      name: golang.org/x/net
+      version: v0.60.0
+  # golang.org/x/net v0.62.0 (docker:29.10.2-cli, victoria-metrics:v1.158.0): GO-2026-7051, the IDNA CPU issue above, fixed in 0.64.0; same reach
+  - vulnerability: GO-2026-7051
+    package:
+      name: golang.org/x/net
+      version: v0.62.0
+  # login.defs and passwd 1:4.17.4-2 (oxidized/oxidized:0.38.1): CVE-2026-150246 is a local root escalation through shadow-utils' --prefix/--root handling with AccountsService. Nothing in the container runs useradd or usermod, and it has no AccountsService; trixie has the fix in 1:4.17.5-0+deb13u1 and oxidized has published no image with it
+  - vulnerability: CVE-2026-150246
+    package:
+      name: login.defs
+      version: 1:4.17.4-2
+  - vulnerability: CVE-2026-150246
+    package:
+      name: passwd
+      version: 1:4.17.4-2

@@ -26,6 +26,10 @@
 
 - A node whose Flow tab has no flows now stays on "no flows". Every refresh used to swap the tab to the empty charts and tables for the length of the request and back, so the tab flickered every few seconds.
 
+### Security
+
+- **The bundled images moved.** VictoriaMetrics v1.156.0 → v1.158.0, VictoriaLogs v1.54.0 → v1.56.0, the updater's docker CLI 29.10.0 → 29.10.2, and alpine 3.24.4 → 3.25.0 (the IP→ASN updater). Yagra's own images take the fixes their bases have not caught up with: busybox 1.37.0-r35 in the web image (CVE-2026-38753, CVE-2026-38754, CVE-2026-38755, CVE-2026-124747) and shadow's login and passwd 1:4.13.1+dfsg1-0+deb12u1 in core and the poller (CVE-2026-150246). An upgrade pulls the new images. What the weekly image scan still finds in the other bundled images has no fixed upstream image yet and does not reach Yagra; each finding is listed with its reason in `.grype.yaml`.
+
 ## v0.3.100 — Folders that failed during an upgrade load again on their own, and a device-supplied name can no longer rewrite a webhook body
 
 ### Improvements
