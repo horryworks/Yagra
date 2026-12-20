@@ -25,6 +25,10 @@ export const FACT_ROWS = [
   'address',
   'maker',
   'model',
+  // What the device is (ADR-284): decided by core from the controller, the Meraki product type,
+  // the profile, or what the device advertises over LLDP/CDP. Beside maker and model because it
+  // answers the same question in one word.
+  'deviceClass',
   'serialNumber',
   'osVersion',
   'profile',
@@ -49,6 +53,7 @@ const DEVICE_IDENTITY: readonly FactRow[] = [
   'address',
   'maker',
   'model',
+  'deviceClass',
   'serialNumber',
   'credential',
 ];
@@ -64,7 +69,7 @@ export const FACT_ROWS_BY_KIND: Record<NodeKind, readonly FactRow[]> = {
   // ENTITY-MIB, which nobody walks on an AP; the AP list carries the controller's serial instead.
   // Its `polledBy` row carries the serving controller's name (see [`FACT_ROWS`]): since the rework
   // the AP sits in the controller's own folder, so nothing else on the page says which one it is.
-  wireless_ap: [...PLACEMENT, 'address', 'maker', 'model'],
+  wireless_ap: [...PLACEMENT, 'address', 'maker', 'model', 'deviceClass'],
   // The URL itself is the header's sub line, so it is not repeated here.
   url: PLACEMENT,
   // A DNS monitor's `address` is its resolver, or 0.0.0.0 when it uses the system one — so it gets

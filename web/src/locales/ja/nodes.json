@@ -10,6 +10,7 @@
     "maker": "メーカー",
     "model": "モデル",
     "serialNumber": "シリアル番号",
+    "deviceClass": "機器の種類",
     "osVersion": "OS バージョン",
     "group": "グループ",
     "uptime": "稼働時間",
@@ -67,6 +68,28 @@
   "address": {
     "none": "IP なし",
     "noneRepeater": "IP なし（メッシュのリピーター）"
+  },
+  "deviceClass": {
+    "switch": "スイッチ",
+    "router": "ルーター",
+    "firewall": "ファイアウォール",
+    "wireless_ap": "無線 AP",
+    "wireless_controller": "無線 LAN コントローラー",
+    "load_balancer": "ロードバランサー",
+    "server": "サーバー",
+    "storage": "ストレージ",
+    "power": "電源 (UPS / PDU)",
+    "printer": "プリンター",
+    "phone": "IP 電話",
+    "camera": "カメラ",
+    "sensor": "センサー",
+    "other": "その他"
+  },
+  "deviceClassSource": {
+    "wireless_controller": "コントローラーから",
+    "meraki": "Meraki から",
+    "profile": "プロファイルから",
+    "neighbor": "LLDP / CDP から"
   },
   "groupType": {
     "site": "サイト",

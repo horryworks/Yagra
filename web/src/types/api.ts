@@ -138,6 +138,8 @@ const schemaEnumPins: {
   DeliveryResult: AssertEqual<DeliveryResult, components['schemas']['DeliveryResult']>;
   DeliverySide: AssertEqual<DeliverySide, components['schemas']['DeliverySide']>;
   DeliveryRoute: AssertEqual<DeliveryRoute, components['schemas']['DeliveryRoute']>;
+  DeviceClass: AssertEqual<DeviceClass, components['schemas']['DeviceClass']>;
+  DeviceClassSource: AssertEqual<DeviceClassSource, components['schemas']['DeviceClassSource']>;
 } = {
   Severity: true,
   Role: true,
@@ -208,6 +210,8 @@ const schemaEnumPins: {
   DeliveryResult: true,
   DeliverySide: true,
   DeliveryRoute: true,
+  DeviceClass: true,
+  DeviceClassSource: true,
 };
 void schemaEnumPins;
 
@@ -1269,6 +1273,32 @@ export const NODE_KINDS = ['wireless_ap', 'meraki', 'url', 'dns', 'device'] as c
 
 /** Pinned to `schemas.NodeKind`. */
 export type NodeKind = (typeof NODE_KINDS)[number];
+
+/** What a node is (ADR-284), as `GET /api/v1/nodes/{node_id}` names it. Pinned to
+ *  `schemas.DeviceClass`; iterated by `i18nEnumKeys.test.ts` for its labels. */
+export const DEVICE_CLASSES = [
+  'switch',
+  'router',
+  'firewall',
+  'wireless_ap',
+  'wireless_controller',
+  'load_balancer',
+  'server',
+  'storage',
+  'power',
+  'printer',
+  'phone',
+  'camera',
+  'sensor',
+  'other',
+] as const;
+
+export type DeviceClass = (typeof DEVICE_CLASSES)[number];
+
+/** Which signal decided a node's [`DeviceClass`] (ADR-284). Pinned to `schemas.DeviceClassSource`. */
+export const DEVICE_CLASS_SOURCES = ['wireless_controller', 'meraki', 'profile', 'neighbor'] as const;
+
+export type DeviceClassSource = (typeof DEVICE_CLASS_SOURCES)[number];
 
 /** A node's Cisco Meraki binding (1:1; part of `NodeDetail`). */
 export type MerakiDeviceConfig = components['schemas']['MerakiDeviceConfig'];

@@ -1146,6 +1146,24 @@ function useFacts(
     },
     maker: { label: t('field.maker'), value: node.vendor || '—' },
     model: { label: t('field.model'), value: node.model || '—', mono: true },
+    // ADR-284. The source rides beside the class because the LLDP/CDP one is the weakest signal
+    // (lldpd on a Docker host advertises a bridge), and an operator has to be able to tell it apart.
+    deviceClass: {
+      label: t('field.deviceClass'),
+      value: node.device_class ? (
+        <span>
+          {t(`deviceClass.${node.device_class}`)}
+          {node.device_class_source && (
+            <>
+              {' '}
+              <span className="nd-muted">{t(`deviceClassSource.${node.device_class_source}`)}</span>
+            </>
+          )}
+        </span>
+      ) : (
+        '—'
+      ),
+    },
     // Observed, not configured (ADR-147): a stack lists every member, and a dash means ENTITY-MIB
     // keeps no chassis serial for this device, or it has not been read yet.
     serialNumber: { label: t('field.serialNumber'), value: node.serial_number || '—', mono: true },

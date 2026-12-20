@@ -39,6 +39,7 @@ describe('overview fact rows', () => {
       'address',
       'maker',
       'model',
+      'deviceClass',
       'serialNumber',
       'osVersion',
       'profile',
@@ -52,6 +53,7 @@ describe('overview fact rows', () => {
       'address',
       'maker',
       'model',
+      'deviceClass',
       'serialNumber',
       'profile',
       'credential',
@@ -64,6 +66,7 @@ describe('overview fact rows', () => {
       'address',
       'maker',
       'model',
+      'deviceClass',
       'profile',
     ]);
     expect([...visibleFactRows('url', true)]).toEqual(['group', 'pool', 'polledBy', 'profile']);

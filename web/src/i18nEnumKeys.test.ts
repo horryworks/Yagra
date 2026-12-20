@@ -51,6 +51,8 @@ import {
   USER_KINDS,
   BUNDLE_NOTE_CODES,
   NEIGHBOR_CAPABILITIES,
+  DEVICE_CLASSES,
+  DEVICE_CLASS_SOURCES,
   NEIGHBOR_PROTOS,
   WLAN_AP_STATES,
   LINK_SOURCES,
@@ -310,6 +312,12 @@ describe('i18n coverage for enum-driven dynamic keys', () => {
     // to `TEXT_MODES` without its strings would render a raw key inside every column filter on
     // every list — in BOTH locales, which parity passes.
     expectKeys('text filter mode', { en: enCommon, ja: jaCommon }, 'filter.mode.', TEXT_MODES);
+  });
+
+  it('every device class and its source has a label (nodes:deviceClass.*, deviceClassSource.*)', () => {
+    // The node Overview builds both keys from what `GET /api/v1/nodes/{node_id}` returned (ADR-284).
+    expectKeys('device class', { en: enNodes, ja: jaNodes }, 'deviceClass.', DEVICE_CLASSES);
+    expectKeys('device class source', { en: enNodes, ja: jaNodes }, 'deviceClassSource.', DEVICE_CLASS_SOURCES);
   });
 
   it('every node-group type has a label (nodes:groupType.*)', () => {

@@ -10,6 +10,7 @@
     "maker": "Maker",
     "model": "Model",
     "serialNumber": "Serial number",
+    "deviceClass": "Device class",
     "osVersion": "OS version",
     "group": "Group",
     "uptime": "Uptime",
@@ -67,6 +68,28 @@
   "address": {
     "none": "No IP",
     "noneRepeater": "No IP (mesh repeater)"
+  },
+  "deviceClass": {
+    "switch": "Switch",
+    "router": "Router",
+    "firewall": "Firewall",
+    "wireless_ap": "Wireless AP",
+    "wireless_controller": "Wireless controller",
+    "load_balancer": "Load balancer",
+    "server": "Server",
+    "storage": "Storage",
+    "power": "Power (UPS / PDU)",
+    "printer": "Printer",
+    "phone": "IP phone",
+    "camera": "Camera",
+    "sensor": "Sensor",
+    "other": "Other"
+  },
+  "deviceClassSource": {
+    "wireless_controller": "from its controller",
+    "meraki": "from Meraki",
+    "profile": "from its profile",
+    "neighbor": "from LLDP / CDP"
   },
   "groupType": {
     "site": "Site",
