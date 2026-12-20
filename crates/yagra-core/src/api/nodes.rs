@@ -37,7 +37,10 @@ use uuid::Uuid;
 use yagra_base::config_backup::AddressMoveBackup;
 use yagra_base::groups::placement_order;
 use yagra_base::repo::SearchWord;
-use yagra_common::{DnsCheckConfig, Node, NodeId, NodeKind, NodeRows, NodeState, UrlCheckConfig};
+use yagra_common::{
+    DeviceClass, DeviceClassFacts, DeviceClassSource, DnsCheckConfig, Node, NodeId, NodeKind,
+    NodeRows, NodeState, UrlCheckConfig,
+};
 
 /// This domain's slice of the OpenAPI document (ADR-035), merged by [`super::openapi::document`].
 #[derive(utoipa::OpenApi)]
@@ -786,6 +789,11 @@ pub(crate) struct NodeInventoryRow {
     /// point the one its controller reports, for a Meraki node the one the Dashboard lists.
     /// `null` on every other node, and when neither reported one.
     mac: Option<String>,
+    /// What kind of device this is (ADR-284), as `GET /api/v1/nodes/{node_id}` gives it; `null` ⇒
+    /// Yagra has no signal saying. Always `null` for a URL or DNS monitor.
+    device_class: Option<DeviceClass>,
+    /// Which signal decided `device_class`; `null` exactly when it is.
+    device_class_source: Option<DeviceClassSource>,
 }
 
 /// One keyset page of the inventory read.
@@ -855,9 +863,32 @@ async fn list_node_inventory(
     };
     let ids: Vec<NodeId> = rows.iter().map(|r| r.node.id).collect();
     let (states, kinds) = node_enrichment(&st, &ids).await;
+    let kind_of = |id: NodeId| {
+        kinds
+            .kinds
+            .get(&id.as_uuid())
+            .copied()
+            .unwrap_or(NodeKind::Device)
+    };
+    let mut classes = device_classes(
+        &admin,
+        rows.iter().map(|r| DeviceClassInput {
+            id: r.node.id,
+            kind: kind_of(r.node.id),
+            address: r.node.address,
+            meraki_product_type: r.meraki_product_type.as_deref(),
+            profile_category: r
+                .profile_category
+                .as_deref()
+                .and_then(yagra_common::ProfileCategory::from_token),
+        }),
+    )
+    .await;
     let nodes = rows
         .into_iter()
         .map(|r| NodeInventoryRow {
+            device_class: classes.get(&r.node.id).map(|c| c.0),
+            device_class_source: classes.remove(&r.node.id).map(|c| c.1),
             state: states
                 .get(&r.node.id)
                 .copied()
@@ -886,6 +917,77 @@ async fn list_node_inventory(
         })
         .collect();
     Ok(Json(NodeInventoryPage { nodes, next_cursor }))
+}
+
+/// What [`device_classes`] needs about one node, beyond its id.
+pub(crate) struct DeviceClassInput<'a> {
+    pub id: NodeId,
+    pub kind: NodeKind,
+    pub address: IpAddr,
+    pub meraki_product_type: Option<&'a str>,
+    pub profile_category: Option<yagra_common::ProfileCategory>,
+}
+
+/// Each node's device class and the signal that decided it (ADR-284), for the inventory read, the
+/// node detail and MCP `get_node_status` alike, so the three cannot answer differently. A node no
+/// signal classifies is absent.
+///
+/// The neighbour read (signal 4) is asked only for the nodes the stronger signals left open, and
+/// only for nodes that have an address. Best effort like the other detail facts: a failed read is
+/// logged and reads as "no neighbour said", which leaves those nodes unclassified rather than
+/// failing the whole response.
+pub(crate) async fn device_classes<'a>(
+    admin: &super::AdminState,
+    nodes: impl IntoIterator<Item = DeviceClassInput<'a>>,
+) -> HashMap<NodeId, (DeviceClass, DeviceClassSource)> {
+    let mut out = HashMap::new();
+    let mut open: Vec<DeviceClassInput<'a>> = Vec::new();
+    for n in nodes {
+        let facts = DeviceClassFacts {
+            kind: n.kind,
+            meraki_product_type: n.meraki_product_type,
+            profile_category: n.profile_category,
+            advertised: &[],
+        };
+        match yagra_common::device_class::decide(facts) {
+            Some(c) => {
+                out.insert(n.id, c);
+            }
+            // Only a device can be named by a neighbour; a URL or DNS monitor never is.
+            None if matches!(n.kind, NodeKind::Device | NodeKind::Meraki)
+                && !n.address.is_unspecified() =>
+            {
+                open.push(n);
+            }
+            None => {}
+        }
+    }
+    if open.is_empty() {
+        return out;
+    }
+    let addresses: Vec<String> = open.iter().map(|n| n.address.to_string()).collect();
+    let advertised = match admin.neighbors.advertised_capabilities(&addresses).await {
+        Ok(a) => a,
+        Err(e) => {
+            tracing::warn!(error = %e, "failed to read advertised capabilities for device classes");
+            return out;
+        }
+    };
+    for n in open {
+        let Some(caps) = advertised.get(&n.address) else {
+            continue;
+        };
+        let facts = DeviceClassFacts {
+            kind: n.kind,
+            meraki_product_type: n.meraki_product_type,
+            profile_category: n.profile_category,
+            advertised: caps,
+        };
+        if let Some(c) = yagra_common::device_class::decide(facts) {
+            out.insert(n.id, c);
+        }
+    }
+    out
 }
 
 /// The MAC an inventory row carries (ADR-249 decision 10): an access point's entry first, then a
@@ -1591,6 +1693,16 @@ pub(crate) struct NodeDetail {
     dns_check: Option<DnsCheckConfig>,
     /// Cisco Meraki binding when this node carries a `meraki_devices` row; `null` otherwise.
     meraki_device: Option<yagra_common::MerakiDeviceConfig>,
+    /// **What kind of device this is** — a switch, a router, an access point, a server (ADR-284).
+    /// Not the same question as `kind`, which says how the node is monitored. Decided on every read
+    /// from, in order of trust: a wireless controller listing it as an access point, its Meraki
+    /// product type, its profile's category, and what the device advertises about itself over
+    /// LLDP/CDP to a neighbour Yagra monitors. No table of model names is consulted. `null` ⇒ no
+    /// signal says; always `null` for a URL or DNS monitor.
+    device_class: Option<DeviceClass>,
+    /// Which signal decided `device_class`; `null` exactly when it is. `neighbor` is the weakest: a
+    /// Linux host running lldpd with IP forwarding and a bridge advertises itself as a switch.
+    device_class_source: Option<DeviceClassSource>,
     /// `true` when the Meraki device is a mesh repeater — an access point with no wired uplink,
     /// whose `address` is therefore `0.0.0.0` (ADR-175). Absent otherwise.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -1658,6 +1770,37 @@ pub(crate) struct NodeDetail {
     /// that cannot be seen cannot be undone, and it stays meaningful because an ancestor may
     /// re-add that label later.
     tags_excluded: Vec<String>,
+}
+
+/// One node's device class (ADR-284) for the REST detail and MCP `get_node_status`: the same
+/// [`device_classes`] the inventory read calls, over the one node. Best effort: a failed profile
+/// read is logged and reads as "no profile".
+pub(crate) async fn device_class_of(
+    admin: &super::AdminState,
+    node: &Node,
+    kind: NodeKind,
+    meraki: Option<&yagra_common::MerakiDeviceConfig>,
+) -> (Option<DeviceClass>, Option<DeviceClassSource>) {
+    let category = match admin.repo.profile_categories(&[node.id.as_uuid()]).await {
+        Ok(mut m) => m.remove(&node.id.as_uuid()),
+        Err(e) => {
+            tracing::warn!(error = %e, "failed to read a node's profile category");
+            None
+        }
+    };
+    let found = device_classes(
+        admin,
+        [DeviceClassInput {
+            id: node.id,
+            kind,
+            address: node.address,
+            meraki_product_type: meraki.map(|m| m.product_type.as_str()),
+            profile_category: category,
+        }],
+    )
+    .await
+    .remove(&node.id);
+    (found.map(|c| c.0), found.map(|c| c.1))
 }
 
 /// The serial number a node's detail shows (ADR-147 decision 7): what the identity probe stored,
@@ -1761,13 +1904,18 @@ async fn get_node(
     // Taken before the literal below moves the node's fields out.
     let tags = std::mem::take(&mut node.tags);
     let tags_excluded = std::mem::take(&mut node.tags_excluded);
+    let kind = NodeKind::resolve(NodeRows {
+        wireless_ap: wireless.as_ref().is_some_and(|w| w.ap.is_some()),
+        meraki: meraki_device.is_some(),
+        url: url_check.is_some(),
+        dns: dns_check.is_some(),
+    });
+    let (device_class, device_class_source) =
+        device_class_of(admin, &node, kind, meraki_device.as_ref()).await;
     Ok(Json(NodeDetail {
-        kind: NodeKind::resolve(NodeRows {
-            wireless_ap: wireless.as_ref().is_some_and(|w| w.ap.is_some()),
-            meraki: meraki_device.is_some(),
-            url: url_check.is_some(),
-            dns: dns_check.is_some(),
-        }),
+        kind,
+        device_class,
+        device_class_source,
         url_check,
         dns_check,
         meraki_device,
@@ -5513,6 +5661,126 @@ mod tests {
         assert_eq!(row(ap)["mac"], "00:00:5e:00:53:01");
         assert_eq!(row(ap)["kind"], "wireless_ap");
         assert_eq!(row(stack)["mac"], serde_json::Value::Null);
+    }
+
+    /// ADR-284: each signal classifies the node it is about, in the inventory and the detail alike,
+    /// and a node no signal names is `null` — with its source `null` too.
+    #[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn the_inventory_and_the_detail_say_what_each_device_is(pool: sqlx::PgPool) {
+        use crate::api::tests_support::{live_state, send, token};
+        use yagra_base::pgtest;
+        use yagra_common::{Neighbor, NeighborCapability, NeighborProto, NeighborSet};
+        let st = live_state(pool.clone()).await;
+        let admin = st.admin.clone().expect("live state");
+        let sw = pgtest::node(&pool, "sw-01", 1, None).await;
+        let mx = pgtest::node(&pool, "mx-01", 2, None).await;
+        let ap = pgtest::node(&pool, "ap-01", 3, None).await;
+        let heard = pgtest::node(&pool, "rt-01", 4, None).await;
+        let bare = pgtest::node(&pool, "unknown-01", 5, None).await;
+        let generic = pgtest::node(&pool, "host-01", 6, None).await;
+
+        let repo = pgtest::repo(pool.clone());
+        let l3 = repo
+            .create_profile("Test L3 switch", "l3-switch", None, None)
+            .await
+            .expect("profile");
+        let gen = pgtest::profile(&pool, "Test generic").await;
+        for (node, profile) in [(sw, l3), (generic, gen)] {
+            sqlx::query("UPDATE nodes SET profile_id = $1 WHERE id = $2")
+                .bind(profile)
+                .bind(node)
+                .execute(&pool)
+                .await
+                .expect("bind profile");
+        }
+        let credential = pgtest::credential(&pool, "meraki-key", "meraki_api").await;
+        let org = admin
+            .meraki_orgs
+            .create("123456", "Acme", "https://api.meraki.com", credential)
+            .await
+            .expect("create org");
+        sqlx::query(
+            "INSERT INTO meraki_devices (node_id, org_id, serial, network_id, product_type) \
+             VALUES ($1, $2, 'Q2XX-AAAA-BBBB', 'N_1', 'appliance')",
+        )
+        .bind(mx)
+        .bind(org)
+        .execute(&pool)
+        .await
+        .expect("meraki binding");
+        sqlx::query(
+            "INSERT INTO wireless_aps (ap_id, mac, node_id, serial, sw_version, run_state, state) \
+             VALUES ($1, '00:00:5e:00:53:01', $2, 'AP0000000001', '8.10.185.0', 'normal', \
+                     'associated')",
+        )
+        .bind(Uuid::new_v4())
+        .bind(ap)
+        .execute(&pool)
+        .await
+        .expect("ap entry");
+        // sw-01 hears rt-01 (10.0.0.4) advertise itself as a router, and host-01 (10.0.0.6) as a
+        // bridge — which host-01's generic profile does not outrank, because it says nothing.
+        let row = |port: &str, chassis: &str, addr: &str, caps: Vec<NeighborCapability>| {
+            let mut n = Neighbor::new(NeighborProto::Lldp, port, chassis, "Gi0/1");
+            n.remote_mgmt_addr = Some(addr.to_owned());
+            n.capabilities = caps;
+            n
+        };
+        admin
+            .neighbors
+            .record_observation(
+                sw,
+                &NeighborSet::new(
+                    vec![
+                        row(
+                            "Gi1/0/1",
+                            "rt-01",
+                            "10.0.0.4",
+                            vec![NeighborCapability::Router],
+                        ),
+                        row(
+                            "Gi1/0/2",
+                            "host-01",
+                            "10.0.0.6",
+                            vec![NeighborCapability::Bridge],
+                        ),
+                    ],
+                    yagra_common::SNMP_NEIGHBOR_FORMAT,
+                ),
+            )
+            .await
+            .expect("neighbours");
+
+        let tok = token(&st, yagra_common::Role::Viewer);
+        let (status, page) = send(&st, "GET", "/api/v1/nodes/inventory", &tok, None).await;
+        assert_eq!(status, axum::http::StatusCode::OK, "{page}");
+        let rows = page["nodes"].as_array().expect("nodes");
+        let want = [
+            (sw, Some(("switch", "profile"))),
+            (mx, Some(("firewall", "meraki"))),
+            (ap, Some(("wireless_ap", "wireless_controller"))),
+            (heard, Some(("router", "neighbor"))),
+            (generic, Some(("switch", "neighbor"))),
+            (bare, None),
+        ];
+        for (id, expected) in want {
+            let r = rows
+                .iter()
+                .find(|r| r["id"] == id.to_string())
+                .unwrap_or_else(|| panic!("{id} missing from {page}"));
+            let (class, source) = match expected {
+                Some((c, s)) => (serde_json::json!(c), serde_json::json!(s)),
+                None => (serde_json::Value::Null, serde_json::Value::Null),
+            };
+            assert_eq!(r["device_class"], class, "{r}");
+            assert_eq!(r["device_class_source"], source, "{r}");
+            let (status, detail) =
+                send(&st, "GET", &format!("/api/v1/nodes/{id}"), &tok, None).await;
+            assert_eq!(status, axum::http::StatusCode::OK, "{detail}");
+            assert_eq!(detail["device_class"], class, "detail of {id}");
+            assert_eq!(detail["device_class_source"], source, "detail of {id}");
+        }
     }
 
     /// ADR-249: the inventory pages by node id, every node arrives exactly once, and the last

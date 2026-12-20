@@ -196,6 +196,60 @@ impl NeighborRepo {
             .collect())
     }
 
+    /// What the devices at the addresses asked about advertise about themselves over LLDP/CDP, as
+    /// the neighbours that hear them recorded it (ADR-284 decision 3, signal 4): every capability
+    /// of every row whose management address is one of `addresses`, merged per address. An address
+    /// no row names is absent from the map.
+    ///
+    /// Matched on the address text, as [`Self::reports_about`] is; the caller passes the same
+    /// rendering `IpAddr` gives, and the result is keyed by the parsed address.
+    pub async fn advertised_capabilities(
+        &self,
+        addresses: &[String],
+    ) -> anyhow::Result<
+        std::collections::HashMap<std::net::IpAddr, Vec<yagra_common::NeighborCapability>>,
+    > {
+        let mut out: std::collections::HashMap<
+            std::net::IpAddr,
+            Vec<yagra_common::NeighborCapability>,
+        > = std::collections::HashMap::new();
+        if addresses.is_empty() {
+            return Ok(out);
+        }
+        let rows = sqlx::query(concat!(
+            "SELECT DISTINCT n->>'remote_mgmt_addr' AS addr, c AS cap ",
+            "FROM node_neighbors, ",
+            "jsonb_array_elements(coalesce(neighbors->'neighbors', '[]'::jsonb)) n, ",
+            "jsonb_array_elements_text(coalesce(n->'capabilities', '[]'::jsonb)) c ",
+            "WHERE n->>'remote_mgmt_addr' = ANY($1::text[])",
+        ))
+        .bind(addresses)
+        .fetch_all(&self.pool)
+        .await?;
+        for row in rows {
+            let addr: Option<String> = row.try_get("addr")?;
+            let cap: Option<String> = row.try_get("cap")?;
+            let (Some(addr), Some(cap)) = (addr, cap) else {
+                continue;
+            };
+            // A token this build does not know (a newer poller's) is skipped, not an error.
+            let (Ok(addr), Some(cap)) = (
+                addr.trim().parse::<std::net::IpAddr>(),
+                yagra_common::NeighborCapability::from_token(&cap),
+            ) else {
+                continue;
+            };
+            let caps = out.entry(addr).or_default();
+            if !caps.contains(&cap) {
+                caps.push(cap);
+            }
+        }
+        for caps in out.values_mut() {
+            caps.sort_unstable();
+        }
+        Ok(out)
+    }
+
     /// The newest `last_seen` across every node, or `None` when nothing has been observed.
     ///
     /// Half of the derivation task's change signal — see `L3Repo::observation_watermark` for why

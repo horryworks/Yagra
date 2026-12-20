@@ -105,6 +105,11 @@ pub struct InventoryRow {
     /// The MAC the Meraki Dashboard lists for the node's device, as the inventory stored it;
     /// `None` ⇒ not a Meraki node, or the Dashboard gave none (ADR-249 Inc.2).
     pub meraki_mac: Option<String>,
+    /// The product type of the node's Meraki binding; `None` ⇒ not a Meraki node (ADR-284).
+    pub meraki_product_type: Option<String>,
+    /// The stored category token of the node's profile; `None` ⇒ the node has no profile
+    /// (ADR-284).
+    pub profile_category: Option<String>,
 }
 
 /// One device node as Nodes ▸ Reclassify weighs it (ADR-140) — see [`NodeRepo::reclassify_inputs`].
@@ -412,14 +417,19 @@ impl NodeRepo {
         let limit = limit.clamp(1, 501);
         let rows = sqlx::query(&format!(
             "SELECT {cols}, n.os_version, n.sys_name, n.serial_number, \
-                    mk.meraki_serial, mk.meraki_mac, ap.ap_serial, ap.ap_mac, ap.ap_sw_version \
+                    mk.meraki_serial, mk.meraki_mac, mk.meraki_product_type, \
+                    ap.ap_serial, ap.ap_mac, ap.ap_sw_version, pc.profile_category \
              FROM nodes n \
+             LEFT JOIN LATERAL ( \
+                 SELECT p.category AS profile_category FROM profiles p WHERE p.id = n.profile_id \
+             ) pc ON true \
              LEFT JOIN LATERAL ( \
                  SELECT a.serial AS ap_serial, a.mac AS ap_mac, a.sw_version AS ap_sw_version \
                  FROM wireless_aps a WHERE a.node_id = n.id \
              ) ap ON true \
              LEFT JOIN LATERAL ( \
-                 SELECT d.serial AS meraki_serial, i.mac AS meraki_mac \
+                 SELECT d.serial AS meraki_serial, i.mac AS meraki_mac, \
+                        d.product_type AS meraki_product_type \
                  FROM meraki_devices d \
                  LEFT JOIN meraki_inventory i ON i.org_id = d.org_id AND i.serial = d.serial \
                  WHERE d.node_id = n.id \
@@ -446,6 +456,8 @@ impl NodeRepo {
                     ap_mac: row.try_get("ap_mac")?,
                     ap_sw_version: row.try_get("ap_sw_version")?,
                     meraki_mac: row.try_get("meraki_mac")?,
+                    meraki_product_type: row.try_get("meraki_product_type")?,
+                    profile_category: row.try_get("profile_category")?,
                 })
             })
             .collect()

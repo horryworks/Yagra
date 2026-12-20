@@ -35430,6 +35430,36 @@
           }
         }
       },
+      "DeviceClass": {
+        "type": "string",
+        "description": "What kind of device a node is. A closed set: a client may match on it exhaustively.",
+        "enum": [
+          "switch",
+          "router",
+          "firewall",
+          "wireless_ap",
+          "wireless_controller",
+          "load_balancer",
+          "server",
+          "storage",
+          "power",
+          "printer",
+          "phone",
+          "camera",
+          "sensor",
+          "other"
+        ]
+      },
+      "DeviceClassSource": {
+        "type": "string",
+        "description": "Which signal decided a node's [`DeviceClass`], so a client can weigh it.",
+        "enum": [
+          "wireless_controller",
+          "meraki",
+          "profile",
+          "neighbor"
+        ]
+      },
       "DiffLine": {
         "type": "object",
         "description": "One line of a diff.",
@@ -43742,6 +43772,28 @@
               }
             ]
           },
+          "device_class": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DeviceClass",
+                "description": "**What kind of device this is** — a switch, a router, an access point, a server (ADR-284).\nNot the same question as `kind`, which says how the node is monitored. Decided on every read\nfrom, in order of trust: a wireless controller listing it as an access point, its Meraki\nproduct type, its profile's category, and what the device advertises about itself over\nLLDP/CDP to a neighbour Yagra monitors. No table of model names is consulted. `null` ⇒ no\nsignal says; always `null` for a URL or DNS monitor."
+              }
+            ]
+          },
+          "device_class_source": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DeviceClassSource",
+                "description": "Which signal decided `device_class`; `null` exactly when it is. `neighbor` is the weakest: a\nLinux host running lldpd with IP forwarding and a bridge advertises itself as a switch."
+              }
+            ]
+          },
           "dns_check": {
             "oneOf": [
               {
@@ -44114,6 +44166,28 @@
           "address": {
             "type": "string",
             "description": "The node's address. `0.0.0.0` (or `::`) means the node has none (see `NodeSummary.address`)."
+          },
+          "device_class": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DeviceClass",
+                "description": "What kind of device this is (ADR-284), as `GET /api/v1/nodes/{node_id}` gives it; `null` ⇒\nYagra has no signal saying. Always `null` for a URL or DNS monitor."
+              }
+            ]
+          },
+          "device_class_source": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DeviceClassSource",
+                "description": "Which signal decided `device_class`; `null` exactly when it is."
+              }
+            ]
           },
           "group_id": {
             "type": [

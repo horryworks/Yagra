@@ -1800,7 +1800,7 @@ pub(crate) const ROUTES: &[(&str, &str, Scoping, Mcp)] = &[
         // tool already. Naming them keeps the reason falsifiable.
         Exempt(
             "the bulk form of fields three tools already answer: get_node_status gives one node's \
-             serial number, OS version and sysName, list_nodes lists the fleet, and \
+             serial number, OS version, sysName and device class, list_nodes lists the fleet, and \
              list_wireless_aps gives each access point's serial and MAC",
         ),
     ),

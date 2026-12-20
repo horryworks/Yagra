@@ -536,6 +536,14 @@ pub struct NodeStatusDto {
     /// carries no credential field at all. `PollDispatcher::snmp_configured_for` is the one place
     /// the rule lives; it over-reports rather than under-reports.
     pub snmp_configured: bool,
+    /// What kind of device this is — switch, router, wireless_ap, firewall, server and so on
+    /// (ADR-284); `null` ⇒ no signal says. Not `node.kind`, which is how the node is monitored.
+    /// Mirrors `NodeDetail.device_class`, from the same function.
+    pub device_class: Option<yagra_common::DeviceClass>,
+    /// Which signal decided `device_class`: `wireless_controller`, `meraki`, `profile`, or
+    /// `neighbor` (what the device advertised over LLDP/CDP — the weakest). Mirrors
+    /// `NodeDetail.device_class_source`.
+    pub device_class_source: Option<yagra_common::DeviceClassSource>,
     /// The IANA zone this node's site keeps time in, after inheritance; `null` ⇒ no folder above
     /// it names one (ADR-252). Mirrors `NodeDetail.time_zone`, from the same function.
     pub time_zone: Option<String>,
@@ -1320,6 +1328,8 @@ mod tests {
                 since_unix_ms: 1,
             }),
             snmp_configured: true,
+            device_class: Some(yagra_common::DeviceClass::Switch),
+            device_class_source: Some(yagra_common::DeviceClassSource::Profile),
             time_zone: Some("Asia/Tokyo".to_owned()),
             delivery: Some(yagra_base::groups::DeliveryNow {
                 open: false,

@@ -801,6 +801,9 @@ impl YagraMcp {
         // The site's zone and delivery state, from the function the REST detail calls (ADR-252).
         // Channel names only for a caller who may read the routing rules, as on the REST side.
         let local_time = crate::api::nodes::local_time_of(admin, &node, names).await;
+        // What kind of device it is, from the function the REST detail calls (ADR-284).
+        let device_class =
+            crate::api::nodes::device_class_of(admin, &node, kind, meraki.as_ref()).await;
         // The node's VLANs, from the function `GET /nodes/{id}/vlans` calls, narrowed to the same
         // scope (ADR-257). Best effort like the interface list: a failed read leaves it empty.
         let node_vlans = crate::api::vlans::node_vlans(admin, p.node_id, |n| {
@@ -820,6 +823,8 @@ impl YagraMcp {
             // The same one rule the REST detail view reads, from the same holder — never
             // `node.credential`, which misses the deployment-wide community fallback (ADR-119).
             snmp_configured: admin.dispatcher.snmp_configured_for(&node),
+            device_class: device_class.0,
+            device_class_source: device_class.1,
             time_zone: local_time.0,
             delivery: local_time.1,
             notes,

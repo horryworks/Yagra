@@ -8801,6 +8801,16 @@ export interface components {
              */
             sent: number;
         };
+        /**
+         * @description What kind of device a node is. A closed set: a client may match on it exhaustively.
+         * @enum {string}
+         */
+        DeviceClass: "switch" | "router" | "firewall" | "wireless_ap" | "wireless_controller" | "load_balancer" | "server" | "storage" | "power" | "printer" | "phone" | "camera" | "sensor" | "other";
+        /**
+         * @description Which signal decided a node's [`DeviceClass`], so a client can weigh it.
+         * @enum {string}
+         */
+        DeviceClassSource: "wireless_controller" | "meraki" | "profile" | "neighbor";
         /** @description One line of a diff. */
         DiffLine: {
             kind: components["schemas"]["DiffLineKind"];
@@ -12973,6 +12983,8 @@ export interface components {
             /** Format: uuid */
             credential_id?: string | null;
             delivery?: null | components["schemas"]["DeliveryNow"];
+            device_class?: null | components["schemas"]["DeviceClass"];
+            device_class_source?: null | components["schemas"]["DeviceClassSource"];
             dns_check?: null | components["schemas"]["DnsCheckConfig"];
             /**
              * Format: uuid
@@ -13181,6 +13193,8 @@ export interface components {
         NodeInventoryRow: {
             /** @description The node's address. `0.0.0.0` (or `::`) means the node has none (see `NodeSummary.address`). */
             address: string;
+            device_class?: null | components["schemas"]["DeviceClass"];
+            device_class_source?: null | components["schemas"]["DeviceClassSource"];
             /**
              * Format: uuid
              * @description The node's folder; `null` ⇒ ungrouped.

@@ -18,6 +18,7 @@ mod comment_language;
 pub mod config_save;
 pub mod config_unsaved;
 pub mod derived_metric;
+pub mod device_class;
 pub mod device_clock;
 pub mod dns_check;
 pub mod env;
@@ -79,6 +80,7 @@ pub use collection::{
     METRIC_IF_OPER_STATUS, METRIC_IF_RX_POWER_DBM, METRIC_IF_TX_POWER_DBM, OID_IF_HIGH_SPEED,
     OPTICAL_DBM_MAX, OPTICAL_DBM_MIN, TEMPLATE_STANDARD_SNMP,
 };
+pub use device_class::{DeviceClass, DeviceClassFacts, DeviceClassSource};
 pub use dns_check::{
     is_resolver_blocked, normalize_dns_name, validate_dns_name, DnsAnswer, DnsChain,
     DnsCheckConfig, DnsFailure, DnsFailureKind, DnsHop, DnsRecord, DnsRecordType,
