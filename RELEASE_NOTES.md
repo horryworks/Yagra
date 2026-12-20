@@ -10,6 +10,8 @@
 
 ## Unreleased
 
+## v0.3.101 — A Flows tab lists every exporter's traffic, and the API says what kind of device each node is
+
 ### New Features
 
 - **A Flows tab lists every exporter's traffic in one place**, between Events and Troubleshoot. It opens on the exporters, with how much each sent and when the last flow arrived — an exporter that stopped shows it in its Last received. The same traffic can be grouped by conversation (with the exporter that saw it), source, destination port or destination AS; a row opens the exporter's Flow tab, or the conversations narrowed to that value. The grouping and the filters are in the address, so a narrowed view is a link; the time window is the screen's own range buttons. Accounts limited to some folders are not shown the fleet-wide lists, as before.
