@@ -22,6 +22,7 @@
       "api_token": "API トークン",
       "meraki_api": "Cisco Meraki API キー",
       "netbox_token": "NetBox API トークン",
+      "census_token": "Yagra Census API トークン",
       "cli_login": "CLI ログイン（SSH / telnet）",
       "git_remote": "Git の送り先（config のバックアップ）"
     },
@@ -53,7 +54,8 @@
       "count_other": "ノード {{count}} 台",
       "configBackups_other": "config バックアップ {{count}} 台",
       "merakiOrgs_other": "Meraki 組織 {{count}} 件",
-      "netboxServers_other": "NetBox サーバー {{count}} 台"
+      "netboxServers_other": "NetBox サーバー {{count}} 台",
+      "censusServers_other": "Yagra Census サーバー {{count}} 台"
     },
     "empty": {
       "none": "認証情報はまだありません",

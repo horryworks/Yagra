@@ -201,6 +201,10 @@ pub struct GroupSummary {
     /// it: the site was deleted in NetBox, or it is no longer Active (ADR-100 decisions 5, 11,
     /// 12). The same comparison `NetboxRepo::count_missing` counts, so the folders marked are the
     /// folders counted. Nothing deletes a folder for it - a person decides.
+    ///
+    /// ➕ **Also set for a Yagra Census folder its source no longer lists** (ADR-286 decision 6);
+    /// `origin` says which of the two. The name predates the second source and is kept, because
+    /// renaming a response field breaks every API client for a word.
     pub netbox_missing: bool,
     /// The IANA time zone a person set on this folder, or null (ADR-226 decision 5).
     pub time_zone: Option<String>,
@@ -283,12 +287,18 @@ pub enum GroupOrigin {
     Meraki,
     /// A Region or Site folder a NetBox sync created.
     Netbox,
+    /// A folder a Yagra Census sync created, or a NetBox one it was re-linked to (ADR-286).
+    Census,
 }
 
 impl GroupOrigin {
     /// Every origin, so the token test iterates rather than naming them.
     #[cfg(any(test, feature = "test-util"))]
-    pub const ALL: [GroupOrigin; 2] = [GroupOrigin::Meraki, GroupOrigin::Netbox];
+    pub const ALL: [GroupOrigin; 3] = [
+        GroupOrigin::Meraki,
+        GroupOrigin::Netbox,
+        GroupOrigin::Census,
+    ];
 }
 
 /// Who put a prefix row on a folder (ADR-131 decision 9).
@@ -299,9 +309,10 @@ impl GroupOrigin {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, utoipa::ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum PrefixSource {
-    /// Typed by an operator here (`netbox_server_id IS NULL`).
+    /// Typed by an operator here (no `netbox_server_id` and no `census_server_id`).
     Manual,
-    /// Written by a NetBox sync, and swept by it when NetBox stops mentioning it.
+    /// Written by a NetBox or Yagra Census sync, and swept by it when the source stops mentioning
+    /// it (ADR-286 decision 7).
     Sync,
 }
 
@@ -899,12 +910,15 @@ pub fn resolve_group_origin(
     groups: &mut [GroupSummary],
     meraki: &std::collections::HashSet<Uuid>,
     netbox: &std::collections::HashSet<Uuid>,
+    census: &std::collections::HashSet<Uuid>,
 ) {
     for g in groups.iter_mut() {
         g.origin = if meraki.contains(&g.id) {
             Some(GroupOrigin::Meraki)
         } else if netbox.contains(&g.id) {
             Some(GroupOrigin::Netbox)
+        } else if census.contains(&g.id) {
+            Some(GroupOrigin::Census)
         } else {
             None
         };
@@ -1027,6 +1041,10 @@ impl GroupRepo {
                     (s.last_sync_at IS NOT NULL AND g.last_seen_at < s.last_sync_at) AS missing \
                FROM netbox_groups g JOIN netbox_servers s ON s.id = g.server_id \
              UNION ALL \
+             SELECT 'census', g.group_id, NULL::uuid, NULL::text, \
+                    (s.last_sync_at IS NOT NULL AND g.last_seen_at < s.last_sync_at) \
+               FROM census_groups g JOIN census_servers s ON s.id = g.server_id \
+             UNION ALL \
              SELECT 'meraki_org', group_id, id, NULL::text, false FROM meraki_orgs \
              UNION ALL \
              SELECT 'meraki_network', NULL::uuid, org_id, network_id, false \
@@ -1039,6 +1057,7 @@ impl GroupRepo {
         }
         let mut meraki = std::collections::HashSet::new();
         let mut netbox = std::collections::HashSet::new();
+        let mut census = std::collections::HashSet::new();
         // The folders NetBox made and its last good sync did not see (ADR-100 decision 12). The
         // `missing` expression is `NetboxRepo::count_missing`'s, so the mark and the count agree.
         let mut netbox_missing = std::collections::HashSet::new();
@@ -1054,6 +1073,13 @@ impl GroupRepo {
                     }
                     netbox.extend(group);
                 }
+                // Same mark, same comparison, for the second folder source (ADR-286 decision 6).
+                ("census", _, _) => {
+                    if row.try_get::<bool, _>("missing")? {
+                        netbox_missing.extend(group);
+                    }
+                    census.extend(group);
+                }
                 // The stored pointer and the derived id are the same folder by construction. Both,
                 // because the pointer goes NULL when the folder is deleted (`ON DELETE SET NULL`)
                 // and the import that re-creates it at the derived id re-points it a moment later.
@@ -1067,7 +1093,7 @@ impl GroupRepo {
                 _ => {}
             }
         }
-        resolve_group_origin(groups, &meraki, &netbox);
+        resolve_group_origin(groups, &meraki, &netbox, &census);
         for g in groups.iter_mut() {
             g.netbox_missing = netbox_missing.contains(&g.id);
         }
@@ -1084,7 +1110,7 @@ impl GroupRepo {
     async fn attach_prefixes(&self, groups: &mut [GroupSummary]) -> anyhow::Result<()> {
         let rows = sqlx::query(
             "SELECT group_id, prefix::TEXT AS prefix, description, \
-                    netbox_server_id IS NULL AS manual \
+                    (netbox_server_id IS NULL AND census_server_id IS NULL) AS manual \
              FROM node_group_prefixes ORDER BY prefix",
         )
         .fetch_all(&self.pool)
@@ -1423,7 +1449,8 @@ scope_predicate(2, "p.group_id"),
     ) -> anyhow::Result<()> {
         let mut tx = self.pool.begin().await?;
         sqlx::query(
-            "DELETE FROM node_group_prefixes WHERE group_id = $1 AND netbox_server_id IS NULL",
+            "DELETE FROM node_group_prefixes WHERE group_id = $1 \
+             AND netbox_server_id IS NULL AND census_server_id IS NULL",
         )
         .bind(group)
         .execute(&mut *tx)
@@ -1453,7 +1480,8 @@ scope_predicate(2, "p.group_id"),
     pub async fn sync_owned_prefixes(&self, group: Uuid) -> anyhow::Result<Vec<String>> {
         let rows: Vec<String> = sqlx::query_scalar(
             "SELECT prefix::TEXT FROM node_group_prefixes \
-             WHERE group_id = $1 AND netbox_server_id IS NOT NULL",
+             WHERE group_id = $1 \
+               AND (netbox_server_id IS NOT NULL OR census_server_id IS NOT NULL)",
         )
         .bind(group)
         .fetch_all(&self.pool)
@@ -2065,7 +2093,8 @@ mod tests {
         ];
         let meraki = [1, 2].map(Uuid::from_u128).into_iter().collect();
         let netbox = [4].map(Uuid::from_u128).into_iter().collect();
-        resolve_group_origin(&mut groups, &meraki, &netbox);
+        let census = [5].map(Uuid::from_u128).into_iter().collect();
+        resolve_group_origin(&mut groups, &meraki, &netbox, &census);
         let origins: Vec<_> = groups.iter().map(|g| g.origin).collect();
         assert_eq!(
             origins,
@@ -2076,7 +2105,7 @@ mod tests {
                 // operator's own. The integration neither made it nor will look after it.
                 None,
                 Some(GroupOrigin::Netbox),
-                None,
+                Some(GroupOrigin::Census),
             ]
         );
     }
@@ -2086,10 +2115,10 @@ mod tests {
         let mut groups = vec![geo_row(1, None, None)];
         let one = [1].map(Uuid::from_u128).into_iter().collect();
         let none = std::collections::HashSet::new();
-        resolve_group_origin(&mut groups, &none, &one);
+        resolve_group_origin(&mut groups, &none, &one, &none);
         assert_eq!(groups[0].origin, Some(GroupOrigin::Netbox));
         // The NetBox server was forgotten: the folder stays, the mark does not.
-        resolve_group_origin(&mut groups, &none, &none);
+        resolve_group_origin(&mut groups, &none, &none, &none);
         assert_eq!(groups[0].origin, None);
     }
 
@@ -2117,7 +2146,11 @@ mod tests {
                     .to_owned()
             })
             .collect();
-        assert_eq!(ours, vec!["meraki", "netbox"], "the published tokens");
+        assert_eq!(
+            ours,
+            vec!["meraki", "netbox", "census"],
+            "the published tokens"
+        );
         assert_eq!(
             listed, ours,
             "types/api.ts lists exactly these, in this order"

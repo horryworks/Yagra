@@ -664,6 +664,7 @@ mod tests {
              every insert to speed a rare delete (ADR-150 first run)",
         ),
         ("meraki_orgs", "group_id", OPERATOR_ROWS),
+        ("census_servers", "credential_id", OPERATOR_ROWS),
         ("netbox_servers", "credential_id", OPERATOR_ROWS),
         ("nodes", "credential_id", REFERENCED_DELETED_SINGLY),
         (

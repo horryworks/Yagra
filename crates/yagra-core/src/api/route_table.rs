@@ -1126,6 +1126,40 @@ pub(crate) const ROUTES: &[(&str, &str, Scoping, Mcp)] = &[
     ("POST", "/api/v1/netbox/test", ADMIN_CFG, NO_MCP_WRITE),
     (
         "GET",
+        "/api/v1/census/servers",
+        // Deployment-wide integration configuration, exactly like `netbox/servers`.
+        ADMIN_CFG,
+        Tool("get_config"),
+    ),
+    ("POST", "/api/v1/census/servers", ADMIN_CFG, NO_MCP_WRITE),
+    ("PUT", "/api/v1/census/servers/:id", ADMIN_CFG, NO_MCP_WRITE),
+    (
+        "DELETE",
+        "/api/v1/census/servers/:id",
+        ADMIN_CFG,
+        NO_MCP_WRITE,
+    ),
+    (
+        "POST",
+        "/api/v1/census/servers/:id/sync",
+        ADMIN_CFG,
+        NO_MCP_WRITE,
+    ),
+    (
+        "GET",
+        "/api/v1/census/servers/:id/depth-preview",
+        ADMIN_CFG,
+        // A dry run of one settings edit: it answers "what would this save remove" for the
+        // confirmation on the form, and holds no state of its own. What it counts — the folders and
+        // their nodes — is already readable through list_node_groups and list_nodes.
+        Exempt(
+            "a dry run of one settings edit for its confirmation; the folders and nodes it counts \
+             are readable through list_node_groups and list_nodes",
+        ),
+    ),
+    ("POST", "/api/v1/census/test", ADMIN_CFG, NO_MCP_WRITE),
+    (
+        "GET",
         "/api/v1/node-groups",
         GroupFiltered,
         Tool("list_node_groups"),
@@ -2854,7 +2888,8 @@ mod tests {
                 .unwrap();
             let resp = app.oneshot(req).await.unwrap();
             let status = resp.status();
-            let body = to_bytes(resp.into_body(), 1 << 20).await.unwrap();
+            // 4 MiB: `/api/v1/openapi.json` is one of the routes, and it passed 1 MiB with ADR-286.
+            let body = to_bytes(resp.into_body(), 4 << 20).await.unwrap();
             let unrouted = status == StatusCode::NOT_FOUND && body.is_empty();
             if unrouted || status == StatusCode::METHOD_NOT_ALLOWED {
                 missing.push(format!("{method} {path} → {status}"));

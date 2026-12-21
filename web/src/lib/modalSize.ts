@@ -17,6 +17,7 @@
 export const MODAL_RESIZE_IDS = [
   'apiToken',
   'busHandoff',
+  'censusIntegration',
   'channelTemplate',
   'forwardingDest',
   'netboxIntegration',

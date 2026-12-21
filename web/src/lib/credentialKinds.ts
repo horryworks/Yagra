@@ -23,7 +23,7 @@ export type CredentialKind = (typeof CREDENTIAL_KINDS)[number];
 
 /** Kinds an integration page creates — never Settings ▸ Credentials. They still show up there, and
  *  the edit dialog is the only way a **rotated Meraki key** gets in: no other screen replaces one. */
-export const INTEGRATION_CREDENTIAL_KINDS = ['meraki_api', 'netbox_token'] as const;
+export const INTEGRATION_CREDENTIAL_KINDS = ['meraki_api', 'netbox_token', 'census_token'] as const;
 
 export type IntegrationCredentialKind = (typeof INTEGRATION_CREDENTIAL_KINDS)[number];
 
@@ -70,6 +70,9 @@ export function integrationSecret(kind: IntegrationCredentialKind, typed: string
     case 'meraki_api':
       return JSON.stringify({ api_key: value });
     case 'netbox_token':
+      return JSON.stringify({ token: value });
+    // The same sealed shape as a NetBox token (`secrets.rs::KIND_CENSUS_TOKEN`).
+    case 'census_token':
       return JSON.stringify({ token: value });
     default: {
       const unreachable: never = kind;

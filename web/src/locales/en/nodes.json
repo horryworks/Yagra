@@ -124,6 +124,7 @@
     "withNodesOnly": "Hide empty folders",
     "withNodesOnlyHint": "A folder you create here stays until you reload",
     "netboxMissing": "No longer synced from NetBox",
+    "censusMissing": "No longer in Yagra Census",
     "needAttentionOnly": "Needs attention",
     "filterMenu": {
       "label": "Filter the inventory",
@@ -823,6 +824,7 @@
   },
   "groupDetail": {
     "netboxMissing": "The last <lnk>NetBox sync</lnk> did not include this folder.",
+    "censusMissing": "The last <lnk>Yagra Census sync</lnk> did not include this folder.",
     "health": "Health",
     "members": "Members",
     "noNodes": "No nodes in this group.",
@@ -972,7 +974,8 @@
     "pollDispatched": "{{dispatched}} of {{requested}} nodes queued for polling.",
     "origin": {
       "meraki": "Created by the Cisco Meraki integration",
-      "netbox": "Created by the NetBox integration"
+      "netbox": "Created by the NetBox integration",
+      "census": "Created by the Yagra Census integration"
     },
     "moveGroupByPrefix": "Sort this folder by IP range…",
     "showOnMap": "Show on network map",

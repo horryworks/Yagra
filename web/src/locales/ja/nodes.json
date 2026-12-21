@@ -124,6 +124,7 @@
     "withNodesOnly": "空のグループを隠す",
     "withNodesOnlyHint": "この画面で作ったグループは開き直すまで表示",
     "netboxMissing": "NetBox から同期されなくなったグループ",
+    "censusMissing": "Yagra Census に無くなった",
     "needAttentionOnly": "要対応",
     "filterMenu": {
       "label": "インベントリの絞り込み",
@@ -821,6 +822,7 @@
   },
   "groupDetail": {
     "netboxMissing": "<lnk>NetBox の最後の同期</lnk>に、このグループは含まれていませんでした。",
+    "censusMissing": "前回の <lnk>Yagra Census の同期</lnk> にこのフォルダは含まれていませんでした。",
     "health": "ヘルス",
     "members": "メンバー",
     "noNodes": "このグループにはノードがありません。",
@@ -968,7 +970,8 @@
     "pollDispatched": "{{requested}} 台のうち {{dispatched}} 台をポーリング待ちに入れました。",
     "origin": {
       "meraki": "Cisco Meraki 連携が作ったグループ",
-      "netbox": "NetBox 連携が作ったグループ"
+      "netbox": "NetBox 連携が作ったグループ",
+      "census": "Yagra Census 連携が作ったグループ"
     },
     "moveGroupByPrefix": "このグループの中を IP レンジで振り分け…",
     "showOnMap": "ネットワークマップで表示",

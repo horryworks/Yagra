@@ -628,6 +628,7 @@ fn every_outbound_client_is_built_here() {
 const NEVER_FOLLOWS: &[&str] = &[
     "alerts/notify.rs",
     "yagra-netbox/lib.rs",
+    "yagra-census/lib.rs",
     "yagra-auth/oidc.rs",
     // The one LLM adapter whose endpoint an operator types (ADR-247).
     "rca/openai.rs",

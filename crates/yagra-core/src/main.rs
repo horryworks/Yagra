@@ -457,6 +457,7 @@ async fn run_live(cfg: Config, metrics: PrometheusHandle) -> anyhow::Result<()> 
     // collect's first result). Read-only integration.
     let meraki_orgs = Arc::new(yagra_meraki::MerakiOrgRepo::new(repo.pool()));
     let netbox = Arc::new(yagra_netbox::NetboxRepo::new(repo.pool()));
+    let census = Arc::new(yagra_census::CensusRepo::new(repo.pool()));
     let meraki_devices = Arc::new(yagra_meraki::MerakiDeviceRepo::new(repo.pool()));
     let meraki_inflight = Arc::new(yagra_meraki::MerakiInflight::new());
 
@@ -856,6 +857,7 @@ async fn run_live(cfg: Config, metrics: PrometheusHandle) -> anyhow::Result<()> 
         meraki_inventory: meraki_inventory.clone(),
         meraki_sync: meraki_sync.clone(),
         netbox: netbox.clone(),
+        census: census.clone(),
         meraki_pool,
         flow_system_log_days: cfg.flow_system_log_days,
         creds: creds.clone(),
@@ -964,6 +966,7 @@ async fn run_live(cfg: Config, metrics: PrometheusHandle) -> anyhow::Result<()> 
         meraki_import,
         meraki_sync,
         netbox: netbox.clone(),
+        census: census.clone(),
         meraki_devices,
         fleet_watch_inputs: Default::default(),
         events: events_repo,
@@ -1176,6 +1179,8 @@ struct LeaderTasks {
     /// Configured NetBox deployments (ADR-100). Leader-only: two cores syncing one server would
     /// write the same folders twice — idempotent, but twice the load on someone else's NetBox.
     netbox: Arc<yagra_netbox::NetboxRepo>,
+    /// Configured Yagra Census deployments (ADR-286). Leader-only for NetBox's reason.
+    census: Arc<yagra_census::CensusRepo>,
     /// Which poller pool Meraki collection jobs are published to (moved: read once at startup).
     meraki_pool: String,
     /// Retention for ClickHouse's own system logs (ADR-031 Inc.4); `0` leaves `system.*` alone.
@@ -1648,6 +1653,11 @@ impl LeaderTasks {
         spawn_cancellable(
             &self.shutdown,
             yagra_netbox::run_sync_loop(self.netbox.clone(), self.creds.clone()),
+        );
+        // Yagra Census's folder-tree pull (ADR-286 Inc.1). Leader-only for the same reason.
+        spawn_cancellable(
+            &self.shutdown,
+            yagra_census::run_sync_loop(self.census.clone(), self.creds.clone()),
         );
     }
 

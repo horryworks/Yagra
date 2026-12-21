@@ -4859,6 +4859,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "yagra-census"
+version = "0.3.101"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "tracing",
+ "uuid",
+ "yagra-base",
+ "yagra-common",
+ "yagra-netbox",
+]
+
+[[package]]
 name = "yagra-common"
 version = "0.3.101"
 dependencies = [
@@ -4913,6 +4931,7 @@ dependencies = [
  "yagra-authz",
  "yagra-base",
  "yagra-bus",
+ "yagra-census",
  "yagra-common",
  "yagra-discovery",
  "yagra-forward",

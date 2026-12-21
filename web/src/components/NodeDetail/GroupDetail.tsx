@@ -282,11 +282,20 @@ export function GroupDetail({
             folder, so a status band; deleting it stays a person's call (decision 5). */}
         {group.netbox_missing && (
           <Callout tone="warning" status className="nd-netbox-missing">
-            <Trans
-              t={t}
-              i18nKey="groupDetail.netboxMissing"
-              components={{ lnk: <Link to="/settings/integrations/netbox" /> }}
-            />
+            {/* The same mark for a Yagra Census folder (ADR-286); the origin says whose. */}
+            {origin === 'census' ? (
+              <Trans
+                t={t}
+                i18nKey="groupDetail.censusMissing"
+                components={{ lnk: <Link to="/settings/integrations/census" /> }}
+              />
+            ) : (
+              <Trans
+                t={t}
+                i18nKey="groupDetail.netboxMissing"
+                components={{ lnk: <Link to="/settings/integrations/netbox" /> }}
+              />
+            )}
           </Callout>
         )}
         {/* First in the body (ADR-239): how to get in and who holds the key is what a person opens

@@ -44,6 +44,9 @@ pub struct CredentialSummary {
     /// How many NetBox servers are read with it. Refuses the delete exactly as the field above
     /// does (`netbox_servers.credential_id`, the same constraint).
     pub used_by_netbox_servers: i64,
+    /// How many Yagra Census servers are read with it (ADR-286). Refuses the delete the same way
+    /// (`census_servers.credential_id`, the same constraint).
+    pub used_by_census_servers: i64,
     /// How many nodes switched on for config backup try this login (ADR-205 Inc.6): those naming
     /// it in their own order, and, for a CLI login, those with no order of their own, which try
     /// every CLI login. A node switched off tries nothing and is not counted.
@@ -180,6 +183,12 @@ pub const KIND_MERAKI_API: &str = "meraki_api";
 /// security gain. What must never be echoed is this token.
 pub const KIND_NETBOX_TOKEN: &str = "netbox_token";
 
+/// Credential kind for a Yagra Census API token (ADR-286). Same sealed shape as a NetBox token —
+/// `{"token": …}`, read through [`NetboxTokenSecret::parse`] — but its own kind, so a Census token
+/// is never offered where a NetBox one is asked for, and the scheme it is sent with (`Bearer`, not
+/// NetBox's `Token`) follows from the kind rather than from the row that happens to hold it.
+pub const KIND_CENSUS_TOKEN: &str = "census_token";
+
 /// The sealed JSON shape of a `netbox_token` credential: just the token. Validated at the API edge
 /// on create and parsed again at sync time; `Err` carries a static description only — never the
 /// token bytes.
@@ -310,6 +319,7 @@ pub fn is_never_snmp(kind: &str) -> bool {
         KIND_GIT_REMOTE,
         KIND_MERAKI_API,
         KIND_NETBOX_TOKEN,
+        KIND_CENSUS_TOKEN,
         KIND_HTTP_AUTH,
         KIND_API_TOKEN,
     ]
@@ -544,6 +554,8 @@ impl CredentialStore {
                  AS used_by_meraki_orgs, \
                (SELECT count(*) FROM netbox_servers s WHERE s.credential_id = c.id) \
                  AS used_by_netbox_servers, \
+               (SELECT count(*) FROM census_servers s WHERE s.credential_id = c.id) \
+                 AS used_by_census_servers, \
                (SELECT count(*) FROM node_config_backup b WHERE b.enabled \
                   AND (c.id = ANY(b.login_order) \
                        OR (b.login_order IS NULL AND c.kind = $1))) \
@@ -562,6 +574,7 @@ impl CredentialStore {
                     used_by: row.try_get("used_by")?,
                     used_by_meraki_orgs: row.try_get("used_by_meraki_orgs")?,
                     used_by_netbox_servers: row.try_get("used_by_netbox_servers")?,
+                    used_by_census_servers: row.try_get("used_by_census_servers")?,
                     used_by_config_backups: row.try_get("used_by_config_backups")?,
                 })
             })
@@ -829,6 +842,7 @@ mod tests {
             KIND_GIT_REMOTE,
             KIND_MERAKI_API,
             KIND_NETBOX_TOKEN,
+            KIND_CENSUS_TOKEN,
             KIND_HTTP_AUTH,
             KIND_API_TOKEN,
         ] {

@@ -47,6 +47,7 @@ const cred = (
   used_by_meraki_orgs = 0,
   used_by_netbox_servers = 0,
   used_by_config_backups = 0,
+  used_by_census_servers = 0,
 ): CredentialSummary => ({
   id,
   name,
@@ -54,6 +55,7 @@ const cred = (
   used_by,
   used_by_meraki_orgs,
   used_by_netbox_servers,
+  used_by_census_servers,
   used_by_config_backups,
 });
 
@@ -191,6 +193,11 @@ describe('credential kind and usage labels', () => {
     // delete" — on a row whose delete the server refuses.
     expect(usageLabel(usage(0, 3), t)).toBe('cred.usage.merakiOrgs=3');
     expect(usageLabel(usage(0, 0, 1), t)).toBe('cred.usage.netboxServers=1');
+    // A Census server holds its token the same way (ADR-286), and the delete is refused alike.
+    const census = cred('x', 'x', 'census_token', 0, 0, 0, 0, 2);
+    expect(usageLabel(census, t)).toBe('cred.usage.censusServers=2');
+    expect(isHeldByIntegration(census)).toBe(true);
+    expect(totalUsage(census)).toBe(2);
   });
 
   it('names every non-zero count, nodes first, and leaves the zero ones out', () => {

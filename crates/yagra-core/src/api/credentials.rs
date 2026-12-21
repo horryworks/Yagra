@@ -174,6 +174,15 @@ fn check_secret_shape(kind: &str, secret: &[u8]) -> Result<(), ApiError> {
             ));
         }
     }
+    // A Census token has the NetBox token's shape (ADR-286), so the same parser checks it.
+    if kind == yagra_base::secrets::KIND_CENSUS_TOKEN {
+        if let Err(reason) = yagra_base::secrets::NetboxTokenSecret::parse(secret) {
+            return Err(ApiError::bad_request(
+                "invalid_credential",
+                format!("invalid Yagra Census token credential: {reason}"),
+            ));
+        }
+    }
     if kind == yagra_base::secrets::KIND_SNMP_V3 {
         if let Err(reason) = yagra_base::secrets::SnmpV3Secret::parse(secret) {
             return Err(ApiError::bad_request(
@@ -796,7 +805,7 @@ mod tests {
         assert!(check_secret_shape(KIND_NETBOX_TOKEN, br#"{"api_key":"x"}"#).is_err());
     }
 
-    /// The edit dialog builds those two documents in the browser (`integrationSecret`), so their
+    /// The edit dialog builds those three documents in the browser (`integrationSecret`), so their
     /// field names exist twice. A drifted copy is a 400 rather than a broken organization — the
     /// check above sees to that — but a 400 on every key rotation is still a dialog that does not
     /// work, and nothing in the WebUI's own tests knows what this side parses.
@@ -816,13 +825,14 @@ mod tests {
             .collect();
         assert_eq!(
             fields,
-            ["api_key", "token"],
+            ["api_key", "token", "token"],
             "the documents {path} builds are not the ones this API parses — or its shape changed \
              and this reader stopped finding them"
         );
         for (kind, field) in [
             (yagra_base::secrets::KIND_MERAKI_API, fields[0]),
             (yagra_base::secrets::KIND_NETBOX_TOKEN, fields[1]),
+            (yagra_base::secrets::KIND_CENSUS_TOKEN, fields[2]),
         ] {
             let document = serde_json::json!({ field: "k" }).to_string();
             assert!(

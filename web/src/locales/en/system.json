@@ -482,6 +482,9 @@
     "netbox": {
       "desc": "Read-only import of your NetBox Regions and Sites into the folder tree"
     },
+    "census": {
+      "desc": "Read-only import of your Yagra Census sites and IP ranges into the folder tree"
+    },
     "git": {
       "desc": "Push config backups to a Git repository"
     }
@@ -838,6 +841,71 @@
     },
     "ownership": {
       "info": "A sync owns each folder’s name, parent and map position. The poller pool you set on a folder is kept, and a Site removed in NetBox is flagged, not deleted."
+    }
+  },
+  "census": {
+    "name": "Yagra Census",
+    "status": {
+      "connected_one": "Connected · {{count}} server",
+      "connected_other": "Connected · {{count}} servers",
+      "syncFailed": "Last sync failed",
+      "blocked": "Waiting — NetBox folders exist"
+    },
+    "servers": {
+      "title": "Yagra Census deployments",
+      "add": "+ Add Yagra Census",
+      "empty": "No Yagra Census deployment yet."
+    },
+    "form": {
+      "addTitle": "Add a Yagra Census deployment",
+      "editTitle": "Edit Yagra Census deployment",
+      "name": "Name",
+      "baseUrl": "Address",
+      "baseUrlRefused": "Loopback, link-local and multicast addresses are refused.",
+      "token": "API token (optional)",
+      "removeToken": "Send no token",
+      "tokenNewAddressHint": "A new host: enter the token again, or send none.",
+      "caCert": "CA certificate (optional)",
+      "caCertIsKey": "This is a private key. Paste the CA certificate instead.",
+      "depth": "Folders down to",
+      "siteCodePrefix": "Put the site code before a site's name",
+      "interval": "Sync every (seconds)",
+      "test": "Test connection"
+    },
+    "depth": {
+      "site": "Site",
+      "building": "Building",
+      "room": "Room",
+      "confirmTitle": "Remove folders below the new depth",
+      "confirm": "Remove and save",
+      "confirmBody_one": "{{folders}} folders below the new depth are removed, and {{nodes}} node in them moves up to the folder above. Settings on the removed folders cannot be restored.",
+      "confirmBody_other": "{{folders}} folders below the new depth are removed, and {{nodes}} nodes in them move up to the folder above. Settings on the removed folders cannot be restored."
+    },
+    "test": {
+      "unreachable": "No Yagra Census answered at that address.",
+      "needsToken": "Yagra Census answered, but needs an API token.",
+      "ok": "Connected to Yagra Census {{version}}."
+    },
+    "row": {
+      "depth": "Folders down to {{depth}}"
+    },
+    "sync": {
+      "ok_one": "Last sync {{at}} · {{count}} site",
+      "ok_other": "Last sync {{at}} · {{count}} sites",
+      "missing_one": "{{count}} folder no longer in Yagra Census",
+      "missing_other": "{{count}} folders no longer in Yagra Census",
+      "blockedByNetbox": "Not syncing while NetBox folders exist."
+    },
+    "delete": {
+      "title": "Remove Yagra Census deployment",
+      "body": "Remove “{{name}}”? Its folders stay as ordinary folders; its IP ranges go."
+    },
+    "err": {
+      "save": "Could not save the Yagra Census deployment",
+      "test": "Could not test the connection",
+      "sync": "Could not ask for a sync",
+      "toggle": "Could not change the switch",
+      "delete": "Could not remove the Yagra Census deployment"
     }
   },
   "git": {

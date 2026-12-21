@@ -37,6 +37,7 @@ mod api_tokens;
 pub(crate) mod audit;
 pub(crate) mod availability;
 mod bus;
+pub(crate) mod census;
 mod changes;
 pub(crate) mod checks;
 mod classification;
@@ -270,6 +271,9 @@ pub struct AdminState {
     /// Configured NetBox deployments and the folder tree pulled from them (ADR-100). Read-only
     /// and outbound from core; the API token lives sealed in `creds`, never on this row.
     pub netbox: Arc<yagra_netbox::NetboxRepo>,
+    /// Configured Yagra Census deployments and the folder tree pulled from them (ADR-286). The
+    /// same shape as `netbox`: read-only, outbound from core, the token sealed in `creds`.
+    pub census: Arc<yagra_census::CensusRepo>,
     /// Per-node Cisco Meraki device bindings.
     pub meraki_devices: Arc<yagra_meraki::MerakiDeviceRepo>,
     /// The fleet-wide reads behind `GET /fleet/watch`, shared by every caller for a few seconds
@@ -555,6 +559,7 @@ pub fn router(state: ApiState) -> Router {
         .merge(config_bundle::routes())
         .merge(meraki::routes())
         .merge(netbox::routes())
+        .merge(census::routes())
         // Wireless controllers and their access points (ADR-064).
         .merge(wireless::routes())
         // Passive events: sources/rules CRUD + manual alert close, in `api/events.rs`.
@@ -881,6 +886,9 @@ fn changes_monitoring_config(path: &str) -> bool {
         // nothing else, and the sync loop bumps the generation itself when a folder actually
         // changes (ADR-178 decision 7). Counted, every press re-resolved the whole fleet for nothing.
         || (path.starts_with("/api/v1/netbox/servers/") && path.ends_with("/sync"))
+        // Yagra Census's "Sync now" (ADR-286) is the same shape: one column, and the loop bumps
+        // the generation itself when a folder changes.
+        || (path.starts_with("/api/v1/census/servers/") && path.ends_with("/sync"))
         // Detect on one unregistered device (ADR-179 Inc.2): a one-address scan held in memory,
         // like a range sweep's. It writes nothing a rebuild reads — the import that may follow is
         // `POST /discovered-endpoints/{id}/import`, which is **not** listed here and does bump.

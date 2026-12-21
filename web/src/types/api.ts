@@ -362,7 +362,7 @@ export type NodeGroup = components['schemas']['GroupSummary'];
  *  parity cannot cover. ⚠️ **Keep the array on one line**: `yagra-core`'s
  *  `groups.rs::every_origin_token_is_one_the_webui_lists` reads this file and compares the quoted
  *  tokens on that line with the Rust enum's serde tags. */
-export const GROUP_ORIGINS = ['meraki', 'netbox'] as const;
+export const GROUP_ORIGINS = ['meraki', 'netbox', 'census'] as const;
 
 /** One folder origin. */
 export type GroupOrigin = (typeof GROUP_ORIGINS)[number];
@@ -1443,6 +1443,20 @@ export type MerakiCreated = components['schemas']['MerakiCreated'];
  *  ⚠️ Carries `ca_cert_pem` and **not** the API token — a CA certificate is public-key material,
  *  the token is sealed server-side and has no field here to arrive in. */
 export type NetboxServer = components['schemas']['NetboxServerView'];
+
+/** A configured Yagra Census deployment (ADR-286). Never carries its token, only `has_token`. */
+export type CensusServer = components['schemas']['CensusServerView'];
+/** What a Census connection test found. */
+export type CensusTestResult = components['schemas']['TestCensusResult'];
+/** "Sync now" and the run it starts, on a Census server. */
+export type CensusSyncView = components['schemas']['CensusSyncView'];
+/** What a shallower folder depth removes (or would): folders, and the nodes that move up. */
+export type CensusDepthRemoval = components['schemas']['CensusDepthRemoval'];
+/** How deep the Census place tree becomes folders. */
+export type CensusFolderDepth = components['schemas']['CensusFolderDepth'];
+/** Every depth, shallowest first — the picker's options. `satisfies` ties the list to the Rust
+ *  enum, so a depth added there fails here until it is offered. */
+export const CENSUS_FOLDER_DEPTHS = ['site', 'building', 'room'] as const satisfies readonly CensusFolderDepth[];
 
 /** What a NetBox connection probe found (`POST /api/v1/netbox/test`).
  *

@@ -15,11 +15,12 @@ import { api } from '../../services/api';
 import type { Chip } from './chip';
 import { merakiChip, type MerakiStatus } from './merakiStatus';
 import { netboxChip, type NetboxStatus } from './netboxStatus';
+import { censusChip, type CensusStatus } from './censusStatus';
 import { GIT_REMOTE_PATH, gitRemoteChip } from './gitRemote';
 
 /** Every integration with a tile. `as const` so it is iterable at runtime — the property the i18n
  *  key coverage test needs, and the reason `extensibility.md` §4 asks for this shape. */
-export const INTEGRATION_IDS = ['meraki', 'netbox', 'git'] as const;
+export const INTEGRATION_IDS = ['meraki', 'netbox', 'census', 'git'] as const;
 export type IntegrationId = (typeof INTEGRATION_IDS)[number];
 
 /** One catalogue tile. */
@@ -82,6 +83,26 @@ export const INTEGRATIONS: Record<IntegrationId, IntegrationCard> = {
               lastSyncFailed: servers.some((s) => s.last_sync_ok === false),
             };
       return netboxChip(status);
+    },
+  },
+  census: {
+    id: 'census',
+    path: '/settings/integrations/census',
+    nameKey: 'census.name',
+    descKey: 'integrations.census.desc',
+    probe: async (): Promise<Chip> => {
+      const servers = await api.listCensusServers();
+      const status: CensusStatus =
+        servers.length === 0
+          ? { kind: 'not-configured' }
+          : {
+              kind: 'connected',
+              servers: servers.length,
+              anyEnabled: servers.some((s) => s.enabled),
+              lastSyncFailed: servers.some((s) => s.last_sync_ok === false),
+              blockedByNetbox: servers.some((s) => s.blocked_by_netbox),
+            };
+      return censusChip(status);
     },
   },
   git: {

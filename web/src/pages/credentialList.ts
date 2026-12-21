@@ -35,7 +35,11 @@ import { CREDENTIAL_GROUPS, credentialGroupOf, type CredentialGroup } from '../l
  *  other three (ADR-164 Inc.6), and for a Meraki key it is always zero. */
 type CredentialUsage = Pick<
   CredentialSummary,
-  'used_by' | 'used_by_meraki_orgs' | 'used_by_netbox_servers' | 'used_by_config_backups'
+  | 'used_by'
+  | 'used_by_meraki_orgs'
+  | 'used_by_netbox_servers'
+  | 'used_by_census_servers'
+  | 'used_by_config_backups'
 >;
 
 /** The fields this module reads. Generic over the row so the page passes real `CredentialSummary`
@@ -150,6 +154,7 @@ export const CREDENTIAL_KIND_LABEL_KEYS: Record<string, string> = {
   cli_login: 'cred.kind.cli_login',
   meraki_api: 'cred.kind.meraki_api',
   netbox_token: 'cred.kind.netbox_token',
+  census_token: 'cred.kind.census_token',
   git_remote: 'cred.kind.git_remote',
 };
 
@@ -176,7 +181,8 @@ export function totalUsage(c: CredentialUsage): number {
     countOf(c.used_by) +
     countOf(c.used_by_config_backups) +
     countOf(c.used_by_meraki_orgs) +
-    countOf(c.used_by_netbox_servers)
+    countOf(c.used_by_netbox_servers) +
+    countOf(c.used_by_census_servers)
   );
 }
 
@@ -199,7 +205,12 @@ function clearedUsageParts(c: CredentialUsage, t: TFunction): string[] {
  *  RESTRICT`: the server answers `409 credential_in_use`, so the page does not offer a delete it
  *  knows will be refused (ADR-056) and says where the credential has to be released instead. */
 export function isHeldByIntegration(c: CredentialUsage): boolean {
-  return countOf(c.used_by_meraki_orgs) + countOf(c.used_by_netbox_servers) > 0;
+  return (
+    countOf(c.used_by_meraki_orgs) +
+      countOf(c.used_by_netbox_servers) +
+      countOf(c.used_by_census_servers) >
+    0
+  );
 }
 
 /** The non-zero integration counts, each as its own phrase. */
@@ -209,6 +220,8 @@ function integrationUsageParts(c: CredentialUsage, t: TFunction): string[] {
   const servers = countOf(c.used_by_netbox_servers);
   if (orgs > 0) parts.push(t('cred.usage.merakiOrgs', { count: orgs }));
   if (servers > 0) parts.push(t('cred.usage.netboxServers', { count: servers }));
+  const census = countOf(c.used_by_census_servers);
+  if (census > 0) parts.push(t('cred.usage.censusServers', { count: census }));
   return parts;
 }
 

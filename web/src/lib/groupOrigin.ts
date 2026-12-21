@@ -22,6 +22,7 @@ import type { BadgeBrand } from './brandBadge';
 export const GROUP_ORIGIN_BADGES: Record<GroupOrigin, string> = {
   meraki: 'Meraki',
   netbox: 'NetBox',
+  census: 'Census',
 };
 
 /** Whose colours each origin's badge wears (`lib/brandBadge.ts`): Meraki's green, NetBox's blue
@@ -30,6 +31,8 @@ export const GROUP_ORIGIN_BADGES: Record<GroupOrigin, string> = {
 export const GROUP_ORIGIN_BADGE_BRANDS: Record<GroupOrigin, BadgeBrand | null> = {
   meraki: 'meraki',
   netbox: 'netbox',
+  // The Suite's own product: no vendor colours to wear.
+  census: null,
 };
 
 /** The origin to mark a folder with, or `null` for none.

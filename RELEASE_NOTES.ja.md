@@ -12,6 +12,7 @@
 
 ### 新機能
 
+- **拠点フォルダと IP レンジを、Yagra Census（スイートの CMDB）から取れるようになりました。** NetBox からと同じ使い方です（Settings ▸ Integrations ▸ Yagra Census）。Census の場所を読み、Region・Country・State を地域のフォルダ、使用中の拠点を拠点のフォルダにします。選べば、その下の建物と部屋もフォルダにします。使用中の拠点の IP レンジも読み、機器探索と「IP レンジでフォルダへ移す」の候補で NetBox のレンジと同じように使います。Census へは何も書きません。同期は 1 時間ごとと「今すぐ同期」で、API トークンがあってもなくても動きます。あとで深さを浅くすると、作った建物・部屋のフォルダを消します。消す前に、いくつ消えるかを確認で出します。中のノードは 1 つ上のフォルダへ移ります。Census から消えた場所のフォルダは印を付けるだけで、消しません。**NetBox のフォルダが 1 つでもある間は、Census は同期しません。** NetBox のフォルダを引き継ぐ機能はこの版にはありません。API は `/api/v1/census/` の下です（`servers`・`servers/{id}`・`servers/{id}/sync`・`servers/{id}/depth-preview`・`test`）。MCP の `get_config` では `kind=census_servers` で読めます。作ったフォルダは `origin: "census"` になります。トークンは新しい種類 `census_token` の認証情報として保存し、`used_by_census_servers` で数えます。
 - **Meraki のノードが、機器の動いている OS のバージョンを記録するようになりました。** 在庫の同期が Dashboard の `firmware` 欄から読み、Meraki の書き方のまま（`wireless-29-5-1` など）、SNMP の機器と同じ「OS バージョン」欄に入れます。ノード詳細の概要に Meraki のノードでもこの行が出ます。`GET /api/v1/nodes/inventory`・`GET /api/v1/nodes/{node_id}`・MCP の `get_node_status` では `os_version` として返ります。更新は同期 1 回（5 分）以内に追います。同期が取り込んだばかりのノードは、次の同期で入ります。数字を 1 つも含まない値（`Not running configured version` など）は記録しません。一覧に版が無いときは、記録済みの値をそのまま残します。
 
 ## v0.3.101 — 全エクスポーターの通信を 1 か所に並べる Flows タブ、API がノードの機器の種類を返す

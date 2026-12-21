@@ -182,6 +182,7 @@ pub(super) enum ConfigKind {
     MerakiDevices,
     MerakiPolling,
     NetboxServers,
+    CensusServers,
     ForwardDestinations,
     ReportDefinitions,
     ReportSchedules,
@@ -229,6 +230,7 @@ yagra_base::stored_enum::token_enum!(ConfigKind, [
     MerakiDevices => "meraki_devices",
     MerakiPolling => "meraki_polling",
     NetboxServers => "netbox_servers",
+    CensusServers => "census_servers",
     ForwardDestinations => "forward_destinations",
     ReportDefinitions => "report_definitions",
     ReportSchedules => "report_schedules",
@@ -289,6 +291,7 @@ impl ConfigKind {
             | Self::MerakiOrgs
             | Self::MerakiPolling
             | Self::NetboxServers
+            | Self::CensusServers
             | Self::ForwardDestinations
             | Self::ReportDefinitions
             | Self::ReportSchedules
@@ -339,6 +342,7 @@ impl ConfigKind {
             Self::MerakiDevices => "meraki_devices",
             Self::MerakiPolling => "meraki_polling",
             Self::NetboxServers => "netbox_servers",
+            Self::CensusServers => "census_servers",
             Self::ForwardDestinations => "forward_destinations",
             Self::ReportDefinitions => "report_definitions",
             Self::ReportSchedules => "report_schedules",
@@ -371,7 +375,7 @@ pub(super) fn bad_config_kind(kind: &str) -> Result<CallToolResult, McpError> {
 
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 pub(super) struct ConfigParams {
-    /// Which configuration to read. Required; see the tool description for the 44 values.
+    /// Which configuration to read. Required; see the tool description for the 45 values.
     pub(super) kind: String,
     /// The node (kind=node_collection | url_check | dns_check).
     node_id: Option<Uuid>,
@@ -986,7 +990,10 @@ impl YagraMcp {
                        result and how many of its folders the last sync no longer synced, \
                        because NetBox no longer lists the object or no longer lists the site \
                        as Active; the API token \
-                       is never included); **forwarding** — forward_destinations; **reports** — \
+                       is never included); **Yagra Census** — census_servers (the configured Yagra \
+                       Census deployments the folder tree is pulled from, with each one's folder \
+                       depth, last sync result, missing folders, and whether NetBox folders block \
+                       it; the API token is never included); **forwarding** — forward_destinations; **reports** — \
                        report_definitions, report_schedules; **deployment settings** — retention, \
                        adjacency_settings, webui_url (the address notifications link to; null \
                        when not set), sflow and netflow (whether sFlow / NetFlow reception is \
@@ -1352,6 +1359,12 @@ impl YagraMcp {
             // answer differently (ADR-042 read parity). The view type has no field that could
             // carry the API token, which is what makes this safe to fold rather than sanitize.
             ConfigKind::NetboxServers => match crate::api::netbox::server_views(&a.netbox).await {
+                Ok(list) => ok_json(TOOL, &list),
+                Err(e) => tool_api_error(TOOL, &e),
+            },
+            // ── Yagra Census ─────────────────────────────────────────────────
+            // NetBox's shape: the route's own `server_views`, a view with no token field.
+            ConfigKind::CensusServers => match crate::api::census::server_views(&a.census).await {
                 Ok(list) => ok_json(TOOL, &list),
                 Err(e) => tool_api_error(TOOL, &e),
             },
@@ -1786,7 +1799,7 @@ mod tests {
         }
         assert_eq!(
             ConfigKind::NAMES.len(),
-            44,
+            45,
             "the advertised kind list changed; check the description and folded.rs together"
         );
     }

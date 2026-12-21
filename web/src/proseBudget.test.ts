@@ -75,7 +75,7 @@ const PROSE_CEILING: Record<string, [number, number]> = {
   metrics: [127, 65],
   monitoring: [11387, 6815], // Discovery's folded scan settings say what they will use (ADR-244, 2026-11-07)
   nav: [2765, 1269], // + the Flows tab, its one item and its description: a new screen (ADR-282, 2026-12-15)
-  nodes: [17104, 9841], // + the Flows screen: its view and column names and its scoped-account state line (ADR-282, 2026-12-15)
+  nodes: [17234, 9935], // + the Yagra Census folder's "no longer in Census" mark, in the tree and on the folder (ADR-286 Inc.1, 2026-12-21); + the Flows screen: its view and column names and its scoped-account state line (ADR-282, 2026-12-15)
   rca: [1022, 528],
   reports: [792, 500], // + a schedule's send state lines: no channels yet, no WebUI address so no link, choose a day, and the send failure (ADR-279, 2026-12-03)
   settings: [217, 101],
@@ -89,7 +89,7 @@ const PROSE_CEILING: Record<string, [number, number]> = {
   'settings-tokens': [857, 458],
   'settings-upgrade': [3291, 1856], // the JA term sweep: one word per concept, longer in places (ADR-209, 2026-10-21)
   suppression: [697, 444], // + maintenanceForm.err.{date,time,gap,backwards}: errors shown only on a wrong date or time (ADR-261, 2026-11-20)
-  system: [14296, 8037], // the flow reception switches: the confirm, the NetFlow row's label (ADR-278 Inc.2, 2026-12-02), and the state sentence for a change the updater could not apply (2026-12-03)
+  system: [15508, 8776], // + the Yagra Census integration screen: its state lines, the probe's three answers, the shallower-depth confirmation and its errors (ADR-286 Inc.1, 2026-12-21); the flow reception switches: the confirm, the NetFlow row's label (ADR-278 Inc.2, 2026-12-02), and the state sentence for a change the updater could not apply (2026-12-03)
   topology: [1860, 1078], // + dragging boxes into place: the moved / undo line and the Alt hint (ADR-274, 2026-11-29)
   troubleshoot: [4017, 2067], // + Investigate: question cards, the four ways to pick a target and the folder answer's counts and three state sentences (ADR-251 Inc.2, 2026-11-09)
 };

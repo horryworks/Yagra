@@ -516,6 +516,7 @@ async fn live_state_with(
         meraki_import,
         meraki_sync,
         netbox: Arc::new(yagra_netbox::NetboxRepo::new(pool.clone())),
+        census: Arc::new(yagra_census::CensusRepo::new(pool.clone())),
         meraki_devices,
         fleet_watch_inputs: Default::default(),
         events: events_repo,

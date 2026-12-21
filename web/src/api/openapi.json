@@ -2418,6 +2418,515 @@
         }
       }
     },
+    "/api/v1/census/servers": {
+      "get": {
+        "tags": [
+          "census"
+        ],
+        "operationId": "list_census_servers",
+        "responses": {
+          "200": {
+            "description": "Every configured Yagra Census server. The API token is never included",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CensusServerView"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role lacks View",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Inventory storage is unavailable (skeleton mode)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "census"
+        ],
+        "operationId": "create_census_server",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCensusServerReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Registered, and its token (if any) sealed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedCensusServer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Empty name, a base_url that is malformed or refused by the SSRF policy, an invalid CA certificate, or an out-of-range interval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role lacks ManageConfig",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Inventory storage is unavailable (skeleton mode)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/census/servers/{id}": {
+      "put": {
+        "tags": [
+          "census"
+        ],
+        "operationId": "update_census_server",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The server id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateCensusServerReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Updated. `folders` / `nodes` say what a shallower depth removed — both 0 otherwise",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CensusDepthRemoval"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A field failed validation, or `token_required_for_new_address`: base_url names a different scheme, host or port while a token is stored and no replacement was sent — the stored token is never sent to a new address",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role lacks ManageConfig",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such server",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Inventory storage is unavailable (skeleton mode)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "census"
+        ],
+        "operationId": "delete_census_server",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The server id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed. The folders it created are kept, now hand-maintained; the IP ranges it wrote go with it"
+          },
+          "401": {
+            "description": "No valid bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role lacks ManageConfig",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such server",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Inventory storage is unavailable (skeleton mode)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/census/servers/{id}/depth-preview": {
+      "get": {
+        "tags": [
+          "census"
+        ],
+        "operationId": "census_depth_preview",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The server id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "folder_depth",
+            "in": "query",
+            "description": "The depth the form is about to save.",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/CensusFolderDepth"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What saving this depth would remove: folders below it that this server made, and the nodes in them that would move up",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CensusDepthRemoval"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role lacks ManageConfig",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such server",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Inventory storage is unavailable (skeleton mode)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/census/servers/{id}/sync": {
+      "post": {
+        "tags": [
+          "census"
+        ],
+        "operationId": "sync_census_server",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The server id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "The sync is asked for — or already was. The leader runs it in the background, usually within five seconds",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CensusSyncView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role lacks ManageConfig",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such server",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`census_server_paused`: the server is paused. `census_blocked_by_netbox`: NetBox-made folders exist, and this version cannot take them over yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Inventory storage is unavailable (skeleton mode)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/census/test": {
+      "post": {
+        "tags": [
+          "census"
+        ],
+        "operationId": "test_census_connection",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TestCensusReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The probe ran. Check `reachable` and `authenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestCensusResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "base_url is malformed or refused by the SSRF policy, or the CA certificate is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role lacks ManageConfig",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The Census call failed; the detail is logged, never returned",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/classification-rules": {
       "get": {
         "tags": [
@@ -32361,6 +32870,153 @@
           }
         }
       },
+      "CensusDepthRemoval": {
+        "type": "object",
+        "description": "What a save removed, so the page can say it.",
+        "required": [
+          "folders",
+          "nodes"
+        ],
+        "properties": {
+          "folders": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Folders removed (or that would be): Building / Room folders this server made.",
+            "minimum": 0
+          },
+          "nodes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Nodes in them, moved (or to be moved) up to the nearest folder that stays.",
+            "minimum": 0
+          }
+        }
+      },
+      "CensusFolderDepth": {
+        "type": "string",
+        "description": "How deep the Census place tree becomes folders (ADR-286 decision 4). Everything down to Site\nalways does.",
+        "enum": [
+          "site",
+          "building",
+          "room"
+        ]
+      },
+      "CensusServerView": {
+        "type": "object",
+        "description": "A configured server as the API exposes it. The token is never here; whether there is one is.",
+        "required": [
+          "id",
+          "name",
+          "base_url",
+          "has_token",
+          "enabled",
+          "sync_interval_secs",
+          "folder_depth",
+          "site_code_prefix",
+          "missing_folders",
+          "blocked_by_netbox"
+        ],
+        "properties": {
+          "base_url": {
+            "type": "string"
+          },
+          "blocked_by_netbox": {
+            "type": "boolean",
+            "description": "True while NetBox-made folders exist: this version cannot take them over yet, so no Census\nserver syncs (ADR-286 Inc.1) — running would give a site one folder from each source."
+          },
+          "ca_cert_pem": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "folder_depth": {
+            "$ref": "#/components/schemas/CensusFolderDepth"
+          },
+          "has_token": {
+            "type": "boolean",
+            "description": "Whether an API token is stored. The token itself is sealed and never returned."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "last_sync_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_sync_error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_sync_ok": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "last_sync_sites": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Active sites the last successful run wrote as folders, or `null` before one has run."
+          },
+          "missing_folders": {
+            "type": "integer",
+            "description": "Folders this server made that its last successful run no longer saw. Never auto-deleted.",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string"
+          },
+          "site_code_prefix": {
+            "type": "boolean",
+            "description": "Whether a Site's folder name starts with its Census site code."
+          },
+          "sync": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CensusSyncView",
+                "description": "A \"Sync now\" not finished yet, or a run in flight; `null` when neither."
+              }
+            ]
+          },
+          "sync_interval_secs": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "CensusSyncView": {
+        "type": "object",
+        "description": "\"Sync now\" and the run it starts.",
+        "properties": {
+          "requested_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "started_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "ChangeFacts": {
         "type": "object",
         "description": "One audited configuration change.",
@@ -34098,6 +34754,45 @@
           }
         }
       },
+      "CreateCensusServerReq": {
+        "type": "object",
+        "required": [
+          "name",
+          "base_url"
+        ],
+        "properties": {
+          "base_url": {
+            "type": "string",
+            "description": "The Census WebUI or API address, e.g. `https://census.example.com`. A pasted `/api/...`\npath is cut off. Checked against the SSRF policy before anything is sent to it."
+          },
+          "ca_cert_pem": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "folder_depth": {
+            "$ref": "#/components/schemas/CensusFolderDepth"
+          },
+          "name": {
+            "type": "string"
+          },
+          "site_code_prefix": {
+            "type": "boolean"
+          },
+          "sync_interval_secs": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "token": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The API token, when Census asks for one. Sealed on arrival and never returned."
+          }
+        }
+      },
       "CreateChannel": {
         "type": "object",
         "description": "Create-channel body: a name plus the (secret-bearing) connection config, tagged by `kind`.",
@@ -34667,6 +35362,18 @@
           }
         }
       },
+      "CreatedCensusServer": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "CreatedException": {
         "type": "object",
         "description": "The id of a created exception.",
@@ -34784,6 +35491,7 @@
           "used_by",
           "used_by_meraki_orgs",
           "used_by_netbox_servers",
+          "used_by_census_servers",
           "used_by_config_backups"
         ],
         "properties": {
@@ -34801,6 +35509,11 @@
             "type": "integer",
             "format": "int64",
             "description": "How many **nodes** reference this credential. Counted at list time from\n`nodes.credential_id`. Deleting the credential clears those bindings (`ON DELETE SET NULL`).\n\n⚠️ Nodes only, and the name predates the two fields below: `0` here used to read as\n\"unused\" for a Meraki key that three organizations were being polled with."
+          },
+          "used_by_census_servers": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many Yagra Census servers are read with it (ADR-286). Refuses the delete the same way\n(`census_servers.credential_id`, the same constraint)."
           },
           "used_by_config_backups": {
             "type": "integer",
@@ -38361,7 +39074,8 @@
         "description": "Which integration a folder belongs to (ADR-164 Inc.7).\n\nNot decoration. An integration's folder behaves differently from one an operator made: a\nMeraki organization's tree is **deleted with the organization**, and a NetBox folder is renamed\nand re-parented by the next sync whatever was typed over it. A tree that draws both kinds the\nsame leaves that to be found out.\n\nIt says who keeps the folder **now**. Forgetting a NetBox server leaves its folders behind as\nordinary ones (ADR-100 decision 5), and they lose the mark with the server — nothing will\nrename them again.\n\nNo `as_str()`: the serde tag is the only spelling, and the WebUI's `GROUP_ORIGINS` mirrors it\n(pinned by a test below and by `i18nEnumKeys.test.ts` on the other side).",
         "enum": [
           "meraki",
-          "netbox"
+          "netbox",
+          "census"
         ]
       },
       "GroupPlacement": {
@@ -38579,7 +39293,7 @@
           },
           "netbox_missing": {
             "type": "boolean",
-            "description": "True when NetBox made this folder and the last successful sync of its server did not see\nit: the site was deleted in NetBox, or it is no longer Active (ADR-100 decisions 5, 11,\n12). The same comparison `NetboxRepo::count_missing` counts, so the folders marked are the\nfolders counted. Nothing deletes a folder for it - a person decides."
+            "description": "True when NetBox made this folder and the last successful sync of its server did not see\nit: the site was deleted in NetBox, or it is no longer Active (ADR-100 decisions 5, 11,\n12). The same comparison `NetboxRepo::count_missing` counts, so the folders marked are the\nfolders counted. Nothing deletes a folder for it - a person decides.\n\n➕ **Also set for a Yagra Census folder its source no longer lists** (ADR-286 decision 6);\n`origin` says which of the two. The name predates the second source and is kept, because\nrenaming a response field breaks every API client for a word."
           },
           "netbox_time_zone": {
             "type": [
@@ -51883,6 +52597,52 @@
           }
         }
       },
+      "TestCensusReq": {
+        "type": "object",
+        "required": [
+          "base_url"
+        ],
+        "properties": {
+          "base_url": {
+            "type": "string"
+          },
+          "ca_cert_pem": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "token": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "TestCensusResult": {
+        "type": "object",
+        "description": "What a connection test found. `reachable` without `authenticated` is \"right address, needs a\ntoken\"; neither is \"not a Yagra Census, or not that address\".",
+        "required": [
+          "reachable",
+          "authenticated"
+        ],
+        "properties": {
+          "authenticated": {
+            "type": "boolean"
+          },
+          "reachable": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Census's version, when it said."
+          }
+        }
+      },
       "TestNetboxReq": {
         "type": "object",
         "required": [
@@ -52701,6 +53461,54 @@
             "type": "string",
             "format": "date-time",
             "description": "The first time running and startup were seen to differ."
+          }
+        }
+      },
+      "UpdateCensusServerReq": {
+        "type": "object",
+        "required": [
+          "name",
+          "base_url",
+          "enabled"
+        ],
+        "properties": {
+          "base_url": {
+            "type": "string"
+          },
+          "ca_cert_pem": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Three-state, as NetBox's: absent keeps the stored CA, `null` clears it, a string replaces it."
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "folder_depth": {
+            "$ref": "#/components/schemas/CensusFolderDepth",
+            "description": "⚠️ A full-document `PUT`: omitting it sets Site. A shallower depth than the stored one\n**removes** the Building / Room folders this server made, moving their nodes up; read\n`GET …/depth-preview` first to say how many."
+          },
+          "name": {
+            "type": "string"
+          },
+          "remove_token": {
+            "type": "boolean",
+            "description": "Forget the stored token, so requests go without one. Ignored when `token` is sent."
+          },
+          "site_code_prefix": {
+            "type": "boolean"
+          },
+          "sync_interval_secs": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "token": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A replacement token. Omitted or empty keeps the stored one."
           }
         }
       },

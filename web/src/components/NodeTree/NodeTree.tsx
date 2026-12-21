@@ -1239,7 +1239,7 @@ export function NodeTree({
     const originLabel = !origin
       ? ''
       : group.netbox_missing
-        ? t('inventory.netboxMissing')
+        ? t(origin === 'census' ? 'inventory.censusMissing' : 'inventory.netboxMissing')
         : t(`tree.origin.${origin}`);
     return (
       <div

@@ -469,6 +469,9 @@
     "netbox": {
       "desc": "NetBox の Region と Site をグループのツリーへ読み取り専用で取り込み"
     },
+    "census": {
+      "desc": "Yagra Census の拠点と IP レンジをフォルダツリーへ読み取り専用で取り込む"
+    },
     "git": {
       "desc": "config のバックアップを Git に送る"
     }
@@ -812,6 +815,67 @@
     },
     "ownership": {
       "info": "グループの名前・親・地図上の位置は同期が上書きします。グループに設定したポーラープールは残り、NetBox で消えた Site は削除せずに印を付けます。"
+    }
+  },
+  "census": {
+    "name": "Yagra Census",
+    "status": {
+      "connected_other": "接続済み · {{count}} 台",
+      "syncFailed": "前回の同期に失敗",
+      "blocked": "待機中 — NetBox のフォルダがある"
+    },
+    "servers": {
+      "title": "Yagra Census の接続先",
+      "add": "+ Yagra Census を追加",
+      "empty": "Yagra Census の接続先はまだありません。"
+    },
+    "form": {
+      "addTitle": "Yagra Census の接続先を追加",
+      "editTitle": "Yagra Census の接続先を編集",
+      "name": "名前",
+      "baseUrl": "アドレス",
+      "baseUrlRefused": "ループバック・リンクローカル・マルチキャストのアドレスは使えません。",
+      "token": "API トークン（任意）",
+      "removeToken": "トークンを送らない",
+      "tokenNewAddressHint": "別のホストです。トークンを入れ直すか、送らない設定にしてください。",
+      "caCert": "CA 証明書（任意）",
+      "caCertIsKey": "これは秘密鍵です。CA 証明書を貼ってください。",
+      "depth": "フォルダにする深さ",
+      "siteCodePrefix": "拠点名の前に拠点コードを付ける",
+      "interval": "同期の間隔（秒）",
+      "test": "接続テスト"
+    },
+    "depth": {
+      "site": "拠点",
+      "building": "建物",
+      "room": "部屋",
+      "confirmTitle": "新しい深さより下のフォルダを消す",
+      "confirm": "消して保存",
+      "confirmBody_other": "新しい深さより下のフォルダ {{folders}} 個を消します。中のノード {{nodes}} 台は 1 つ上のフォルダへ移ります。消したフォルダの設定は戻せません。"
+    },
+    "test": {
+      "unreachable": "そのアドレスで Yagra Census が応答しませんでした。",
+      "needsToken": "Yagra Census は応答しましたが、API トークンが要ります。",
+      "ok": "Yagra Census {{version}} に接続しました。"
+    },
+    "row": {
+      "depth": "フォルダは{{depth}}まで"
+    },
+    "sync": {
+      "ok_other": "前回の同期 {{at}} · 拠点 {{count}} 件",
+      "missing_other": "Yagra Census に無くなったフォルダ {{count}} 個",
+      "blockedByNetbox": "NetBox のフォルダがある間は同期しません。"
+    },
+    "delete": {
+      "title": "Yagra Census の接続先を削除",
+      "body": "「{{name}}」を削除しますか？フォルダは普通のフォルダとして残り、IP レンジは消えます。"
+    },
+    "err": {
+      "save": "Yagra Census の接続先を保存できませんでした",
+      "test": "接続テストができませんでした",
+      "sync": "同期を依頼できませんでした",
+      "toggle": "切り替えられませんでした",
+      "delete": "Yagra Census の接続先を削除できませんでした"
     }
   },
   "git": {

@@ -1,0 +1,29 @@
+[package]
+name = "yagra-census"
+description = "Yagra-census — the Yagra Census integration: mirror its place tree and IP prefixes into Yagra's folder tree, read-only (ADR-286)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+yagra-common = { path = "../yagra-common" }
+# The folder tree it writes, the token it reads sealed, and the outbound client it builds.
+yagra-base = { path = "../yagra-base" }
+# The base-URL (SSRF) and pasted-CA checks: one implementation of each, NetBox's (ADR-286 decision 3).
+yagra-netbox = { path = "../yagra-netbox" }
+sqlx = { workspace = true }
+anyhow = { workspace = true }
+tracing = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+uuid = { workspace = true }
+chrono = { workspace = true }
+tokio = { workspace = true }
+reqwest = { workspace = true }
+
+[dev-dependencies]
+yagra-common = { path = "../yagra-common", features = ["test-util"] }
+yagra-base = { path = "../yagra-base", features = ["test-util"] }

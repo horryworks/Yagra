@@ -106,6 +106,11 @@ import type {
   MetricRange,
   MetricReading,
   NetboxServer,
+  CensusServer,
+  CensusTestResult,
+  CensusSyncView,
+  CensusDepthRemoval,
+  CensusFolderDepth,
   NetboxSiteIdFields,
   NetboxSyncView,
   NetboxTestResult,
@@ -1273,6 +1278,59 @@ export const api = {
    *  sealed and never returned), so only this route can ask on its behalf. */
   netboxSiteFields: (id: string): Promise<NetboxSiteIdFields> =>
     apiGet('/api/v1/netbox/servers/{id}/site-fields', { path: { id } }),
+
+  // ── Yagra Census (ADR-286 Inc.1) ─────────────────────────────────────────
+  // Read-only against Census. No response carries the token, only whether one is stored.
+
+  /** Every configured Census deployment, with its last sync result. */
+  listCensusServers: (): Promise<CensusServer[]> => apiGet('/api/v1/census/servers'),
+
+  /** Register a Census deployment. The token is optional; when sent it is sealed, never returned. */
+  createCensusServer: (body: {
+    name: string;
+    base_url: string;
+    token?: string | null;
+    ca_cert_pem?: string | null;
+    sync_interval_secs?: number;
+    folder_depth?: CensusFolderDepth;
+    site_code_prefix?: boolean;
+  }): Promise<{ id: string }> => apiPost('/api/v1/census/servers', { body }),
+
+  /** Update one — a full-document PUT. `token` omitted keeps the sealed one, `remove_token` drops it.
+   *  ⚠️ A shallower `folder_depth` removes the folders below it; ask `censusDepthPreview` first. */
+  updateCensusServer: (
+    id: string,
+    body: {
+      name: string;
+      base_url: string;
+      token?: string;
+      remove_token?: boolean;
+      ca_cert_pem?: string | null;
+      enabled: boolean;
+      sync_interval_secs?: number;
+      folder_depth: CensusFolderDepth;
+      site_code_prefix: boolean;
+    },
+  ): Promise<CensusDepthRemoval> => apiPut('/api/v1/census/servers/{id}', { path: { id }, body }),
+
+  /** What saving `folder_depth` would remove from this server's folders. */
+  censusDepthPreview: (id: string, folder_depth: CensusFolderDepth): Promise<CensusDepthRemoval> =>
+    apiGet('/api/v1/census/servers/{id}/depth-preview', { path: { id }, query: { folder_depth } }),
+
+  /** Forget a Census deployment. Its folders are kept; the IP ranges it wrote go with it. */
+  deleteCensusServer: (id: string): Promise<void> =>
+    apiDelete('/api/v1/census/servers/{id}', { path: { id } }),
+
+  /** Probe a Census before saving it. */
+  testCensusConnection: (body: {
+    base_url: string;
+    token?: string | null;
+    ca_cert_pem?: string | null;
+  }): Promise<CensusTestResult> => apiPost('/api/v1/census/test', { body }),
+
+  /** Ask for one server to be synced now; the leader's loop runs it. */
+  syncCensusServer: (id: string): Promise<CensusSyncView> =>
+    apiPost('/api/v1/census/servers/{id}/sync', { path: { id } }),
 
   /** One node's live status: rolled-up display state + active alerts attributed to it. */
   getNodeStatus: (id: string): Promise<NodeStatus> =>
