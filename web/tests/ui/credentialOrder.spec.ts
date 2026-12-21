@@ -285,6 +285,7 @@ test('a CLI login the config backups try says so, in the list and in the delete'
     used_by: 0,
     used_by_meraki_orgs: 0,
     used_by_netbox_servers: 0,
+    used_by_census_servers: 0,
     used_by_config_backups: 4,
   };
   await page.route('**/api/v1/credentials', async (route) => {

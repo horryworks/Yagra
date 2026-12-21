@@ -52,6 +52,7 @@ export const EXTRA_SCREENS: Screen[] = [
   { path: '/settings/integrations/meraki', label: 'settings.integrations.meraki' },
   { path: MERAKI_ORG_SCREEN, label: 'settings.integrations.meraki.org' },
   { path: '/settings/integrations/netbox', label: 'settings.integrations.netbox' },
+  { path: '/settings/integrations/census', label: 'settings.integrations.census' },
   // A report screen with no `?job=` is a scope form, not a report. The id is arbitrary — the mock
   // answers `/analysis/jobs/{id}` for any of them.
   {
@@ -126,7 +127,8 @@ export const PROSE_CEILING: Record<string, number> = {
   '/nodes/subnet-overlaps': 163,
   '/settings/about': 77,
   '/settings/config-bundle': 94,
-  '/settings/integrations': 133,
+  // + the Yagra Census tile's one line, the same shape as the Meraki and NetBox ones (ADR-286).
+  '/settings/integrations': 211,
   '/settings/integrations/meraki': 130,
   [MERAKI_ORG_SCREEN]: 378,
   '/settings/integrations/netbox': 58,
@@ -245,6 +247,7 @@ export const SCREEN_EXPECT: Record<string, Expect> = {
   '/settings/integrations/meraki': MARKER,
   [MERAKI_ORG_SCREEN]: MARKER,
   '/settings/integrations/netbox': MARKER,
+  '/settings/integrations/census': MARKER,
   [`/troubleshoot/report/${REPORT_TOOL}`]: MARKER,
   '/login': {
     kind: 'none',

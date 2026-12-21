@@ -89,7 +89,7 @@ const PROSE_CEILING: Record<string, [number, number]> = {
   'settings-tokens': [857, 458],
   'settings-upgrade': [3291, 1856], // the JA term sweep: one word per concept, longer in places (ADR-209, 2026-10-21)
   suppression: [697, 444], // + maintenanceForm.err.{date,time,gap,backwards}: errors shown only on a wrong date or time (ADR-261, 2026-11-20)
-  system: [15508, 8776], // + the Yagra Census integration screen: its state lines, the probe's three answers, the shallower-depth confirmation and its errors (ADR-286 Inc.1, 2026-12-21); the flow reception switches: the confirm, the NetFlow row's label (ADR-278 Inc.2, 2026-12-02), and the state sentence for a change the updater could not apply (2026-12-03)
+  system: [15565, 8813], // + the Yagra Census integration screen: its one-line note, its state lines, the probe's three answers, the shallower-depth confirmation and its errors (ADR-286 Inc.1, 2026-12-21); the flow reception switches: the confirm, the NetFlow row's label (ADR-278 Inc.2, 2026-12-02), and the state sentence for a change the updater could not apply (2026-12-03)
   topology: [1860, 1078], // + dragging boxes into place: the moved / undo line and the Alt hint (ADR-274, 2026-11-29)
   troubleshoot: [4017, 2067], // + Investigate: question cards, the four ways to pick a target and the folder answer's counts and three state sentences (ADR-251 Inc.2, 2026-11-09)
 };
@@ -144,6 +144,10 @@ const PAGE_NOTES: Record<string, PageNote> = {
     why: 'one organization, opened from the Meraki page',
   },
   'pages/integrations/NetboxIntegrationPage.tsx': {
+    kind: 'offNav',
+    why: 'a page under Settings > Integrations',
+  },
+  'pages/integrations/CensusIntegrationPage.tsx': {
     kind: 'offNav',
     why: 'a page under Settings > Integrations',
   },

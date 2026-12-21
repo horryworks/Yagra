@@ -845,6 +845,7 @@
   },
   "census": {
     "name": "Yagra Census",
+    "note": "Read-only import of sites and IP ranges from Yagra Census",
     "status": {
       "connected_one": "Connected · {{count}} server",
       "connected_other": "Connected · {{count}} servers",

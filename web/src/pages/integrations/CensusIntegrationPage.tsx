@@ -447,6 +447,7 @@ export function CensusIntegrationPage() {
           { label: t('nav:settings.integrations'), to: '/settings/integrations' },
           { label: t('census.name') },
         ]}
+        note={t('census.note')}
       />
       {content}
 

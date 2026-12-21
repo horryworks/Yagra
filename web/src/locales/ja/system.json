@@ -819,6 +819,7 @@
   },
   "census": {
     "name": "Yagra Census",
+    "note": "Yagra Census から拠点と IP レンジを読み取り専用で取り込む",
     "status": {
       "connected_other": "接続済み · {{count}} 台",
       "syncFailed": "前回の同期に失敗",
