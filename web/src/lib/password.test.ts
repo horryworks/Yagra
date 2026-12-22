@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   MIN_PW,
   hasLocalPassword,
+  inlinePasswordProblem,
   passwordHomeKey,
   validateOwnPasswordChange,
 } from './password';
@@ -44,6 +45,16 @@ describe('validateOwnPasswordChange', () => {
   it('refuses a confirmation that does not match, including an empty one', () => {
     expect(validateOwnPasswordChange({ ...ok, confirm: 'something else' })).toBe('mismatch');
     expect(validateOwnPasswordChange({ ...ok, confirm: '' })).toBe('mismatch');
+  });
+});
+
+describe('inlinePasswordProblem', () => {
+  it('speaks only once the field it is about has been filled in', () => {
+    expect(inlinePasswordProblem({ ...ok, confirm: '' })).toBeNull();
+    expect(inlinePasswordProblem({ ...ok, confirm: 'a much' })).toBe('mismatch');
+    expect(inlinePasswordProblem({ ...ok, next: 'short', confirm: 'x' })).toBeNull();
+    expect(inlinePasswordProblem({ ...ok, next: ok.current })).toBe('unchanged');
+    expect(inlinePasswordProblem(ok)).toBeNull();
   });
 });
 

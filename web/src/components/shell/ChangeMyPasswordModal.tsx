@@ -22,7 +22,7 @@ import { Field, TextInput } from '../ui/Field';
 import { Fields } from '../ui/FormLayout';
 import { FormError, FormFooter } from '../ui/FormFooter';
 import { Modal } from '../ui/Modal';
-import { MIN_PW, validateOwnPasswordChange } from '../../lib/password';
+import { MIN_PW, inlinePasswordProblem, validateOwnPasswordChange } from '../../lib/password';
 
 interface Props {
   onClose: () => void;
@@ -38,11 +38,7 @@ export function ChangeMyPasswordModal({ onClose, onChanged }: Props) {
   const form = useSubmit({ errorFallback: t('password.err.failed'), onDone: onChanged });
 
   const problem = validateOwnPasswordChange({ current, next, confirm });
-  // Which problems are worth saying out loud while the operator is still typing. A mismatch against
-  // an empty confirmation box is not a mistake yet, and "the same as the current one" is not one
-  // either until the new password is long enough to be a candidate.
-  const inlineProblem =
-    problem === 'unchanged' || (problem === 'mismatch' && confirm.length > 0) ? problem : null;
+  const inlineProblem = inlinePasswordProblem({ current, next, confirm });
 
   const submit = () => {
     if (problem !== null) return;

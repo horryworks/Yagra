@@ -169,6 +169,9 @@ pub(super) struct CreateUser {
 )]
 /// Create an account.
 ///
+/// A **local** account has to replace the password given here before its first sign-in succeeds:
+/// `POST /api/v1/auth/login` answers `403 password_change_required` until then.
+///
 /// A **service account** (`kind: "service"`) is a machine identity: no password, and no way to sign
 /// in through either the local form or SSO. It exists to own API tokens, so an unattended
 /// integration keeps working when the person who set it up changes teams — and so that disabling it

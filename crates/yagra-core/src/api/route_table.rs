@@ -445,6 +445,12 @@ pub(crate) const ROUTES: &[(&str, &str, Scoping, Mcp)] = &[
         Exempt("the CSV rendering of get_audit's answer; the data is reachable via that tool"),
     ),
     ("POST", "/api/v1/auth/login", ACCOUNT, NO_MCP_WRITE),
+    (
+        "POST",
+        "/api/v1/auth/initial-password",
+        ACCOUNT,
+        NO_MCP_WRITE,
+    ),
     ("POST", "/api/v1/auth/logout", ACCOUNT, NO_MCP_WRITE),
     ("PUT", "/api/v1/auth/password", ACCOUNT, NO_MCP_WRITE),
     (

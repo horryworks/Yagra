@@ -43,6 +43,21 @@ export function validateOwnPasswordChange(form: {
 }
 
 /**
+ * Which problems are worth saying out loud while the operator is still typing. A mismatch against
+ * an empty confirmation box is not a mistake yet, and a password still too short is what the label
+ * already says.
+ */
+export function inlinePasswordProblem(form: {
+  current: string;
+  next: string;
+  confirm: string;
+}): 'unchanged' | 'mismatch' | null {
+  const problem = validateOwnPasswordChange(form);
+  if (problem === 'unchanged') return problem;
+  return problem === 'mismatch' && form.confirm.length > 0 ? problem : null;
+}
+
+/**
  * Whether Yagra holds this account's password at all.
  *
  * `null` is `/auth/me`'s skeleton-mode answer and reads as "no" — every consumer fails closed,

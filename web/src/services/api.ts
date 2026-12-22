@@ -3130,6 +3130,20 @@ export const api = {
     return res;
   },
 
+  /** Replace the password an account was created with, and sign in (ADR-288). For the account
+   *  `login` refused with `password_change_required`; stores the bearer token on success. */
+  setInitialPassword: async (
+    username: string,
+    currentPassword: string,
+    newPassword: string,
+  ): Promise<{ token: string; role: string }> => {
+    const res = await apiPost('/api/v1/auth/initial-password', {
+      body: { username, current_password: currentPassword, new_password: newPassword },
+    });
+    setToken(res.token);
+    return res;
+  },
+
   /** Log out: revoke the token server-side (so it can't be reused), then forget it locally.
    *  The local clear always happens even if the network call fails — a best-effort revoke must
    *  never trap the user in a logged-in UI. */

@@ -431,6 +431,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/initial-password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Replace the password an account was created with, and sign in.
+         * @description For the account `POST /api/v1/auth/login` answered `password_change_required` for, and only for
+         *     that one: a password already chosen by its owner is changed with `PUT /api/v1/auth/password`.
+         *     Takes no bearer token, because such an account cannot have one yet; it spends the same attempt
+         *     budget as a sign-in.
+         */
+        post: operations["set_initial_password"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/login": {
         parameters: {
             query?: never;
@@ -6111,7 +6134,10 @@ export interface paths {
         /**
          * `POST /api/v1/users` — create a local or service account.
          *     Create an account.
-         * @description A **service account** (`kind: "service"`) is a machine identity: no password, and no way to sign
+         * @description A **local** account has to replace the password given here before its first sign-in succeeds:
+         *     `POST /api/v1/auth/login` answers `403 password_change_required` until then.
+         *
+         *     A **service account** (`kind: "service"`) is a machine identity: no password, and no way to sign
          *     in through either the local form or SSO. It exists to own API tokens, so an unattended
          *     integration keeps working when the person who set it up changes teams — and so that disabling it
          *     stops every credential it owns at once.
@@ -10973,6 +10999,14 @@ export interface components {
         IngestedEvent: {
             /** Format: uuid */
             event_id: string;
+        };
+        /** @description First-sign-in request body. Neither password is logged, echoed, or audited. */
+        InitialPassword: {
+            /** @description The password the account was created with. */
+            current_password: string;
+            /** @description What to replace it with. Same minimum length as every other password. */
+            new_password: string;
+            username: string;
         };
         /**
          * @description One IP address configured on an interface, as the device reports it (ADR-157).
@@ -19787,6 +19821,75 @@ export interface operations {
             };
         };
     };
+    set_initial_password: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InitialPassword"];
+            };
+        };
+        responses: {
+            /** @description Password changed and signed in: a bearer token and the role it carries */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoginOk"];
+                };
+            };
+            /** @description The new password is too short (`weak_password`) or is the same as the current one (`password_unchanged`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Incorrect username or password — one code for both */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description The credentials are correct, but this account has no change pending (`password_change_not_required`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Too many attempts; `Retry-After` carries the wait in seconds */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description This core has no user store (skeleton mode) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
     login: {
         parameters: {
             query?: never;
@@ -19811,6 +19914,15 @@ export interface operations {
             };
             /** @description Incorrect username or password — one code for both, so the endpoint is not an account-enumeration oracle */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description The password is correct but was set by somebody else and has to be replaced first (`password_change_required`); no token is issued. Send the new one to `POST /api/v1/auth/initial-password` */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

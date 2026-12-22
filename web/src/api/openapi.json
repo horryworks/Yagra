@@ -2131,6 +2131,91 @@
         }
       }
     },
+    "/api/v1/auth/initial-password": {
+      "post": {
+        "tags": [
+          "session"
+        ],
+        "summary": "Replace the password an account was created with, and sign in.",
+        "description": "For the account `POST /api/v1/auth/login` answered `password_change_required` for, and only for\nthat one: a password already chosen by its owner is changed with `PUT /api/v1/auth/password`.\nTakes no bearer token, because such an account cannot have one yet; it spends the same attempt\nbudget as a sign-in.",
+        "operationId": "set_initial_password",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InitialPassword"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Password changed and signed in: a bearer token and the role it carries",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginOk"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The new password is too short (`weak_password`) or is the same as the current one (`password_unchanged`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Incorrect username or password — one code for both",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The credentials are correct, but this account has no change pending (`password_change_not_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts; `Retry-After` carries the wait in seconds",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "This core has no user store (skeleton mode)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ]
+      }
+    },
     "/api/v1/auth/login": {
       "post": {
         "tags": [
@@ -2162,6 +2247,16 @@
           },
           "401": {
             "description": "Incorrect username or password — one code for both, so the endpoint is not an account-enumeration oracle",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The password is correct but was set by somebody else and has to be replaced first (`password_change_required`); no token is issued. Send the new one to `POST /api/v1/auth/initial-password`",
             "content": {
               "application/json": {
                 "schema": {
@@ -29497,7 +29592,7 @@
           "users"
         ],
         "summary": "`POST /api/v1/users` — create a local or service account.\nCreate an account.",
-        "description": "A **service account** (`kind: \"service\"`) is a machine identity: no password, and no way to sign\nin through either the local form or SSO. It exists to own API tokens, so an unattended\nintegration keeps working when the person who set it up changes teams — and so that disabling it\nstops every credential it owns at once.",
+        "description": "A **local** account has to replace the password given here before its first sign-in succeeds:\n`POST /api/v1/auth/login` answers `403 password_change_required` until then.\n\nA **service account** (`kind: \"service\"`) is a machine identity: no password, and no way to sign\nin through either the local form or SSO. It exists to own API tokens, so an unattended\nintegration keeps working when the person who set it up changes teams — and so that disabling it\nstops every credential it owns at once.",
         "operationId": "create_user",
         "requestBody": {
           "content": {
@@ -40222,6 +40317,28 @@
           "event_id": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "InitialPassword": {
+        "type": "object",
+        "description": "First-sign-in request body. Neither password is logged, echoed, or audited.",
+        "required": [
+          "username",
+          "current_password",
+          "new_password"
+        ],
+        "properties": {
+          "current_password": {
+            "type": "string",
+            "description": "The password the account was created with."
+          },
+          "new_password": {
+            "type": "string",
+            "description": "What to replace it with. Same minimum length as every other password."
+          },
+          "username": {
+            "type": "string"
           }
         }
       },

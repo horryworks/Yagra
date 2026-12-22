@@ -55,6 +55,56 @@ test.describe('a rejected sign-in', () => {
   });
 });
 
+test.describe('a first sign-in with a password somebody else chose', () => {
+  test.use({
+    mockConfig: {
+      overrides: BOOTSTRAP_OVERRIDES,
+      failures: { '/api/v1/auth/login': { status: 403, code: 'password_change_required' } },
+    },
+  });
+
+  test('asks for a new password, and signs in with it', async ({ page, errors }) => {
+    await signedOut(page);
+    await page.goto('/login');
+    await page.getByLabel('Username').fill('ymock-operator');
+    await page.getByLabel('Password').fill('handed-over');
+    await page.getByRole('button', { name: 'Sign in' }).click();
+
+    await expect(page.getByRole('heading', { name: 'Choose a new password' })).toBeVisible();
+    // The refusal is the next step, not an error on the screen.
+    await expect(page.getByText('forced 403')).toHaveCount(0);
+
+    const next = page.getByLabel('New password (min 8 chars)');
+    const confirm = page.getByLabel('Confirm new password');
+    const save = page.getByRole('button', { name: 'Save and sign in' });
+    await next.fill('chosen by me');
+    await confirm.fill('chosen by');
+    await expect(page.getByText('passwords do not match')).toBeVisible();
+    await expect(save).toBeDisabled();
+    await confirm.fill('chosen by me');
+
+    const sent = page.waitForRequest('**/api/v1/auth/initial-password');
+    await save.click();
+    expect((await sent).postDataJSON()).toEqual({
+      username: 'ymock-operator',
+      current_password: 'handed-over',
+      new_password: 'chosen by me',
+    });
+    await expect(page).toHaveURL(/\/dashboard$/);
+    expect(errors.uncaught).toEqual([]);
+  });
+
+  test('can be left for the sign-in form', async ({ page }) => {
+    await signedOut(page);
+    await page.goto('/login');
+    await page.getByLabel('Username').fill('ymock-operator');
+    await page.getByLabel('Password').fill('handed-over');
+    await page.getByRole('button', { name: 'Sign in' }).click();
+    await page.getByRole('button', { name: 'Back to sign in' }).click();
+    await expect(page.getByLabel('Password')).toHaveValue('');
+  });
+});
+
 test.describe('a locked-out sign-in', () => {
   test.use({
     mockConfig: { overrides: BOOTSTRAP_OVERRIDES, failures: { '/api/v1/auth/login': 429 } },

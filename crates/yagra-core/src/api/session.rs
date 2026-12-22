@@ -2,16 +2,21 @@
 //! Password login, logout, "who am I", and changing your own password — the `/api/v1/auth/*`
 //! endpoints.
 //!
-//! Three of the four are the one part of the API that cannot take an authorization guard, because
+//! All but two of these are the one part of the API that cannot take an authorization guard, because
 //! passing them *is* how a caller becomes authorized. What stands in for a guard here is the
 //! throttle: login is the only endpoint where an anonymous caller can make the server do expensive
 //! work (Argon2) and learn something from the answer, so it is rate-limited per account and
 //! globally before the hash is ever computed, and every outcome is audited.
 //!
-//! The fourth, [`change_own_password`], is the exception: it takes [`Caller`], because "change
+//! [`auth_me`] and [`change_own_password`] take [`Caller`]; the second because "change
 //! *my* password" has no meaning without an identity. It lives here rather than in `api/users.rs`
 //! because the account it acts on is the one in the bearer token — there is no id to put in the
 //! path, and that is the point: this endpoint cannot be aimed at anybody else.
+//!
+//! **An account whose password somebody else chose gets no session at all until it is replaced**
+//! (ADR-288). [`login`] refuses it with `password_change_required`, and [`set_initial_password`]
+//! takes the replacement and signs in. Withholding the token, rather than issuing a restricted one,
+//! is what leaves no route, stream or MCP tool that could forget to check.
 //!
 //! **Audit rows carry the attempted username and never the credential** (security.md). A failed
 //! login records the name that was tried — that is what makes a guessing run visible — but the
@@ -37,13 +42,14 @@ use yagra_common::{Role, Scope, UserKind};
 
 /// This domain's slice of the OpenAPI document (ADR-035), merged by [`super::openapi::document`].
 #[derive(utoipa::OpenApi)]
-#[openapi(paths(login, logout, auth_me, change_own_password))]
+#[openapi(paths(login, set_initial_password, logout, auth_me, change_own_password))]
 pub(super) struct Doc;
 
 /// The auth routes, merged into `/api/v1` by [`super::router`].
 pub(super) fn routes() -> Router<ApiState> {
     Router::new()
         .route("/api/v1/auth/login", post(login))
+        .route("/api/v1/auth/initial-password", post(set_initial_password))
         .route("/api/v1/auth/logout", post(logout))
         .route("/api/v1/auth/me", get(auth_me))
         .route("/api/v1/auth/password", put(change_own_password))
@@ -96,6 +102,7 @@ pub(crate) struct AuthMe {
     responses(
         (status = 200, description = "A bearer token and the role it carries", body = LoginOk),
         (status = 401, description = "Incorrect username or password — one code for both, so the endpoint is not an account-enumeration oracle", body = super::error::ErrorBody),
+        (status = 403, description = "The password is correct but was set by somebody else and has to be replaced first (`password_change_required`); no token is issued. Send the new one to `POST /api/v1/auth/initial-password`", body = super::error::ErrorBody),
         (status = 429, description = "Too many attempts; `Retry-After` carries the wait in seconds", body = super::error::ErrorBody),
         (status = 503, description = "Skeleton mode has no user store, so there is nothing to log in to", body = super::error::ErrorBody),
     ),
@@ -114,19 +121,10 @@ async fn login(
     // deliberately expensive, so an unthrottled login endpoint is a CPU amplifier as well as a
     // guessing oracle — and against a directory it is worse, because repeated binds drive a real
     // domain account towards its lockout threshold.
-    if let Err(reject) = st.login_throttle.check(&body.username) {
-        // Recorded as plain `auth.login`: this fires before the account is looked up, so it cannot
-        // know which source the name belongs to. The asymmetry with the rows below is deliberate.
-        audit_record(&admin.audit, &body.username, "auth.login", 429).await;
-        return Err(ApiError::too_many_requests(
-            "too_many_attempts",
-            format!(
-                "too many login attempts; retry in {} seconds",
-                reject.retry_after_secs
-            ),
-        )
-        .retry_after(reject.retry_after_secs));
-    }
+    //
+    // Recorded as plain `auth.login`: this fires before the account is looked up, so it cannot
+    // know which source the name belongs to. The asymmetry with the rows below is deliberate.
+    throttle(&st, &admin, &body.username, "auth.login").await?;
 
     // One indexed lookup decides the path. Local accounts are resolved without touching the
     // directory at all — not even reading its configuration — so a directory that is unreachable,
@@ -158,6 +156,23 @@ async fn login(
     }
 }
 
+/// Spend one attempt of the login budget, or answer the 429. Shared by the two endpoints an anonymous
+/// caller can make check a password, so neither is an unmetered oracle beside the other.
+async fn throttle(st: &ApiState, admin: &Admin, username: &str, action: &str) -> ApiResult<()> {
+    let Err(reject) = st.login_throttle.check(username) else {
+        return Ok(());
+    };
+    audit_record(&admin.audit, username, action, 429).await;
+    Err(ApiError::too_many_requests(
+        "too_many_attempts",
+        format!(
+            "too many login attempts; retry in {} seconds",
+            reject.retry_after_secs
+        ),
+    )
+    .retry_after(reject.retry_after_secs))
+}
+
 /// The 401 every failed login ends in. One message for "no such user", "wrong password" and "the
 /// directory said no" — telling them apart is an account-enumeration oracle.
 async fn invalid_credentials(
@@ -174,21 +189,124 @@ async fn invalid_credentials(
     ))
 }
 
-/// Password check against the local `users` table — unchanged behaviour.
+/// Password check against the local `users` table.
 async fn local_login(st: &ApiState, admin: &Admin, body: &LoginBody) -> ApiResult<Json<LoginOk>> {
     let verified = admin
         .users
         .verify(&body.username, &body.password)
         .await
         .map_err(|e| ApiError::from_internal(e.as_ref(), "login", "login failed"))?;
-    let Some((user_id, principal)) = verified else {
+    let Some(verified) = verified else {
         return invalid_credentials(st, admin, &body.username, "auth.login").await;
     };
     st.login_throttle.record_success(&body.username);
-    let role = principal.role;
-    let token = st.sessions.issue(user_id, principal, &body.username);
+    if verified.must_change_password {
+        audit_record(&admin.audit, &body.username, "auth.login", 403).await;
+        return Err(ApiError::forbidden_code(
+            "password_change_required",
+            "choose a new password to finish signing in",
+        ));
+    }
+    let role = verified.principal.role;
+    let token = st
+        .sessions
+        .issue(verified.id, verified.principal, &body.username);
     audit_record(&admin.audit, &body.username, "auth.login", 200).await;
     Ok(Json(LoginOk { token, role }))
+}
+
+/// The audit action of [`set_initial_password`]. It keeps the `auth.login` prefix because a success
+/// is a sign-in, and the audit screen's "Sign in" filter matches on that prefix.
+const INITIAL_PASSWORD: &str = "auth.login.initial_password";
+
+/// First-sign-in request body. Neither password is logged, echoed, or audited.
+#[derive(Deserialize, utoipa::ToSchema)]
+pub(super) struct InitialPassword {
+    username: String,
+    /// The password the account was created with.
+    current_password: String,
+    /// What to replace it with. Same minimum length as every other password.
+    new_password: String,
+}
+
+/// Replace the password an account was created with, and sign in.
+///
+/// For the account `POST /api/v1/auth/login` answered `password_change_required` for, and only for
+/// that one: a password already chosen by its owner is changed with `PUT /api/v1/auth/password`.
+/// Takes no bearer token, because such an account cannot have one yet; it spends the same attempt
+/// budget as a sign-in.
+#[utoipa::path(
+    post, path = "/api/v1/auth/initial-password", tag = "session",
+    security(()),
+    request_body = InitialPassword,
+    responses(
+        (status = 200, description = "Password changed and signed in: a bearer token and the role it carries", body = LoginOk),
+        (status = 400, description = "The new password is too short (`weak_password`) or is the same as the current one (`password_unchanged`)", body = super::error::ErrorBody),
+        (status = 401, description = "Incorrect username or password — one code for both", body = super::error::ErrorBody),
+        (status = 409, description = "The credentials are correct, but this account has no change pending (`password_change_not_required`)", body = super::error::ErrorBody),
+        (status = 429, description = "Too many attempts; `Retry-After` carries the wait in seconds", body = super::error::ErrorBody),
+        (status = 503, description = "This core has no user store (skeleton mode)", body = super::error::ErrorBody),
+    ),
+)]
+async fn set_initial_password(
+    State(st): State<ApiState>,
+    admin: Admin,
+    Json(body): Json<InitialPassword>,
+) -> ApiResult<Json<LoginOk>> {
+    const FAILED: &str = "failed to set the password";
+    let username = body.username.as_str();
+    throttle(&st, &admin, username, INITIAL_PASSWORD).await?;
+
+    // Judged before the credentials, so the answer says nothing about the account.
+    check_new_password(&body.current_password, &body.new_password)?;
+
+    let verified = admin
+        .users
+        .verify(username, &body.current_password)
+        .await
+        .map_err(|e| ApiError::from_internal(e.as_ref(), "verify initial password", FAILED))?;
+    let Some(verified) = verified else {
+        return invalid_credentials(&st, &admin, username, INITIAL_PASSWORD).await;
+    };
+    if !verified.must_change_password {
+        audit_record(&admin.audit, username, INITIAL_PASSWORD, 409).await;
+        return Err(ApiError::conflict(
+            "password_change_not_required",
+            "this account has already set its password; sign in with it",
+        ));
+    }
+
+    let outcome = admin
+        .users
+        .set_own_password(verified.id, &body.new_password)
+        .await
+        .map_err(|e| ApiError::from_internal(e.as_ref(), "set initial password", FAILED))?;
+    mutation_result(outcome, verified.id)?;
+
+    // Signed in by the ordinary path, with the password just stored: it re-reads the account, so a
+    // disable that landed in between is honoured, and it records the sign-in. No `revoke_user`
+    // here — the account could hold no session, and in signed mode a revocation in this same second
+    // would deny the token issued next (ADR-122 decision 3).
+    let login = LoginBody {
+        username: body.username,
+        password: body.new_password,
+    };
+    let signed_in = local_login(&st, &admin, &login).await?;
+    audit_record(&admin.audit, &login.username, INITIAL_PASSWORD, 200).await;
+    Ok(signed_in)
+}
+
+/// The two refusals a replacement password can earn on its own, for both endpoints that take one.
+fn check_new_password(current: &str, new: &str) -> ApiResult<()> {
+    check_password(new)?;
+    if new == current {
+        // Cheap, and it saves the operator from being signed out for a change that changed nothing.
+        return Err(ApiError::bad_request(
+            "password_unchanged",
+            "the new password is the same as the current one",
+        ));
+    }
+    Ok(())
 }
 
 /// Two-stage bind against the configured LDAP/AD directory (ADR-041).
@@ -441,14 +559,7 @@ async fn change_own_password(
         }
     }
 
-    check_password(&body.new_password)?;
-    if body.new_password == body.current_password {
-        // Cheap, and it saves the operator from being signed out for a change that changed nothing.
-        return Err(ApiError::bad_request(
-            "password_unchanged",
-            "the new password is the same as the current one",
-        ));
-    }
+    check_new_password(&body.current_password, &body.new_password)?;
 
     // Confirms possession, not merely a session. The uuid comparison is defensive: a session whose
     // username resolves to a *different* id would mean two accounts had exchanged names, and
@@ -465,7 +576,7 @@ async fn change_own_password(
             )
         })?;
     match verified {
-        Some((id, _)) if id == user_id => {}
+        Some(v) if v.id == user_id => {}
         _ => {
             st.login_throttle.record_failure(&username);
             audit_record(&admin.audit, &username, "auth.password_change", 401).await;
@@ -478,7 +589,7 @@ async fn change_own_password(
 
     let outcome = admin
         .users
-        .set_password(user_id, &body.new_password)
+        .set_own_password(user_id, &body.new_password)
         .await
         .map_err(|e| {
             ApiError::from_internal(
@@ -653,6 +764,11 @@ mod tests {
         use crate::api::tests_support::{account_token, live_state, send};
         let st = live_state(pool.clone()).await;
         let (_, _) = account_token(&st, "operator-jo", yagra_common::Role::Operator).await;
+        // Settled, as an account in use is: a fresh one is refused a session (ADR-288).
+        sqlx::query("UPDATE users SET must_change_password = FALSE")
+            .execute(&pool)
+            .await
+            .expect("settle the account");
 
         let (status, body) = send(
             &st,
@@ -670,6 +786,88 @@ mod tests {
 
         let (status, nodes) = send(&st, "GET", "/api/v1/nodes", &issued, None).await;
         assert_eq!(status, axum::http::StatusCode::OK, "{nodes}");
+    }
+
+    /// An account an administrator just made gets no token for its first password, gets one by
+    /// replacing it, and from then on signs in with the new password alone (ADR-288).
+    #[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn a_new_account_must_replace_its_password_before_it_can_sign_in(pool: sqlx::PgPool) {
+        use crate::api::tests_support::{account_token, live_state, send};
+        const LOGIN: &str = "/api/v1/auth/login";
+        const INITIAL: &str = "/api/v1/auth/initial-password";
+        let st = live_state(pool.clone()).await;
+        let (admin, _) = account_token(&st, "fixture-admin", yagra_common::Role::Admin).await;
+        let (status, body) = send(
+            &st,
+            "POST",
+            "/api/v1/users",
+            &admin,
+            Some(serde_json::json!({
+                "username": "viewer-ann", "password": "handed-over", "role": "viewer",
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+
+        let sign_in =
+            |pw: &str| Some(serde_json::json!({ "username": "viewer-ann", "password": pw }));
+        let replace = |current: &str, new: &str| {
+            Some(serde_json::json!({
+                "username": "viewer-ann", "current_password": current, "new_password": new,
+            }))
+        };
+
+        let (status, body) = send(&st, "POST", LOGIN, "", sign_in("handed-over")).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+        assert_eq!(body["error"]["code"], "password_change_required", "{body}");
+        assert!(body["token"].is_null(), "{body}");
+
+        // Three refusals, none of which may settle the account.
+        for (current, new, want, code) in [
+            ("handed-over", "short", 400, "weak_password"),
+            ("handed-over", "handed-over", 400, "password_unchanged"),
+            ("not-the-one", "chosen by ann", 401, "invalid_credentials"),
+        ] {
+            let (status, body) = send(&st, "POST", INITIAL, "", replace(current, new)).await;
+            assert_eq!(status.as_u16(), want, "{body}");
+            assert_eq!(body["error"]["code"], code, "{body}");
+        }
+        let (status, _) = send(&st, "POST", LOGIN, "", sign_in("handed-over")).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+
+        let (status, body) = send(
+            &st,
+            "POST",
+            INITIAL,
+            "",
+            replace("handed-over", "chosen by ann"),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let token = body["token"].as_str().expect("a session token").to_owned();
+        let (status, _) = send(&st, "GET", "/api/v1/nodes", &token, None).await;
+        assert_eq!(status, StatusCode::OK);
+
+        let (status, _) = send(&st, "POST", LOGIN, "", sign_in("chosen by ann")).await;
+        assert_eq!(status, StatusCode::OK);
+        let (status, _) = send(&st, "POST", LOGIN, "", sign_in("handed-over")).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+        // Settled: this endpoint is not a second, session-less way to change a password.
+        let (status, body) = send(
+            &st,
+            "POST",
+            INITIAL,
+            "",
+            replace("chosen by ann", "another one entirely"),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
+        assert_eq!(
+            body["error"]["code"], "password_change_not_required",
+            "{body}"
+        );
     }
 
     /// Changing your own password is accepted, ends the session that did it, and the new password
@@ -742,6 +940,11 @@ mod tests {
         use crate::api::tests_support::{account_token, live_state, send};
         let st = live_state(pool.clone()).await;
         let (token, _) = account_token(&st, "operator-sam", yagra_common::Role::Operator).await;
+        // Settled, as an account in use is: a fresh one is refused a session (ADR-288).
+        sqlx::query("UPDATE users SET must_change_password = FALSE")
+            .execute(&pool)
+            .await
+            .expect("settle the account");
 
         let (status, _) = send(
             &st,

@@ -16,6 +16,7 @@ import { Logo } from '../components/shell/Logo';
 import { Button } from '../components/ui/Button';
 import { TextInput } from '../components/ui/Field';
 import { PUBLIC_PATH, postLoginTarget } from '../appGate';
+import { InitialPasswordForm } from './InitialPasswordForm';
 import './LoginPage.css';
 
 type ErrTone = 'danger' | 'warning';
@@ -31,6 +32,8 @@ export function LoginPage({ embedded = false }: { embedded?: boolean }) {
   const [error, setError] = useState<{ tone: ErrTone; message: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [ssoEnabled, setSsoEnabled] = useState(false);
+  // Set when the password was right but has to be replaced before a session is issued (ADR-288).
+  const [mustChange, setMustChange] = useState(false);
   // Read from the store, not fetched: `App` has already settled the config by the time this screen
   // renders, and a second request for the same document would be a second answer to one question.
   const publicBoard = useConfigStore((s) => s.config?.public_dashboard) === true;
@@ -64,21 +67,27 @@ export function LoginPage({ embedded = false }: { embedded?: boolean }) {
   const text = (set: (v: string) => void) => (e: ChangeEvent<HTMLInputElement>) =>
     set(e.target.value);
 
+  const signedIn = (role: string) => {
+    setPassword('');
+    setRole(role);
+    setAuthed(true);
+    // A deep link stays a deep link — see `postLoginTarget`.
+    const target = postLoginTarget(pathname);
+    if (!embedded && target) navigate(target);
+  };
+
   const submit = (e: FormEvent) => {
     e.preventDefault();
     setError(null);
     setBusy(true);
     api
       .login(username, password)
-      .then((res) => {
-        setPassword('');
-        setRole(res.role);
-        setAuthed(true);
-        // A deep link stays a deep link — see `postLoginTarget`.
-        const target = postLoginTarget(pathname);
-        if (!embedded && target) navigate(target);
-      })
+      .then((res) => signedIn(res.role))
       .catch((x: unknown) => {
+        if (x instanceof ApiError && x.code === 'password_change_required') {
+          setMustChange(true);
+          return;
+        }
         // Lockout/expiry are recoverable (warning); everything else is a hard danger.
         const recoverable =
           x instanceof ApiError && (x.code === 'locked_out' || x.code === 'expired');
@@ -90,6 +99,11 @@ export function LoginPage({ embedded = false }: { embedded?: boolean }) {
       .finally(() => setBusy(false));
   };
 
+  const backToSignIn = () => {
+    setPassword('');
+    setMustChange(false);
+  };
+
   return (
     <div className={embedded ? 'login login-embedded' : 'login'}>
       <div className="login-card">
@@ -99,55 +113,66 @@ export function LoginPage({ embedded = false }: { embedded?: boolean }) {
           <div className="login-brand-tag">{t('brandTag')}</div>
         </aside>
         <div className="login-form-side">
-          <h1 className="login-title">{t('signIn')}</h1>
-
-          {ssoEnabled ? (
-            <button className="login-sso" type="button" onClick={startSso} disabled={busy}>
-              {t('continueWithSso')}
-            </button>
+          {mustChange ? (
+            <InitialPasswordForm
+              username={username}
+              current={password}
+              onSignedIn={signedIn}
+              onBack={backToSignIn}
+            />
           ) : (
-            <button className="login-sso" type="button" disabled title={t('ssoDisabledTitle')}>
-              {t('continueWithSso')}
-              <span className="login-sso-note">{t('ssoNotConfigured')}</span>
-            </button>
-          )}
+            <>
+              <h1 className="login-title">{t('signIn')}</h1>
 
-          <div className="login-divider">
-            <span>{t('orSignInLocally')}</span>
-          </div>
+              {ssoEnabled ? (
+                <button className="login-sso" type="button" onClick={startSso} disabled={busy}>
+                  {t('continueWithSso')}
+                </button>
+              ) : (
+                <button className="login-sso" type="button" disabled title={t('ssoDisabledTitle')}>
+                  {t('continueWithSso')}
+                  <span className="login-sso-note">{t('ssoNotConfigured')}</span>
+                </button>
+              )}
 
-          <form className="login-form" onSubmit={submit}>
-            <label className="login-label">
-              {t('username')}
-              <TextInput value={username} onChange={text(setUsername)} autoComplete="username" />
-            </label>
-            <label className="login-label">
-              {t('password')}
-              <TextInput
-                type="password"
-                value={password}
-                onChange={text(setPassword)}
-                autoComplete="current-password"
-              />
-            </label>
-            <Button variant="primary" type="submit" disabled={busy}>
-              {busy ? t('signingIn') : t('signIn')}
-            </Button>
-          </form>
+              <div className="login-divider">
+                <span>{t('orSignInLocally')}</span>
+              </div>
 
-          {error && <p className={`login-error login-error-${error.tone}`}>{error.message}</p>}
+              <form className="login-form" onSubmit={submit}>
+                <label className="login-label">
+                  {t('username')}
+                  <TextInput value={username} onChange={text(setUsername)} autoComplete="username" />
+                </label>
+                <label className="login-label">
+                  {t('password')}
+                  <TextInput
+                    type="password"
+                    value={password}
+                    onChange={text(setPassword)}
+                    autoComplete="current-password"
+                  />
+                </label>
+                <Button variant="primary" type="submit" disabled={busy}>
+                  {busy ? t('signingIn') : t('signIn')}
+                </Button>
+              </form>
 
-          {/* The way to the public board, on the screen every anonymous visitor now lands on
-              (ADR-123 Inc.1). A plain link rather than `navigate()` deliberately: the choice
-              between the board and the app is made once per page load, above the router
-              (`App.tsx` reads the path outside it), so a client-side navigation would change the
-              address without changing what is rendered. Drawn only when the deployment actually
-              publishes a board — on a private one it would lead back to this same screen, which is
-              an affordance that lies. */}
-          {!embedded && publicBoard && (
-            <a className="login-public" href={PUBLIC_PATH}>
-              {t('showPublicDashboard')}
-            </a>
+              {error && <p className={`login-error login-error-${error.tone}`}>{error.message}</p>}
+
+              {/* The way to the public board, on the screen every anonymous visitor now lands on
+                  (ADR-123 Inc.1). A plain link rather than `navigate()` deliberately: the choice
+                  between the board and the app is made once per page load, above the router
+                  (`App.tsx` reads the path outside it), so a client-side navigation would change the
+                  address without changing what is rendered. Drawn only when the deployment actually
+                  publishes a board — on a private one it would lead back to this same screen, which is
+                  an affordance that lies. */}
+              {!embedded && publicBoard && (
+                <a className="login-public" href={PUBLIC_PATH}>
+                  {t('showPublicDashboard')}
+                </a>
+              )}
+            </>
           )}
         </div>
       </div>

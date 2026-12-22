@@ -700,6 +700,17 @@ pub enum ExternalUpsert {
     UsernameTaken(String),
 }
 
+/// A local account whose password was just checked and is correct.
+#[derive(Debug, Clone)]
+pub struct Verified {
+    pub id: Uuid,
+    pub principal: Principal,
+    /// The password was chosen by somebody other than the account's owner and has not been replaced
+    /// yet (ADR-288). **No session may be issued while this is set**: the caller answers
+    /// `password_change_required` instead.
+    pub must_change_password: bool,
+}
+
 /// Outcome of creating a user — a duplicate username is a normal 409, not a 500.
 pub enum UserCreateOutcome {
     /// Created with this id.
@@ -749,13 +760,18 @@ impl UserStore {
             return Ok(false);
         }
         let hash = hash_password(password).map_err(|e| anyhow::anyhow!("hash password: {e}"))?;
-        sqlx::query("INSERT INTO users (id, username, password_hash, role) VALUES ($1,$2,$3,$4)")
-            .bind(Uuid::new_v4())
-            .bind("admin")
-            .bind(hash)
-            .bind("admin")
-            .execute(&self.pool)
-            .await?;
+        // Marked like any other created account (ADR-288): a generated password was printed to the
+        // log, and a supplied one sits in the deployment's environment in clear text.
+        sqlx::query(
+            "INSERT INTO users (id, username, password_hash, role, must_change_password) \
+             VALUES ($1, $2, $3, $4, TRUE)",
+        )
+        .bind(Uuid::new_v4())
+        .bind("admin")
+        .bind(hash)
+        .bind("admin")
+        .execute(&self.pool)
+        .await?;
         Ok(true)
     }
 
@@ -788,13 +804,12 @@ impl UserStore {
 
     /// Verify a username/password and return the account id + principal on success. The id lets
     /// the caller bind the session to the account so it can later be revoked.
-    pub async fn verify(
-        &self,
-        username: &str,
-        password: &str,
-    ) -> anyhow::Result<Option<(Uuid, Principal)>> {
+    ///
+    /// ⚠️ A correct password is not yet permission to sign in: see
+    /// [`Verified::must_change_password`].
+    pub async fn verify(&self, username: &str, password: &str) -> anyhow::Result<Option<Verified>> {
         let row = sqlx::query(
-            "SELECT id, password_hash, role, enabled, auth_source, scope \
+            "SELECT id, password_hash, role, enabled, auth_source, scope, must_change_password \
              FROM users WHERE username = $1",
         )
         .bind(username)
@@ -822,17 +837,26 @@ impl UserStore {
         let ok = verify_password(password, &hash).unwrap_or(false);
         if ok {
             let id: Uuid = row.try_get("id")?;
+            let must_change_password: bool = row.try_get("must_change_password")?;
             // Record the successful login time. Best-effort metadata: a failure here must not
-            // block an otherwise-valid login.
-            let touch = sqlx::query("UPDATE users SET last_login_at = now() WHERE username = $1")
-                .bind(username)
-                .execute(&self.pool)
-                .await;
-            if let Err(e) = touch {
-                tracing::warn!(error = %e, "failed to record last_login_at");
+            // block an otherwise-valid login. An account that still has to change its password is
+            // not signed in by this, so it keeps reading "never".
+            if !must_change_password {
+                let touch =
+                    sqlx::query("UPDATE users SET last_login_at = now() WHERE username = $1")
+                        .bind(username)
+                        .execute(&self.pool)
+                        .await;
+                if let Err(e) = touch {
+                    tracing::warn!(error = %e, "failed to record last_login_at");
+                }
             }
             let scope = parse_scope(row.try_get("scope")?, id);
-            Ok(Some((id, Principal::new(parse_role(&role), scope))))
+            Ok(Some(Verified {
+                id,
+                principal: Principal::new(parse_role(&role), scope),
+                must_change_password,
+            }))
         } else {
             Ok(None)
         }
@@ -867,6 +891,9 @@ impl UserStore {
     /// Create a local account. The password is Argon2id-hashed before it touches the database and
     /// is never logged. A duplicate username surfaces as [`UserCreateOutcome::UsernameTaken`]
     /// (the `users.username` UNIQUE constraint), not an opaque 500.
+    ///
+    /// The account starts with `must_change_password` set (ADR-288): whoever created it knows the
+    /// password, so its owner has to replace it before the first sign-in succeeds.
     pub async fn create(
         &self,
         username: &str,
@@ -904,14 +931,16 @@ impl UserStore {
     ) -> anyhow::Result<UserCreateOutcome> {
         let id = Uuid::new_v4();
         let res = sqlx::query(
-            "INSERT INTO users (id, username, password_hash, role, auth_source) \
-             VALUES ($1, $2, $3, $4, $5)",
+            "INSERT INTO users \
+             (id, username, password_hash, role, auth_source, must_change_password) \
+             VALUES ($1, $2, $3, $4, $5, $6)",
         )
         .bind(id)
         .bind(username)
         .bind(password_hash)
         .bind(role)
         .bind(kind.key())
+        .bind(kind == UserKind::Local)
         .execute(&self.pool)
         .await;
         match res {
@@ -1213,7 +1242,27 @@ impl UserStore {
     /// admin was told they had set a password that can never be used. That is the first thing
     /// somebody tries when a directory user cannot sign in, which is exactly when a false
     /// confirmation costs the most.
+    ///
+    /// This is the administrator's write, so it leaves `must_change_password` as it is: resetting
+    /// an account that has never signed in must not excuse its owner from the change.
     pub async fn set_password(&self, id: Uuid, password: &str) -> anyhow::Result<UserMutation> {
+        self.write_password(id, password, false).await
+    }
+
+    /// Set the password the account's **owner** chose, which also settles `must_change_password`
+    /// (ADR-288). Same refusals as [`Self::set_password`].
+    ///
+    /// The caller must have verified the current password first.
+    pub async fn set_own_password(&self, id: Uuid, password: &str) -> anyhow::Result<UserMutation> {
+        self.write_password(id, password, true).await
+    }
+
+    async fn write_password(
+        &self,
+        id: Uuid,
+        password: &str,
+        by_owner: bool,
+    ) -> anyhow::Result<UserMutation> {
         let Some(row) = sqlx::query("SELECT auth_source FROM users WHERE id = $1")
             .bind(id)
             .fetch_optional(&self.pool)
@@ -1225,11 +1274,15 @@ impl UserStore {
             return Ok(UserMutation::NotLocal);
         }
         let hash = hash_password(password).map_err(|e| anyhow::anyhow!("hash password: {e}"))?;
-        let res = sqlx::query("UPDATE users SET password_hash = $2 WHERE id = $1")
-            .bind(id)
-            .bind(hash)
-            .execute(&self.pool)
-            .await?;
+        let res = sqlx::query(
+            "UPDATE users SET password_hash = $2, \
+             must_change_password = must_change_password AND NOT $3 WHERE id = $1",
+        )
+        .bind(id)
+        .bind(hash)
+        .bind(by_owner)
+        .execute(&self.pool)
+        .await?;
         Ok(if res.rows_affected() > 0 {
             UserMutation::Done
         } else {
@@ -1307,7 +1360,7 @@ pub async fn ensure_bootstrap_admin(users: &UserStore) -> anyhow::Result<()> {
         if provided.is_some() {
             tracing::warn!(
                 "SECURITY: seeded the initial 'admin' account from YAGRA_ADMIN_PASSWORD — \
-                 change it after first login"
+                 the first sign-in asks for a new password"
             );
         } else {
             // One-time disclosure of the generated bootstrap password so the operator can log in;
@@ -1315,7 +1368,7 @@ pub async fn ensure_bootstrap_admin(users: &UserStore) -> anyhow::Result<()> {
             tracing::warn!(
                 admin_bootstrap_password = %admin_password,
                 "SECURITY: no YAGRA_ADMIN_PASSWORD set — generated a one-time bootstrap password \
-                 for the 'admin' account (shown once above). Log in and change it immediately."
+                 for the 'admin' account (shown once above). The first sign-in asks for a new password."
             );
         }
     }
@@ -2334,11 +2387,33 @@ mod tests {
             "an account that has never signed in reported a last login"
         );
 
-        let (id, principal) = store
+        // Correct, but chosen by whoever made the account: reported, and not counted as a sign-in.
+        let first = store
             .verify("alice", "a-password")
             .await
             .expect("verify")
             .expect("the correct password was refused");
+        assert!(first.must_change_password);
+        assert_eq!(
+            store.list().await.expect("list")[0].last_login_at,
+            None,
+            "a password that still has to be changed was recorded as a sign-in"
+        );
+        store
+            .set_own_password(alice, "a-password")
+            .await
+            .expect("settle");
+
+        let Verified {
+            id,
+            principal,
+            must_change_password,
+        } = store
+            .verify("alice", "a-password")
+            .await
+            .expect("verify")
+            .expect("the correct password was refused");
+        assert!(!must_change_password);
         assert_eq!(id, alice, "verify returned another account's id");
         assert_eq!(principal.role, Role::Operator);
         assert_eq!(
@@ -2367,6 +2442,53 @@ mod tests {
                 .is_none(),
             "an account that does not exist authenticated"
         );
+    }
+
+    /// Every way an account gets a password it did not choose leaves it marked, an administrator's
+    /// reset does not clear the mark, and only the owner's own change does (ADR-288).
+    #[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn only_the_owners_own_change_settles_a_first_password(pool: sqlx::PgPool) {
+        async fn marked(store: &UserStore, name: &str, password: &str) -> bool {
+            store
+                .verify(name, password)
+                .await
+                .expect("verify")
+                .expect("the correct password was refused")
+                .must_change_password
+        }
+        let store = UserStore::new(pool.clone());
+        store
+            .ensure_default_admin("a-bootstrap-password")
+            .await
+            .expect("seed");
+        assert!(marked(&store, "admin", "a-bootstrap-password").await);
+
+        let UserCreateOutcome::Created(alice) = store
+            .create("alice", "a-password", "operator")
+            .await
+            .expect("create")
+        else {
+            panic!("create refused");
+        };
+        store
+            .set_password(alice, "reset-by-an-admin")
+            .await
+            .expect("reset");
+        assert!(marked(&store, "alice", "reset-by-an-admin").await);
+
+        store
+            .set_own_password(alice, "chosen-by-alice")
+            .await
+            .expect("own change");
+        assert!(!marked(&store, "alice", "chosen-by-alice").await);
+
+        // A reset of an account already in use does not put the mark back.
+        store
+            .set_password(alice, "reset-once-more")
+            .await
+            .expect("reset");
+        assert!(!marked(&store, "alice", "reset-once-more").await);
     }
 
     /// A disabled account and a non-local one never reach the password check — and the caller

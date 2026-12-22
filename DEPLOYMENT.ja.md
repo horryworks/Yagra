@@ -183,7 +183,7 @@ WebUI は **https://localhost:8443**（API は http://localhost:8080）。
 docker compose logs core | grep -i password
 ```
 
-`admin` でログインして変更してください。自分で指定したい場合は `docker-compose.yml` の `core` サービスの `YAGRA_ADMIN_PASSWORD` をコメント解除します。
+`admin` でログインすると、新しいパスワードの設定を求められます。設定するとログインできます。自分で指定したい場合は `docker-compose.yml` の `core` サービスの `YAGRA_ADMIN_PASSWORD` をコメント解除します。
 
 **稼働内容。** web はホスト `:8443`（HTTPS）、API は `:8080`（平文）。poller は syslog を `:514/udp`、SNMP トラップを `:162/udp` で受信。PostgreSQL/Redis/NATS/VictoriaMetrics は Docker 内部ネットワークに留まります。マイグレーションは core 起動時に自動実行され、手動手順はありません。名前付きボリューム `pgdata` / `vmdata` が `docker compose down`/`up` をまたいでデータを保持します。
 

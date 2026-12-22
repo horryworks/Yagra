@@ -193,7 +193,7 @@
     },
     "field": {
       "username": "Username",
-      "password": "Password (min {{min}} chars)",
+      "password": "Initial password (min {{min}} chars)",
       "role": "Role",
       "kind": "Account type"
     },

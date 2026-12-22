@@ -190,7 +190,7 @@ Your browser will warn: the certificate is the self-signed one core generated on
 docker compose logs core | grep -i password
 ```
 
-Log in as `admin` with it and change it. To choose your own instead, uncomment `YAGRA_ADMIN_PASSWORD` under the `core` service in `docker-compose.yml`.
+Log in as `admin` with it; the sign-in page then asks for a new password before it lets you in. To choose your own instead, uncomment `YAGRA_ADMIN_PASSWORD` under the `core` service in `docker-compose.yml`.
 
 **What's running.** Web on host `:8443` (HTTPS), API on `:8080` (plaintext); the poller listens for syslog on `:514/udp` and SNMP traps on `:162/udp`; PostgreSQL/Redis/NATS/VictoriaMetrics stay on the internal Docker network. Migrations run automatically on core startup — no manual step. Named volumes `pgdata` and `vmdata` persist data across `docker compose down`/`up`.
 
