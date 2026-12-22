@@ -10,6 +10,8 @@
 
 ## Unreleased
 
+## v0.3.102 — Yagra Census can supply the site folders and IP ranges, and a new account chooses its own password first
+
 ### Breaking changes
 
 - **A new local account has to choose its own password at its first sign-in.** The sign-in page accepts the password the account was created with, then asks for a new one before letting anyone in. This covers accounts added in Settings ▸ Users and the first `admin` of a new installation, whether its password was generated or came from `YAGRA_ADMIN_PASSWORD`. Accounts that already exist are not asked, and neither are SSO, directory and service accounts. An administrator's reset does not excuse an account that has never signed in, and does not ask again on one already in use. **For scripts:** `POST /api/v1/auth/login` answers `403 password_change_required`, with no token, for such an account; the new `POST /api/v1/auth/initial-password` (`username`, `current_password`, `new_password`) sets the password and returns a token.

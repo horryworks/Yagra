@@ -28,9 +28,9 @@ polling**. Users access it through the WebUI.
 > smaller the deployment the worse it is, so a first installation is hit hardest. v0.2.6 fixed it;
 > see [RELEASE_NOTES.md](RELEASE_NOTES.md) for the full explanation.
 
-> Status: **v0.3.101 — A Flows tab lists every exporter's traffic, and the API says what kind of device each node is**
+> Status: **v0.3.102 — Yagra Census can supply the site folders and IP ranges, and a new account chooses its own password first**
 > A functional stack (ICMP / SNMP v2c+v3 / URL monitoring / DNS monitoring / Cisco Meraki via
-> the read-only Dashboard API, a folder tree pulled read-only from NetBox, passive event
+> the read-only Dashboard API, a folder tree pulled read-only from NetBox or Yagra Census, passive event
 > monitoring, discovery & classification, alerting, dashboards, and reports) over PostgreSQL,
 > Redis, NATS, and VictoriaMetrics via Docker Compose.
 > Single-node by default, it now scales out with **distributed poller pools** — remote pollers at
