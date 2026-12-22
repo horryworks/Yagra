@@ -93,6 +93,19 @@ impl CollectionRepo {
         Self { pool }
     }
 
+    /// The ids of every profile in `category`. Profiles are tens of rows, so this is one small
+    /// read however many nodes there are.
+    pub async fn profiles_in_category(
+        &self,
+        category: yagra_common::ProfileCategory,
+    ) -> anyhow::Result<std::collections::HashSet<Uuid>> {
+        let ids: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM profiles WHERE category = $1")
+            .bind(category.as_str())
+            .fetch_all(&self.pool)
+            .await?;
+        Ok(ids.into_iter().collect())
+    }
+
     /// The enabled collection items that apply to a node, each tagged with the scope it came
     /// from: **profile-scope** items from the templates attached to the node's profile, plus
     /// **node-scope** ad-hoc overrides. The scheduler resolves these (node overrides profile,

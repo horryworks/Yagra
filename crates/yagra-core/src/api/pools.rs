@@ -177,8 +177,7 @@ async fn list_pools(_perm: RequireView, admin: Admin) -> ApiResult<Json<PoolOpti
 /// The known poller pools and whether each has a live poller — shared by `GET /api/v1/pools`, the
 /// support bundle, and the MCP `get_system_health(section="pools")` tool (ADR-042 I3a).
 pub(crate) async fn pool_options(admin: &super::AdminState) -> PoolOptions {
-    // A read error degrades to "fewer suggestions", never to a failed picker — the operator can
-    // still type any pool via Custom.
+    // A read error degrades to "fewer suggestions", never to a failed picker.
     let described = admin
         .repo
         .list_pools()

@@ -339,6 +339,7 @@ pub(crate) async fn run_scheduler(
                 let monitor_ids = Arc::new((
                     dispatcher.url_node_ids().await,
                     dispatcher.dns_node_ids().await,
+                    dispatcher.ping_only_profiles().await,
                 ));
 
                 for (pool, members) in groups {
@@ -367,7 +368,7 @@ pub(crate) async fn run_scheduler(
                                     // Cheap: scalars plus one `Arc` to the shared route-probe plan.
                                     let neighbors = neighbors.clone();
                                     async move {
-                                        let (url_ids, dns_ids) = monitor_ids.as_ref();
+                                        let (url_ids, dns_ids, ping_only) = monitor_ids.as_ref();
                                         let specs = dispatcher
                                             .build_node_specs(
                                                 &node,
@@ -375,6 +376,7 @@ pub(crate) async fn run_scheduler(
                                                 scheduler::MonitorHints {
                                                     url: Some(url_ids),
                                                     dns: Some(dns_ids),
+                                                    ping_only: Some(ping_only),
                                                 },
                                                 &neighbors,
                                             )
@@ -440,6 +442,7 @@ pub(crate) async fn run_scheduler(
                                         scheduler::MonitorHints {
                                             url: Some(&monitor_ids.0),
                                             dns: Some(&monitor_ids.1),
+                                            ping_only: Some(&monitor_ids.2),
                                         },
                                         &neighbors,
                                     )

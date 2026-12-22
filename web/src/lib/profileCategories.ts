@@ -32,6 +32,15 @@ export const PROFILE_CATEGORIES: ProfileCategoryMeta[] = [
   { token: 'dns-check', labelKey: 'monitoring:categories.dns-check' },
 ];
 
+/** Whether a profile turns SNMP off (ADR-287): its category is `ping-only`, so core polls its nodes
+ *  by ping alone whatever credential is bound. False for no profile, and while the list loads. */
+export function isPingOnlyProfile(
+  profiles: readonly { id: string; category: string }[],
+  profileId: string,
+): boolean {
+  return profiles.some((p) => p.id === profileId && p.category === 'ping-only');
+}
+
 /** Human label for a category token (falls back to the raw token if unknown). Pass the caller's
  *  `t` so the label follows the active interface language. */
 export function categoryLabel(token: string, t: TFunction): string {

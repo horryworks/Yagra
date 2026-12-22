@@ -1723,7 +1723,9 @@ pub(crate) struct NodeDetail {
     /// deployment a `credential_id` of `null` still means a device that is walked, has interface
     /// rows and has neighbours. The WebUI uses this to hide the tabs whose only data source is an
     /// SNMP walk (Interfaces, Neighbors — ADR-119); deriving it client-side would hide them on
-    /// exactly the nodes that have the data.
+    /// exactly the nodes that have the data. The other direction is wrong too: a node whose profile
+    /// is in the `ping-only` category is not polled over SNMP even with a credential bound, and
+    /// this is `false` for it.
     ///
     /// ⚠️ Over-reports rather than under-reports — see
     /// `PollDispatcher::snmp_configured_for`, which is the one place the rule lives.
@@ -1891,7 +1893,7 @@ async fn get_node(
     let serial_number = serial_number_of(serial_number, meraki_device.as_ref());
     // Asked of the dispatcher, which is the only holder of the environment community — before the
     // struct literal below moves `node`'s fields out.
-    let snmp_configured = admin.dispatcher.snmp_configured_for(&node);
+    let snmp_configured = admin.dispatcher.snmp_configured_for(&node).await;
     let vlans_read = super::vlans::vlans_read_for(
         node.vendor.as_deref(),
         snmp_configured,

@@ -780,7 +780,7 @@
     "setsActive_one": "{{count}} set active · polling on schedule",
     "setsActive_other": "{{count}} sets active · polling on schedule",
     "subFailing": "No recent SNMP values — the device may be unreachable or denying SNMP",
-    "subNone": "No SNMP credential bound; only ICMP availability is collected",
+    "subNone": "SNMP polling is off for this node; only ICMP availability is collected",
     "subUnknown": "This node’s metric list could not be read, so nothing here says whether the device is answering. Reload to try again.",
     "profile": "Profile",
     "credential": "Credential",

@@ -68,12 +68,20 @@ export type CreateRequest =
  *
  * Blank optional fields are omitted, not sent empty: `pool: ''` would name a pool called "" rather
  * than inherit, and `resolver: ''` would ask the poller to resolve against no server at all.
+ *
+ * `pingOnly`: the chosen profile turns SNMP off (ADR-287), so the form hides the credential — and a
+ * credential picked before that is not sent, because the operator can no longer see it.
  */
 export function createRequest<K extends AddableKind>(
   kind: K,
   f: AddNodeForm,
+  pingOnly: boolean,
 ): Extract<CreateRequest, { kind: K }>;
-export function createRequest(kind: AddableKind, f: AddNodeForm): CreateRequest {
+export function createRequest(
+  kind: AddableKind,
+  f: AddNodeForm,
+  pingOnly: boolean,
+): CreateRequest {
   const pool = f.pool.trim() || undefined;
   switch (kind) {
     case 'url':
@@ -106,7 +114,7 @@ export function createRequest(kind: AddableKind, f: AddNodeForm): CreateRequest 
           name: f.name,
           address: f.address,
           profile_id: f.profileId || undefined,
-          credential_id: f.credentialId || undefined,
+          credential_id: (!pingOnly && f.credentialId) || undefined,
           vendor: f.vendor.trim() || undefined,
           model: f.model.trim() || undefined,
           pool,

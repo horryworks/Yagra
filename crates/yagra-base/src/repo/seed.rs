@@ -658,6 +658,87 @@ mod tests {
         );
     }
 
+    /// Migration 0203 (ADR-287): a node polled over SNMP on a ping-only profile keeps being polled,
+    /// and a node with no credential stays exactly where it was.
+    #[sqlx::test(migrator = "crate::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn migration_0203_keeps_snmp_running_on_ping_only_profiles(pool: sqlx::PgPool) {
+        let repo = crate::pgtest::repo(pool.clone());
+        repo.seed_builtin_profiles().await.expect("seed");
+        let named = |name: &'static str| {
+            let repo = &repo;
+            async move {
+                repo.profile_id_for_name(name)
+                    .await
+                    .expect("read")
+                    .expect("a built-in profile")
+            }
+        };
+        let (ping, snmp) = (named("Generic ping").await, named("Generic SNMP").await);
+        let mut own = Vec::new();
+        for name in ["walked", "quiet"] {
+            own.push(
+                repo.create_profile(name, "ping-only", None, None)
+                    .await
+                    .expect("create"),
+            );
+        }
+        let cred = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO credentials (id, name, kind, key_id, wrapped_dek, dek_nonce, ciphertext, ct_nonce) \
+             VALUES ($1, 'c', 'snmp_v2c', 1, '', '', '', '')",
+        )
+        .bind(cred)
+        .execute(&pool)
+        .await
+        .expect("credential");
+        let mut nodes = Vec::new();
+        for (i, (profile, bound)) in [(ping, true), (ping, false), (own[0], true), (own[1], false)]
+            .into_iter()
+            .enumerate()
+        {
+            let id = crate::pgtest::node(&pool, &format!("n{i}"), 10 + i as u8, None).await;
+            sqlx::query("UPDATE nodes SET profile_id = $2, credential_id = $3 WHERE id = $1")
+                .bind(id)
+                .bind(profile)
+                .bind(bound.then_some(cred))
+                .execute(&pool)
+                .await
+                .expect("bind");
+            nodes.push(id);
+        }
+
+        sqlx::raw_sql(include_str!(
+            "../../../../migrations/0203_ping_only_means_ping_only.sql"
+        ))
+        .execute(&pool)
+        .await
+        .expect("0203");
+
+        let mut got = Vec::new();
+        for id in &nodes {
+            got.push(
+                sqlx::query_as::<_, (Uuid, String)>(
+                    "SELECT p.id, p.category FROM nodes n JOIN profiles p ON p.id = n.profile_id \
+                     WHERE n.id = $1",
+                )
+                .bind(id)
+                .fetch_one(&pool)
+                .await
+                .expect("the node keeps a profile"),
+            );
+        }
+        assert_eq!(
+            got,
+            vec![
+                (snmp, "generic-snmp".to_owned()),
+                (ping, "ping-only".to_owned()),
+                (own[0], "generic-snmp".to_owned()),
+                (own[1], "ping-only".to_owned()),
+            ]
+        );
+    }
+
     /// **Migration 0114 replaces a built-in classification rule only while it is still what Yagra
     /// shipped** (ADR-140).
     ///

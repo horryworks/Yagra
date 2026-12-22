@@ -10,11 +10,11 @@
 //! fixture happened to contain.) ADR-096 decision 3 and ADR-098 decision 4 each measured that and deliberately stopped; this
 //! is the rest of it, and the same shape [`crate::analysis::seams`] took.
 //!
-//! The traits are cut by **what the caller needs**, never per repository (ADR-092 decision 1) — nine
+//! The traits are cut by **what the caller needs**, never per repository (ADR-092 decision 1) — ten
 //! methods against seven concrete types with well over a hundred between them. The doc this
 //! replaces said the seam count here was "roughly double" the analysis case; that was counting
 //! *repositories* (8 against 5). Counted by what the callers need it is **smaller** — four traits,
-//! nine methods, against ADR-098's four and twelve.
+//! ten methods, against ADR-098's four and twelve.
 //!
 //! 🎯 [`MonitorBindings::meraki_bound`] returning `bool` is what "not per repository" means. The
 //! caller loads a whole `MerakiDeviceConfig` and reads `.is_some()` off it; what it needs is one
@@ -156,6 +156,9 @@ pub(super) trait CollectionSource: Send + Sync {
         node: Uuid,
         profile: Option<Uuid>,
     ) -> anyhow::Result<Vec<ScopedCollectionItem>>;
+    /// Every profile whose category is `ping-only`: a node on one is never polled over SNMP,
+    /// whatever credential it carries (ADR-287). Read once per sweep, never per node.
+    async fn ping_only_profiles(&self) -> anyhow::Result<HashSet<Uuid>>;
 }
 
 #[async_trait]
@@ -166,6 +169,11 @@ impl CollectionSource for CollectionRepo {
         profile: Option<Uuid>,
     ) -> anyhow::Result<Vec<ScopedCollectionItem>> {
         self.list_items_for_node(node, profile).await
+    }
+
+    async fn ping_only_profiles(&self) -> anyhow::Result<HashSet<Uuid>> {
+        self.profiles_in_category(yagra_common::ProfileCategory::PingOnly)
+            .await
     }
 }
 

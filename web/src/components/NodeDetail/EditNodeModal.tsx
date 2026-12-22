@@ -17,6 +17,7 @@ import { useTranslation } from 'react-i18next';
 import { api, errMsg } from '../../services/api';
 import { poolInheritLabel } from '../../lib/pool';
 import { isSnmpCredentialKind } from '../../lib/credentialKinds';
+import { isPingOnlyProfile } from '../../lib/profileCategories';
 import type { CredentialSummary, NodeDetail, ProfileSummary } from '../../types/api';
 import { Button } from '../ui/Button';
 import { IconButton } from '../ui/IconButton';
@@ -64,11 +65,11 @@ export function EditNodeModal({
   const { t } = useTranslation('nodes');
   const registeredTags = useRegisteredTags();
   const spec = NODE_EDIT_KIND_SPEC[node.kind];
-  const fields = visibleNodeEditFields(node.kind);
   const headed = visibleNodeEditSections(node.kind).length > 1;
 
   const [d, setD] = useState<NodeEditDraft>(() => nodeEditDraftFrom(node));
   const [profiles, setProfiles] = useState<ProfileSummary[]>([]);
+  const fields = visibleNodeEditFields(node.kind, isPingOnlyProfile(profiles, d.profileId));
   const [credentials, setCredentials] = useState<CredentialSummary[]>([]);
   // What this node would inherit if its own pool were cleared — the first option, so clearing
   // it is a visible choice rather than a mystery.

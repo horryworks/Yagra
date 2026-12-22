@@ -159,7 +159,7 @@ impl<'a> SpecialMonitor<'a> {
 /// ⚠️ `None` and an **empty set** mean different things and must not be conflated.
 /// `None` = "no hint was preloaded" ⇒ query directly (the on-demand single-node path).
 /// `Some(∅)` = "there are no monitors of this kind at all" ⇒ skip every lookup.
-/// [`Default`] is both-`None`, which is exactly the on-demand behaviour.
+/// [`Default`] is all-`None`, which is exactly the on-demand behaviour.
 ///
 /// This is one struct rather than one `Option<&HashSet<Uuid>>` parameter per kind because the
 /// second kind already made the parameter list ambiguous at the call sites, and a third would make
@@ -170,6 +170,11 @@ pub struct MonitorHints<'a> {
     pub url: Option<&'a HashSet<Uuid>>,
     /// Nodes carrying a `dns_checks` row, or `None` for "not preloaded".
     pub dns: Option<&'a HashSet<Uuid>>,
+    /// Profiles that mean "ping only" (ADR-287), or `None` for "not preloaded".
+    ///
+    /// ⚠️ **Profile** ids where the two above are node ids, and it answers a question instead of
+    /// gating a lookup: a node on one of these gets no SNMP job.
+    pub ping_only: Option<&'a HashSet<Uuid>>,
 }
 
 /// Whether a per-node side-table lookup is worth paying for, given the sweep's preloaded id set.

@@ -66,6 +66,9 @@ pub struct PollDispatcher {
     /// recomputed per sweep because it is a `jsonb_array_elements` scan of `node_l3` that returns
     /// tens of rows, and the addressing it reads changes on the order of weeks.
     routing_plan: tokio::sync::RwLock<CachedRoutingPlan>,
+    /// The last ping-only profile set that was read (ADR-287), used when a read fails. Without it
+    /// one failed query would start SNMP polling on every node an operator had set to ping only.
+    ping_only: tokio::sync::RwLock<HashSet<Uuid>>,
     /// v2c community fallback for nodes without a bound credential.
     env_community: Option<String>,
     /// Fallback poll interval (seconds) stamped on on-demand "poll now" jobs. The periodic
@@ -164,6 +167,7 @@ impl PollDispatcher {
                 plan: Arc::new(RoutingPlan::default()),
                 built_at: None,
             }),
+            ping_only: tokio::sync::RwLock::new(HashSet::new()),
             env_community,
             interval_secs,
         }
@@ -171,7 +175,8 @@ impl PollDispatcher {
 
     /// Whether SNMP polling is **configured** for this node — a bound credential, or the
     /// deployment-wide `YAGRA_SNMP_COMMUNITY` fallback that [`resolve_snmp_auth`] applies to every
-    /// node without one. Says nothing about whether the device answers.
+    /// node without one — **and** its profile is not a ping-only one, which turns SNMP off whatever
+    /// the credential (ADR-287). Says nothing about whether the device answers.
     ///
     /// Here, and not in the API layer, because this type is the only holder of `env_community`:
     /// deriving the answer from `nodes.credential_id` alone is wrong on any deployment that sets
@@ -184,9 +189,36 @@ impl PollDispatcher {
     /// safe one: an empty tab is visible and recoverable, a hidden tab holding real rows is
     /// neither. `snmp_configured_for_agrees_with_resolve_snmp_auth` pins the four ordinary cases
     /// and names this one as the intended difference.
-    #[must_use]
-    pub fn snmp_configured_for(&self, node: &Node) -> bool {
-        node.credential.is_some() || self.env_community.is_some()
+    pub async fn snmp_configured_for(&self, node: &Node) -> bool {
+        (node.credential.is_some() || self.env_community.is_some())
+            && !self.is_ping_only(node, None).await
+    }
+
+    /// The profiles that mean "ping only" (ADR-287). The periodic scheduler preloads this once per
+    /// sweep; a failed read answers with the last set that was read.
+    pub async fn ping_only_profiles(&self) -> HashSet<Uuid> {
+        match self.collection.ping_only_profiles().await {
+            Ok(ids) => {
+                self.ping_only.write().await.clone_from(&ids);
+                ids
+            }
+            Err(e) => {
+                tracing::warn!(error = %e, "ping-only profile read failed; reusing the last set");
+                self.ping_only.read().await.clone()
+            }
+        }
+    }
+
+    /// Whether the node's profile turns SNMP off. Reads the store only when no set was preloaded
+    /// and the node has a profile to ask about.
+    async fn is_ping_only(&self, node: &Node, preloaded: Option<&HashSet<Uuid>>) -> bool {
+        let Some(profile) = node.profile else {
+            return false;
+        };
+        match preloaded {
+            Some(ids) => ids.contains(&profile.0),
+            None => self.ping_only_profiles().await.contains(&profile.0),
+        }
     }
 
     /// The deployment-wide `YAGRA_SNMP_COMMUNITY` that [`resolve_snmp_auth`] falls back to for a
@@ -377,8 +409,13 @@ impl PollDispatcher {
             };
             return assemble_node_jobs(node, None, &[], Some(monitor), interval_secs, neighbors);
         }
-        let auth =
-            resolve_snmp_auth(self.creds.as_ref(), node, self.env_community.as_deref()).await;
+        // A ping-only profile means what it says, whatever credential is bound (ADR-287). Asked
+        // before the credential is opened, so such a node costs no decrypt either.
+        let auth = if self.is_ping_only(node, hints.ping_only).await {
+            None
+        } else {
+            resolve_snmp_auth(self.creds.as_ref(), node, self.env_community.as_deref()).await
+        };
         // Only resolve the collection set when SNMP is configured (ICMP needs none).
         let items = if auth.is_some() {
             resolve_node_collection(self.collection.as_ref(), node).await
@@ -620,6 +657,7 @@ mod tests {
                 MonitorHints {
                     url: Some(&empty),
                     dns: Some(&empty),
+                    ..MonitorHints::default()
                 },
                 &policy,
             )
@@ -644,6 +682,7 @@ mod tests {
                 MonitorHints {
                     url: Some(&hinted),
                     dns: Some(&empty),
+                    ..MonitorHints::default()
                 },
                 &policy,
             )
@@ -729,6 +768,7 @@ mod tests {
                 MonitorHints {
                     url: Some(&hinted),
                     dns: Some(&empty),
+                    ..MonitorHints::default()
                 },
                 &policy,
             )
@@ -749,6 +789,7 @@ mod tests {
                 MonitorHints {
                     url: Some(&empty),
                     dns: Some(&hinted),
+                    ..MonitorHints::default()
                 },
                 &policy,
             )
@@ -949,6 +990,105 @@ mod tests {
         );
     }
 
+    /// ADR-287: a ping-only profile turns SNMP off for a node that still has a credential, and for
+    /// one the deployment-wide community would otherwise reach — on the sweep's preloaded path, on
+    /// the on-demand path, and in the answer the node detail hides its tabs on.
+    ///
+    /// The other profile is the accept half: the same node on it is polled, so a dispatcher that
+    /// never issued SNMP at all could not pass.
+    #[tokio::test]
+    async fn a_ping_only_profile_gets_ping_alone_whatever_the_credential() {
+        let cred = Uuid::from_u128(0xc0ffee);
+        let (ping, other) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        let ids = set(&[ping]);
+        let policy = AdjacencyPolicy::default();
+        for (label, bound, env) in [
+            ("a bound credential", true, None),
+            ("the env community", false, Some("public")),
+        ] {
+            for (profile, polled) in [(ping, false), (other, true)] {
+                let mut n = node("sw");
+                n.profile = Some(yagra_common::ProfileId(profile));
+                n.credential = bound.then(|| CredentialId::from(cred));
+                let mut b = Harness::builder()
+                    .creds(FakeCreds::new().with(cred, "snmp_v2c", b"s3cret-community"))
+                    .collection(FakeCollection::new().with_ping_only(ping));
+                if let Some(c) = env {
+                    b = b.env_community(c);
+                }
+                let h = b.build();
+                for hint in [Some(&ids), None] {
+                    let hints = MonitorHints {
+                        ping_only: hint,
+                        ..MonitorHints::default()
+                    };
+                    let jobs = h
+                        .dispatcher
+                        .build_scheduled_jobs_hinted(&n, 60, hints, &policy)
+                        .await;
+                    assert_eq!(
+                        !snmp_shape(&jobs).is_empty(),
+                        polled,
+                        "{label}, preloaded: {}",
+                        hint.is_some()
+                    );
+                    assert!(kinds(&jobs).contains(&"icmp"), "{label}: ping never stops");
+                }
+                assert_eq!(
+                    h.dispatcher.snmp_configured_for(&n).await,
+                    polled,
+                    "{label}"
+                );
+                if !polled {
+                    assert_eq!(
+                        h.creds.opens.load(Ordering::Relaxed),
+                        0,
+                        "{label}: no decrypt"
+                    );
+                }
+            }
+        }
+    }
+
+    /// The preloaded set is used as given: a sweep must not read the profiles once per node.
+    #[tokio::test]
+    async fn a_preloaded_ping_only_set_costs_no_read_per_node() {
+        let mut n = node("sw");
+        n.profile = Some(yagra_common::ProfileId(Uuid::from_u128(1)));
+        let h = Harness::builder().build();
+        let ids = HashSet::new();
+        let hints = MonitorHints {
+            ping_only: Some(&ids),
+            ..MonitorHints::default()
+        };
+        let policy = AdjacencyPolicy::default();
+        h.dispatcher
+            .build_scheduled_jobs_hinted(&n, 60, hints, &policy)
+            .await;
+        assert_eq!(h.collection.ping_only_reads.load(Ordering::Relaxed), 0);
+        h.dispatcher
+            .build_scheduled_jobs_hinted(&n, 60, MonitorHints::default(), &policy)
+            .await;
+        assert_eq!(h.collection.ping_only_reads.load(Ordering::Relaxed), 1);
+    }
+
+    /// A failed read keeps the last set. Degrading to an empty one would start SNMP polling on
+    /// every node an operator had set to ping only.
+    #[tokio::test]
+    async fn a_failed_ping_only_read_reuses_the_last_set() {
+        let ping = Uuid::from_u128(1);
+        let h = Harness::builder()
+            .collection(
+                FakeCollection::new()
+                    .with_ping_only(ping)
+                    .failing_ping_only_from(2),
+            )
+            .build();
+        assert_eq!(h.dispatcher.ping_only_profiles().await, set(&[ping]));
+        assert_eq!(h.dispatcher.ping_only_profiles().await, set(&[ping]));
+        assert_eq!(h.collection.ping_only_reads.load(Ordering::Relaxed), 2);
+    }
+
     /// [`PollDispatcher::snmp_configured_for`] is a **second implementation** of the question
     /// [`resolve_snmp_auth`] answers, so this runs both over the four ordinary combinations
     /// (credential bound or not × env community set or not) and demands they agree.
@@ -984,7 +1124,7 @@ mod tests {
                     .await
                     .is_some();
             assert_eq!(
-                h.dispatcher.snmp_configured_for(&n),
+                h.dispatcher.snmp_configured_for(&n).await,
                 resolved,
                 "{label}: the API answer and the scheduler answer disagree"
             );
@@ -1003,7 +1143,7 @@ mod tests {
             "an unopenable credential with no env community resolves to no auth"
         );
         assert!(
-            h.dispatcher.snmp_configured_for(&n),
+            h.dispatcher.snmp_configured_for(&n).await,
             "and `snmp_configured_for` deliberately still says yes — see its doc"
         );
     }

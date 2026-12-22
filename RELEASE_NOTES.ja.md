@@ -10,6 +10,10 @@
 
 ## Unreleased
 
+### 破壊的変更
+
+- **「Ping のみ」のプロファイルが、名前どおり ping だけになりました。** 分類が「Ping のみ」のプロファイル（組み込みの Generic ping と、自分で作ったもの）を選んだノードは、認証情報が付いていても、`YAGRA_SNMP_COMMUNITY` を設定していても、SNMP で見なくなります。これまでは認証情報を外さないと止まらず、`YAGRA_SNMP_COMMUNITY` を設定した環境では外しても止まりませんでした。認証情報はノードに残るので、SNMP のプロファイルに戻せば再開します。ノードの編集と追加の画面では、「Ping のみ」のプロファイルを選んでいる間、認証情報の欄を隠します。`GET /api/v1/nodes/{node_id}` と MCP の `get_node_status` の `snmp_configured` は、このノードでは `false` になります。**今 SNMP で見ているノードは、更新しても止まりません。** Generic ping で認証情報があるノードは、同じ項目を集める Generic SNMP へ移します。自分で作った「Ping のみ」のプロファイルにそういうノードがあれば、プロファイルの分類を Generic SNMP に変えます。更新のあとに確かめることが 3 つあります。SNMP を止めるつもりで Generic ping にしていたノードは、もう一度 Generic ping を選んでください。移ったノードには、Generic ping に付けた閾値とポーリング間隔が効かなくなります。自分の認証情報を持たず `YAGRA_SNMP_COMMUNITY` だけで見ていた Generic ping のノードは、SNMP のプロファイルを選ぶまで SNMP が止まります。
+
 ### 新機能
 
 - **拠点フォルダと IP レンジを、Yagra Census（スイートの CMDB）から取れるようになりました。** NetBox からと同じ使い方です（Settings ▸ Integrations ▸ Yagra Census）。Census の場所を読み、Region・Country・State を地域のフォルダ、使用中の拠点を拠点のフォルダにします。選べば、その下の建物と部屋もフォルダにします。使用中の拠点の IP レンジも読み、機器探索と「IP レンジでフォルダへ移す」の候補で NetBox のレンジと同じように使います。Census へは何も書きません。同期は 1 時間ごとと「今すぐ同期」で、API トークンがあってもなくても動きます。あとで深さを浅くすると、作った建物・部屋のフォルダを消します。消す前に、いくつ消えるかを確認で出します。中のノードは 1 つ上のフォルダへ移ります。Census から消えた場所のフォルダは印を付けるだけで、消しません。**NetBox のフォルダが 1 つでもある間は、Census は同期しません。** NetBox のフォルダを引き継ぐ機能はこの版にはありません。API は `/api/v1/census/` の下です（`servers`・`servers/{id}`・`servers/{id}/sync`・`servers/{id}/depth-preview`・`test`）。MCP の `get_config` では `kind=census_servers` で読めます。作ったフォルダは `origin: "census"` になります。トークンは新しい種類 `census_token` の認証情報として保存し、`used_by_census_servers` で数えます。

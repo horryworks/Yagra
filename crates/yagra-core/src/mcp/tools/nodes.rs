@@ -652,8 +652,9 @@ impl YagraMcp {
                        addresses, or for a Meraki switch the network's MX, named by `node_id`. \
                        Empty until the hourly VLAN walk has run. \
                        `snmp_configured` says whether SNMP polling is CONFIGURED for this node — a \
-                       credential bound to it, or the deployment-wide fallback community — and NOT \
-                       whether the device is answering. False means no ifTable or CDP/LLDP walk \
+                       credential bound to it, or the deployment-wide fallback community, on a profile \
+                       that is not ping-only (a ping-only profile turns SNMP off whatever the \
+                       credential) — and NOT whether the device is answering. False means no ifTable or CDP/LLDP walk \
                        ever runs, so an empty `interfaces` is the design and there are no \
                        neighbours to ask get_neighbors for; do not report either as a fault. A \
                        Meraki switch is the exception: its ports and its LLDP/CDP neighbours are \
@@ -822,7 +823,7 @@ impl YagraMcp {
             .with_meraki_product_type(product.map(|p| p.product_type)),
             // The same one rule the REST detail view reads, from the same holder — never
             // `node.credential`, which misses the deployment-wide community fallback (ADR-119).
-            snmp_configured: admin.dispatcher.snmp_configured_for(&node),
+            snmp_configured: admin.dispatcher.snmp_configured_for(&node).await,
             device_class: device_class.0,
             device_class_source: device_class.1,
             time_zone: local_time.0,
@@ -1895,18 +1896,29 @@ mod tests {
     async fn both_surfaces_agree_on_whether_snmp_is_configured(pool: sqlx::PgPool) {
         use crate::api::tests_support::{live_state_with_env_community, send, token};
 
-        // One node, no bound credential, asked of two deployments that differ in one thing.
-        for (community, expected) in [(None, false), (Some("public".to_owned()), true)] {
+        // One node, no bound credential, asked of deployments that differ in one thing — and once
+        // more on a ping-only profile, which turns SNMP off whatever the community (ADR-287).
+        let ping_only = yagra_base::pgtest::repo(pool.clone())
+            .create_profile("ours, ping only", "ping-only", None, None)
+            .await
+            .expect("profile");
+        for (community, profile, expected) in [
+            (None, None, false),
+            (Some("public".to_owned()), None, true),
+            (Some("public".to_owned()), Some(ping_only), false),
+        ] {
             let st = live_state_with_env_community(pool.clone(), community.clone()).await;
             let tok = token(&st, yagra_common::Role::Admin);
-            let label = format!("env community {community:?}");
+            let label = format!("env community {community:?}, profile {profile:?}");
 
             let (status, created) = send(
                 &st,
                 "POST",
                 "/api/v1/nodes",
                 &tok,
-                Some(serde_json::json!({ "name": "ping-only-01", "address": "10.0.0.9" })),
+                Some(serde_json::json!({
+                    "name": "ping-only-01", "address": "10.0.0.9", "profile_id": profile
+                })),
             )
             .await;
             assert_eq!(

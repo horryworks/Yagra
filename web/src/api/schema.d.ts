@@ -13239,7 +13239,9 @@ export interface components {
              *     deployment a `credential_id` of `null` still means a device that is walked, has interface
              *     rows and has neighbours. The WebUI uses this to hide the tabs whose only data source is an
              *     SNMP walk (Interfaces, Neighbors — ADR-119); deriving it client-side would hide them on
-             *     exactly the nodes that have the data.
+             *     exactly the nodes that have the data. The other direction is wrong too: a node whose profile
+             *     is in the `ping-only` category is not polled over SNMP even with a credential bound, and
+             *     this is `false` for it.
              *
              *     ⚠️ Over-reports rather than under-reports — see
              *     `PollDispatcher::snmp_configured_for`, which is the one place the rule lives.

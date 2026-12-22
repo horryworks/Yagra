@@ -73,23 +73,29 @@ describe('DUPLICATE_ADDRESS_KINDS', () => {
 });
 
 describe('createRequest', () => {
+  it('drops a credential the ping-only profile has hidden, and sends it otherwise', () => {
+    const f = form({ address: '10.0.0.1', profileId: 'p', credentialId: 'c' });
+    expect(createRequest('device', f, true).body.credential_id).toBeUndefined();
+    expect(createRequest('device', f, false).body.credential_id).toBe('c');
+  });
+
   it('sends only the fields belonging to the kind being created', () => {
     // The operator can fill in an address, then switch the select to "URL monitor" — the address
     // stays in state. Carrying it into the URL body would bind a monitor to a device address it
     // never polls; carrying a URL into a device body would be rejected by the API at best.
     const filled = form({ address: '10.0.0.1', url: 'https://example.com', dnsName: 'example.com' });
 
-    const url = createRequest('url', filled);
+    const url = createRequest('url', filled, false);
     expect(url.body).not.toHaveProperty('address');
     expect(url.body).not.toHaveProperty('dns_name');
     expect(url.body.url).toBe('https://example.com');
 
-    const dns = createRequest('dns', filled);
+    const dns = createRequest('dns', filled, false);
     expect(dns.body).not.toHaveProperty('address');
     expect(dns.body).not.toHaveProperty('url');
     expect(dns.body.dns_name).toBe('example.com');
 
-    const device = createRequest('device', filled);
+    const device = createRequest('device', filled, false);
     expect(device.body).not.toHaveProperty('url');
     expect(device.body).not.toHaveProperty('dns_name');
     expect(device.body.address).toBe('10.0.0.1');
@@ -99,18 +105,18 @@ describe('createRequest', () => {
     // `pool: ''` is not "inherit" — it names a pool called "", which no poller serves, so the node
     // would be created and then never polled by anything.
     for (const kind of ADDABLE_KINDS) {
-      expect(createRequest(kind, form({ pool: '   ' })).body.pool).toBeUndefined();
-      expect(createRequest(kind, form({ pool: ' site-a ' })).body.pool).toBe('site-a');
+      expect(createRequest(kind, form({ pool: '   ' }), false).body.pool).toBeUndefined();
+      expect(createRequest(kind, form({ pool: ' site-a ' }), false).body.pool).toBe('site-a');
     }
   });
 
   it('omits a blank DNS resolver so the poller uses its system resolver', () => {
-    expect(createRequest('dns', form()).body.resolver).toBeUndefined();
-    expect(createRequest('dns', form({ dnsResolver: ' 1.1.1.1 ' })).body.resolver).toBe('1.1.1.1');
+    expect(createRequest('dns', form(), false).body.resolver).toBeUndefined();
+    expect(createRequest('dns', form({ dnsResolver: ' 1.1.1.1 ' }), false).body.resolver).toBe('1.1.1.1');
   });
 
   it('omits blank maker/model but keeps the address verbatim', () => {
-    const req = createRequest('device', form({ vendor: '  ', model: ' MX240 ', address: '10.0.0.1' }));
+    const req = createRequest('device', form({ vendor: '  ', model: ' MX240 ', address: '10.0.0.1' }), false);
     expect(req.body.vendor).toBeUndefined();
     expect(req.body.model).toBe('MX240');
     // Not trimmed: the address is validated server-side, and quietly rewriting what the operator
@@ -119,6 +125,6 @@ describe('createRequest', () => {
   });
 
   it('tags each request with the kind it was built for', () => {
-    for (const kind of ADDABLE_KINDS) expect(createRequest(kind, form()).kind).toBe(kind);
+    for (const kind of ADDABLE_KINDS) expect(createRequest(kind, form(), false).kind).toBe(kind);
   });
 });

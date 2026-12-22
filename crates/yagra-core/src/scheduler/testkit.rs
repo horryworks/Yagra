@@ -259,8 +259,12 @@ impl CredentialSource for FakeCreds {
 #[derive(Default)]
 pub(super) struct FakeCollection {
     rows: Vec<ScopedCollectionItem>,
+    ping_only: HashSet<Uuid>,
     fail: bool,
+    /// 1-based call number from which `ping_only_profiles` answers `Err`.
+    fail_ping_only_from: Option<usize>,
     pub(super) reads: AtomicUsize,
+    pub(super) ping_only_reads: AtomicUsize,
 }
 
 impl FakeCollection {
@@ -270,6 +274,16 @@ impl FakeCollection {
 
     pub(super) fn with(mut self, level: ScopeLevel, item: CollectionItem) -> Self {
         self.rows.push(ScopedCollectionItem::new(level, item));
+        self
+    }
+
+    pub(super) fn with_ping_only(mut self, profile: Uuid) -> Self {
+        self.ping_only.insert(profile);
+        self
+    }
+
+    pub(super) const fn failing_ping_only_from(mut self, attempt: usize) -> Self {
+        self.fail_ping_only_from = Some(attempt);
         self
     }
 
@@ -291,6 +305,14 @@ impl CollectionSource for FakeCollection {
             anyhow::bail!("collection read failed");
         }
         Ok(self.rows.clone())
+    }
+
+    async fn ping_only_profiles(&self) -> anyhow::Result<HashSet<Uuid>> {
+        let attempt = self.ping_only_reads.fetch_add(1, Ordering::Relaxed) + 1;
+        if self.fail_ping_only_from.is_some_and(|from| attempt >= from) {
+            anyhow::bail!("profiles read failed");
+        }
+        Ok(self.ping_only.clone())
     }
 }
 

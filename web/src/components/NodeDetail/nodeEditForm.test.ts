@@ -8,6 +8,7 @@
 // the SNMP credential on a URL node would blank it on the first save, and "your maker/model
 // vanished when you edited the URL" is a worse bug than the one being fixed.
 
+import { isPingOnlyProfile } from '../../lib/profileCategories';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const setUrlCheck = vi.fn();
@@ -153,6 +154,25 @@ describe('node edit field registry', () => {
     for (const kind of NODE_KINDS) {
       expect(visibleNodeEditFields(kind).includes('snmpCredential'), kind).toBe(kind === 'device');
     }
+  });
+
+  it('hides the SNMP credential, and nothing else, on a ping-only profile', () => {
+    for (const kind of NODE_KINDS) {
+      expect([...visibleNodeEditFields(kind, true)], kind).toEqual(
+        visibleNodeEditFields(kind).filter((f) => f !== 'snmpCredential'),
+      );
+    }
+  });
+
+  it('reads ping-only from the profile category, and says no while the list is loading', () => {
+    const profiles = [
+      { id: 'a', category: 'ping-only' },
+      { id: 'b', category: 'router' },
+    ];
+    expect(isPingOnlyProfile(profiles, 'a')).toBe(true);
+    expect(isPingOnlyProfile(profiles, 'b')).toBe(false);
+    expect(isPingOnlyProfile(profiles, '')).toBe(false);
+    expect(isPingOnlyProfile([], 'a')).toBe(false);
   });
 
   it('gives each monitor kind its own check block and no other', () => {

@@ -13,6 +13,7 @@ import { Link } from 'react-router-dom';
 import { api, errMsg } from '../../services/api';
 import { fallbackPool, poolInheritLabel } from '../../lib/pool';
 import { isSnmpCredentialKind } from '../../lib/credentialKinds';
+import { isPingOnlyProfile } from '../../lib/profileCategories';
 import { groupOptions } from '../../lib/nodeTree';
 import { GroupPicker } from '../ui/GroupPicker';
 import { PoolField } from '../ui/PoolField';
@@ -69,6 +70,7 @@ export function AddNodeModal({
   const [group, setGroup] = useState<string>(groupId ?? '');
   const [profiles, setProfiles] = useState<ProfileSummary[]>([]);
   const [credentials, setCredentials] = useState<CredentialSummary[]>([]);
+  const pingOnly = isPingOnlyProfile(profiles, form.profileId);
   const [error, setError] = useState<string | null>(null);
   /** In flight. Creation is not idempotent, so an unguarded second click makes a second node —
    *  and the operator only finds out when a duplicate appears in the tree. */
@@ -100,7 +102,7 @@ export function AddNodeModal({
   const [confirmedAddress, setConfirmedAddress] = useState<string | null>(null);
 
   const create = () =>
-    sendCreate(createRequest(kind, form))
+    sendCreate(createRequest(kind, form, pingOnly))
       // The create endpoints take no group_id, so a node lands Ungrouped; file it with the
       // canonical op — which since ADR-124 Inc.4 is `moveNodes`, the one request every move on
       // this screen sends, drag and dialog alike. A placement failure is soft in the sense that
@@ -237,16 +239,18 @@ export function AddNodeModal({
             ))}
           </Select>
         </Field>
-        <Field label={t('add.snmpCredentialOptional')}>
-          <Select value={form.credentialId} onChange={(e) => set('credentialId', e.target.value)}>
-            <option value="">{t('add.none')}</option>
-            {credentials.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </Select>
-        </Field>
+        {!pingOnly && (
+          <Field label={t('add.snmpCredentialOptional')}>
+            <Select value={form.credentialId} onChange={(e) => set('credentialId', e.target.value)}>
+              <option value="">{t('add.none')}</option>
+              {credentials.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        )}
       </>
     ),
   };

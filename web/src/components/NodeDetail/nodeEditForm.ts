@@ -173,9 +173,18 @@ const MONITOR_CATEGORIES: readonly string[] = NODE_KINDS.map(
 ).filter((c): c is string => c !== null);
 
 /** The fields this kind shows, in `NODE_EDIT_FIELDS` order. Derived from the registry so no kind
- *  can reshuffle the dialog relative to another. */
-export function visibleNodeEditFields(kind: NodeKind): readonly NodeEditField[] {
-  return NODE_EDIT_FIELDS.filter((f) => NODE_EDIT_FIELD_META[f].kinds.includes(kind));
+ *  can reshuffle the dialog relative to another.
+ *
+ *  `pingOnly` is whether the profile picked in the draft turns SNMP off (ADR-287): the credential
+ *  row then has nothing to act on. Hidden, never cleared — the draft still carries it, so going
+ *  back to an SNMP profile resumes polling with the same credential. */
+export function visibleNodeEditFields(
+  kind: NodeKind,
+  pingOnly = false,
+): readonly NodeEditField[] {
+  return NODE_EDIT_FIELDS.filter(
+    (f) => NODE_EDIT_FIELD_META[f].kinds.includes(kind) && !(pingOnly && f === 'snmpCredential'),
+  );
 }
 
 /** The sections this kind shows, in field order. One section ⇒ the dialog draws no headings: a
