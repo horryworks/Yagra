@@ -4,7 +4,8 @@
 //! Seven routes: list / create / update / delete a configured server, test a connection before it
 //! is saved, ask for a sync now, and list the NetBox fields that could supply a site code. Reads are
 //! `View`, writes are `ManageConfig` — the same split as `api/meraki.rs`, because this is the same
-//! kind of thing: an external system Yagra reads to decide what it monitors.
+//! kind of thing: an external system Yagra reads to decide what it monitors. As there, every write
+//! refuses a folder-scoped caller ([`tree_sync_is_deployment_wide`]).
 //!
 //! # Why the field list is served twice
 //!
@@ -36,7 +37,8 @@
 //! `NetboxClient`, whose every method is a `GET`.
 
 use super::error::{ApiError, ApiResult};
-use super::extract::{Admin, RequireManageConfig, RequireView};
+use super::extract::{Admin, RequireManageConfig, RequireView, Scoped};
+use super::scope::tree_sync_is_deployment_wide;
 use super::ApiState;
 use axum::{
     extract::Path,
@@ -326,15 +328,17 @@ pub(crate) struct CreatedNetboxServer {
         (status = 201, description = "The server was registered and its token sealed", body = CreatedNetboxServer),
         (status = 400, description = "Empty name or token, a base_url that is malformed or refused by the SSRF policy, an invalid CA certificate, or an out-of-range interval", body = super::error::ErrorBody),
         (status = 401, description = "No valid bearer token", body = super::error::ErrorBody),
-        (status = 403, description = "Role lacks ManageConfig", body = super::error::ErrorBody),
+        (status = 403, description = "Role lacks ManageConfig, or the account is restricted to folders (`scope_unsupported`)", body = super::error::ErrorBody),
         (status = 503, description = "Inventory storage is unavailable (skeleton mode)", body = super::error::ErrorBody),
     ),
 )]
 async fn create_netbox_server(
     _guard: RequireManageConfig,
+    Scoped(scope): Scoped,
     admin: Admin,
     Json(body): Json<CreateNetboxServerReq>,
 ) -> ApiResult<(StatusCode, Json<CreatedNetboxServer>)> {
+    tree_sync_is_deployment_wide(&scope)?;
     let token = validated_token(&body.token)?;
     let base = validated_common(
         &body.name,
@@ -395,7 +399,7 @@ pub(crate) struct UpdateNetboxServerReq {
     /// Three-state, and it has to be: absent leaves the stored CA alone, `null` clears it, a string
     /// replaces it. Without the middle state there is no way to remove a certificate short of
     /// deleting the server.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, deserialize_with = "super::util::deserialize_some")]
     ca_cert_pem: Option<Option<String>>,
     enabled: bool,
     #[serde(default = "default_interval")]
@@ -415,17 +419,19 @@ pub(crate) struct UpdateNetboxServerReq {
         (status = 204, description = "Updated"),
         (status = 400, description = "A field failed validation (see the create route), or `token_required_for_new_address`: base_url names a different scheme, host or port and no replacement token was sent — the stored token is never sent to a new address", body = super::error::ErrorBody),
         (status = 401, description = "No valid bearer token", body = super::error::ErrorBody),
-        (status = 403, description = "Role lacks ManageConfig", body = super::error::ErrorBody),
+        (status = 403, description = "Role lacks ManageConfig, or the account is restricted to folders (`scope_unsupported`)", body = super::error::ErrorBody),
         (status = 404, description = "No such server", body = super::error::ErrorBody),
         (status = 503, description = "Inventory storage is unavailable (skeleton mode)", body = super::error::ErrorBody),
     ),
 )]
 async fn update_netbox_server(
     _guard: RequireManageConfig,
+    Scoped(scope): Scoped,
     admin: Admin,
     Path(id): Path<Uuid>,
     Json(body): Json<UpdateNetboxServerReq>,
 ) -> ApiResult<StatusCode> {
+    tree_sync_is_deployment_wide(&scope)?;
     let ca = body.ca_cert_pem.as_ref().and_then(|o| o.as_deref());
     let base = validated_common(&body.name, &body.base_url, ca, body.sync_interval_secs)?;
     let site_id_field = validated_site_id_field(body.site_id_field.as_deref())?;
@@ -518,16 +524,18 @@ async fn update_netbox_server(
     responses(
         (status = 204, description = "Removed. The folders it created are kept — disconnecting an integration never restructures the monitoring tree"),
         (status = 401, description = "No valid bearer token", body = super::error::ErrorBody),
-        (status = 403, description = "Role lacks ManageConfig", body = super::error::ErrorBody),
+        (status = 403, description = "Role lacks ManageConfig, or the account is restricted to folders (`scope_unsupported`)", body = super::error::ErrorBody),
         (status = 404, description = "No such server", body = super::error::ErrorBody),
         (status = 503, description = "Inventory storage is unavailable (skeleton mode)", body = super::error::ErrorBody),
     ),
 )]
 async fn delete_netbox_server(
     _guard: RequireManageConfig,
+    Scoped(scope): Scoped,
     admin: Admin,
     Path(id): Path<Uuid>,
 ) -> ApiResult<StatusCode> {
+    tree_sync_is_deployment_wide(&scope)?;
     match admin.netbox.delete(id).await {
         Ok(true) => Ok(StatusCode::NO_CONTENT),
         Ok(false) => Err(no_server(id)),
@@ -674,15 +682,17 @@ pub(crate) struct TestNetboxResult {
         (status = 200, description = "The probe ran. Check `reachable` and `authenticated` — a refused token is a 200 here, not an error, because the operator needs to see which of the two fields is wrong", body = TestNetboxResult),
         (status = 400, description = "base_url is malformed or refused by the SSRF policy, or the CA certificate is invalid", body = super::error::ErrorBody),
         (status = 401, description = "No valid bearer token", body = super::error::ErrorBody),
-        (status = 403, description = "Role lacks ManageConfig", body = super::error::ErrorBody),
+        (status = 403, description = "Role lacks ManageConfig, or the account is restricted to folders (`scope_unsupported`)", body = super::error::ErrorBody),
         (status = 502, description = "The NetBox call failed; the detail is logged, never returned", body = super::error::ErrorBody),
     ),
 )]
 async fn test_netbox_connection(
     _guard: RequireManageConfig,
+    Scoped(scope): Scoped,
     _admin: Admin,
     Json(body): Json<TestNetboxReq>,
 ) -> ApiResult<Json<TestNetboxResult>> {
+    tree_sync_is_deployment_wide(&scope)?;
     // The same trim `create` seals with, so a token that tests clean cannot then be stored dirty.
     let token = validated_token(&body.token)?;
     let base = netbox::validate_base_url(&body.base_url)
@@ -724,7 +734,7 @@ async fn test_netbox_connection(
     responses(
         (status = 202, description = "The sync is asked for — or already was. The leader runs it in the background, usually within five seconds; watch `sync` on the server, then `last_sync_at` / `last_sync_ok` / `last_sync_error` for how it ended", body = NetboxSyncView),
         (status = 401, description = "No valid bearer token", body = super::error::ErrorBody),
-        (status = 403, description = "Role lacks ManageConfig", body = super::error::ErrorBody),
+        (status = 403, description = "Role lacks ManageConfig, or the account is restricted to folders (`scope_unsupported`)", body = super::error::ErrorBody),
         (status = 404, description = "No such server", body = super::error::ErrorBody),
         (status = 409, description = "`netbox_server_paused`: the server is paused, so nothing would run the request", body = super::error::ErrorBody),
         (status = 503, description = "Inventory storage is unavailable (skeleton mode)", body = super::error::ErrorBody),
@@ -732,9 +742,11 @@ async fn test_netbox_connection(
 )]
 async fn sync_netbox_server(
     _guard: RequireManageConfig,
+    Scoped(scope): Scoped,
     admin: Admin,
     Path(id): Path<Uuid>,
 ) -> ApiResult<(StatusCode, Json<NetboxSyncView>)> {
+    tree_sync_is_deployment_wide(&scope)?;
     let internal = |e: anyhow::Error| {
         ApiError::from_internal(
             e.as_ref(),
@@ -1406,5 +1418,110 @@ mod tests {
             .await
             .expect("read back");
         assert_eq!(stored, None, "an omitted field clears the setting");
+    }
+
+    /// The form sends `null` for an emptied certificate box, and an update that names no
+    /// certificate must keep it — three states, and plain serde reads two of them alike.
+    #[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn a_null_certificate_clears_it_and_an_absent_one_keeps_it(pool: sqlx::PgPool) {
+        let st = live_state(pool.clone()).await;
+        let hdr = token(&st, yagra_common::Role::Admin);
+        let pem = rcgen::generate_simple_self_signed(vec!["ca.example.com".to_owned()])
+            .expect("certificate")
+            .cert
+            .pem();
+        let mut body = serde_json::json!({
+            "name": "lab", "base_url": "http://192.0.2.10:8280", "token": "tok",
+            "ca_cert_pem": pem, "enabled": true, "sync_interval_secs": 3600
+        });
+        let made = send(
+            &st,
+            "POST",
+            "/api/v1/netbox/servers",
+            &hdr,
+            Some(body.clone()),
+        )
+        .await;
+        assert_eq!(made.0, StatusCode::CREATED, "body: {}", made.1);
+        let path = format!(
+            "/api/v1/netbox/servers/{}",
+            made.1["id"].as_str().expect("id")
+        );
+        let stored = || async {
+            sqlx::query_scalar::<_, Option<String>>("SELECT ca_cert_pem FROM netbox_servers")
+                .fetch_one(&pool)
+                .await
+                .expect("read")
+        };
+
+        body.as_object_mut().expect("object").remove("ca_cert_pem");
+        let kept = send(&st, "PUT", &path, &hdr, Some(body.clone())).await;
+        assert_eq!(kept.0, StatusCode::NO_CONTENT, "body: {}", kept.1);
+        assert!(stored().await.is_some(), "absent keeps it");
+
+        body["ca_cert_pem"] = serde_json::Value::Null;
+        let cleared = send(&st, "PUT", &path, &hdr, Some(body)).await;
+        assert_eq!(cleared.0, StatusCode::NO_CONTENT, "body: {}", cleared.1);
+        assert_eq!(stored().await, None, "null clears it");
+    }
+
+    /// A caller restricted to folders can change nothing about a NetBox server: a sync writes at every site,
+    /// and an Operator — who holds `ManageConfig` — can be restricted (ADR-014).
+    #[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn a_folder_scoped_caller_is_refused_every_netbox_write(pool: sqlx::PgPool) {
+        use crate::api::tests_support::scoped_token;
+        let st = live_state(pool.clone()).await;
+        let admin = token(&st, yagra_common::Role::Admin);
+        let body = serde_json::json!({
+            "name": "lab", "base_url": "http://192.0.2.10:8280", "token": "tok",
+            "enabled": true, "sync_interval_secs": 3600
+        });
+        let made = send(
+            &st,
+            "POST",
+            "/api/v1/netbox/servers",
+            &admin,
+            Some(body.clone()),
+        )
+        .await;
+        assert_eq!(made.0, StatusCode::CREATED, "body: {}", made.1);
+        let one = format!(
+            "/api/v1/netbox/servers/{}",
+            made.1["id"].as_str().expect("id")
+        );
+        let folder = yagra_base::pgtest::group(&pool, "Branch").await;
+        let scoped = scoped_token(&st, &[folder]);
+        // Assembled, so `scope.rs::no_handler_spells_the_scope_refusal_by_hand` does not count it.
+        let refusal = format!("{}_unsupported", "scope");
+        let mut renamed = body.clone();
+        renamed["name"] = serde_json::json!("changed");
+        for (method, path, body) in [
+            (
+                "POST",
+                "/api/v1/netbox/servers".to_owned(),
+                Some(body.clone()),
+            ),
+            ("PUT", one.clone(), Some(renamed)),
+            ("DELETE", one.clone(), None),
+            ("POST", format!("{one}/sync"), None),
+            ("POST", "/api/v1/netbox/test".to_owned(), Some(body)),
+        ] {
+            let (status, answer) = send(&st, method, &path, &scoped, body).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{method} {path}: {answer}");
+            assert_eq!(answer["error"]["code"], refusal, "{method} {path}");
+        }
+        // Refused means nothing happened: the one server is there, unrenamed and unasked.
+        let left: Vec<(String, bool)> =
+            sqlx::query_as("SELECT name, sync_requested_at IS NULL FROM netbox_servers")
+                .fetch_all(&pool)
+                .await
+                .expect("read");
+        assert_eq!(left, vec![("lab".to_owned(), true)]);
+        // And it is the scope that was refused, not the role: an unrestricted Operator is served.
+        let operator = token(&st, yagra_common::Role::Operator);
+        let gone = send(&st, "DELETE", &one, &operator, None).await;
+        assert_eq!(gone.0, StatusCode::NO_CONTENT, "body: {}", gone.1);
     }
 }

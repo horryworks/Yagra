@@ -374,6 +374,11 @@ impl CensusClient {
 // persistence
 // ---------------------------------------------------------------------------------------------
 
+/// A stored `folder_depth` as this binary reads it; [`CensusServer::depth`] says why Site.
+fn depth_of(stored: &str) -> FolderDepth {
+    FolderDepth::from_token(stored).unwrap_or(FolderDepth::Site)
+}
+
 /// A configured Census.
 #[derive(Debug, Clone)]
 pub struct CensusServer {
@@ -436,7 +441,7 @@ impl CensusServer {
     /// newer core's word): the shallowest reading never makes a folder nobody asked for.
     #[must_use]
     pub fn depth(&self) -> FolderDepth {
-        FolderDepth::from_token(&self.folder_depth).unwrap_or(FolderDepth::Site)
+        depth_of(&self.folder_depth)
     }
 }
 
@@ -767,7 +772,13 @@ impl CensusRepo {
     /// Upsert one place's folder and its mapping row. The `DO UPDATE SET` names only the columns
     /// the sync owns — never `pool`, never `sort_order` (seeded on insert only, ADR-162). Returns
     /// whether the folder was created or changed, bumping the config generation at once when it
-    /// was (ADR-178 decision 7).
+    /// was (ADR-178 decision 7), or `None` when the stored depth no longer includes this level.
+    ///
+    /// 🚨 **The depth is read here, under a lock, and not taken from the run's options.** Those were
+    /// read when the run started; a shallower depth saved since has removed the folders below it,
+    /// and writing them again would leave folders no later run removes. [`Self::update`] takes the
+    /// same row first, so either the save waits for this folder and then removes it, or this waits
+    /// for the save and then skips.
     #[allow(clippy::too_many_arguments)] // One shape, used once.
     async fn upsert_folder(
         &self,
@@ -779,7 +790,7 @@ impl CensusRepo {
         parent: Option<Uuid>,
         order: f64,
         seen_at: chrono::DateTime<chrono::Utc>,
-    ) -> anyhow::Result<bool> {
+    ) -> anyhow::Result<Option<bool>> {
         let (latitude, longitude) = match (place.latitude, place.longitude) {
             (Some(a), Some(b)) => (Some(a), Some(b)),
             _ => (None, None),
@@ -790,6 +801,14 @@ impl CensusRepo {
             .map(str::trim)
             .filter(|z| !z.is_empty());
         let mut tx = self.pool.begin().await?;
+        let stored: String =
+            sqlx::query_scalar("SELECT folder_depth FROM census_servers WHERE id = $1 FOR SHARE")
+                .bind(server_id)
+                .fetch_one(&mut *tx)
+                .await?;
+        if !depth_of(&stored).includes(level) {
+            return Ok(None);
+        }
         let written = sqlx::query(
             "INSERT INTO node_groups \
                (id, name, group_type, parent_id, sort_order, latitude, longitude, \
@@ -837,7 +856,7 @@ impl CensusRepo {
         if written {
             yagra_base::config_gen::bump();
         }
-        Ok(written)
+        Ok(Some(written))
     }
 
     /// Upsert one prefix row this server owns. One statement, no transaction, not `?`-ed by the
@@ -914,16 +933,25 @@ async fn remove_below_depth(
 ) -> anyhow::Result<DepthRemoval> {
     let mut out = DepthRemoval::default();
     for level in depth.excluded_deepest_first() {
-        let folders: Vec<(Uuid, Option<Uuid>)> = sqlx::query_as(
-            "SELECT g.id, g.parent_id FROM census_groups c \
-             JOIN node_groups g ON g.id = c.group_id \
-             WHERE c.server_id = $1 AND c.level = $2",
+        let folders: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT group_id FROM census_groups WHERE server_id = $1 AND level = $2",
         )
         .bind(server_id)
         .bind(level.as_str())
         .fetch_all(&mut **tx)
         .await?;
-        for (folder, parent) in folders {
+        for folder in folders {
+            // Read now, not with the list: a person can have dragged one of these folders into
+            // another of the same level, and removing that one has just moved this one up.
+            let Some(parent) = sqlx::query_scalar::<_, Option<Uuid>>(
+                "SELECT parent_id FROM node_groups WHERE id = $1",
+            )
+            .bind(folder)
+            .fetch_optional(&mut **tx)
+            .await?
+            else {
+                continue;
+            };
             out.nodes += sqlx::query("UPDATE nodes SET group_id = $2 WHERE group_id = $1")
                 .bind(folder)
                 .bind(parent)
@@ -1112,7 +1140,7 @@ pub async fn apply(
             .and_then(|v| v.iter().position(|(_, _, id)| *id == i.place.id))
             .map_or(0.0, |p| p as f64);
         let order = f64::from(i.level.rank()) * LEVEL_ORDER_STRIDE + position;
-        if repo
+        let Some(changed) = repo
             .upsert_folder(
                 server_id,
                 i.place,
@@ -1124,7 +1152,10 @@ pub async fn apply(
                 started_at,
             )
             .await?
-        {
+        else {
+            continue;
+        };
+        if changed {
             report.folders_changed += 1;
         }
         match i.level {
@@ -1923,6 +1954,69 @@ mod tests {
             .await
             .expect("apply");
         assert!(folder(&pool, main).await.is_none());
+        // Nor does a run that had already started, and still carries the old depth.
+        let r = apply(&repo, sid, opts(FolderDepth::Room), &tree(), &[])
+            .await
+            .expect("apply with the depth read before the save");
+        assert!(folder(&pool, main).await.is_none());
+        assert!(folder(&pool, room).await.is_none());
+        assert_eq!((r.sites, r.below_site), (1, 0));
+    }
+
+    /// Folders of one level can be nested: any folder can be dragged into any other until the next
+    /// sync puts it back. Both orders of removal have to end with the nodes on the site.
+    #[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn a_shallower_depth_removes_rooms_dragged_into_one_another(pool: sqlx::PgPool) {
+        for flip in [false, true] {
+            let (repo, sid) = lab(&pool, FolderDepth::Room).await;
+            let mut places = tree();
+            let mut second = places
+                .iter()
+                .find(|p| p.id == id(12))
+                .expect("room")
+                .clone();
+            second.id = id(13);
+            places.push(second);
+            apply(&repo, sid, opts(FolderDepth::Room), &places, &[])
+                .await
+                .expect("apply");
+            let (a, b) = (place_group_id(sid, id(12)), place_group_id(sid, id(13)));
+            let (outer, inner) = if flip { (a, b) } else { (b, a) };
+            sqlx::query("UPDATE node_groups SET parent_id = $2 WHERE id = $1")
+                .bind(inner)
+                .bind(outer)
+                .execute(&pool)
+                .await
+                .expect("drag");
+            let node =
+                yagra_base::pgtest::node(&pool, "rack-sw", if flip { 1 } else { 2 }, Some(inner))
+                    .await;
+            let removed = repo
+                .update(
+                    sid,
+                    &ServerSettings {
+                        name: "lab",
+                        base_url: "http://192.0.2.10:8280",
+                        credential_id: None,
+                        ca_cert_pem: None,
+                        enabled: true,
+                        sync_interval_secs: 3600,
+                        folder_depth: FolderDepth::Site,
+                        site_code_prefix: true,
+                    },
+                )
+                .await
+                .expect("update")
+                .expect("exists");
+            assert_eq!(removed.folders, 3, "two rooms and their building");
+            let g: Option<Uuid> = sqlx::query_scalar("SELECT group_id FROM nodes WHERE id = $1")
+                .bind(node)
+                .fetch_one(&pool)
+                .await
+                .expect("node");
+            assert_eq!(g, Some(place_group_id(sid, id(10))));
+        }
     }
 
     #[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]

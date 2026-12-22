@@ -349,6 +349,19 @@ pub fn require_fleet_wide(scope: &NodeScope, why: &'static str) -> Result<(), Ap
     }
 }
 
+/// Refuse a folder-scoped caller a change to an integration that writes the folder tree (NetBox,
+/// Yagra Census). One such server writes folders and IP ranges at every site, and removing or
+/// re-pointing it changes sites the caller cannot see; `ManageConfig` alone does not say otherwise,
+/// because an Operator holds it and can be restricted to folders. Meraki's twin is
+/// `meraki_is_deployment_wide` (ADR-164).
+pub fn tree_sync_is_deployment_wide(scope: &NodeScope) -> Result<(), ApiError> {
+    require_fleet_wide(
+        scope,
+        "this integration writes folders and IP ranges at every site, so an account restricted to \
+         folders cannot change it",
+    )
+}
+
 /// How much extra a ranking fetches before scope-filtering it.
 ///
 /// A Top-N comes back already ranked by a store that knows nothing about groups (VictoriaMetrics

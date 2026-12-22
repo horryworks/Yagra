@@ -14,6 +14,7 @@
 
 - **A new local account has to choose its own password at its first sign-in.** The sign-in page accepts the password the account was created with, then asks for a new one before letting anyone in. This covers accounts added in Settings ▸ Users and the first `admin` of a new installation, whether its password was generated or came from `YAGRA_ADMIN_PASSWORD`. Accounts that already exist are not asked, and neither are SSO, directory and service accounts. An administrator's reset does not excuse an account that has never signed in, and does not ask again on one already in use. **For scripts:** `POST /api/v1/auth/login` answers `403 password_change_required`, with no token, for such an account; the new `POST /api/v1/auth/initial-password` (`username`, `current_password`, `new_password`) sets the password and returns a token.
 - **A ping-only profile now means ping only.** A node whose profile is in the "Ping only" category (the built-in Generic ping, or one of your own) is no longer polled over SNMP, even with a credential bound or `YAGRA_SNMP_COMMUNITY` set. Before, only removing the credential stopped it, and with `YAGRA_SNMP_COMMUNITY` set nothing did. The credential stays on the node, so choosing an SNMP profile again resumes polling; Edit node and Add node hide the credential field while a ping-only profile is chosen. `snmp_configured` on `GET /api/v1/nodes/{node_id}` and in the MCP tool `get_node_status` is `false` for such a node. **On upgrade, nodes that are being polled keep being polled:** a node on Generic ping with a credential moves to Generic SNMP, which collects the same items, and a ping-only profile of your own that has such a node changes its category to Generic SNMP. Three things to check afterwards: a node you had put on Generic ping to stop SNMP has to be put back on it once; a moved node no longer gets the thresholds or poll interval you attached to Generic ping; and a Generic ping node polled only through `YAGRA_SNMP_COMMUNITY`, with no credential of its own, stops being polled over SNMP until you give it an SNMP profile.
+- **An account restricted to folders can no longer change the NetBox integration.** Adding, editing, removing, testing or syncing a NetBox server answers `403 scope_unsupported` for such an account, as Meraki organizations already do: a NetBox server writes folders and IP ranges at every site, including ones the account cannot see. Unrestricted Operators and Admins are unaffected. Yagra Census, new in this version, has the same rule.
 
 ### New Features
 
@@ -23,6 +24,10 @@
 ### Improvements
 
 - **A poller pool is now picked from a list instead of typed** — when adding or editing a node or a folder, setting the pool of selected nodes, and setting up a forwarding destination. The list marks a pool that has no live poller. A mistyped name used to be saved as a new pool that nothing polls. To use a new pool, create it first on Settings ▸ Pollers; registering a poller there still takes a typed name. In the tree's right-click menu, **Custom…** under Poller pool is now **Other pools…**, shown when there are more pools than the menu lists. The API is unchanged.
+
+### Bug Fixes
+
+- **Emptying the CA certificate of a NetBox server now removes it.** Save answered success and kept the old certificate, so the only way to drop one was to delete the server. `PUT /api/v1/netbox/servers/{id}` now clears it on `"ca_cert_pem": null`, as its documentation said; leaving the field out still keeps it.
 
 ## v0.3.101 — A Flows tab lists every exporter's traffic, and the API says what kind of device each node is
 

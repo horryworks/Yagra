@@ -748,20 +748,9 @@ pub(super) struct ImportNode {
     /// comes from one rule by default, and this is an *override* of it — so the screen explains
     /// itself by saying which rows the operator changed, and a row nobody touched is still the
     /// rule's answer. Remove the default and the original objection applies again in full.
-    #[serde(default, deserialize_with = "deserialize_some")]
+    #[serde(default, deserialize_with = "super::util::deserialize_some")]
     #[schema(value_type = Option<String>, nullable)]
     group_id: Option<Option<Uuid>>,
-}
-
-/// Deserialize into `Some`, so an explicit `null` survives as `Some(None)` while an absent field
-/// stays `None`. The standard three-state idiom for a JSON field that can be unset, set, or
-/// cleared; [`ImportNode::group_id`] says why this one needs it.
-fn deserialize_some<'de, T, D>(d: D) -> Result<Option<T>, D::Error>
-where
-    T: serde::Deserialize<'de>,
-    D: serde::Deserializer<'de>,
-{
-    T::deserialize(d).map(Some)
 }
 
 /// Import body: the selected devices to create as nodes.

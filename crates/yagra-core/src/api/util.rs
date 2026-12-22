@@ -13,6 +13,20 @@ use super::ApiError;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+/// Deserialize into `Some`, so an explicit `null` survives as `Some(None)` while an absent field
+/// stays `None`. The standard three-state idiom for a JSON field that can be unset, set, or
+/// cleared.
+///
+/// 🚨 `#[serde(default)]` alone does **not** do this for an `Option<Option<T>>`: serde reads `null`
+/// as the outer `None`, so a request to clear the field is answered with a success that kept it.
+pub(super) fn deserialize_some<'de, T, D>(d: D) -> Result<Option<T>, D::Error>
+where
+    T: serde::Deserialize<'de>,
+    D: serde::Deserializer<'de>,
+{
+    T::deserialize(d).map(Some)
+}
+
 /// Edge cap on an **opaque operator-authored JSON document** — a dashboard layout, a report spec.
 ///
 /// These are bodies the backend stores without interpreting, so nothing downstream will reject an

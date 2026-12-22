@@ -210,6 +210,18 @@ const MERAKI_WRITE: Scoping = Refused(
      wherever they belong and deleting purges all of them — so a scoped caller is refused",
 );
 
+/// A **NetBox or Yagra Census write** (and the Census depth preview, which counts nodes at every
+/// site). Refused to a group-scoped caller — see `api/scope.rs::tree_sync_is_deployment_wide`.
+const TREE_SYNC_WRITE: Scoping = Refused(
+    "the integration writes folders and IP ranges at every site, so a scoped caller is refused",
+);
+
+/// A **NetBox or Yagra Census configuration read**.
+const TREE_SYNC_READ: Scoping = Global(
+    "an integration server's name, address and sync state are configuration, the same for every \
+     caller; it names no node",
+);
+
 /// A **Meraki configuration read** — the organizations, one organization's networks, the polling
 /// switch. Served whole to a group-scoped caller by decision (ADR-164 decision 9): an organization's
 /// name, cadence, sync state and org-wide counts are the same for everyone, and the device list —
@@ -1097,27 +1109,27 @@ pub(crate) const ROUTES: &[(&str, &str, Scoping, Mcp)] = &[
         "/api/v1/netbox/servers",
         // Deployment-wide integration configuration, exactly like `meraki/orgs`: a NetBox server
         // is not node data, so there is no per-node slice to filter to.
-        ADMIN_CFG,
+        TREE_SYNC_READ,
         Tool("get_config"),
     ),
-    ("POST", "/api/v1/netbox/servers", ADMIN_CFG, NO_MCP_WRITE),
-    ("PUT", "/api/v1/netbox/servers/:id", ADMIN_CFG, NO_MCP_WRITE),
+    ("POST", "/api/v1/netbox/servers", TREE_SYNC_WRITE, NO_MCP_WRITE),
+    ("PUT", "/api/v1/netbox/servers/:id", TREE_SYNC_WRITE, NO_MCP_WRITE),
     (
         "DELETE",
         "/api/v1/netbox/servers/:id",
-        ADMIN_CFG,
+        TREE_SYNC_WRITE,
         NO_MCP_WRITE,
     ),
     (
         "POST",
         "/api/v1/netbox/servers/:id/sync",
-        ADMIN_CFG,
+        TREE_SYNC_WRITE,
         NO_MCP_WRITE,
     ),
     (
         "GET",
         "/api/v1/netbox/servers/:id/site-fields",
-        ADMIN_CFG,
+        TREE_SYNC_READ,
         // No tool, and the reason is falsifiable: this returns NetBox's own schema, which Yagra
         // stores nowhere. It exists to fill one picker on the settings form, and the choice it
         // informs — `site_id_field` — is already returned by `get_config(kind=netbox_servers)`.
@@ -1129,32 +1141,32 @@ pub(crate) const ROUTES: &[(&str, &str, Scoping, Mcp)] = &[
              get_config(kind=netbox_servers)",
         ),
     ),
-    ("POST", "/api/v1/netbox/test", ADMIN_CFG, NO_MCP_WRITE),
+    ("POST", "/api/v1/netbox/test", TREE_SYNC_WRITE, NO_MCP_WRITE),
     (
         "GET",
         "/api/v1/census/servers",
         // Deployment-wide integration configuration, exactly like `netbox/servers`.
-        ADMIN_CFG,
+        TREE_SYNC_READ,
         Tool("get_config"),
     ),
-    ("POST", "/api/v1/census/servers", ADMIN_CFG, NO_MCP_WRITE),
-    ("PUT", "/api/v1/census/servers/:id", ADMIN_CFG, NO_MCP_WRITE),
+    ("POST", "/api/v1/census/servers", TREE_SYNC_WRITE, NO_MCP_WRITE),
+    ("PUT", "/api/v1/census/servers/:id", TREE_SYNC_WRITE, NO_MCP_WRITE),
     (
         "DELETE",
         "/api/v1/census/servers/:id",
-        ADMIN_CFG,
+        TREE_SYNC_WRITE,
         NO_MCP_WRITE,
     ),
     (
         "POST",
         "/api/v1/census/servers/:id/sync",
-        ADMIN_CFG,
+        TREE_SYNC_WRITE,
         NO_MCP_WRITE,
     ),
     (
         "GET",
         "/api/v1/census/servers/:id/depth-preview",
-        ADMIN_CFG,
+        TREE_SYNC_WRITE,
         // A dry run of one settings edit: it answers "what would this save remove" for the
         // confirmation on the form, and holds no state of its own. What it counts — the folders and
         // their nodes — is already readable through list_node_groups and list_nodes.
@@ -1163,7 +1175,7 @@ pub(crate) const ROUTES: &[(&str, &str, Scoping, Mcp)] = &[
              are readable through list_node_groups and list_nodes",
         ),
     ),
-    ("POST", "/api/v1/census/test", ADMIN_CFG, NO_MCP_WRITE),
+    ("POST", "/api/v1/census/test", TREE_SYNC_WRITE, NO_MCP_WRITE),
     (
         "GET",
         "/api/v1/node-groups",

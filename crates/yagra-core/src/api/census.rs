@@ -3,7 +3,8 @@
 //!
 //! Seven routes, the NetBox set's shape (`api/netbox.rs`): list / create / update / delete a
 //! configured server, test a connection before it is saved, ask for a sync now, and preview what a
-//! shallower folder depth would remove. Reads are `View`, writes are `ManageConfig`.
+//! shallower folder depth would remove. Reads are `View`, writes are `ManageConfig`. Everything
+//! but the list refuses a folder-scoped caller ([`tree_sync_is_deployment_wide`]).
 //!
 //! The same three guards as NetBox, through the same code: [`yagra_netbox::validate_base_url`]
 //! (SSRF), [`yagra_netbox::validate_ca_pem`] (a key pasted as a certificate), and
@@ -14,7 +15,8 @@
 //! say how many, at the moment of the save (ADR-286 decision 4).
 
 use super::error::{ApiError, ApiResult};
-use super::extract::{Admin, RequireManageConfig, RequireView};
+use super::extract::{Admin, RequireManageConfig, RequireView, Scoped};
+use super::scope::tree_sync_is_deployment_wide;
 use super::ApiState;
 use axum::{
     extract::{Path, Query},
@@ -309,15 +311,17 @@ pub(crate) struct CreatedCensusServer {
         (status = 201, description = "Registered, and its token (if any) sealed", body = CreatedCensusServer),
         (status = 400, description = "Empty name, a base_url that is malformed or refused by the SSRF policy, an invalid CA certificate, or an out-of-range interval", body = super::error::ErrorBody),
         (status = 401, description = "No valid bearer token", body = super::error::ErrorBody),
-        (status = 403, description = "Role lacks ManageConfig", body = super::error::ErrorBody),
+        (status = 403, description = "Role lacks ManageConfig, or the account is restricted to folders (`scope_unsupported`)", body = super::error::ErrorBody),
         (status = 503, description = "Inventory storage is unavailable (skeleton mode)", body = super::error::ErrorBody),
     ),
 )]
 async fn create_census_server(
     _guard: RequireManageConfig,
+    Scoped(scope): Scoped,
     admin: Admin,
     Json(body): Json<CreateCensusServerReq>,
 ) -> ApiResult<(StatusCode, Json<CreatedCensusServer>)> {
+    tree_sync_is_deployment_wide(&scope)?;
     let base = validated_common(
         &body.name,
         &body.base_url,
@@ -356,7 +360,7 @@ pub(crate) struct UpdateCensusServerReq {
     #[serde(default)]
     remove_token: bool,
     /// Three-state, as NetBox's: absent keeps the stored CA, `null` clears it, a string replaces it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, deserialize_with = "super::util::deserialize_some")]
     ca_cert_pem: Option<Option<String>>,
     enabled: bool,
     #[serde(default = "default_interval")]
@@ -396,17 +400,19 @@ impl From<DepthRemoval> for CensusDepthRemoval {
         (status = 200, description = "Updated. `folders` / `nodes` say what a shallower depth removed — both 0 otherwise", body = CensusDepthRemoval),
         (status = 400, description = "A field failed validation, or `token_required_for_new_address`: base_url names a different scheme, host or port while a token is stored and no replacement was sent — the stored token is never sent to a new address", body = super::error::ErrorBody),
         (status = 401, description = "No valid bearer token", body = super::error::ErrorBody),
-        (status = 403, description = "Role lacks ManageConfig", body = super::error::ErrorBody),
+        (status = 403, description = "Role lacks ManageConfig, or the account is restricted to folders (`scope_unsupported`)", body = super::error::ErrorBody),
         (status = 404, description = "No such server", body = super::error::ErrorBody),
         (status = 503, description = "Inventory storage is unavailable (skeleton mode)", body = super::error::ErrorBody),
     ),
 )]
 async fn update_census_server(
     _guard: RequireManageConfig,
+    Scoped(scope): Scoped,
     admin: Admin,
     Path(id): Path<Uuid>,
     Json(body): Json<UpdateCensusServerReq>,
 ) -> ApiResult<Json<CensusDepthRemoval>> {
+    tree_sync_is_deployment_wide(&scope)?;
     let ca = body.ca_cert_pem.as_ref().and_then(|o| o.as_deref());
     let base = validated_common(&body.name, &body.base_url, ca, body.sync_interval_secs)?;
     let existing = admin
@@ -471,17 +477,19 @@ pub(crate) struct DepthPreviewQuery {
     responses(
         (status = 200, description = "What saving this depth would remove: folders below it that this server made, and the nodes in them that would move up", body = CensusDepthRemoval),
         (status = 401, description = "No valid bearer token", body = super::error::ErrorBody),
-        (status = 403, description = "Role lacks ManageConfig", body = super::error::ErrorBody),
+        (status = 403, description = "Role lacks ManageConfig, or the account is restricted to folders (`scope_unsupported`)", body = super::error::ErrorBody),
         (status = 404, description = "No such server", body = super::error::ErrorBody),
         (status = 503, description = "Inventory storage is unavailable (skeleton mode)", body = super::error::ErrorBody),
     ),
 )]
 async fn census_depth_preview(
     _guard: RequireManageConfig,
+    Scoped(scope): Scoped,
     admin: Admin,
     Path(id): Path<Uuid>,
     Query(q): Query<DepthPreviewQuery>,
 ) -> ApiResult<Json<CensusDepthRemoval>> {
+    tree_sync_is_deployment_wide(&scope)?;
     admin
         .census
         .get(id)
@@ -502,16 +510,18 @@ async fn census_depth_preview(
     responses(
         (status = 204, description = "Removed. The folders it created are kept, now hand-maintained; the IP ranges it wrote go with it"),
         (status = 401, description = "No valid bearer token", body = super::error::ErrorBody),
-        (status = 403, description = "Role lacks ManageConfig", body = super::error::ErrorBody),
+        (status = 403, description = "Role lacks ManageConfig, or the account is restricted to folders (`scope_unsupported`)", body = super::error::ErrorBody),
         (status = 404, description = "No such server", body = super::error::ErrorBody),
         (status = 503, description = "Inventory storage is unavailable (skeleton mode)", body = super::error::ErrorBody),
     ),
 )]
 async fn delete_census_server(
     _guard: RequireManageConfig,
+    Scoped(scope): Scoped,
     admin: Admin,
     Path(id): Path<Uuid>,
 ) -> ApiResult<StatusCode> {
+    tree_sync_is_deployment_wide(&scope)?;
     match admin.census.delete(id).await {
         Ok(true) => Ok(StatusCode::NO_CONTENT),
         Ok(false) => Err(no_server(id)),
@@ -545,15 +555,17 @@ pub(crate) struct TestCensusResult {
         (status = 200, description = "The probe ran. Check `reachable` and `authenticated`", body = TestCensusResult),
         (status = 400, description = "base_url is malformed or refused by the SSRF policy, or the CA certificate is invalid", body = super::error::ErrorBody),
         (status = 401, description = "No valid bearer token", body = super::error::ErrorBody),
-        (status = 403, description = "Role lacks ManageConfig", body = super::error::ErrorBody),
+        (status = 403, description = "Role lacks ManageConfig, or the account is restricted to folders (`scope_unsupported`)", body = super::error::ErrorBody),
         (status = 502, description = "The Census call failed; the detail is logged, never returned", body = super::error::ErrorBody),
     ),
 )]
 async fn test_census_connection(
     _guard: RequireManageConfig,
+    Scoped(scope): Scoped,
     _admin: Admin,
     Json(body): Json<TestCensusReq>,
 ) -> ApiResult<Json<TestCensusResult>> {
+    tree_sync_is_deployment_wide(&scope)?;
     let base = yagra_netbox::validate_base_url(&body.base_url)
         .map_err(|e| ApiError::bad_request(e.code(), e.message()))?;
     if let Some(pem) = body.ca_cert_pem.as_deref() {
@@ -583,7 +595,7 @@ async fn test_census_connection(
     responses(
         (status = 202, description = "The sync is asked for — or already was. The leader runs it in the background, usually within five seconds", body = CensusSyncView),
         (status = 401, description = "No valid bearer token", body = super::error::ErrorBody),
-        (status = 403, description = "Role lacks ManageConfig", body = super::error::ErrorBody),
+        (status = 403, description = "Role lacks ManageConfig, or the account is restricted to folders (`scope_unsupported`)", body = super::error::ErrorBody),
         (status = 404, description = "No such server", body = super::error::ErrorBody),
         (status = 409, description = "`census_server_paused`: the server is paused. `census_blocked_by_netbox`: NetBox-made folders exist, and this version cannot take them over yet", body = super::error::ErrorBody),
         (status = 503, description = "Inventory storage is unavailable (skeleton mode)", body = super::error::ErrorBody),
@@ -591,9 +603,11 @@ async fn test_census_connection(
 )]
 async fn sync_census_server(
     _guard: RequireManageConfig,
+    Scoped(scope): Scoped,
     admin: Admin,
     Path(id): Path<Uuid>,
 ) -> ApiResult<(StatusCode, Json<CensusSyncView>)> {
+    tree_sync_is_deployment_wide(&scope)?;
     let server = admin
         .census
         .get(id)
@@ -871,5 +885,115 @@ mod tests {
             1,
             "the node stays"
         );
+    }
+
+    /// The form sends `null` for an emptied certificate box, and an update that names no
+    /// certificate must keep it — three states, and plain serde reads two of them alike.
+    #[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn a_null_certificate_clears_it_and_an_absent_one_keeps_it(pool: sqlx::PgPool) {
+        let st = live_state(pool.clone()).await;
+        let hdr = token(&st, yagra_common::Role::Admin);
+        let pem = rcgen::generate_simple_self_signed(vec!["ca.example.com".to_owned()])
+            .expect("certificate")
+            .cert
+            .pem();
+        let mut body = serde_json::json!({
+            "name": "lab", "base_url": "http://192.0.2.10:8280", "token": "tok",
+            "ca_cert_pem": pem, "enabled": true, "sync_interval_secs": 3600
+        });
+        let made = send(
+            &st,
+            "POST",
+            "/api/v1/census/servers",
+            &hdr,
+            Some(body.clone()),
+        )
+        .await;
+        assert_eq!(made.0, StatusCode::CREATED, "body: {}", made.1);
+        let path = format!(
+            "/api/v1/census/servers/{}",
+            made.1["id"].as_str().expect("id")
+        );
+        let stored = || async {
+            sqlx::query_scalar::<_, Option<String>>("SELECT ca_cert_pem FROM census_servers")
+                .fetch_one(&pool)
+                .await
+                .expect("read")
+        };
+
+        body.as_object_mut().expect("object").remove("ca_cert_pem");
+        let kept = send(&st, "PUT", &path, &hdr, Some(body.clone())).await;
+        assert_eq!(kept.0, StatusCode::OK, "body: {}", kept.1);
+        assert!(stored().await.is_some(), "absent keeps it");
+
+        body["ca_cert_pem"] = serde_json::Value::Null;
+        let cleared = send(&st, "PUT", &path, &hdr, Some(body)).await;
+        assert_eq!(cleared.0, StatusCode::OK, "body: {}", cleared.1);
+        assert_eq!(stored().await, None, "null clears it");
+    }
+
+    /// A caller restricted to folders can change nothing about a Yagra Census server: a sync writes at every site,
+    /// and an Operator — who holds `ManageConfig` — can be restricted (ADR-014).
+    #[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn a_folder_scoped_caller_is_refused_every_census_write(pool: sqlx::PgPool) {
+        use crate::api::tests_support::scoped_token;
+        let st = live_state(pool.clone()).await;
+        let admin = token(&st, yagra_common::Role::Admin);
+        let body = serde_json::json!({
+            "name": "lab", "base_url": "http://192.0.2.10:8280", "token": "tok",
+            "enabled": true, "sync_interval_secs": 3600
+        });
+        let made = send(
+            &st,
+            "POST",
+            "/api/v1/census/servers",
+            &admin,
+            Some(body.clone()),
+        )
+        .await;
+        assert_eq!(made.0, StatusCode::CREATED, "body: {}", made.1);
+        let one = format!(
+            "/api/v1/census/servers/{}",
+            made.1["id"].as_str().expect("id")
+        );
+        let folder = yagra_base::pgtest::group(&pool, "Branch").await;
+        let scoped = scoped_token(&st, &[folder]);
+        // Assembled, so `scope.rs::no_handler_spells_the_scope_refusal_by_hand` does not count it.
+        let refusal = format!("{}_unsupported", "scope");
+        let mut renamed = body.clone();
+        renamed["name"] = serde_json::json!("changed");
+        for (method, path, body) in [
+            (
+                "POST",
+                "/api/v1/census/servers".to_owned(),
+                Some(body.clone()),
+            ),
+            ("PUT", one.clone(), Some(renamed)),
+            ("DELETE", one.clone(), None),
+            ("POST", format!("{one}/sync"), None),
+            ("POST", "/api/v1/census/test".to_owned(), Some(body)),
+            (
+                "GET",
+                format!("{one}/depth-preview?folder_depth=site"),
+                None,
+            ),
+        ] {
+            let (status, answer) = send(&st, method, &path, &scoped, body).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{method} {path}: {answer}");
+            assert_eq!(answer["error"]["code"], refusal, "{method} {path}");
+        }
+        // Refused means nothing happened: the one server is there, unrenamed and unasked.
+        let left: Vec<(String, bool)> =
+            sqlx::query_as("SELECT name, sync_requested_at IS NULL FROM census_servers")
+                .fetch_all(&pool)
+                .await
+                .expect("read");
+        assert_eq!(left, vec![("lab".to_owned(), true)]);
+        // And it is the scope that was refused, not the role: an unrestricted Operator is served.
+        let operator = token(&st, yagra_common::Role::Operator);
+        let gone = send(&st, "DELETE", &one, &operator, None).await;
+        assert_eq!(gone.0, StatusCode::NO_CONTENT, "body: {}", gone.1);
     }
 }
