@@ -1,18 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Pure helpers for poll-pool assignment (ADR-009/020): the node-detail "Pool"/"Polled by" facts,
-// pool-name validation shared by the node and folder forms, and the folder-inheritance preview.
+// the options every pool dropdown offers, and the folder-inheritance preview.
 // Kept out of the components so all of it is unit-testable (the web Vitest config only picks up
 // `.ts` tests, never `.tsx`).
 
 import type { TFunction } from 'i18next';
 import type { NodeAssignment, NodeGroup, PolledBy, PoolOption } from '../types/api';
-import { isValidPollerToken } from './pollers';
 
-/** Longest accepted pool name — one NATS subject token, matching `MAX_POOL_LEN` in yagra-core. */
-export const MAX_POOL_LEN = 63;
-
-/** How many pool chips the tree's context menu shows before relying on "Custom…". Kept small so
- *  the menu stays a menu; the Custom… chip is always rendered, so nothing becomes unreachable. */
+/** How many pool chips the tree's context menu shows before relying on "Other pools…". Kept small
+ *  so the menu stays a menu; that chip appears whenever a pool was left out, and its dialog lists all. */
 export const POOL_CHIP_LIMIT = 8;
 
 /** One chip in the context menu's pool row. */
@@ -50,13 +46,24 @@ export function poolChoices(
   return out;
 }
 
-/** Whether a pool name is acceptable. Same alphabet as a poller id (it becomes the
- *  `yagra.jobs.<pool>` subject token), plus the server's length bound. Empty is **valid** here and
- *  means "inherit" — the forms send `''` to clear an assignment. */
-export function isValidPoolName(value: string): boolean {
-  const trimmed = value.trim();
-  if (trimmed === '') return true;
-  return trimmed.length <= MAX_POOL_LEN && isValidPollerToken(trimmed);
+/** One pool in a pool dropdown (`PoolField`). */
+export interface PoolSelectOption {
+  name: string;
+  /** The list says no live poller serves it, so what is assigned to it is not polled. */
+  unserved: boolean;
+}
+
+/** The pools a dropdown offers, in the server's order. `pools` is `null` until the list is read.
+ *
+ *  The current value is always among them. A `<select>` whose value has no option shows its first
+ *  one instead — here "Inherited", for a node pinned to a pool the list has not returned (yet). It
+ *  is never marked unserved on that ground alone: absent from the list is not the same fact. */
+export function poolSelectOptions(pools: PoolOption[] | null, current: string): PoolSelectOption[] {
+  const out = (pools ?? []).map((p) => ({ name: p.name, unserved: !p.live }));
+  if (current !== '' && !out.some((p) => p.name === current)) {
+    out.push({ name: current, unserved: false });
+  }
+  return out;
 }
 
 /** Human label for the "Polled by" fact. Only `assigned` names a poller; every other state is a
@@ -132,8 +139,8 @@ export function inheritedGroupPool(
 export const DEFAULT_POOL = 'default';
 
 /** What a pool field left blank falls back to for something filed under `parentId`: the nearest
- *  folder's pool, else the default pool. Preview only, like `inheritedGroupPool` — the field's
- *  placeholder shows it, so blank reads as a value rather than as a sentence under the field
+ *  folder's pool, else the default pool. Preview only, like `inheritedGroupPool` — the dropdown's
+ *  first option shows it, so blank reads as a value rather than as a sentence under the field
  *  (ADR-200). */
 export function fallbackPool(groups: NodeGroup[], parentId: string | null | undefined): string {
   return inheritedGroupPool(groups, parentId) ?? DEFAULT_POOL;
@@ -150,9 +157,9 @@ export function sharedFallbackPool(
   return nodes.every((n) => fallbackPool(groups, n.group_id) === first) ? first : null;
 }
 
-/** The pool field's placeholder. `null` ⇒ the fallback is not one value (a batch across folders,
+/** The dropdown option that means "no pool of its own". `null` ⇒ the fallback is not one value (a batch across folders,
  *  or a node whose folder chain the dialog cannot see). */
-export function poolPlaceholder(fallback: string | null, t: TFunction): string {
+export function poolInheritLabel(fallback: string | null, t: TFunction): string {
   return fallback === null
     ? t('nodes:field.poolInheritFolder')
     : t('nodes:field.poolInheritPlaceholder', { pool: fallback });

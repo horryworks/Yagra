@@ -381,7 +381,7 @@ export function NodesPage() {
   const [exemptions, setExemptions] = useState<SuppressionExemption[]>([]);
   const [maintenanceTarget, setMaintenanceTarget] = useState<ActionTarget | null>(null);
   // Poll-pool assignment from the tree's right-click chips (ADR-009/020). `pools` feeds the chips;
-  // `poolTarget` holds the target whose "Custom…" dialog is open.
+  // `poolTarget` holds the target whose pool dialog is open.
   const [pools, setPools] = useState<PoolOption[]>([]);
   const [poolTarget, setPoolTarget] = useState<ActionTarget | null>(null);
   /** The transient result of a manual poll (ADR-124 Inc.12). Its own line rather than the page's
@@ -846,7 +846,7 @@ export function NodesPage() {
   };
 
   // The pools the chips offer. Cheap (two indexed DISTINCTs server-side), so it is refreshed with
-  // the inventory rather than polled; a failure just leaves the chips empty — "Custom…" still works.
+  // the inventory rather than polled; a failure just leaves the chips empty — "Other pools…" still works.
   const reloadPools = useCallback(() => {
     api
       .listPools()
@@ -884,7 +884,7 @@ export function NodesPage() {
   }, [reloadPools]);
 
   // Right-click → assign a poll-pool. A chip writes immediately (like the suppression presets);
-  // "Custom…" (pool === null) opens the dialog for a pool that doesn't exist yet. Assigning a
+  // "Other pools…" (pool === null) opens the dialog that lists every pool. Assigning a
   // folder re-pools every node beneath it that has no pool of its own.
   const setPool = (target: ActionTarget, pool: string | null) => {
     if (pool === null) {

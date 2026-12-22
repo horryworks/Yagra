@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Assign a node, a folder, or the whole working set to a poll-pool by name (ADR-009/020). The
-// "Custom…" escape hatch behind the inventory tree's pool chips, for a pool that doesn't exist yet
-// — the chips themselves cover every pool already in use. A blank value clears the assignment back
-// to inherited.
+// Assign a node, a folder, or the whole working set to a poll-pool (ADR-009/020). Also what the
+// inventory tree's "Other pools…" chip opens, for the pools its row of chips had no room for. A blank
+// value clears the assignment back to inherited.
 //
 // Sibling of MoveNodeModal: same focused-edit shape, immediate write, caller refreshes on success —
 // including the part that matters most for a batch, which is that a **partial** result keeps the
@@ -13,12 +12,12 @@ import { useTranslation } from 'react-i18next';
 import { api } from '../../services/api';
 import type { ActionTarget } from '../../lib/actionTarget';
 import { targetNodeIds, targetNodeNames } from '../../lib/actionTarget';
-import { isValidPoolName, poolPlaceholder } from '../../lib/pool';
+import { poolInheritLabel } from '../../lib/pool';
 import { done, partialOutcome } from '../../lib/submitState';
 import { useSubmit } from '../../lib/useSubmit';
 import { Modal } from '../ui/Modal';
 import { FormError, FormFooter } from '../ui/FormFooter';
-import { Field, TextInput } from '../ui/Field';
+import { PoolField } from '../ui/PoolField';
 import { Fields } from '../ui/FormLayout';
 
 export function SetPoolModal({
@@ -33,7 +32,7 @@ export function SetPoolModal({
   /** Its own pool today; `null` ⇒ it currently inherits. For a set, `null` unless every node
    *  agrees — see `sharedOwnPool`. */
   currentPool: string | null;
-  /** What it would fall back to if cleared — shown as the placeholder. `null` ⇒ not one value
+  /** What it would fall back to if cleared — shown as the first option. `null` ⇒ not one value
    *  (a batch whose nodes sit under folders that disagree). */
   inheritedPool: string | null;
   onClose: () => void;
@@ -42,7 +41,6 @@ export function SetPoolModal({
   const { t } = useTranslation('nodes');
   const [pool, setPool] = useState(currentPool ?? '');
   const form = useSubmit({ errorFallback: t('err.setPool'), onDone: onSaved });
-  const invalid = !isValidPoolName(pool);
   const names = targetNodeNames(target);
 
   const save = () => {
@@ -80,7 +78,7 @@ export function SetPoolModal({
           onClose={onClose}
           onSubmit={save}
           submitLabel={t('common:actions.save')}
-          canSubmit={!invalid}
+          canSubmit
         />
       }
     >
@@ -92,15 +90,13 @@ export function SetPoolModal({
             ))}
           </ul>
         )}
-        <Field label={t('field.pool')} error={invalid ? t('field.poolInvalid') : null}>
-          <TextInput
-            className="mono"
-            value={pool}
-            onChange={(e) => setPool(e.target.value)}
-            placeholder={poolPlaceholder(inheritedPool, t)}
-            autoFocus
-          />
-        </Field>
+        <PoolField
+          label={t('field.pool')}
+          value={pool}
+          onChange={setPool}
+          emptyOption={poolInheritLabel(inheritedPool, t)}
+          autoFocus
+        />
         <FormError form={form} />
       </Fields>
     </Modal>

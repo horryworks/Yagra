@@ -15,13 +15,14 @@
 import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, errMsg } from '../../services/api';
-import { isValidPoolName, poolPlaceholder } from '../../lib/pool';
+import { poolInheritLabel } from '../../lib/pool';
 import { isSnmpCredentialKind } from '../../lib/credentialKinds';
 import type { CredentialSummary, NodeDetail, ProfileSummary } from '../../types/api';
 import { Button } from '../ui/Button';
 import { IconButton } from '../ui/IconButton';
 import { Modal } from '../ui/Modal';
 import { Field, Select, TextInput } from '../ui/Field';
+import { PoolField } from '../ui/PoolField';
 import { CheckField, FieldGroup, FieldRow, Fields } from '../ui/FormLayout';
 import { Stack } from '../ui/Page';
 import { DnsCheckFields, UrlCheckFields } from './CheckFields';
@@ -69,11 +70,10 @@ export function EditNodeModal({
   const [d, setD] = useState<NodeEditDraft>(() => nodeEditDraftFrom(node));
   const [profiles, setProfiles] = useState<ProfileSummary[]>([]);
   const [credentials, setCredentials] = useState<CredentialSummary[]>([]);
-  // What this node would inherit if its own pool were cleared — the field placeholder, so blanking
+  // What this node would inherit if its own pool were cleared — the first option, so clearing
   // it is a visible choice rather than a mystery.
   const [inheritedPool, setInheritedPool] = useState<string | null>(null);
   const form = useSubmit({ errorFallback: t('err.saveNode'), onDone });
-  const poolInvalid = !isValidPoolName(d.pool);
   const nameInvalid = !isValidNodeName(d.name);
   const tagsInvalid = !labelsAreValid(d.tags);
   // What the folder chain still supplies after this draft's refusals — recomputed from the draft
@@ -231,14 +231,12 @@ export function EditNodeModal({
       </FieldRow>
     ),
     pool: (
-      <Field label={t('field.pool')} error={poolInvalid ? t('field.poolInvalid') : null}>
-        <TextInput
-          className="mono"
-          value={d.pool}
-          onChange={(e) => set('pool', e.target.value)}
-          placeholder={poolPlaceholder(inheritedPool, t)}
-        />
-      </Field>
+      <PoolField
+        label={t('field.pool')}
+        value={d.pool}
+        onChange={(v) => set('pool', v)}
+        emptyOption={poolInheritLabel(inheritedPool, t)}
+      />
     ),
     // ⚠️ Not a `<label>`: a label holding several inputs and a button gives every one of them the
     // same accessible name and sends a click on the label to whichever came first. Each input
@@ -318,7 +316,7 @@ export function EditNodeModal({
           onClose={onClose}
           onSubmit={save}
           submitLabel={t('common:actions.save')}
-          canSubmit={!(poolInvalid || nameInvalid || tagsInvalid)}
+          canSubmit={!(nameInvalid || tagsInvalid)}
         />
       }
     >

@@ -73,7 +73,6 @@
     "targetTable": "BigQuery テーブル",
     "targetTablePlaceholder": "my-project.analytics.yagra_events",
     "pool": "ポーラープール",
-    "poolPlaceholder": "全プール",
     "fidelity": "忠実度",
     "serviceAccount": "サービスアカウント鍵（BigQuery データ編集者）",
     "serviceAccountPlaceholder": "空欄にするとインスタンス自身の ID (Workload Identity) を使います",

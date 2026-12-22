@@ -43,6 +43,7 @@ import { ConfirmDeleteModal } from '../components/ui/ConfirmDeleteModal';
 import { Badge } from '../components/ui/Badge';
 import { Modal } from '../components/ui/Modal';
 import { Field, TextInput, TextArea, Select } from '../components/ui/Field';
+import { PoolField } from '../components/ui/PoolField';
 import { FieldGroup, FieldRow, Fields } from '../components/ui/FormLayout';
 import { Callout } from '../components/ui/Section';
 import { SecretInput } from '../components/ui/SecretInput';
@@ -386,13 +387,12 @@ function DestinationModal({
               onChange={(e) => update({ target: e.target.value })}
             />
           </Field>
-          <Field label={t('field.pool')}>
-            <TextInput
-              value={draft.pool}
-              placeholder={t('field.poolPlaceholder')}
-              onChange={(e) => update({ pool: e.target.value })}
-            />
-          </Field>
+          <PoolField
+            label={t('field.pool')}
+            value={draft.pool}
+            onChange={(pool) => update({ pool })}
+            emptyOption={t('scope.allPools')}
+          />
         </FieldRow>
 
         {/* Each choice says what it does, and one this pairing cannot carry stays in the list,

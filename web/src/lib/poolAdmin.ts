@@ -42,7 +42,7 @@ const POOL_NAME = /^[A-Za-z0-9_-]{1,63}$/;
  * rather than queued. Same rule as the backend's `validate_pool_name`; the mirror is deliberate
  * (the API is authoritative) and exists so the dialog can refuse before a round trip.
  *
- * ⚠️ Empty is **false** here, unlike `lib/pool.ts::isValidPoolName` where blank means "inherit".
+ * ⚠️ Empty is **false** here, unlike a pool dropdown (`PoolField`) where blank means "inherit".
  * There is no inheriting when you are naming a new pool.
  */
 export function isValidNewPoolName(name: string): boolean {

@@ -11,7 +11,8 @@ import { GROUP_TYPES } from '../../types/api';
 import type { GroupType, NodeGroup } from '../../types/api';
 import { asGroupType, groupOptions, subtreeGroupIds } from '../../lib/nodeTree';
 import { GroupPicker } from '../ui/GroupPicker';
-import { fallbackPool, isValidPoolName, poolPlaceholder } from '../../lib/pool';
+import { PoolField } from '../ui/PoolField';
+import { fallbackPool, poolInheritLabel } from '../../lib/pool';
 import { geoBodyFrom, geoChanged, geoDraftFrom, inheritedPin } from './geoFields';
 import { knownTimeZones } from '../../lib/timeZone';
 import { tagDraftFrom, tagsChanged } from './tagFields';
@@ -84,7 +85,6 @@ export function GroupModal({
   /** Ranges a NetBox sync maintains — shown, never editable. */
   const syncRows = syncOwnedRows(state.group);
   const form = useSubmit({ errorFallback: t('err.saveGroup'), onDone: onSaved });
-  const poolInvalid = !isValidPoolName(pool);
   // What this folder would inherit if its own pool is cleared. Preview only — the authority on what
   // actually polls a node is the server (`getNodeAssignment`), never this walk.
   const inherited = fallbackPool(groups, parent || null);
@@ -178,7 +178,7 @@ export function GroupModal({
           onClose={onClose}
           onSubmit={save}
           submitLabel={t('common:actions.save')}
-          canSubmit={!!name.trim() && !poolInvalid && !tagsInvalid}
+          canSubmit={!!name.trim() && !tagsInvalid}
         />
       }
     >
@@ -203,14 +203,12 @@ export function GroupModal({
             emptyOption={t('group.topLevelOption')}
           />
         </Field>
-        <Field label={t('group.pool')} error={poolInvalid ? t('field.poolInvalid') : null}>
-          <TextInput
-            className="mono"
-            value={pool}
-            onChange={(e) => setPool(e.target.value)}
-            placeholder={poolPlaceholder(inherited, t)}
-          />
-        </Field>
+        <PoolField
+          label={t('group.pool')}
+          value={pool}
+          onChange={setPool}
+          emptyOption={poolInheritLabel(inherited, t)}
+        />
         {/* A group, not a `<label>`: a label gives every control inside it the same accessible
             name and sends a click on the text to whichever came first. Each chip input carries its
             own `aria-label`. */}

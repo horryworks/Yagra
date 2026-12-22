@@ -87,6 +87,7 @@ test.describe('a batch the server only partly applied', () => {
     mockConfig: {
       overrides: {
         ...BOOTSTRAP_OVERRIDES,
+        '/api/v1/pools': { pools: [{ name: 'site-a', live: true }] },
         '/api/v1/nodes/pool': ONE_OF_THREE,
         '/api/v1/nodes/tags': ONE_OF_THREE,
         '/api/v1/nodes/move': ONE_OF_THREE,
@@ -99,7 +100,7 @@ test.describe('a batch the server only partly applied', () => {
     await page.getByRole('button', { name: 'More…' }).click();
     await page.getByRole('menuitem', { name: 'Poller pool…' }).click();
     const dialog = page.getByRole('dialog');
-    await dialog.getByRole('textbox').fill('site-a');
+    await dialog.getByRole('combobox', { name: 'Poller pool' }).selectOption('site-a');
     await dialog.getByRole('button', { name: 'Save' }).click();
 
     await expect(dialog.locator('.form-error')).toContainText('1 of 3');

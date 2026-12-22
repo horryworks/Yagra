@@ -4,14 +4,13 @@ import type { NodeAssignment, NodeGroup, PolledBy, PoolOption } from '../types/a
 import i18n from '../i18n';
 import {
   DEFAULT_POOL,
-  MAX_POOL_LEN,
   fallbackPool,
   POOL_CHIP_LIMIT,
   inheritedGroupPool,
-  isValidPoolName,
   poolChoices,
   poolFactLabel,
-  poolPlaceholder,
+  poolSelectOptions,
+  poolInheritLabel,
   polledByIsWarning,
   polledByLabel,
   sharedFallbackPool,
@@ -47,27 +46,27 @@ const assignment = (over: Partial<NodeAssignment> = {}): NodeAssignment => ({
   ...over,
 });
 
-describe('isValidPoolName', () => {
-  it('accepts the server alphabet and treats empty as "inherit"', () => {
-    expect(isValidPoolName('site-a')).toBe(true);
-    expect(isValidPoolName('edge-1_lab')).toBe(true);
-    expect(isValidPoolName('  site-a  ')).toBe(true);
-    // Blank is valid: the forms send '' to clear an assignment back to inherited.
-    expect(isValidPoolName('')).toBe(true);
-    expect(isValidPoolName('   ')).toBe(true);
+describe('poolSelectOptions', () => {
+  const pools: PoolOption[] = [
+    { name: 'default', live: true },
+    { name: 'site-a', live: false },
+  ];
+
+  it('keeps the server order and marks a pool no live poller serves', () => {
+    expect(poolSelectOptions(pools, '')).toEqual([
+      { name: 'default', unserved: false },
+      { name: 'site-a', unserved: true },
+    ]);
   });
 
-  it('rejects anything that is not a single NATS subject token', () => {
-    // A dot would publish to `yagra.jobs.site-a.1`, a subject no poller subscribes to.
-    expect(isValidPoolName('site-a.1')).toBe(false);
-    expect(isValidPoolName('east dc')).toBe(false);
-    expect(isValidPoolName('a/b')).toBe(false);
-    expect(isValidPoolName('*')).toBe(false);
+  it('offers the current pool even when the list lacks it, without calling it unserved', () => {
+    // Otherwise the select would show "Inherited" for a node that is pinned.
+    expect(poolSelectOptions(pools, 'site-b').at(-1)).toEqual({ name: 'site-b', unserved: false });
+    expect(poolSelectOptions(null, 'site-b')).toEqual([{ name: 'site-b', unserved: false }]);
   });
 
-  it('enforces the same length bound as the server', () => {
-    expect(isValidPoolName('p'.repeat(MAX_POOL_LEN))).toBe(true);
-    expect(isValidPoolName('p'.repeat(MAX_POOL_LEN + 1))).toBe(false);
+  it('does not repeat a current pool the list already has', () => {
+    expect(poolSelectOptions(pools, 'site-a')).toHaveLength(2);
   });
 });
 
@@ -229,7 +228,7 @@ describe('sharedOwnPool', () => {
   });
 });
 
-describe('fallbackPool / sharedFallbackPool / poolPlaceholder', () => {
+describe('fallbackPool / sharedFallbackPool / poolInheritLabel', () => {
   const groups = [
     group({ id: 'site-a', pool: 'site-a' }),
     group({ id: 'floor', parent_id: 'site-a' }),
@@ -252,7 +251,7 @@ describe('fallbackPool / sharedFallbackPool / poolPlaceholder', () => {
   });
 
   it('names the value in the placeholder, or says it comes from the folder', () => {
-    expect(poolPlaceholder('site-a', t)).toBe('Inherited: site-a');
-    expect(poolPlaceholder(null, t)).toBe('Inherited from the folder');
+    expect(poolInheritLabel('site-a', t)).toBe('Inherited: site-a');
+    expect(poolInheritLabel(null, t)).toBe('Inherited from the folder');
   });
 });

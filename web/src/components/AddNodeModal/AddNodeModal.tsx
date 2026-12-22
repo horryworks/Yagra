@@ -11,10 +11,11 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { api, errMsg } from '../../services/api';
-import { fallbackPool, isValidPoolName, poolPlaceholder } from '../../lib/pool';
+import { fallbackPool, poolInheritLabel } from '../../lib/pool';
 import { isSnmpCredentialKind } from '../../lib/credentialKinds';
 import { groupOptions } from '../../lib/nodeTree';
 import { GroupPicker } from '../ui/GroupPicker';
+import { PoolField } from '../ui/PoolField';
 import {
   isAddableKind,
   monitorKind,
@@ -90,10 +91,7 @@ export function AddNodeModal({
   const title = t(spec.titleKey);
   const canSubmit =
     form.name.trim() !== '' &&
-    targetFilled(kind, { address: form.address, url: form.url, dnsName: form.dnsName }) &&
-    // `GroupModal` and `SetPoolModal` both refuse an invalid pool name; this one drew the same red
-    // hint and left Add live, so the create went out and came back as a 400.
-    isValidPoolName(form.pool);
+    targetFilled(kind, { address: form.address, url: form.url, dnsName: form.dnsName });
 
   /** Nodes already monitored at the address being added, once the lookup found some (ADR-139
    *  Inc.2). While set, the dialog names them and the primary button becomes "Add anyway". */
@@ -278,8 +276,6 @@ export function AddNodeModal({
     ),
   };
 
-  const poolValid = isValidPoolName(form.pool);
-
   return (
     <Modal
       title={title}
@@ -345,17 +341,12 @@ export function AddNodeModal({
         </Field>
         {targetFields[kind]}
         {trailingFields[kind]}
-        <Field
+        <PoolField
           label={t('add.poolOptional')}
-          error={poolValid ? null : t('field.poolInvalid')}
-        >
-          <TextInput
-            className="mono"
-            value={form.pool}
-            onChange={(e) => set('pool', e.target.value)}
-            placeholder={poolPlaceholder(fallbackPool(groups, group || null), t)}
-          />
-        </Field>
+          value={form.pool}
+          onChange={(v) => set('pool', v)}
+          emptyOption={poolInheritLabel(fallbackPool(groups, group || null), t)}
+        />
         {sameAddress && (
           <Callout tone="warning" live>
             <p>{t('add.duplicateLead', { address: form.address.trim() })}</p>

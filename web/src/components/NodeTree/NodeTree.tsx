@@ -349,8 +349,8 @@ interface Props {
   /** Pools offered by the right-click poll-pool chips (`GET /api/v1/pools`). */
   pools?: PoolOption[];
   /** Right-click → assign a node, a folder, or the whole working set to a poll-pool. A pool name
-   *  sets it, `''` clears it back to inherited, and `null` opens the Custom… dialog — the same
-   *  convention as the suppression chips above.
+   *  sets it, `''` clears it back to inherited, and `null` opens the dialog listing every
+   *  pool — the same convention as the suppression chips above.
    *
    *  🚨 **The target is an `ActionTarget` since ADR-124 Inc.10**: it was a single row, so the
    *  chips wrote one node while sitting in a menu headed "Move 20 selected…". */
@@ -934,8 +934,9 @@ export function NodeTree({
   };
 
   // The poll-pool chip section appended to a row's context menu (ADR-009/020). A pool chip assigns
-  // immediately, "Inherit" clears the target's own pool, and "Custom…" opens the dialog for a pool
-  // that doesn't exist yet. Same shape and same immediate-write behaviour as `suppressionMenu`.
+  // immediately, "Inherit" clears the target's own pool, and "Other pools…" opens the dialog that
+  // lists every pool, when the chips had no room for them all or the list has not been read. Same
+  // shape and same immediate-write behaviour as `suppressionMenu`.
   //
   // `currentPool` is the target's OWN pool (`null` ⇒ inherited), which is exactly what these chips
   // write — so it is what marks the active one.
@@ -987,7 +988,8 @@ export function NodeTree({
               chip(c.name, c.name, c.name, { current: c.current, warn: !c.live }),
             )}
             {chip('__inherit', t('tree.poolInherit'), '', { current: inherited })}
-            {chip('__custom', t('tree.custom'), null)}
+            {(!pools?.length || pools.some((p) => !choices.some((c) => c.name === p.name))) &&
+              chip('__other', t('tree.poolOther'), null)}
           </div>
         </div>
       </>

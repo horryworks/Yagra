@@ -352,6 +352,9 @@ test('the pool chips still act on one row when nothing else is selected', async 
 });
 
 test('the selection bar can set the pool on every selected node', async ({ page }) => {
+  await page.route('**/api/v1/pools', (route) =>
+    route.fulfill({ json: { pools: [{ name: 'default', live: true }, { name: 'osaka', live: true }] } }),
+  );
   const seen: { node_ids: string[]; pool?: string }[] = [];
   await page.route('**/api/v1/nodes/pool', async (route) => {
     const body = route.request().postDataJSON() as { node_ids: string[]; pool?: string };
@@ -375,7 +378,7 @@ test('the selection bar can set the pool on every selected node', async ({ page 
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
   await expect(dialog.locator('.form-targets li')).toHaveCount(2);
-  await dialog.getByRole('textbox').first().fill('osaka');
+  await dialog.getByRole('combobox', { name: 'Poller pool' }).selectOption('osaka');
   await dialog.getByRole('button', { name: 'Save', exact: true }).click();
 
   await expect.poll(() => seen.length).toBe(1);

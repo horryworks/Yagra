@@ -73,7 +73,6 @@
     "targetTable": "BigQuery table",
     "targetTablePlaceholder": "my-project.analytics.yagra_events",
     "pool": "Poller pool",
-    "poolPlaceholder": "all pools",
     "fidelity": "Fidelity",
     "serviceAccount": "Service-account key (BigQuery Data Editor)",
     "serviceAccountPlaceholder": "Leave empty to use the instance's own identity (Workload Identity)",
