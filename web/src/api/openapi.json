@@ -39166,7 +39166,7 @@
       },
       "GroupOrigin": {
         "type": "string",
-        "description": "Which integration a folder belongs to (ADR-164 Inc.7).\n\nNot decoration. An integration's folder behaves differently from one an operator made: a\nMeraki organization's tree is **deleted with the organization**, and a NetBox folder is renamed\nand re-parented by the next sync whatever was typed over it. A tree that draws both kinds the\nsame leaves that to be found out.\n\nIt says who keeps the folder **now**. Forgetting a NetBox server leaves its folders behind as\nordinary ones (ADR-100 decision 5), and they lose the mark with the server — nothing will\nrename them again.\n\nNo `as_str()`: the serde tag is the only spelling, and the WebUI's `GROUP_ORIGINS` mirrors it\n(pinned by a test below and by `i18nEnumKeys.test.ts` on the other side).",
+        "description": "Which integration a folder belongs to (ADR-164 Inc.7).\n\nNot decoration. An integration's folder behaves differently from one an operator made: a\nMeraki organization's tree is **deleted with the organization**, and a NetBox or Yagra Census\nfolder is renamed and re-parented by the next sync whatever was typed over it. A tree that draws both kinds the\nsame leaves that to be found out.\n\nIt says who keeps the folder **now**. Forgetting a NetBox or Census server leaves its folders behind as\nordinary ones (ADR-100 decision 5), and they lose the mark with the server — nothing will\nrename them again.\n\nNo `as_str()`: the serde tag is the only spelling, and the WebUI's `GROUP_ORIGINS` mirrors it\n(pinned by a test below and by `i18nEnumKeys.test.ts` on the other side).",
         "enum": [
           "meraki",
           "netbox",
@@ -47331,7 +47331,7 @@
       },
       "PrefixSource": {
         "type": "string",
-        "description": "Who put a prefix row on a folder (ADR-131 decision 9).\n\nThis is not decoration: it decides what the editor may offer. A row a NetBox sync owns is\nlisted read-only — `PUT /node-groups/{id}/prefixes` deliberately cannot touch it — so a UI\nthat could not tell the two apart would draw a remove button that does nothing.",
+        "description": "Who put a prefix row on a folder (ADR-131 decision 9).\n\nThis is not decoration: it decides what the editor may offer. A row a NetBox or Yagra Census sync owns is\nlisted read-only — `PUT /node-groups/{id}/prefixes` deliberately cannot touch it — so a UI\nthat could not tell the two apart would draw a remove button that does nothing.",
         "enum": [
           "manual",
           "sync"
@@ -53604,7 +53604,7 @@
           },
           "folder_depth": {
             "$ref": "#/components/schemas/CensusFolderDepth",
-            "description": "⚠️ A full-document `PUT`: omitting it sets Site. A shallower depth than the stored one\n**removes** the Building / Room folders this server made, moving their nodes up; read\n`GET …/depth-preview` first to say how many."
+            "description": "⚠️ A full-document `PUT`: omitting it sets Site. A shallower depth than the stored one\n**removes** the Building / Room folders this server made, moving their nodes up. What was\nset on those folders (event rules, IP ranges typed by hand) goes with them; read\n`GET …/depth-preview` first to say how many."
           },
           "name": {
             "type": "string"

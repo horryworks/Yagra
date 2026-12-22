@@ -878,6 +878,8 @@ fn changes_monitoring_config(path: &str) -> bool {
         // It needs ManageSystem, so the read-shape check cannot see it either.
         || path == "/api/v1/config-backup-remote/test"
         || path == "/api/v1/meraki/orgs/discover"
+        || path == "/api/v1/netbox/test"
+        || path == "/api/v1/census/test"
         // "Sync now" (ADR-164 decision 32) writes one column, `full_sync_requested_at`, which none of the
         // rebuilds reads; the read it asks for runs in the leader's sync loop, and whatever that
         // changes it bumps itself. Counted, every press re-resolved the whole fleet (Inc.18).
@@ -2199,6 +2201,15 @@ mod tests {
         assert!(!changes_monitoring_config(
             "/api/v1/netbox/servers/abc/sync"
         ));
+        assert!(!changes_monitoring_config(
+            "/api/v1/census/servers/abc/sync"
+        ));
+        assert!(changes_monitoring_config("/api/v1/census/servers/abc"));
+        assert!(changes_monitoring_config("/api/v1/census/servers"));
+        // "Test connection" writes nothing. Neither handler's permission says so, so nothing else
+        // would notice one of these being counted.
+        assert!(!changes_monitoring_config("/api/v1/netbox/test"));
+        assert!(!changes_monitoring_config("/api/v1/census/test"));
         // The suffix match must not swallow the writes beside them, which do invalidate.
         assert!(changes_monitoring_config("/api/v1/netbox/servers/abc"));
         assert!(changes_monitoring_config("/api/v1/netbox/servers"));

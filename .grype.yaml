@@ -1036,3 +1036,8 @@ ignore:
     package:
       name: passwd
       version: 1:4.17.4-2
+  # krb5-libs 1.22.4-r0 (postgres:17-alpine): CVE-2026-155441 is in kadmind's handling of a password-change request (src/kadmin/server/schpw.c). postgres links the Kerberos client libraries and never runs kadmind, and Yagra signs in to it with a password, not GSSAPI. Alpine has the fix in 1.22.5-r0; the postgres image has not been rebuilt with it
+  - vulnerability: CVE-2026-155441
+    package:
+      name: krb5-libs
+      version: 1.22.4-r0

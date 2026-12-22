@@ -10334,11 +10334,11 @@ export interface components {
          * @description Which integration a folder belongs to (ADR-164 Inc.7).
          *
          *     Not decoration. An integration's folder behaves differently from one an operator made: a
-         *     Meraki organization's tree is **deleted with the organization**, and a NetBox folder is renamed
-         *     and re-parented by the next sync whatever was typed over it. A tree that draws both kinds the
+         *     Meraki organization's tree is **deleted with the organization**, and a NetBox or Yagra Census
+         *     folder is renamed and re-parented by the next sync whatever was typed over it. A tree that draws both kinds the
          *     same leaves that to be found out.
          *
-         *     It says who keeps the folder **now**. Forgetting a NetBox server leaves its folders behind as
+         *     It says who keeps the folder **now**. Forgetting a NetBox or Census server leaves its folders behind as
          *     ordinary ones (ADR-100 decision 5), and they lose the mark with the server — nothing will
          *     rename them again.
          *
@@ -14582,7 +14582,7 @@ export interface components {
         /**
          * @description Who put a prefix row on a folder (ADR-131 decision 9).
          *
-         *     This is not decoration: it decides what the editor may offer. A row a NetBox sync owns is
+         *     This is not decoration: it decides what the editor may offer. A row a NetBox or Yagra Census sync owns is
          *     listed read-only — `PUT /node-groups/{id}/prefixes` deliberately cannot touch it — so a UI
          *     that could not tell the two apart would draw a remove button that does nothing.
          * @enum {string}
@@ -17595,7 +17595,8 @@ export interface components {
             enabled: boolean;
             /**
              * @description ⚠️ A full-document `PUT`: omitting it sets Site. A shallower depth than the stored one
-             *     **removes** the Building / Room folders this server made, moving their nodes up; read
+             *     **removes** the Building / Room folders this server made, moving their nodes up. What was
+             *     set on those folders (event rules, IP ranges typed by hand) goes with them; read
              *     `GET …/depth-preview` first to say how many.
              */
             folder_depth?: components["schemas"]["CensusFolderDepth"];

@@ -470,7 +470,7 @@
       "desc": "NetBox の Region と Site をグループのツリーへ読み取り専用で取り込み"
     },
     "census": {
-      "desc": "Yagra Census の拠点と IP レンジをフォルダツリーへ読み取り専用で取り込む"
+      "desc": "Yagra Census の拠点と IP レンジをグループへ読み取り専用で取り込む"
     },
     "git": {
       "desc": "config のバックアップを Git に送る"
@@ -804,7 +804,8 @@
     },
     "delete": {
       "title": "NetBox の登録を削除",
-      "body": "「{{name}}」を削除しますか？ 作成済みのグループは残り、通常のグループになります。ノードの所属は変わりません。"
+      "body": "「{{name}}」を削除しますか？ グループとノードは残ります。",
+      "censusStarts": "次に Yagra Census が別のグループを作ります。"
     },
     "err": {
       "test": "接続テストを実行できませんでした",
@@ -823,7 +824,7 @@
     "status": {
       "connected_other": "接続済み · {{count}} 台",
       "syncFailed": "前回の同期に失敗",
-      "blocked": "待機中 — NetBox のフォルダがある"
+      "blocked": "待機中 — NetBox のグループがある"
     },
     "servers": {
       "title": "Yagra Census の接続先",
@@ -841,7 +842,7 @@
       "tokenNewAddressHint": "別のホストです。トークンを入れ直すか、送らない設定にしてください。",
       "caCert": "CA 証明書（任意）",
       "caCertIsKey": "これは秘密鍵です。CA 証明書を貼ってください。",
-      "depth": "フォルダにする深さ",
+      "depth": "グループにする深さ",
       "siteCodePrefix": "拠点名の前に拠点コードを付ける",
       "interval": "同期の間隔（秒）",
       "test": "接続テスト"
@@ -850,9 +851,9 @@
       "site": "拠点",
       "building": "建物",
       "room": "部屋",
-      "confirmTitle": "新しい深さより下のフォルダを消す",
+      "confirmTitle": "新しい深さより下のグループを消す",
       "confirm": "消して保存",
-      "confirmBody_other": "新しい深さより下のフォルダ {{folders}} 個を消します。中のノード {{nodes}} 台は 1 つ上のフォルダへ移ります。消したフォルダの設定は戻せません。"
+      "confirmBody_other": "新しい深さより下のグループ {{folders}} 個を消します。中のノード {{nodes}} 台は 1 つ上のグループへ移ります。消したグループの設定は戻せません。"
     },
     "test": {
       "unreachable": "そのアドレスで Yagra Census が応答しませんでした。",
@@ -860,16 +861,16 @@
       "ok": "Yagra Census {{version}} に接続しました。"
     },
     "row": {
-      "depth": "フォルダは{{depth}}まで"
+      "depth": "グループは{{depth}}まで"
     },
     "sync": {
       "ok_other": "前回の同期 {{at}} · 拠点 {{count}} 件",
-      "missing_other": "Yagra Census に無くなったフォルダ {{count}} 個",
-      "blockedByNetbox": "NetBox のフォルダがある間は同期しません。"
+      "missing_other": "Yagra Census に無くなったグループ {{count}} 個",
+      "blockedByNetbox": "NetBox のグループがある間は同期しません。"
     },
     "delete": {
       "title": "Yagra Census の接続先を削除",
-      "body": "「{{name}}」を削除しますか？フォルダは普通のフォルダとして残り、IP レンジは消えます。"
+      "body": "「{{name}}」を削除しますか？グループは普通のグループとして残り、IP レンジは消えます。"
     },
     "err": {
       "save": "Yagra Census の接続先を保存できませんでした",

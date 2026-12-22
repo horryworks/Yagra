@@ -366,7 +366,8 @@ pub(crate) struct UpdateCensusServerReq {
     #[serde(default = "default_interval")]
     sync_interval_secs: i32,
     /// ⚠️ A full-document `PUT`: omitting it sets Site. A shallower depth than the stored one
-    /// **removes** the Building / Room folders this server made, moving their nodes up; read
+    /// **removes** the Building / Room folders this server made, moving their nodes up. What was
+    /// set on those folders (event rules, IP ranges typed by hand) goes with them; read
     /// `GET …/depth-preview` first to say how many.
     #[serde(default = "default_depth")]
     folder_depth: CensusFolderDepth,

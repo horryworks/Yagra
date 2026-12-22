@@ -1320,6 +1320,7 @@ mod tests {
         for kind in [
             yagra_base::secrets::KIND_MERAKI_API,
             yagra_base::secrets::KIND_NETBOX_TOKEN,
+            yagra_base::secrets::KIND_CENSUS_TOKEN,
             "ssh_login_from_a_newer_core",
         ] {
             assert!(
@@ -1367,6 +1368,7 @@ mod tests {
         for kind in [
             yagra_base::secrets::KIND_MERAKI_API,
             yagra_base::secrets::KIND_NETBOX_TOKEN,
+            yagra_base::secrets::KIND_CENSUS_TOKEN,
         ] {
             assert!(!offered.contains(&kind), "{kind} must not be offered");
         }

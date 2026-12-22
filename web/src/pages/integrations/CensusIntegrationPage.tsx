@@ -38,7 +38,7 @@ import { anySyncInProgress, syncProgress, syncSummary } from './netboxStatus';
 import { useSyncWatch } from './useSyncWatch';
 import { addressChangeNeedsToken } from './netboxBaseUrl';
 import { baseUrlRefused, pemIsPrivateKey } from './netboxForm';
-import { isShallower } from './censusStatus';
+import { currentServer, isShallower } from './censusStatus';
 import { done, step } from '../../lib/submitState';
 import { useSubmit } from '../../lib/useSubmit';
 import { FormError, FormFooter } from '../../components/ui/FormFooter';
@@ -73,7 +73,12 @@ function ServerModal({
   const urlRefused = baseUrlRefused(baseUrl);
   const caIsKey = pemIsPrivateKey(caPem);
   const formOk = !urlRefused && !caIsKey;
-  const canTest = formOk && baseUrl.trim() !== '';
+  // The probe sends only what is typed here, never the stored token. Without one, a Census that has
+  // a token stored would answer "needs an API token" about a connection that works.
+  const canTest =
+    formOk &&
+    baseUrl.trim() !== '' &&
+    !(existing?.has_token === true && !removeToken && token.trim() === '');
   // A stored token never goes to a new address (ADR-178 decision 3) unless it is dropped.
   const tokenNeeded =
     existing !== null &&
@@ -131,21 +136,25 @@ function ServerModal({
   };
 
   // A shallower depth removes folders, so the save asks first — with the core's own count. Nothing
-  // to remove, nothing to ask.
+  // to remove, nothing to ask. Compared with the depth stored **now**: the one this form opened with
+  // may be older than a deeper one somebody else has saved since.
   const save = () => {
-    if (existing && isShallower(existing.folder_depth, depth)) {
-      form.submit(() =>
-        api.censusDepthPreview(existing.id, depth).then((r) => {
-          if (r.folders > 0) {
-            setRemoval(r);
-            return step();
-          }
-          return send().then(() => done());
-        }),
-      );
+    if (!existing) {
+      form.submit(() => send().then(() => done()));
       return;
     }
-    form.submit(() => send().then(() => done()));
+    form.submit(async () => {
+      const stored = await storedServer(existing);
+      if (isShallower(stored.folder_depth, depth)) {
+        const r = await api.censusDepthPreview(existing.id, depth);
+        if (r.folders > 0) {
+          setRemoval(r);
+          return step();
+        }
+      }
+      await send();
+      return done();
+    });
   };
 
   const probeLine = () => {
@@ -208,17 +217,23 @@ function ServerModal({
           />
         </Field>
         <Field label={t('census.form.token')} htmlFor="census-token">
-          <SecretInput
-            id="census-token"
-            stored={existing?.has_token === true && !removeToken}
-            mustReplace={tokenNeeded}
-            value={token}
-            onChange={setToken}
-          />
+          {!removeToken && (
+            <SecretInput
+              id="census-token"
+              stored={existing?.has_token === true}
+              mustReplace={tokenNeeded}
+              value={token}
+              onChange={setToken}
+            />
+          )}
           {existing?.has_token && (
             <CheckField
               checked={removeToken}
-              onChange={(v) => setRemoveToken(v)}
+              onChange={(v) => {
+                setRemoveToken(v);
+                // "Send no token" and a typed one contradict each other; the box goes away too.
+                if (v) setToken('');
+              }}
               label={t('census.form.removeToken')}
             />
           )}
@@ -267,6 +282,11 @@ function ServerModal({
   );
 }
 
+/** `loaded` as the core has it now, for a write that must not send back a stale folder depth. A
+ *  server that has gone is returned as loaded: the write that follows answers 404 and says so. */
+const storedServer = async (loaded: CensusServer): Promise<CensusServer> =>
+  currentServer(await api.listCensusServers(), loaded);
+
 /** One server's row. */
 function ServerRow({
   server,
@@ -299,16 +319,20 @@ function ServerRow({
 
   const toggle = () => {
     setError(null);
-    api
-      .updateCensusServer(server.id, {
-        name: server.name,
-        base_url: server.base_url,
-        enabled: !server.enabled,
-        sync_interval_secs: server.sync_interval_secs,
-        // 🚨 Resent: a full-document PUT, and an omitted depth would be Site — removing folders.
-        folder_depth: server.folder_depth,
-        site_code_prefix: server.site_code_prefix,
-      })
+    storedServer(server)
+      .then((now) =>
+        api.updateCensusServer(server.id, {
+          name: now.name,
+          base_url: now.base_url,
+          enabled: !server.enabled,
+          sync_interval_secs: now.sync_interval_secs,
+          // 🚨 Resent: a full-document PUT, and an omitted depth would be Site — removing folders.
+          // Read just before, because the depth this page loaded removes them too when somebody
+          // has saved a deeper one since.
+          folder_depth: now.folder_depth,
+          site_code_prefix: now.site_code_prefix,
+        }),
+      )
       .then(onSynced)
       .catch((e: unknown) => setError(errMsg(e, t('census.err.toggle'))));
   };
@@ -389,7 +413,10 @@ export function CensusIntegrationPage() {
   const [editing, setEditing] = useState<CensusServer | null>(null);
   const [deleting, setDeleting] = useState<CensusServer | null>(null);
 
-  const list = useLoad(() => api.listCensusServers(), [], { initial: [] as CensusServer[] });
+  const list = useLoad(() => api.listCensusServers(), [], {
+    initial: [] as CensusServer[],
+    onConfigChange: true,
+  });
   const { data: servers, reload: load } = list;
   useSyncWatch(anySyncInProgress(servers), load, load);
 

@@ -932,6 +932,9 @@ async fn remove_below_depth(
     depth: FolderDepth,
 ) -> anyhow::Result<DepthRemoval> {
     let mut out = DepthRemoval::default();
+    // By id: with two levels leaving, a room's node moves to the building and then to the site, and
+    // it is still one node - the number the preview gave.
+    let mut moved: HashSet<Uuid> = HashSet::new();
     for level in depth.excluded_deepest_first() {
         let folders: Vec<Uuid> = sqlx::query_scalar(
             "SELECT group_id FROM census_groups WHERE server_id = $1 AND level = $2",
@@ -952,12 +955,15 @@ async fn remove_below_depth(
             else {
                 continue;
             };
-            out.nodes += sqlx::query("UPDATE nodes SET group_id = $2 WHERE group_id = $1")
+            moved.extend(
+                sqlx::query_scalar::<_, Uuid>(
+                    "UPDATE nodes SET group_id = $2 WHERE group_id = $1 RETURNING id",
+                )
                 .bind(folder)
                 .bind(parent)
-                .execute(&mut **tx)
-                .await?
-                .rows_affected();
+                .fetch_all(&mut **tx)
+                .await?,
+            );
             sqlx::query("UPDATE node_groups SET parent_id = $2 WHERE parent_id = $1")
                 .bind(folder)
                 .bind(parent)
@@ -970,6 +976,7 @@ async fn remove_below_depth(
                 .rows_affected();
         }
     }
+    out.nodes = moved.len() as u64;
     Ok(out)
 }
 
@@ -1909,10 +1916,12 @@ mod tests {
             .await
             .expect("create");
 
+        let preview = repo
+            .preview_depth(sid, FolderDepth::Site)
+            .await
+            .expect("preview");
         assert_eq!(
-            repo.preview_depth(sid, FolderDepth::Site)
-                .await
-                .expect("preview"),
+            preview,
             DepthRemoval {
                 folders: 2,
                 nodes: 2
@@ -1933,7 +1942,7 @@ mod tests {
             .await
             .expect("update")
             .expect("exists");
-        assert_eq!(removed.folders, 2);
+        assert_eq!(removed, preview, "the save does what the preview said");
         assert!(folder(&pool, main).await.is_none());
         assert!(folder(&pool, room).await.is_none());
         for n in [in_room, in_main] {

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { describe, expect, it } from 'vitest';
-import { censusChip, isShallower } from './censusStatus';
+import { censusChip, censusStartsAfterRemoval, currentServer, isShallower } from './censusStatus';
 
 describe('censusChip', () => {
   const connected = {
@@ -35,5 +35,22 @@ describe('folder depth', () => {
     expect(isShallower('site', 'room')).toBe(false);
     expect(isShallower('building', 'building')).toBe(false);
   });
+});
 
+describe('the row a write is built from', () => {
+  it('is the one just read, or the loaded one when it has gone', () => {
+    const loaded = { id: 'a', depth: 'site' };
+    const now = { id: 'a', depth: 'room' };
+    expect(currentServer([{ id: 'b', depth: 'site' }, now], loaded)).toBe(now);
+    expect(currentServer([{ id: 'b', depth: 'site' }], loaded)).toBe(loaded);
+  });
+});
+
+describe('removing a NetBox server', () => {
+  it('starts a waiting Census only when it was the last one and a Census is on', () => {
+    expect(censusStartsAfterRemoval(1, [{ enabled: false }, { enabled: true }])).toBe(true);
+    expect(censusStartsAfterRemoval(2, [{ enabled: true }])).toBe(false);
+    expect(censusStartsAfterRemoval(1, [{ enabled: false }])).toBe(false);
+    expect(censusStartsAfterRemoval(1, [])).toBe(false);
+  });
 });

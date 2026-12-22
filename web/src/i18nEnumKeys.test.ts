@@ -151,6 +151,7 @@ import {
 import { UNSWEEPABLE_REASONS } from './pages/siteTargets';
 import { DESTINATION_KINDS } from './pages/importFiling';
 import {
+  CENSUS_FOLDER_DEPTHS,
   GROUP_ORIGINS,
   MERAKI_DEVICE_STATES,
   MERAKI_FILING_REASONS,
@@ -290,6 +291,10 @@ describe('i18n coverage for enum-driven dynamic keys', () => {
     expectKeys('config backup empty', { en: enNodes, ja: jaNodes }, 'config.list.emptyOf.', LIST_FILTERS);
     expect(states.length).toBe(3);
   });
+  it('every Yagra Census folder depth has a label (system:census.depth.*)', () => {
+    expectKeys('census depth', { en: enSystem, ja: jaSystem }, 'census.depth.', CENSUS_FOLDER_DEPTHS);
+  });
+
   it('every node state has a label (format:state.*)', () => {
     expectKeys('node state', { en: enFormat, ja: jaFormat }, 'state.', SEVERITY_ORDER);
   });

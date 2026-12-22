@@ -48,16 +48,18 @@ import type { TFunction } from 'i18next';
  *  `q` on this route fails there rather than silently sharing the term. */
 export const TREE_SEARCH_KEY = 'q';
 
-/** The URL key of the NetBox switch (ADR-100 decision 12): `?netbox=missing` keeps only the folders
- *  NetBox made and its last good sync no longer saw, with the folders above them as a path.
+/** The URL key of the "no longer synced" switch (ADR-100 decision 12): `?netbox=missing` keeps only
+ *  the folders NetBox or Yagra Census (ADR-286) made and its last good sync no longer saw, with the
+ *  folders above them as a path. The key keeps its first name so that old links go on working.
  *
- *  In the URL rather than on the account, unlike Pinned only, because the NetBox page links to the
+ *  In the URL rather than on the account, unlike Pinned only, because the two pages link to the
  *  tree with it set: the count there says how many, this says which. Owned by `/nodes` in the route
  *  ledger of `filterSpecRegistry.test.ts`. */
 export const NETBOX_MISSING_KEY = 'netbox';
 const NETBOX_MISSING_VALUE = 'missing';
 
-/** The tree narrowed to the folders NetBox no longer lists - what the NetBox page's count links to. */
+/** The tree narrowed to the folders their source no longer lists - what the count on the NetBox page
+ *  and on the Yagra Census page links to. */
 export const NETBOX_MISSING_HREF = `/nodes?${NETBOX_MISSING_KEY}=${NETBOX_MISSING_VALUE}`;
 
 /** Whether the URL asks for the NetBox switch. Any other value is ignored, as a token this build
@@ -349,7 +351,7 @@ export function writeInventoryFilters(
 /** One thing currently narrowing (or reshaping) the tree, in the order the row shows them. */
 export type InventoryChip =
   | { kind: 'pinned' }
-  /** Only the folders NetBox no longer lists (ADR-100 decision 12). */
+  /** Only the folders their source no longer lists (ADR-100 decision 12). */
   | { kind: 'netboxMissing' }
   | { kind: 'attention' }
   | { kind: 'column'; key: string; values: string[] }

@@ -726,14 +726,14 @@ pub struct NodeGroupDto {
     /// projection for a breadcrumb ancestor, as `prefixes` is.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub notes: Option<String>,
-    /// `meraki` | `netbox` when an integration made this folder and still keeps it, else absent
+    /// `meraki` | `netbox` | `census` when an integration made this folder and still keeps it, else absent
     /// (ADR-164 Inc.7). Worth knowing before advising anyone to tidy the tree: a Meraki
-    /// organization's folders are deleted with the organization, and a NetBox folder is renamed
-    /// back by the next sync.
+    /// organization's folders are deleted with the organization, and a NetBox or Yagra Census
+    /// folder is renamed back by the next sync.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub origin: Option<yagra_base::groups::GroupOrigin>,
-    /// Present and true when NetBox made this folder and its last successful sync no longer saw
-    /// the site - deleted in NetBox, or no longer Active. The folder and its nodes stay until a
+    /// Present and true when NetBox or Yagra Census made this folder and its last successful sync
+    /// no longer saw it - deleted there, or no longer active. The folder and its nodes stay until a
     /// person removes them (ADR-100 decision 12).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub netbox_missing: bool,

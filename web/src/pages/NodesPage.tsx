@@ -456,11 +456,14 @@ export function NodesPage() {
     void usePinsStore.getState().load();
   }, []);
 
-  // The NetBox switch (ADR-100 decision 12): only the folders NetBox made and its last good sync no
-  // longer saw, whole, with the folders above them as a path - Pinned only's shape over another set.
-  // Offered only where NetBox keeps a folder at all; a link that asks for it elsewhere still narrows
-  // (to nothing, which the tree says).
-  const hasNetboxFolders = useMemo(() => groups.some((g) => g.origin === 'netbox'), [groups]);
+  // The "no longer synced" switch (ADR-100 decision 12, ADR-286): only the folders NetBox or Yagra
+  // Census made and its last good sync no longer saw, whole, with the folders above them as a path -
+  // Pinned only's shape over another set. Offered only where one of the two keeps a folder at all; a
+  // link that asks for it elsewhere still narrows (to nothing, which the tree says).
+  const hasSyncedFolders = useMemo(
+    () => groups.some((g) => g.origin === 'netbox' || g.origin === 'census'),
+    [groups],
+  );
   const netboxMissing = readNetboxMissing(searchParams);
   const setNetboxMissing = useCallback(
     (on: boolean) => {
@@ -477,7 +480,7 @@ export function NodesPage() {
         : undefined,
     [netboxMissing, groups],
   );
-  /** What the tree keeps: the NetBox folders, and with Pinned only on as well, only what both keep. */
+  /** What the tree keeps: the folders no longer synced, and with Pinned only on as well, only what both keep. */
   const treeFocus = useMemo(
     () =>
       netboxView && pinnedOnly && pins ? bothViews(groups, pins, pinNodes, netboxView) : netboxView,
@@ -532,7 +535,7 @@ export function NodesPage() {
     onAttention: () => pressAttention(false),
     hideEmpty: withNodesOnly,
     onHideEmpty: setNodeTreeWithNodesOnly,
-    hasNetboxFolders,
+    hasSyncedFolders,
     netboxMissing,
     onNetboxMissing: setNetboxMissing,
     onClearAll: clearAllFilters,

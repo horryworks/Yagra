@@ -56,9 +56,9 @@ export interface InventoryFilterProps {
   onAttention: () => void;
   hideEmpty: boolean;
   onHideEmpty: (on: boolean) => void;
-  /** Whether NetBox keeps any folder here. Without one the NetBox switch is not offered. */
-  hasNetboxFolders: boolean;
-  /** Only the folders NetBox no longer lists (ADR-100 decision 12). Held in the URL. */
+  /** Whether NetBox or Yagra Census keeps any folder here. Without one the switch is not offered. */
+  hasSyncedFolders: boolean;
+  /** Only the folders their source no longer lists (ADR-100 decision 12). Held in the URL. */
   netboxMissing: boolean;
   onNetboxMissing: (on: boolean) => void;
   /** Clears everything above, and the search term, in one URL write. */
@@ -163,11 +163,11 @@ export function InventoryFilterButton(p: InventoryFilterProps) {
               label={t('inventory.withNodesOnly')}
               hint={t('inventory.withNodesOnlyHint')}
             />
-            {(p.hasNetboxFolders || p.netboxMissing) && (
+            {(p.hasSyncedFolders || p.netboxMissing) && (
               <Switch
                 checked={p.netboxMissing}
                 onChange={p.onNetboxMissing}
-                label={t('inventory.netboxMissing')}
+                label={t('inventory.syncMissing')}
               />
             )}
           </div>
@@ -248,7 +248,7 @@ export function InventoryFilterChips(p: InventoryFilterProps) {
       case 'pinned':
         return t('inventory.pinnedOnly');
       case 'netboxMissing':
-        return t('inventory.netboxMissing');
+        return t('inventory.syncMissing');
       case 'attention':
         return t('inventory.needAttentionOnly');
       case 'hideEmpty':

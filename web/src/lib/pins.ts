@@ -127,7 +127,7 @@ export function focusView(groups: readonly NodeGroup[], groupIds: ReadonlySet<st
  *
  * - `loading`: the folders have not arrived, so "none missing" is not yet known - an empty folder
  *   list builds an empty view too.
- * - `noneMissing`: the switch on its own keeps nothing, so every folder NetBox made is still in it.
+ * - `noneMissing`: the switch on its own keeps nothing, so every synced folder is still in its source.
  * - `nothingPinned`: Pinned only is on and nothing is pinned - the pin hint, as without the switch.
  * - `none`: missing folders exist but Pinned only keeps none of them. A blank body, as a filter with
  *   no match draws; the chips above say what is narrowing it.

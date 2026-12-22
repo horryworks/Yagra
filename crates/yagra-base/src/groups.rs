@@ -270,11 +270,11 @@ pub fn resolve_group_time_zone(groups: &mut [GroupSummary]) {
 /// Which integration a folder belongs to (ADR-164 Inc.7).
 ///
 /// Not decoration. An integration's folder behaves differently from one an operator made: a
-/// Meraki organization's tree is **deleted with the organization**, and a NetBox folder is renamed
-/// and re-parented by the next sync whatever was typed over it. A tree that draws both kinds the
+/// Meraki organization's tree is **deleted with the organization**, and a NetBox or Yagra Census
+/// folder is renamed and re-parented by the next sync whatever was typed over it. A tree that draws both kinds the
 /// same leaves that to be found out.
 ///
-/// It says who keeps the folder **now**. Forgetting a NetBox server leaves its folders behind as
+/// It says who keeps the folder **now**. Forgetting a NetBox or Census server leaves its folders behind as
 /// ordinary ones (ADR-100 decision 5), and they lose the mark with the server — nothing will
 /// rename them again.
 ///
@@ -303,7 +303,7 @@ impl GroupOrigin {
 
 /// Who put a prefix row on a folder (ADR-131 decision 9).
 ///
-/// This is not decoration: it decides what the editor may offer. A row a NetBox sync owns is
+/// This is not decoration: it decides what the editor may offer. A row a NetBox or Yagra Census sync owns is
 /// listed read-only — `PUT /node-groups/{id}/prefixes` deliberately cannot touch it — so a UI
 /// that could not tell the two apart would draw a remove button that does nothing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, utoipa::ToSchema)]
@@ -1026,7 +1026,8 @@ impl GroupRepo {
 
     /// Fold "which integration keeps this folder" into an already-built group list (ADR-164 Inc.7).
     ///
-    /// NetBox records its folders (`netbox_groups.group_id`). Meraki does not and does not need
+    /// NetBox and Yagra Census record their folders (`netbox_groups.group_id`,
+    /// `census_groups.group_id`). Meraki does not and does not need
     /// to: its folder ids are **derived** — [`org_group_id`] from the organization,
     /// [`network_group_id`] from the organization and the network — so the set is
     /// computed from the two tables that already exist rather than stored in a third that an
@@ -1034,7 +1035,7 @@ impl GroupRepo {
     /// it was filed by IP range) yields an id no row has, which marks nothing.
     ///
     /// One statement for all three sources: this runs on every read of the folder tree, and a
-    /// deployment with neither integration — most of them — pays one scan of three empty tables.
+    /// deployment with none of them — most of them — pays one scan of three empty tables.
     async fn attach_origin(&self, groups: &mut [GroupSummary]) -> anyhow::Result<()> {
         let rows = sqlx::query(
             "SELECT 'netbox' AS source, g.group_id, NULL::uuid AS org, NULL::text AS network, \
@@ -1427,14 +1428,14 @@ scope_predicate(2, "p.group_id"),
 
     /// Replace this folder's **hand-made** ranges with `rows` (ADR-131 decision 5).
     ///
-    /// 🚨 **The `DELETE` is scoped to `netbox_server_id IS NULL`, and that is the whole safety
-    /// property.** A plain "replace the folder's list" would let an operator delete rows a NetBox
-    /// sync owns — rows the sync would then re-create on its next run, so the edit would appear to
+    /// 🚨 **The `DELETE` is scoped to rows with neither a `netbox_server_id` nor a
+    /// `census_server_id`, and both halves are the safety property.** A plain "replace the folder's
+    /// list" would let an operator delete rows a NetBox or Yagra Census sync owns — rows the sync would then re-create on its next run, so the edit would appear to
     /// work and silently undo itself. Scoping the delete means this endpoint can only touch what
     /// it created, and `delete_stale_prefixes`' ownership model is never disturbed.
     ///
     /// 🚨 **`ON CONFLICT DO NOTHING`, never `DO UPDATE`.** Taking over a sync-owned row would
-    /// clear its `netbox_server_id` and put it permanently out of the stale sweep's reach. The
+    /// clear its owner and put it permanently out of the stale sweep's reach. The
     /// normal path for a collision is the caller's named 400; `DO NOTHING` is what keeps the race
     /// (a sync landing between the check and the commit) harmless instead of aborting the
     /// transaction.

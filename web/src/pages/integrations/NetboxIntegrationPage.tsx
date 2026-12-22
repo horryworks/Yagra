@@ -20,7 +20,7 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { api, errMsg } from '../../services/api';
 import { useCan } from '../../store';
-import type { NetboxServer, NetboxSiteIdFields, NetboxTestResult } from '../../types/api';
+import type { CensusServer, NetboxServer, NetboxSiteIdFields, NetboxTestResult } from '../../types/api';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { Page, Stack } from '../../components/ui/Page';
 import { Card } from '../../components/ui/Card';
@@ -53,6 +53,7 @@ import {
 import { done, step } from '../../lib/submitState';
 import { useSubmit } from '../../lib/useSubmit';
 import { FormError, FormFooter } from '../../components/ui/FormFooter';
+import { censusStartsAfterRemoval } from './censusStatus';
 import { NETBOX_MISSING_HREF } from '../inventoryFilters';
 import './NetboxIntegrationPage.css';
 
@@ -468,6 +469,9 @@ export function NetboxIntegrationPage() {
   const [deleting, setDeleting] = useState<NetboxServer | null>(null);
 
   const list = useLoad(() => api.listNetboxServers(), [], { initial: [] as NetboxServer[] });
+  // Read for one sentence of the remove dialog: a Yagra Census waiting for NetBox's folders to go
+  // starts as soon as the last NetBox server does, and makes a second set of folders (ADR-286).
+  const census = useLoad(() => api.listCensusServers(), [], { initial: [] as CensusServer[] });
   const { data: servers, reload: load } = list;
 
   // A "Sync now" runs in the leader's loop (ADR-172 decision 1), so the rows change by themselves
@@ -572,6 +576,9 @@ export function NetboxIntegrationPage() {
           {/* The folders survive on purpose (ADR-100 decision 5) — saying so here is what stops
               this from reading as "this will delete my site tree". */}
           {t('netbox.delete.body', { name: deleting.name })}
+          {censusStartsAfterRemoval(list.data.length, census.data) && (
+            <Callout tone="warning">{t('netbox.delete.censusStarts')}</Callout>
+          )}
         </ConfirmDeleteModal>
       )}
     </Page>

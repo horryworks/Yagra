@@ -39,5 +39,6 @@ describe('GROUP_ORIGIN_BADGES', () => {
   it('writes the brand names the way the brands do', () => {
     expect(GROUP_ORIGIN_BADGES.meraki).toBe('Meraki');
     expect(GROUP_ORIGIN_BADGES.netbox).toBe('NetBox');
+    expect(GROUP_ORIGIN_BADGES.census).toBe('Census');
   });
 });

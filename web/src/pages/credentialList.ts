@@ -31,8 +31,8 @@ import type { SortState, SortValues } from '../lib/tableSort';
 import type { CredentialSummary } from '../types/api';
 import { CREDENTIAL_GROUPS, credentialGroupOf, type CredentialGroup } from '../lib/credentialKinds';
 
-/** The four counts of what uses a credential. `used_by` is **nodes only** — the name predates the
- *  other three (ADR-164 Inc.6), and for a Meraki key it is always zero. */
+/** The counts of what uses a credential. `used_by` is **nodes only** — the name predates the
+ *  others (ADR-164 Inc.6), and for a Meraki key it is always zero. */
 type CredentialUsage = Pick<
   CredentialSummary,
   | 'used_by'

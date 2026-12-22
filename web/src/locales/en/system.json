@@ -830,7 +830,8 @@
     },
     "delete": {
       "title": "Remove NetBox deployment",
-      "body": "Remove “{{name}}”? The folders it created are kept and become ordinary folders — no node loses its place."
+      "body": "Remove “{{name}}”? Its folders and nodes stay.",
+      "censusStarts": "Yagra Census then makes its own folders beside them."
     },
     "err": {
       "test": "Could not test the connection",

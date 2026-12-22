@@ -31,6 +31,20 @@ export function censusChip(s: CensusStatus): Chip {
   }
 }
 
+/** Whether removing one NetBox server lets a waiting Yagra Census start: it was the last one, and a
+ *  Census server is switched on. Its folders then appear beside the ones NetBox leaves behind. */
+export function censusStartsAfterRemoval(
+  netboxServers: number,
+  census: readonly { enabled: boolean }[],
+): boolean {
+  return netboxServers === 1 && census.some((s) => s.enabled);
+}
+
+/** The row for `loaded` in a list read again, or `loaded` itself when it is no longer there. */
+export function currentServer<T extends { id: string }>(list: readonly T[], loaded: T): T {
+  return list.find((s) => s.id === loaded.id) ?? loaded;
+}
+
 /** Whether saving `next` over `stored` makes the tree shallower — the one save that removes folders,
  *  and so the one that is confirmed first (ADR-286 decision 4). Compared by position in the ordered
  *  list, so a depth added between two existing ones still compares right. */

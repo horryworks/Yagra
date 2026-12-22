@@ -76,6 +76,60 @@ test.describe('a shallower depth', () => {
   });
 });
 
+test.describe('a page older than the depth now stored', () => {
+  const puts: string[] = [];
+  let deepened = false;
+  test.use({
+    mockConfig: {
+      overrides: {
+        ...BOOTSTRAP_OVERRIDES,
+        // Loaded as Site; somebody else saves Room while the page is open.
+        '/api/v1/census/servers': () =>
+          serversWith({ has_token: true, folder_depth: deepened ? 'room' : 'site' }),
+        '/api/v1/census/servers/{id}/depth-preview': { folders: 2, nodes: 3 },
+        '/api/v1/census/servers/{id}': (_url, request) => {
+          puts.push(request.postData() ?? '');
+          return { folders: 0, nodes: 0 };
+        },
+      },
+    },
+  });
+  test.beforeEach(async ({ page }) => {
+    puts.length = 0;
+    deepened = false;
+    await page.goto('/settings/integrations/census');
+    await expect(page.getByText('ymock-census')).toBeVisible();
+  });
+
+  test('pausing sends back the stored depth, not the one the page loaded', async ({ page }) => {
+    deepened = true;
+    await page.getByRole('checkbox', { name: 'Enabled' }).click();
+    await expect.poll(() => puts.length).toBe(1);
+    expect(JSON.parse(puts[0])).toMatchObject({ folder_depth: 'room', enabled: false });
+  });
+
+  test('saving the form asks before it removes the folders of the deeper depth', async ({ page }) => {
+    await page.getByRole('button', { name: 'Edit' }).first().click();
+    deepened = true;
+    await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+    await expect(page.getByRole('button', { name: 'Remove and save' })).toBeVisible();
+    expect(puts).toHaveLength(0);
+  });
+
+  test('a stored token cannot be tested unseen, and "send no token" takes the box away', async ({
+    page,
+  }) => {
+    await page.getByRole('button', { name: 'Edit' }).first().click();
+    const dialog = page.getByRole('dialog');
+    const probe = dialog.getByRole('button', { name: 'Test connection' });
+    await expect(probe).toBeDisabled();
+    await expect(dialog.getByRole('button', { name: 'Replace' })).toBeVisible();
+    await dialog.getByRole('checkbox', { name: 'Send no token' }).click();
+    await expect(dialog.getByRole('button', { name: 'Replace' })).toHaveCount(0);
+    await expect(probe).toBeEnabled();
+  });
+});
+
 test.describe('while NetBox folders exist', () => {
   test.use({
     mockConfig: {

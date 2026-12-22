@@ -92,6 +92,7 @@ describe('replacing a stored secret', () => {
   it("seals an integration's key as the document the server parses", () => {
     expect(JSON.parse(integrationSecret('meraki_api', 'abc123'))).toEqual({ api_key: 'abc123' });
     expect(JSON.parse(integrationSecret('netbox_token', 'tok'))).toEqual({ token: 'tok' });
+    expect(JSON.parse(integrationSecret('census_token', 'tok'))).toEqual({ token: 'tok' });
     // Pasted with the line break the Dashboard's copy button leaves behind.
     expect(JSON.parse(integrationSecret('meraki_api', '  abc123\n'))).toEqual({ api_key: 'abc123' });
     // A key is quoted, never spliced: one holding a quote is still one JSON string.
@@ -108,6 +109,7 @@ describe('the tabs of Credentials & secrets (ADR-205 Inc.1)', () => {
     expect(credentialGroupOf('api_token')).toBe('http');
     expect(credentialGroupOf('meraki_api')).toBe('integration');
     expect(credentialGroupOf('netbox_token')).toBe('integration');
+    expect(credentialGroupOf('census_token')).toBe('integration');
   });
 
   it('sends a kind this build does not know to the Other tab, never nowhere', () => {

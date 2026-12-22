@@ -364,10 +364,11 @@ interface Props {
   /** Show only what `pins` keeps: pinned folders whole, pinned nodes, and the folders above both. */
   pinnedOnly?: boolean;
   /** A narrower view than the pins, already combined with them when Pinned only is on too - the
-   *  NetBox switch (ADR-100 decision 12). Omit when nothing asks for one. */
+   *  "no longer synced" switch (ADR-100 decision 12). Omit when nothing asks for one. */
   focus?: PinnedView;
-  /** Whether `focus` keeps nothing before Pinned only narrowed it - every folder NetBox made is still
-   *  in NetBox. Only that case may say so; an empty combination is not a claim about NetBox. */
+  /** Whether `focus` keeps nothing before Pinned only narrowed it - every folder NetBox or
+   *  Yagra Census made is still there. Only that case may say so; an empty combination is not a
+   *  claim about either. */
   focusAloneEmpty?: boolean;
   /** Turn `focus` off - the button on the empty pane it leaves when it keeps nothing. */
   onClearFocus?: () => void;
@@ -2319,11 +2320,11 @@ export function NodeTree({
           focusEmpty === 'loading' ? (
             <p className="muted ntree-empty">{t('tree.loadingNodes')}</p>
           ) : focusEmpty === 'noneMissing' ? (
-            // The NetBox switch on its own keeps nothing: every folder NetBox made is still in it.
+            // The switch on its own keeps nothing: every synced folder is still in its source.
             // Say so, and offer the way back (ADR-100 decision 12).
             <div className="muted ntree-empty">
               <EmptyState
-                text={t('tree.netboxMissingEmpty')}
+                text={t('tree.syncMissingEmpty')}
                 action={
                   onClearFocus && (
                     <Button type="button" variant="outline" onClick={onClearFocus}>
