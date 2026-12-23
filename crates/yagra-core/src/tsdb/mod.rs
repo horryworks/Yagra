@@ -5,6 +5,7 @@
 pub(crate) mod batch_writer;
 pub(crate) mod config_unsaved;
 pub(crate) mod derived;
+pub(crate) mod device_restart;
 pub(crate) mod host_collector;
 pub(crate) mod interface_util;
 pub(crate) mod metric_meaning;

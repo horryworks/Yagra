@@ -386,6 +386,16 @@ impl EventEngine {
                 bump(&mut planned, EventAction::Refreshed, rule.id);
                 continue;
             }
+            // The device's own uptime already raised this restart (ADR-048): one restart, one alert.
+            if rule.id == yagra_common::device_restart::COLD_START_RULE
+                && self
+                    .alerts
+                    .open_severity(check_id(node_id, yagra_common::device_restart::METRIC))
+                    >= Some(rule.severity)
+            {
+                bump(&mut planned, EventAction::Refreshed, rule.id);
+                continue;
+            }
             // Only Warning and Critical reach here — Info is recorded and `continue`d above,
             // because the alert engine has no Info state. Listed rather than `_ => Warning` so a
             // fourth severity has to be decided here (and, if it is another non-alerting one, sent
@@ -681,6 +691,41 @@ mod tests {
         assert_eq!(p.row_action, EventAction::Cleared);
         assert_eq!(resolves(&p), 1);
         assert!(engine.alerts.active_alerts().is_empty());
+    }
+
+    /// ADR-048: the poll noticed the restart first, so the `coldStart` trap adds nothing.
+    #[tokio::test]
+    async fn plan_does_not_repeat_a_restart_the_uptime_already_raised() {
+        let engine = engine_for_plan();
+        let node = Uuid::new_v4();
+        let mut stored = stored_rule("coldStart", "warning");
+        stored.id = yagra_common::device_restart::COLD_START_RULE;
+        stored.source_kind = Some("trap".into());
+        set_rules(&engine, vec![compile_rule(&stored).unwrap()]);
+        engine.alerts.set_config(crate::alerts::AlertConfig::new(
+            vec![crate::tsdb::device_restart::tests::rule(Some(1.0), None)],
+            HashMap::new(),
+        ));
+        let mut poll = yagra_bus::PollResult::new(
+            Uuid::nil(),
+            node.into(),
+            1_000,
+            yagra_bus::CheckOutcome::Reachable,
+        );
+        poll.samples = vec![yagra_bus::Sample::gauge(
+            yagra_common::device_restart::METRIC,
+            1.0,
+        )];
+        engine.alerts.observe(&poll);
+        assert_eq!(engine.alerts.active_alerts().len(), 1);
+
+        let trap = trap_msg("1.3.6.1.6.3.1.1.5.1");
+        let p = engine.plan(&trap, None, node, 2_000);
+        assert_eq!(p.row_action, EventAction::Refreshed);
+        assert!(fires(&p).is_empty());
+        // A node whose uptime said nothing still gets its alert from the trap.
+        let p = engine.plan(&trap, None, Uuid::new_v4(), 2_000);
+        assert_eq!(p.row_action, EventAction::Fired);
     }
 
     #[tokio::test]

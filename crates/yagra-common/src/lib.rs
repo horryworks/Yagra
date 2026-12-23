@@ -20,6 +20,7 @@ pub mod config_unsaved;
 pub mod derived_metric;
 pub mod device_class;
 pub mod device_clock;
+pub mod device_restart;
 pub mod dns_check;
 pub mod env;
 pub mod host;

@@ -740,6 +740,13 @@ pub fn builtin_templates() -> Vec<BuiltinTemplate> {
                 // TCP-MIB tcpCurrEstab — current established TCP connections; a vendor-neutral
                 // load signal available on virtually every host/appliance SNMP agent.
                 vendor_scalar("tcp_curr_estab", "1.3.6.1.2.1.6.9.0"),
+                // The host's own uptime, which tells a device restart from an `snmpd` restart
+                // (ADR-048). Here rather than in the standard set: that one's scalar GET holds
+                // `sysUpTime` alone, and most network gear does not implement this OID.
+                vendor_scalar(
+                    crate::device_restart::HOST_UPTIME,
+                    crate::device_restart::HOST_UPTIME_OID,
+                ),
             ],
         },
         BuiltinTemplate {

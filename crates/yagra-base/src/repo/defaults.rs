@@ -138,7 +138,7 @@ type DefaultThreshold = (
     i32,
 );
 
-pub(super) const DEFAULT_THRESHOLDS: [DefaultThreshold; 39] = [
+pub(super) const DEFAULT_THRESHOLDS: [DefaultThreshold; 40] = [
     // ── Fleet-wide (ADR-075 + `icmp_rtt_ms`) ───────────────────────────────────
     // These four really do apply to every node, which is why the ADR-075 argument for
     // `global` holds for them and not for the vendor rows below.
@@ -575,6 +575,18 @@ pub(super) const DEFAULT_THRESHOLDS: [DefaultThreshold; 39] = [
         None,
         2,
     ),
+    // ── Fleet-wide: the device restarted (ADR-048) ──────────────────────────────────────
+    // Core computes the metric from any node's uptime, so like offset 31 it has no profile to be
+    // scoped by. Dwell 1: it is an event that has already happened, not a level to wait out.
+    (
+        39,
+        FLEET,
+        yagra_common::device_restart::METRIC,
+        "above",
+        Some(1.0),
+        None,
+        1,
+    ),
 ];
 
 /// The lower side of a seeded default that bounds both sides (ADR-081), by offset: (offset,
@@ -723,7 +735,7 @@ mod tests {
         );
     }
 
-    /// Exactly four seeded defaults are fleet-wide, and they are the four that really are.
+    /// The seeded defaults that are fleet-wide are the ones that really are.
     ///
     /// ADR-078 decision 1. The ADR-075 argument for `global` — a profile-scoped rule cannot reach a
     /// node with no profile — applies to a rule about whether the node answered at all, and not to
@@ -752,6 +764,8 @@ mod tests {
                 // offset is a primary key and inserting it beside its neighbours would re-key
                 // every vendor rule (ADR-110 Increment 6).
                 yagra_common::METRIC_SNMP_WALK_COMPLETE,
+                // Computed by core for every node that reports an uptime (ADR-048).
+                yagra_common::device_restart::METRIC,
             ]
         );
     }

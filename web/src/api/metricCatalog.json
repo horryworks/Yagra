@@ -189,6 +189,13 @@
     "source": "collected"
   },
   {
+    "family": "snmp",
+    "metric_kind": "gauge",
+    "metric_name": "device_restarted",
+    "per_interface": false,
+    "source": "check"
+  },
+  {
     "family": "dns",
     "metric_kind": "gauge",
     "metric_name": "dns_answer_count",
@@ -311,6 +318,13 @@
     "family": "Host resources",
     "metric_kind": "gauge",
     "metric_name": "hr_system_processes",
+    "per_interface": false,
+    "source": "collected"
+  },
+  {
+    "family": "Host resources",
+    "metric_kind": "gauge",
+    "metric_name": "hr_system_uptime_ticks",
     "per_interface": false,
     "source": "collected"
   },

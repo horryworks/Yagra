@@ -48,6 +48,7 @@
     "cisco_mem_used": "bytes",
     "hp_mem_free": "bytes",
     "hp_mem_total": "bytes",
+    "hr_system_uptime_ticks": "hundredths of a second",
     "huawei_mem_free": "bytes",
     "huawei_mem_total": "bytes",
     "snmp_sys_uptime_ticks": "hundredths of a second",

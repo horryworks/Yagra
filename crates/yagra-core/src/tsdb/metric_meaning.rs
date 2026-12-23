@@ -82,12 +82,14 @@ impl CheckFamily {
 ///
 /// `__liveness__` is the one row with no family: it is the liveness rule's sentinel, not a
 /// series, so the catalog generator skips it and no Overview card can ever carry it.
-pub const CHECK_FAMILIES: [(&str, Option<CheckFamily>); 40] = [
+pub const CHECK_FAMILIES: [(&str, Option<CheckFamily>); 41] = [
     ("__liveness__", None),
     ("icmp_rtt_ms", Some(CheckFamily::Icmp)),
     ("icmp_loss_pct", Some(CheckFamily::Icmp)),
     ("snmp_up", Some(CheckFamily::Snmp)),
     ("snmp_walk_complete", Some(CheckFamily::Snmp)),
+    // Computed by core from two uptime readings (ADR-048).
+    ("device_restarted", Some(CheckFamily::Snmp)),
     ("snmp_neighbor_count", Some(CheckFamily::Snmp)),
     ("snmp_l3_address_count", Some(CheckFamily::Snmp)),
     ("snmp_routing_adjacency_count", Some(CheckFamily::Snmp)),
@@ -140,10 +142,10 @@ pub const CHECK_FAMILIES: [(&str, Option<CheckFamily>); 40] = [
 /// that makes [`METRIC_MEANINGS`] checkable — without the list, a sentence for a metric nothing
 /// collects would look identical to a sentence for one that does. Derived from the family table
 /// so the two cannot disagree about a name.
-pub const CHECK_METRICS: [&str; 40] = check_names(&CHECK_FAMILIES);
+pub const CHECK_METRICS: [&str; 41] = check_names(&CHECK_FAMILIES);
 
-const fn check_names(rows: &[(&'static str, Option<CheckFamily>); 40]) -> [&'static str; 40] {
-    let mut out = [""; 40];
+const fn check_names(rows: &[(&'static str, Option<CheckFamily>); 41]) -> [&'static str; 41] {
+    let mut out = [""; 41];
     let mut i = 0;
     while i < rows.len() {
         out[i] = rows[i].0;
@@ -421,7 +423,7 @@ pub fn metrics_named_like(term: &str) -> Vec<String> {
 /// already pins this table to the collection catalogue in **both** directions, so a new metric now
 /// fails to compile until someone decides its unit. That guarantee is bought, not built — there is
 /// no separate check for units and there should not be one.
-pub const METRIC_MEANINGS: [(&str, &str, MetricUnit, AlertName); 163] = [
+pub const METRIC_MEANINGS: [(&str, &str, MetricUnit, AlertName); 165] = [
     ("__liveness__", "Did the node answer its checks at all. Carries no bounds — a node either responded or it did not — so only the breach count applies. It is the only rule covering a monitor Yagra never pings (a URL, a DNS name, a Meraki device), and the only one whose alerts roll up under a failed parent instead of paging once per affected node.", MetricUnit::None, AlertName::Flag("Node not responding")),
     ("asa_current_connections", "Connections currently held by the ASA, one row per connection statistic the firewall reports (CISCO-FIREWALL-MIB).", MetricUnit::Counted("connections"), AlertName::Value("Firewall connections")),
     ("bgp_peer_admin_status", "Whether the BGP session is administratively started. 1 = stop, 2 = start. A peer down while this reads 2 is an unplanned outage.", MetricUnit::None, AlertName::Value("BGP session admin state")),
@@ -450,6 +452,7 @@ pub const METRIC_MEANINGS: [(&str, &str, MetricUnit, AlertName); 163] = [
     ("cisco_temp_c", "Chassis temperature in degrees Celsius, from the Cisco sensor table. Only the sensors that reach no port — per-port optical readings are reported as light level instead (ADR-070).", MetricUnit::Symbol("°C"), AlertName::Value("Chassis temperature")),
     ("config_unsaved_seconds", "How long the running configuration has gone unsaved, in seconds; 0 when the startup configuration holds it. On a device that records when each was last changed (Cisco IOS) it counts from the last change; on one Yagra compares after each fetch (Huawei VRP) it counts from when Yagra first found the two different — a reload now would lose the change.", MetricUnit::Counted("seconds"), AlertName::Value("Unsaved configuration")),
     ("device_clock_offset_seconds", "How far the device's clock is from the poller's, in seconds: positive when the device is ahead, negative when it is behind. Read from the time the device answers over SNMP (Cisco cntpSysClock, Huawei's UTC time). A clock that keeps drifting usually means NTP is not configured or cannot reach its server. Every device of one poller off by the same amount points at the poller's own clock.", MetricUnit::Counted("seconds"), AlertName::Value("Clock offset")),
+    ("device_restarted", "Did the device restart: 1 from the poll that finds its uptime went back until it has been up 30 minutes, otherwise 0. Read from the host's own uptime where the device reports it, else from the SNMP agent's — there, restarting only the agent also reads as 1.", MetricUnit::None, AlertName::FlagOnOne("Device restarted")),
     ("dns_answer_count","How many answers the final response carried.", MetricUnit::Counted("answers"), AlertName::Value("DNS answers")),
     ("dns_chain_length", "How many hops the resolution chain took (CNAME → … → A/AAAA).", MetricUnit::Counted("hops"), AlertName::Value("DNS resolution hops")),
     ("dns_resolve_ms", "How long the resolution took, in milliseconds.", MetricUnit::Symbol("ms"), AlertName::Value("DNS resolution time")),
@@ -470,6 +473,7 @@ pub const METRIC_MEANINGS: [(&str, &str, MetricUnit, AlertName); 163] = [
     ("hr_storage_used", "Used portion of a storage area, in allocation units (hrStorageUsed). Same unit caveat as the size.", MetricUnit::None, AlertName::Value("Storage used")),
     ("hr_storage_used_pct", "Percentage of a storage area in use, computed from hrStorageUsed and hrStorageSize. ⚠️ hrStorageTable holds filesystems, physical memory and swap together, so a node has several of these, and each alerts on its own. Both halves are read from the same row — dividing one row by another would report the wrong disk. Not collected, so it has no chart.", MetricUnit::Symbol("%"), AlertName::Value("Storage usage")),
     ("hr_system_processes", "Processes currently running on the host (hrSystemProcesses).", MetricUnit::Counted("processes"), AlertName::Value("Running processes")),
+    ("hr_system_uptime_ticks", "Time since the host itself last started, in hundredths of a second (hrSystemUptime). ⚠️ Divide by 100 for seconds — one day is 8,640,000. Unlike snmp_sys_uptime_ticks it does not reset when only the SNMP agent restarts. It wraps after about 497 days.", MetricUnit::Scaled("hundredths of a second"), AlertName::Value("Host uptime")),
     ("http_body_match", "Did the response body match the rule configured on the monitor. 1 = matched, 0 = did not.", MetricUnit::None, AlertName::Flag("Response body did not match")),
     ("http_response_time_ms", "How long the monitor’s request took, in milliseconds.", MetricUnit::Symbol("ms"), AlertName::Value("URL response time")),
     ("http_status_code", "The HTTP status code the monitor received.", MetricUnit::None, AlertName::Value("HTTP status code")),
@@ -1042,10 +1046,11 @@ mod tests {
         assert_eq!(counts.values().sum::<usize>(), METRIC_MEANINGS.len());
 
         // 17 is the number ADR-046 Inc.7 accepted as the cost of converting values (1 → 17), and
-        // ADR-273 added HP ProVision's two byte columns (17 → 19). The WebUI's `scalarValueFormat`
+        // ADR-273 added HP ProVision's two byte columns (17 → 19), and
+        // ADR-048 the host uptime (19 → 20). The WebUI's `scalarValueFormat`
         // reads the generated unit table, so it follows. If this moves, the screen and the
         // threshold rules disagree about one more metric than the ADRs say they do.
-        assert_eq!(counts["scaled"], 19, "the Scaled population changed");
+        assert_eq!(counts["scaled"], 20, "the Scaled population changed");
         // Every scaled metric names its stored unit in words, never a symbol — the payload is what
         // a threshold author has to type in, and `B` would read as the displayed `15.6 GB`.
         for (name, _, unit, _) in METRIC_MEANINGS {

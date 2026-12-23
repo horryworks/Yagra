@@ -808,7 +808,7 @@ describe('metric units', () => {
     const scaled = Object.keys(metricUnits.scaled);
     // A floor on what was *inspected*: an empty or renamed `scaled` group would make every
     // assertion below vacuous, and a vacuous check reads exactly like a healthy one.
-    expect(scaled.length).toBe(19);
+    expect(scaled.length).toBe(20);
 
     const unhandled = scaled.filter((m) => scalarValueFormat(m) === undefined);
     expect(unhandled).toEqual([]);

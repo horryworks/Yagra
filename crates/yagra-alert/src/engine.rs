@@ -2496,6 +2496,27 @@ impl AlertManager {
             .is_some_and(|groups| visible.iter().any(|g| groups.contains(g)))
     }
 
+    /// The severity of the alert open on `check`, or `None` when none is.
+    #[must_use]
+    pub fn open_severity(&self, check: CheckId) -> Option<Severity> {
+        self.active
+            .lock()
+            .expect("alerts mutex poisoned")
+            .get(&check)
+            .map(|a| a.severity)
+    }
+
+    /// The severity this node's own rules give a node-level `metric` reading `value`, ignoring dwell
+    /// and maintenance. `None` when no rule reaches it or the value breaches nothing.
+    #[must_use]
+    pub fn severity_for(&self, node: NodeId, metric: &str, value: f64) -> Option<Severity> {
+        self.config
+            .read()
+            .expect("config rwlock poisoned")
+            .resolve(node, None, None, metric)
+            .and_then(|eff| eff.evaluate(value).severity())
+    }
+
     /// Insert an event-rule alert into the active set and broadcast it. Event alerts are
     /// edge-triggered (no `CheckState`/dwell — the rule's min-count/window gate and TTL do
     /// the damping upstream in `events/engine.rs`), so this bypasses `process_check` on purpose.

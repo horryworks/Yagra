@@ -3,6 +3,7 @@
   "config_backup_push": 0,
   "config_backup_stale": 0,
   "device_replaced": 0,
+  "device_restarted": 1,
   "dns_up": 0,
   "http_body_match": 0,
   "http_up": 0,

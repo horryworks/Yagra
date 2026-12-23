@@ -10,6 +10,10 @@
 
 ## Unreleased
 
+### New Features
+
+- **Yagra now alerts when a device restarts.** Every device polled over SNMP has its uptime compared with the poll before; when it went back, the new alert "Device restarted" (warning) opens, and it closes by itself once the device has been up 30 minutes. **After the upgrade this rule is on for every node.** Change its severity, or narrow or remove it, under Thresholds, where its metric is `device_restarted` (1 from the restart until 30 minutes up, otherwise 0), which can also be charted. Servers and other devices on a profile with the Host resources template also report the host's own uptime, now collected as `hr_system_uptime_ticks`, so restarting only `snmpd` there raises nothing; on other devices, restarting only the SNMP agent looks like a device restart. The 497-day wrap of the uptime counter is not a restart. A device that also sends a `coldStart` trap normally raises one alert, not two. A restart found inside a maintenance window raises none. A restart that happens while Yagra itself is down is missed, and Meraki nodes read from the Dashboard are not covered.
+
 ### Improvements
 
 - **The network map draws nodes with no discovered link.** They used to be only a count in the side panel, so an access point whose switch reports no neighbor was nowhere on the map. Now each one is drawn on its own below the linked part: boxes first, in role order, then access points as circles. They can be pressed, searched and placed by hand like any other. When a level's linked and unlinked nodes together pass 2,000, the unlinked ones are left out and the side panel says so. API clients: `GET /api/v1/topology/map` (and `get_topology kind=map` over MCP) now lists these nodes in `nodes`; `linked_node_count` and `isolated_count` mean what they did.

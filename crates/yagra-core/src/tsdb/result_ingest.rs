@@ -582,6 +582,7 @@ pub(crate) async fn consume_results<S>(
     S: Stream<Item = PollResult> + Unpin,
 {
     use tracing::Instrument as _;
+    let mut restarts = crate::tsdb::device_restart::RestartWatch::default();
     while let Some(mut result) = results.next().await {
         // A wireless controller's AP inventory stands for one result per imported AP (ADR-064 B2).
         // Decided here, in arrival order, so the two members of an HA pair are judged one after
@@ -594,6 +595,11 @@ pub(crate) async fn consume_results<S>(
         // readings of this same poll so a threshold rule judges it like any collected metric.
         crate::tsdb::config_unsaved::add_to(&mut result);
         unsaved.add_to(&mut result, chrono::Utc::now());
+        // Whether the device restarted since its last poll (ADR-048). A restart already reported
+        // is stored and not judged again.
+        let unjudged = restarts
+            .add_to(&mut result, &alerts)
+            .then_some(yagra_common::device_restart::METRIC);
         let aps = fanned.aps;
         // Each AP this inventory spoke about has just been reported, by this controller (ADR-064
         // Inc.G). Noted before the AP's result is judged, so the engine reads it as current when it
@@ -614,6 +620,7 @@ pub(crate) async fn consume_results<S>(
         async {
             ingest_result(
                 admitted,
+                unjudged,
                 &alerts,
                 &notify_tx,
                 &vm,
@@ -630,6 +637,7 @@ pub(crate) async fn consume_results<S>(
             for ap in aps {
                 ingest_result(
                     no_reading.admit(ap),
+                    None,
                     &alerts,
                     &notify_tx,
                     &vm,
@@ -903,9 +911,13 @@ fn record_collect_outcome(meraki_inflight: &yagra_meraki::MerakiInflight, result
 /// (`alerts.observe`, no I/O). The only blocking await is `notify_tx.send` onto the already-bounded
 /// notification queue. Split out of [`consume_results`] so the per-result work is one `.instrument`-able
 /// unit. Every persist step is best-effort; only alert evaluation and history are loss-free.
+///
+/// `unjudged` names a metric whose sample is stored but kept from the alert engine. To the engine it
+/// is an absent sample, so it neither opens nor closes anything.
 #[allow(clippy::too_many_arguments)]
 async fn ingest_result(
     admitted: Admitted,
+    unjudged: Option<&str>,
     alerts: &Arc<AlertManager>,
     notify_tx: &tokio::sync::mpsc::Sender<crate::alerts::NotifyAction>,
     vm: &VmWriters,
@@ -961,7 +973,15 @@ async fn ingest_result(
     // A row whose device answered its placeholder is evidence that the row has no reading — the one
     // thing that may close that row's alert. A row that merely stopped arriving closes nothing
     // (ADR-156 decision 3).
-    for action in alerts.observe_with_no_reading(result, admitted.no_reading()) {
+    let judged = match unjudged {
+        None => Arc::clone(result),
+        Some(metric) => {
+            let mut judged = PollResult::clone(result);
+            judged.samples.retain(|s| s.metric != metric);
+            Arc::new(judged)
+        }
+    };
+    for action in alerts.observe_with_no_reading(&judged, admitted.no_reading()) {
         // Which row an action produces is one rule for the whole crate (ADR-092); what is this
         // path's own is the channel. A roll-up records a row of its own since ADR-270.
         if let Some((alert, event)) = crate::alerts::history_row(&action) {
@@ -2307,6 +2327,76 @@ mod tests {
             routing: None,
             ..observational_result(node, outcome, at)
         }
+    }
+
+    /// One poll a minute carrying `sysUpTime`, given in minutes.
+    fn uptime_polls(node: NodeId, minutes_up: &[f64]) -> Vec<PollResult> {
+        minutes_up
+            .iter()
+            .zip(1..)
+            .map(|(up, minute)| {
+                let mut r = liveness_result(node, CheckOutcome::Reachable, minute * 60_000);
+                r.samples = vec![yagra_bus::Sample::gauge(
+                    yagra_common::config_unsaved::UPTIME,
+                    up * 6_000.0,
+                )];
+                r
+            })
+            .collect()
+    }
+
+    fn restart_engine() -> Arc<AlertManager> {
+        let alerts = Arc::new(crate::alerts::new_manager());
+        alerts.set_config(crate::alerts::AlertConfig::new(
+            vec![crate::tsdb::device_restart::tests::rule(Some(1.0), None)],
+            std::collections::HashMap::new(),
+        ));
+        alerts
+    }
+
+    /// ADR-048: a restart raises one alert, which closes by itself once the device has been up for
+    /// thirty minutes.
+    #[tokio::test]
+    async fn a_restart_raises_one_alert_and_closes_it_after_thirty_minutes_up() {
+        let (alerts, node) = (restart_engine(), NodeId::new());
+        let mut ups = vec![9_000.0, 9_001.0];
+        ups.extend((0..32).map(|m| f64::from(m) + 0.5));
+        let out = drive_ingest_into(
+            &alerts,
+            &NoReadingHandle::default(),
+            uptime_polls(node, &ups),
+        )
+        .await;
+        assert_eq!(fires(&out.actions), 1, "{:?}", out.actions);
+        assert_eq!(out.actions.len(), 2, "one fire, one resolve");
+        assert!(alerts.active_alerts().is_empty());
+    }
+
+    /// A restart inside an operator's maintenance window is stored and never alerts, including once
+    /// the window has ended with the reading still `1`.
+    #[tokio::test]
+    async fn a_restart_under_maintenance_is_stored_and_never_alerts() {
+        let (alerts, node) = (restart_engine(), NodeId::new());
+        alerts.set_config(
+            crate::alerts::AlertConfig::new(
+                vec![crate::tsdb::device_restart::tests::rule(Some(1.0), None)],
+                std::collections::HashMap::new(),
+            )
+            .with_maintenance(std::collections::BTreeSet::from([node])),
+        );
+        let mut watch = crate::tsdb::device_restart::RestartWatch::default();
+        let mut polls = uptime_polls(node, &[9_000.0, 0.5, 1.5]);
+        assert!(!watch.add_to(&mut polls[0], &alerts));
+        assert!(watch.add_to(&mut polls[1], &alerts));
+        alerts.set_config(crate::alerts::AlertConfig::new(
+            vec![crate::tsdb::device_restart::tests::rule(Some(1.0), None)],
+            std::collections::HashMap::new(),
+        ));
+        assert!(
+            watch.add_to(&mut polls[2], &alerts),
+            "still quiet after the window"
+        );
+        assert_eq!(polls[2].samples.len(), 2, "the reading itself is kept");
     }
 
     /// ADR-038's safety property, direction 1: a failed hourly neighbour walk must not page anyone.
