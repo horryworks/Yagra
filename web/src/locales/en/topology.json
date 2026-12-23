@@ -32,7 +32,8 @@
       "level": "Links discovered from CDP/LLDP, shared subnets and routing"
     },
     "empty": {
-      "level": "No nodes on this level."
+      "level": "No nodes on this level.",
+      "unlinked": "The {{count}} nodes here have no link and are too many to draw."
     },
     "accessPoint": "Wi-Fi access point",
     "bundle": {

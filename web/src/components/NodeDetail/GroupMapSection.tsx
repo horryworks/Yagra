@@ -34,7 +34,7 @@ import { TopologyMap } from '../TopologyMap/TopologyMap';
 import { MapEdgeMembers } from '../TopologyMap/MapEdgeMembers';
 import { MapBundleMembers } from '../TopologyMap/MapBundleMembers';
 import { useMapTitles, useTopologyLevel } from '../TopologyMap/useTopologyLevel';
-import { GROUP_MAP_SEARCH_KEY, groupMapTarget, withSearch } from '../TopologyMap/topologyLevel';
+import { GROUP_MAP_SEARCH_KEY, groupMapTarget, isolatedLeftOut, withSearch } from '../TopologyMap/topologyLevel';
 import { isBundleId, type PlacedNode } from '../TopologyMap/graphLayout';
 import { MapSearchBox } from '../TopologyMap/MapSearchBox';
 import { useMapSearch, type MapSearchState } from '../TopologyMap/useMapSearch';
@@ -281,7 +281,15 @@ function GroupMapBody({
   if (error && !level) return <p className="nd-muted">{error}</p>;
   if (!level) return <p className="nd-muted">{t('groupDetail.map.loading')}</p>;
   if (level.overflow) return <p className="nd-muted">{t('groupDetail.map.overflow')}</p>;
-  if (layout.nodes.length === 0) return <p className="nd-muted">{t('groupDetail.map.empty')}</p>;
+  if (layout.nodes.length === 0) {
+    return (
+      <p className="nd-muted">
+        {isolatedLeftOut(level)
+          ? t('topology:map.empty.unlinked', { count: level.isolated_count })
+          : t('groupDetail.map.empty')}
+      </p>
+    );
+  }
   return (
     <>
       <div className="nd-grpmap" style={{ ['--nd-grpmap-h' as string]: `${height}px` }}>

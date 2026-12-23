@@ -34,6 +34,7 @@ import { useMapTitles, useTopologyLevel } from '../components/TopologyMap/useTop
 import { useMapPlacementPending, useMapPlacing } from '../components/TopologyMap/useMapPlacing';
 import {
   folderHref,
+  isolatedLeftOut,
   levelNodesHref,
   levelTrail,
   mapEscapeTarget,
@@ -187,7 +188,11 @@ export function TopologyMapPage() {
         <div className="topomap-page-body">
           <div className="topomap-page-canvas">
             {viewLayout.nodes.length === 0 && !level.overflow ? (
-              <p className="muted topomap-page-empty">{t('map.empty.level')}</p>
+              <p className="muted topomap-page-empty">
+                {isolatedLeftOut(level)
+                  ? t('map.empty.unlinked', { count: level.isolated_count })
+                  : t('map.empty.level')}
+              </p>
             ) : (
               <TopologyMap
                 layout={viewLayout}

@@ -134,3 +134,21 @@ test('every network is ticked and cleared with one box (ADR-256 Inc.4)', async (
   await expect(rows.nth(1)).not.toBeChecked();
   expect(errors.uncaught).toEqual([]);
 });
+
+// A tablet on the desktop layout still has fingers: the row grows on the pointer, not on the
+// layout. Phone width is not what is under test, so the viewport stays wide.
+test.describe('on a touch screen with the desktop layout', () => {
+  test.use({ viewport: { width: 1180, height: 820 }, hasTouch: true, isMobile: true });
+
+  test('a check list row is tall enough to tap', async ({ page }) => {
+    await page.goto('/settings/integrations/meraki');
+    await expect(page.locator('html')).toHaveAttribute('data-viewport', 'desktop');
+    expect(await page.evaluate(() => matchMedia('(hover: none)').matches)).toBe(true);
+    await page.getByRole('button', { name: 'Networks' }).first().click();
+    const rows = page.getByRole('dialog').locator('.checklist-row');
+    await expect(rows).toHaveCount(3); // "Select all" and the two networks
+    for (const row of await rows.all()) {
+      expect(await row.evaluate((el) => el.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44);
+    }
+  });
+});

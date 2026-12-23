@@ -87,6 +87,14 @@
   font-size: var(--font-sm);
 }
 
+/* The row is the tap target. Two channels: the phone layout, and any touch screen, since a tablet
+   on the desktop layout still has fingers. */
 html[data-viewport='mobile'] .checklist-row {
   min-height: var(--touch-target);
+}
+
+@media (hover: none) {
+  .checklist-row {
+    min-height: var(--touch-target);
+  }
 }

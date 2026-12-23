@@ -93,3 +93,44 @@ test.describe('a level too large for its unlinked nodes', () => {
     await expect(page.locator('.topomap-panel').getByText('Nodes with no link (not drawn)')).toBeVisible();
   });
 });
+
+/** Every node left out: more of them than one level draws, and not one with a link. */
+const allLeftOut = (url: URL): Json => ({
+  ...(level(true)(url) as Record<string, Json>),
+  nodes: [],
+  edges: [],
+  direct_node_count: 2500,
+  linked_node_count: 0,
+  isolated_count: 2500,
+  edge_count: 0,
+});
+
+/** The folder itself, so that the tree can select it. */
+const folders = (() => {
+  const [first] = defaultBodyFor('/api/v1/node-groups') as unknown as Record<string, unknown>[];
+  return [{ ...first, id: FOLDER_ID, parent_id: null, name: `${MOCK_PREFIX}site` }] as unknown as Json;
+})();
+
+test.describe('a level too large for its nodes, none of them linked', () => {
+  test.use({
+    mockConfig: {
+      overrides: {
+        ...BOOTSTRAP_OVERRIDES,
+        '/api/v1/topology/map': allLeftOut,
+        '/api/v1/node-groups': folders,
+      },
+    },
+  });
+
+  // The drawing is empty, the level is not: "No nodes" beside a count of 2,500 is false.
+  for (const [where, url] of [
+    ['the full map', `/topology/map?group=${FOLDER_ID}`],
+    ["the folder's own map", `/nodes?sel=group:${FOLDER_ID}`],
+  ]) {
+    test(`${where} says why nothing is drawn, not that there are no nodes`, async ({ page }) => {
+      await page.goto(url);
+      await expect(page.getByText('The 2500 nodes here have no link and are too many to draw.')).toBeVisible();
+      await expect(page.getByText(/^No nodes (on this level|in this folder)\.$/)).toHaveCount(0);
+    });
+  }
+});
