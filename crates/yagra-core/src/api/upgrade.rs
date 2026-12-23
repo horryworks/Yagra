@@ -1124,7 +1124,7 @@ pub(super) async fn hand_off(
         // No run will report, so nothing else would close this window before its backstop — and
         // while it is open the engine judges nothing, fleet-wide.
         if let Some(w) = window {
-            if let Err(close) = maintenance.end_window_now(w).await {
+            if let Err(close) = maintenance.abandon_upgrade_window(w).await {
                 tracing::warn!(
                     error = %close, window = %w,
                     "the request was not written and its maintenance window could not be closed"

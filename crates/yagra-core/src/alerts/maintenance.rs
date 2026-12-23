@@ -540,6 +540,27 @@ impl MaintenanceRepo {
         Ok(id)
     }
 
+    /// Close the window [`Self::open_upgrade_window`] just returned, because the request it was
+    /// opened for was never written. Returns whether a row moved.
+    ///
+    /// Not [`Self::end_window_now`]: that one refuses a window that has not begun, and "begun" is
+    /// PostgreSQL's clock while the start was stamped by core's. With core's clock ahead, the
+    /// window opened a moment ago has not begun yet, so nothing was closed and the fleet was
+    /// paused for the whole bound once the database caught up. Here the caller owns the window, so
+    /// one that has not begun is made zero-length, which is never in force.
+    pub async fn abandon_upgrade_window(&self, id: Uuid) -> anyhow::Result<bool> {
+        let res = sqlx::query(
+            "UPDATE maintenance_windows SET ends_at = greatest(starts_at, now()) \
+             WHERE id = $1 AND scope_level = $2 AND scope_id = $3 AND ends_at > now()",
+        )
+        .bind(id)
+        .bind(WindowScope::System.as_str())
+        .bind(UPGRADE_SCOPE_ID)
+        .execute(&self.pool)
+        .await?;
+        Ok(res.rows_affected() > 0)
+    }
+
     /// End every still-open upgrade window now. Returns how many were closed.
     ///
     /// Called by the core that comes back after an upgrade, once the run has reported an outcome
@@ -1395,6 +1416,76 @@ mod tests {
             !repo.end_window_now(running).await.expect("end"),
             "ending an already-ended window reported that a row moved"
         );
+    }
+
+    /// The clock skew this exists for: the start is stamped by core's clock and "has it begun" is
+    /// PostgreSQL's, so with core ahead the window just opened reads as not begun. Written as a
+    /// start two minutes ahead, which is what the database sees then.
+    #[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn an_abandoned_upgrade_window_closes_even_when_core_runs_ahead(pool: sqlx::PgPool) {
+        let repo = MaintenanceRepo::new(pool.clone());
+        let system = WindowScope::System.as_str();
+        let now = Utc::now();
+        let (skew, bound) = (chrono::Duration::minutes(2), chrono::Duration::minutes(5));
+        let ahead = repo
+            .create_window(
+                "ahead",
+                system,
+                UPGRADE_SCOPE_ID,
+                now + skew,
+                now + skew + bound,
+            )
+            .await
+            .expect("create");
+        let begun = repo
+            .create_window(
+                "begun",
+                system,
+                UPGRADE_SCOPE_ID,
+                now - skew,
+                now - skew + bound,
+            )
+            .await
+            .expect("create");
+        let operators = repo
+            .create_window("tonight", "node", "n-1", now - skew, now + bound)
+            .await
+            .expect("create");
+
+        assert!(
+            !repo.end_window_now(ahead).await.expect("end"),
+            "the ordinary early end refuses it, which is why it cannot be used here"
+        );
+        assert!(repo.abandon_upgrade_window(ahead).await.expect("abandon"));
+        assert!(repo.abandon_upgrade_window(begun).await.expect("abandon"));
+        assert!(
+            !repo
+                .abandon_upgrade_window(operators)
+                .await
+                .expect("abandon"),
+            "an operator's own window is not the upgrade family's to close"
+        );
+
+        let at = |s: &str| DateTime::parse_from_rfc3339(s).expect("rfc3339");
+        for w in repo.list_windows().await.expect("list") {
+            let length = at(&w.ends_at) - at(&w.starts_at);
+            if w.id == ahead {
+                assert_eq!(
+                    length,
+                    chrono::Duration::zero(),
+                    "it can never come into force"
+                );
+            } else if w.id == begun {
+                assert!(length < bound, "it still runs its whole bound");
+                assert!(
+                    length > chrono::Duration::zero(),
+                    "the pause it did cause is erased"
+                );
+            } else {
+                assert!(w.active, "the operator's window was closed");
+            }
+        }
     }
 
     /// Deleting removes the row and says whether one was there.

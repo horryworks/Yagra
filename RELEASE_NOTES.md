@@ -10,6 +10,10 @@
 
 ## Unreleased
 
+### Bug Fixes
+
+- **A failed bus or flow-reception change no longer leaves alerting paused.** Switching remote pollers or flow reception opens a short fleet-wide maintenance window. If the change could not be handed to the updater, Yagra closes that window again, but it did not when core's clock ran ahead of the database's, and alerting stayed paused for up to five minutes.
+
 ## v0.3.103 — Yagra alerts when a device restarts, the network map draws nodes with no link, and scripts can read every node's ports and VLANs in bulk
 
 ### New Features
