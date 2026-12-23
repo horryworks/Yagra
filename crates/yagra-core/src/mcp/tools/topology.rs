@@ -274,14 +274,16 @@ impl YagraMcp {
                        CDP/LLDP adjacency and shared IP subnets: undirected links between nodes, \
                        each with the evidence that produced it (`sources`) and the subnet behind a \
                        shared-subnet link. `kind=map` is one folder of the network map, the same \
-                       level the WebUI draws: the folder's own linked nodes, each subfolder as one \
+                       level the WebUI draws: the folder's own nodes (one with no edge has no link \
+                       found; past `node_limit` nodes only linked ones are listed, and \
+                       `isolated_count` says how many are not), each subfolder as one \
                        box with its subtree's state counts, links between the same two things \
                        bundled into one edge (`count`, up to 50 `members` with ports), and `stubs` \
                        for where links leave the folder (`level_group` is the folder to open next \
                        to see both ends). `group` picks the folder (omit for the whole network); a \
                        level too large to draw answers `overflow: true` with its boxes only. \
                        A Site folder and every folder beneath it is drawn flat \
-                       (`flattened: true`): no boxes, every linked node in the subtree, each with \
+                       (`flattened: true`): no boxes, every node in the subtree, each with \
                        the folders down to the one it is filed in (`folder_path`), and a link to \
                        another folder of the same site is a stub for the far node; over the \
                        bounds it falls back to boxes. Each map node carries a `role` (`edge` for \

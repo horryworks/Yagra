@@ -29,7 +29,6 @@ export const EMPTY_LAYOUT: GraphLayout = {
   edges: [],
   width: 0,
   height: 0,
-  isolatedCount: 0,
   componentCount: 0,
 };
 

@@ -22,6 +22,7 @@ import { useEntityNames } from '../ui/entityNames';
 import {
   edgesOf,
   hasTiers,
+  isolatedLeftOut,
   levelNodesHref,
   nodePlace,
   unresolvedCount,
@@ -154,7 +155,10 @@ export function TopologyMapSidePanel({
   const facts: Fact[] = [
     { label: t('map.panel.summary.folders'), value: level.subfolder_count },
     { label: t('map.panel.summary.linked'), value: level.linked_node_count },
-    { label: t('map.panel.summary.isolated'), value: level.isolated_count },
+    {
+      label: isolatedLeftOut(level) ? t('map.panel.summary.isolatedLeftOut') : t('map.panel.summary.isolated'),
+      value: level.isolated_count,
+    },
     { label: t('map.panel.summary.edges'), value: level.edge_count },
     { label: t('map.panel.summary.stubs'), value: level.stubs.length },
   ];

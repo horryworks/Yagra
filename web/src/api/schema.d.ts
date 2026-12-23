@@ -6059,13 +6059,14 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * One folder level of the network map: the folder's own linked nodes, each subfolder as one box
+         * One folder level of the network map: the folder's own nodes, each subfolder as one box
          *     with its subtree's counts, links between the same two things bundled into one edge, and a stub
          *     for every place links leave the level.
          * @description Omit `group` for the whole network. A group-scoped caller sees their visible folders, with the
          *     roots of their scope directly under the whole network, and only links whose **both** ends are
          *     visible to them. A level with more than `node_limit` linked nodes or `edge_limit` edges answers
-         *     `overflow: true` with its boxes and no nodes or edges.
+         *     `overflow: true` with its boxes and no nodes or edges. A node with no link is listed too, as long
+         *     as the level holds at most `node_limit` nodes; over that, only the linked ones are.
          *
          *     A Site folder, and every folder beneath one, is drawn flat (`flattened: true`): its subfolders
          *     are not boxes, every node in its subtree is drawn and carries the folders down to the one it is
@@ -11684,7 +11685,8 @@ export interface components {
             group?: null | components["schemas"]["MapBreadcrumb"];
             /**
              * Format: int64
-             * @description Direct nodes with no link on this level: counted, not drawn.
+             * @description Of `direct_node_count`, how many have no link on this level. They are in `nodes` too, unless
+             *     the level holds more than `node_limit` nodes.
              */
             isolated_count: number;
             /**
@@ -11694,12 +11696,14 @@ export interface components {
             linked_node_count: number;
             /**
              * Format: int64
-             * @description The most linked nodes a level draws.
+             * @description The most nodes a level draws. Over it, the nodes with no link are left out first; a level with
+             *     more linked nodes than this is not drawn (`overflow`).
              */
             node_limit: number;
             /**
-             * @description Its own nodes that have a link on this level — on a `flattened` level, every such node in
-             *     the subtree.
+             * @description Its own nodes — on a `flattened` level, every node in the subtree — whether or not they have
+             *     a link here. When the level holds more than `node_limit` nodes, only the linked ones are
+             *     listed; `isolated_count` still says how many have no link.
              */
             nodes: components["schemas"]["MapNode"][];
             /** @description The level is too large to draw: `nodes`, `stubs` and `edges` are empty, the boxes remain. */

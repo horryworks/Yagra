@@ -10,6 +10,11 @@
 
 ## Unreleased
 
+### Improvements
+
+- **The network map draws nodes with no discovered link.** They used to be only a count in the side panel, so an access point whose switch reports no neighbor was nowhere on the map. Now each one is drawn on its own below the linked part: boxes first, in role order, then access points as circles. They can be pressed, searched and placed by hand like any other. When a level's linked and unlinked nodes together pass 2,000, the unlinked ones are left out and the side panel says so. API clients: `GET /api/v1/topology/map` (and `get_topology kind=map` over MCP) now lists these nodes in `nodes`; `linked_node_count` and `isolated_count` mean what they did.
+- **The network map's automatic layout stands on the snap grid.** Boxes nobody has moved used to sit a few pixels off the grid points, so a box placed with Snap on never lined up with them. Every box now has its top-left corner on a grid point. Boxes placed by hand stay where they were put; the others move by up to a few dozen pixels, more toward the bottom or right of a large map.
+
 ## v0.3.102 — Yagra Census can supply the site folders and IP ranges, and a new account chooses its own password first
 
 ### Breaking changes

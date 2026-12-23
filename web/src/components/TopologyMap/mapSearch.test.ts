@@ -4,7 +4,7 @@ import type { MapLevel, MapNode } from '../../types/api';
 import { decodeCondition, EMPTY_CONDITION } from '../../lib/filterCondition';
 import { bundleId, layoutGraph } from './graphLayout';
 import { centerOn } from './fitView';
-import { boxEmphasis, edgeDimmed, edgeEnds, searchMap, stepTermOf, stepThrough } from './mapSearch';
+import { boxEmphasis, edgeDimmed, edgeEnds, readingOrder, searchMap, stepTermOf, stepThrough } from './mapSearch';
 import { GROUP_MAP_SEARCH_KEY, levelToGraph, withSearch } from './topologyLevel';
 import { TREE_SEARCH_KEY } from '../../pages/inventoryFilters';
 
@@ -74,17 +74,15 @@ describe('searching a level of the map (ADR-191 Inc.11)', () => {
   it('matches a part of a host name, ignoring case, and counts the hits inside a bundle', () => {
     const { s } = run('LOBBY');
     expect(s.total).toBe(2);
-    expect([...s.matched!].sort()).toEqual([bundle]);
+    // The printer has no line, and is on the map all the same (Inc.16).
+    expect([...s.matched!].sort()).toEqual([bundle, `node:${id(6)}`].sort());
     expect(s.bundleHits.get(bundle)).toBe(1);
-    // The printer has no line, so it is a hit the map cannot show.
-    expect(s.undrawn).toBe(1);
   });
 
   it('reads a regular expression the way the column filters do', () => {
     const { s } = run('~^ap-(office|store)$');
     expect(s.total).toBe(2);
     expect(s.bundleHits.get(bundle)).toBe(2);
-    expect(s.undrawn).toBe(0);
   });
 
   it('turns NOT around, so everything but the hits is picked out', () => {
@@ -118,6 +116,15 @@ describe('searching a level of the map (ADR-191 Inc.11)', () => {
     expect(stepThrough(s.order, last, 1)).toBe(s.order[0]);
     expect(stepThrough(s.order, s.order[0], -1)).toBe(last);
     expect(stepThrough([], null, 1)).toBeNull();
+  });
+
+  it('reads a row of boxes of different heights left to right', () => {
+    const boxes = [
+      { id: 'below', cx: 10, cy: 189 },
+      { id: 'right', cx: 400, cy: 69 },
+      { id: 'left-taller', cx: 100, cy: 74 },
+    ];
+    expect(readingOrder(boxes)).toEqual(['left-taller', 'right', 'below']);
   });
 
   it('centres a point at the scale in use', () => {

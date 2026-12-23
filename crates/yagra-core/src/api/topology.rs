@@ -378,8 +378,9 @@ pub(crate) struct MapLevel {
     pub folders: Vec<MapFolder>,
     /// How many subfolders sit directly in it — on a `flattened` level too, where none is a box.
     pub subfolder_count: i64,
-    /// Its own nodes that have a link on this level — on a `flattened` level, every such node in
-    /// the subtree.
+    /// Its own nodes — on a `flattened` level, every node in the subtree — whether or not they have
+    /// a link here. When the level holds more than `node_limit` nodes, only the linked ones are
+    /// listed; `isolated_count` still says how many have no link.
     pub nodes: Vec<MapNode>,
     /// The places links leave the level for.
     pub stubs: Vec<MapStub>,
@@ -391,7 +392,8 @@ pub(crate) struct MapLevel {
     pub linked_node_count: i64,
     /// How many bundled edges the level has (also when `overflow` emptied `edges`).
     pub edge_count: i64,
-    /// Direct nodes with no link on this level: counted, not drawn.
+    /// Of `direct_node_count`, how many have no link on this level. They are in `nodes` too, unless
+    /// the level holds more than `node_limit` nodes.
     pub isolated_count: i64,
     /// The level is too large to draw: `nodes`, `stubs` and `edges` are empty, the boxes remain.
     pub overflow: bool,
@@ -399,7 +401,8 @@ pub(crate) struct MapLevel {
     /// in the subtree is drawn, tagged with its `folder_path`. `false` when the flat drawing would
     /// exceed the bounds, in which case the level falls back to boxes.
     pub flattened: bool,
-    /// The most linked nodes a level draws.
+    /// The most nodes a level draws. Over it, the nodes with no link are left out first; a level with
+    /// more linked nodes than this is not drawn (`overflow`).
     pub node_limit: i64,
     /// The most edges a level draws.
     pub edge_limit: i64,
@@ -849,14 +852,15 @@ async fn put_map_placement(
     Ok(axum::http::StatusCode::NO_CONTENT)
 }
 
-/// One folder level of the network map: the folder's own linked nodes, each subfolder as one box
+/// One folder level of the network map: the folder's own nodes, each subfolder as one box
 /// with its subtree's counts, links between the same two things bundled into one edge, and a stub
 /// for every place links leave the level.
 ///
 /// Omit `group` for the whole network. A group-scoped caller sees their visible folders, with the
 /// roots of their scope directly under the whole network, and only links whose **both** ends are
 /// visible to them. A level with more than `node_limit` linked nodes or `edge_limit` edges answers
-/// `overflow: true` with its boxes and no nodes or edges.
+/// `overflow: true` with its boxes and no nodes or edges. A node with no link is listed too, as long
+/// as the level holds at most `node_limit` nodes; over that, only the linked ones are.
 ///
 /// A Site folder, and every folder beneath one, is drawn flat (`flattened: true`): its subfolders
 /// are not boxes, every node in its subtree is drawn and carries the folders down to the one it is

@@ -837,7 +837,7 @@
       "title": "Network map",
       "open": "Open full map",
       "loading": "Loading the map…",
-      "empty": "No links found yet between these devices.",
+      "empty": "No nodes in this folder.",
       "overflow": "This folder is too large to draw here. Open the full map to go into its subfolders.",
       "wheelHint": "Hold Ctrl (⌘ on a Mac) and scroll to zoom",
       "summaryNodes_one": "{{count}} linked device",

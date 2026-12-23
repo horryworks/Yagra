@@ -40,7 +40,6 @@ export function MapSearchBox({ state, inline }: Props) {
       {search.matched && (
         <p className="mapsearch-count" aria-live="polite">
           {t('map.search.count', { count: search.total })}
-          {search.undrawn > 0 && ' ' + t('map.search.undrawn', { count: search.undrawn })}
         </p>
       )}
     </div>

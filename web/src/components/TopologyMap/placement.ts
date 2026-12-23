@@ -9,15 +9,18 @@
 // `x`/`y` is the offset of its centre from the parent's centre: keyed by the parent, so one access
 // point becoming a bundle keeps its place.
 
-import { PAD, type GraphLayout, type PlacedEdge, type PlacedNode } from './graphLayout';
+import {
+  GRID,
+  HANG_GRID,
+  PAD,
+  snap,
+  type GraphLayout,
+  type PlacedEdge,
+  type PlacedNode,
+} from './graphLayout';
 
-/** The grid a box's top-left corner snaps to: the layout's own padding, so a computed level and a
- *  placed one share it. A box (168 by 48) is exactly 7 by 2 cells. */
-export const GRID = PAD;
-
-/** What hangs from a box snaps its centre to half a cell, which is where a box's centre lies, so it
- *  can sit straight under the middle of its parent. */
-export const HANG_GRID = GRID / 2;
+// The grid is the layout's own, so a computed level and a placed one share it.
+export { GRID, HANG_GRID };
 
 /** How far a key press moves a box with the grid switched off. */
 export const FREE_STEP = 4;
@@ -59,10 +62,6 @@ export function samePlacement(a: Placement, b: Placement): boolean {
     if (!w || w.x !== v.x || w.y !== v.y) return false;
   }
   return true;
-}
-
-function snap(v: number, step: number): number {
-  return Math.round(v / step) * step;
 }
 
 /** The key a node's stored point lives under. */

@@ -167,6 +167,12 @@ export function hasTiers(level: MapLevel): boolean {
   return level.nodes.some((n) => n.role === 'edge' || n.role === 'l3_switch' || n.role === 'l2_switch');
 }
 
+/** Whether the level's nodes with no link are missing from the drawing (ADR-191 Inc.16): the server
+ *  lists them beside the linked ones, and leaves them all out when the level is too large. */
+export function isolatedLeftOut(level: MapLevel): boolean {
+  return level.isolated_count > 0 && level.nodes.length <= level.linked_node_count;
+}
+
 /** How many observations the last derivation run declined to turn into a link (ADR-191 decision 15).
  *  Showing the total is what keeps an incomplete graph from reading as a complete one — and
  *  `unmatched_lldp_rows` is the number that moves the day a switch that speaks LLDP is racked. */

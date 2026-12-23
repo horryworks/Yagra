@@ -80,6 +80,8 @@ const overrides = {
 
 /** Press the middle of `selector`, move by (dx, dy) screen pixels in steps, and let go. */
 async function dragBy(page: Page, selector: string, dx: number, dy: number) {
+  // A folder's map can run past the bottom of its pane, and the mouse cannot take hold of what is cut off.
+  await page.locator(selector).scrollIntoViewIfNeeded();
   const box = (await page.locator(selector).boundingBox())!;
   const x = box.x + box.width / 2;
   const y = box.y + box.height / 2;
@@ -135,6 +137,17 @@ test.describe('someone who may change the monitoring', () => {
     expect(boxesOf((await undo).postData())).toEqual([]);
 
     expect(errors.uncaught).toEqual([]);
+  });
+
+  test('a box nobody moved already stands on the grid', async ({ page }) => {
+    await page.goto(`/topology/map?group=${FOLDER_ID}`);
+    const boxes = page.locator('.topomap .topomap-node:not(.topomap-ap)');
+    await expect(boxes).toHaveCount(3);
+    const corners = await boxes.evaluateAll((els) => els.map((el) => el.getAttribute('transform')!));
+    for (const c of corners) {
+      const [x, y] = /translate\((\S+), (\S+)\)/.exec(c)!.slice(1).map(Number);
+      expect([x % 24, y % 24], c).toEqual([0, 0]);
+    }
   });
 
   test('an access point moves on its own and is saved by its parent, on half a cell', async ({ page, errors }) => {

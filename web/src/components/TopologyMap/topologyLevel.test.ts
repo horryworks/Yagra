@@ -12,6 +12,7 @@ import {
   groupMapTarget,
   isLevelFor,
   levelNodesHref,
+  isolatedLeftOut,
   levelToGraph,
   levelTrail,
   liveByGraphId,
@@ -216,7 +217,18 @@ describe('nodePlace', () => {
     const out = layoutGraph(levelToGraph(level(), captions));
     expect(out.nodes).toHaveLength(4);
     expect(out.edges).toHaveLength(2);
-    expect(out.isolatedCount).toBe(0);
+  });
+});
+
+describe('isolatedLeftOut', () => {
+  it('is true only when the level has unlinked nodes and lists none of them', () => {
+    // The fixture lists its two linked nodes and counts three with no link.
+    expect(isolatedLeftOut(level())).toBe(true);
+    const drawn = level();
+    drawn.nodes = [...drawn.nodes, { ...drawn.nodes[0], id: FAR }];
+    expect(isolatedLeftOut(drawn)).toBe(false);
+    expect(isolatedLeftOut({ ...level(), isolated_count: 0 })).toBe(false);
+    expect(isolatedLeftOut({ ...level(), nodes: [], overflow: true })).toBe(true);
   });
 });
 

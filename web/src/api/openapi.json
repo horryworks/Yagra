@@ -29302,8 +29302,8 @@
         "tags": [
           "topology"
         ],
-        "summary": "One folder level of the network map: the folder's own linked nodes, each subfolder as one box\nwith its subtree's counts, links between the same two things bundled into one edge, and a stub\nfor every place links leave the level.",
-        "description": "Omit `group` for the whole network. A group-scoped caller sees their visible folders, with the\nroots of their scope directly under the whole network, and only links whose **both** ends are\nvisible to them. A level with more than `node_limit` linked nodes or `edge_limit` edges answers\n`overflow: true` with its boxes and no nodes or edges.\n\nA Site folder, and every folder beneath one, is drawn flat (`flattened: true`): its subfolders\nare not boxes, every node in its subtree is drawn and carries the folders down to the one it is\nfiled in (`folder_path`). A link to another folder of the same site leaves as a stub for the far\nnode itself, since the site draws it. A flat drawing over the bounds falls back to boxes.",
+        "summary": "One folder level of the network map: the folder's own nodes, each subfolder as one box\nwith its subtree's counts, links between the same two things bundled into one edge, and a stub\nfor every place links leave the level.",
+        "description": "Omit `group` for the whole network. A group-scoped caller sees their visible folders, with the\nroots of their scope directly under the whole network, and only links whose **both** ends are\nvisible to them. A level with more than `node_limit` linked nodes or `edge_limit` edges answers\n`overflow: true` with its boxes and no nodes or edges. A node with no link is listed too, as long\nas the level holds at most `node_limit` nodes; over that, only the linked ones are.\n\nA Site folder, and every folder beneath one, is drawn flat (`flattened: true`): its subfolders\nare not boxes, every node in its subtree is drawn and carries the folders down to the one it is\nfiled in (`folder_path`). A link to another folder of the same site leaves as a stub for the far\nnode itself, since the site draws it. A flat drawing over the bounds falls back to boxes.",
         "operationId": "get_topology_map",
         "parameters": [
           {
@@ -41906,7 +41906,7 @@
           "isolated_count": {
             "type": "integer",
             "format": "int64",
-            "description": "Direct nodes with no link on this level: counted, not drawn."
+            "description": "Of `direct_node_count`, how many have no link on this level. They are in `nodes` too, unless\nthe level holds more than `node_limit` nodes."
           },
           "linked_node_count": {
             "type": "integer",
@@ -41916,14 +41916,14 @@
           "node_limit": {
             "type": "integer",
             "format": "int64",
-            "description": "The most linked nodes a level draws."
+            "description": "The most nodes a level draws. Over it, the nodes with no link are left out first; a level with\nmore linked nodes than this is not drawn (`overflow`)."
           },
           "nodes": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/MapNode"
             },
-            "description": "Its own nodes that have a link on this level — on a `flattened` level, every such node in\nthe subtree."
+            "description": "Its own nodes — on a `flattened` level, every node in the subtree — whether or not they have\na link here. When the level holds more than `node_limit` nodes, only the linked ones are\nlisted; `isolated_count` still says how many have no link."
           },
           "overflow": {
             "type": "boolean",

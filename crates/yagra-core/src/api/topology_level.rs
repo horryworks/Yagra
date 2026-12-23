@@ -44,7 +44,8 @@ use super::topology::{
 use crate::topology::topology_links::StoredLink;
 use yagra_base::groups::{GroupType, MAX_GROUP_DEPTH};
 
-/// Above this many linked nodes on one level the level is not drawn (`overflow`).
+/// Above this many linked nodes on one level the level is not drawn (`overflow`). Nodes with no link
+/// are drawn only while the level's nodes all fit in it.
 pub(crate) const MAP_MAX_NODES: usize = 2000;
 /// Above this many bundled edges on one level the level is not drawn (`overflow`).
 pub(crate) const MAP_MAX_EDGES: usize = 4000;
@@ -478,9 +479,21 @@ fn compute_with(
             })
             .clone()
     };
-    let mut nodes: Vec<MapNode> = linked
-        .iter()
-        .map(|&id| MapNode {
+    // The level's own nodes with no link are drawn too (ADR-191 Inc.16), unless they would take the
+    // level past the bound: then none is, so a level that draws today never stops drawing.
+    let mut drawn: Vec<Uuid> = linked.iter().copied().collect();
+    if direct_node_count <= MAP_MAX_NODES as i64 {
+        drawn.extend(
+            input
+                .node_groups
+                .iter()
+                .filter(|(n, g)| own(*g) && !linked.contains(n))
+                .map(|(n, _)| *n),
+        );
+    }
+    let mut nodes: Vec<MapNode> = drawn
+        .into_iter()
+        .map(|id| MapNode {
             id,
             name: String::new(),
             state: state_of(id),
@@ -1102,6 +1115,55 @@ mod tests {
         assert!(l.nodes.is_empty() && l.edges.is_empty());
         assert_eq!(l.folders.len(), 2);
         assert_eq!(l.linked_node_count, n as i64 + 1);
+    }
+
+    #[test]
+    fn a_node_with_no_link_is_drawn_and_still_counted_as_isolated() {
+        let mut f = fx();
+        with_room(&mut f);
+        // site-a is drawn flat: 120-130 are linked, 121 and room-1's 170 are not.
+        let links = [link(1, 120, 130, LinkSource::Lldp)];
+        let l = run(&f, Some(2), &links, None);
+        let ids: Vec<Uuid> = l.nodes.iter().map(|n| n.id).collect();
+        assert_eq!(ids, [120, 121, 130, 170].map(id));
+        assert_eq!(path_names(node(&l, 170)), ["floor-1", "room-1"]);
+        assert_eq!((l.linked_node_count, l.isolated_count), (2, 2));
+        // A boxed level draws its direct nodes only; the rest stay inside their folder's box.
+        let east = run(&f, Some(1), &[], None);
+        let ids: Vec<Uuid> = east.nodes.iter().map(|n| n.id).collect();
+        assert_eq!(ids, [id(110)]);
+        assert_eq!((east.linked_node_count, east.isolated_count), (0, 1));
+    }
+
+    #[test]
+    fn nodes_with_no_link_are_left_out_together_when_they_would_pass_the_bound() {
+        // 100 is linked to a folder's node; the whole level holds it and the unlinked ones.
+        let links = [link(1, 100, 130, LinkSource::Lldp)];
+        let mut f = fx();
+        for i in 1..MAP_MAX_NODES as u128 {
+            f.node_groups.push((id(10_000 + i), None));
+        }
+        let full = run(&f, None, &links, None);
+        assert_eq!(full.nodes.len(), MAP_MAX_NODES);
+
+        f.node_groups.push((id(90_000), None));
+        let over = run(&f, None, &links, None);
+        let ids: Vec<Uuid> = over.nodes.iter().map(|n| n.id).collect();
+        assert_eq!(ids, [id(100)], "the linked node alone");
+        assert!(!over.overflow, "the level still draws");
+        assert_eq!(over.edges.len(), 1);
+        assert_eq!(over.isolated_count, MAP_MAX_NODES as i64);
+    }
+
+    #[test]
+    fn too_many_unlinked_nodes_do_not_turn_a_flat_site_back_into_boxes() {
+        let mut f = fx();
+        for i in 0..=MAP_MAX_NODES as u128 {
+            f.node_groups.push((id(10_000 + i), Some(id(3))));
+        }
+        let l = run(&f, Some(2), &[link(1, 120, 130, LinkSource::Lldp)], None);
+        assert!(l.flattened && !l.overflow);
+        assert_eq!(l.nodes.len(), 2);
     }
 
     #[test]

@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Searching one level of the network map by host name (ADR-191 Inc.11): which boxes a condition
-// picks out, how many of a bundle's access points it picks, how many hits are not drawn at all,
-// and the order Enter steps through them in. The condition is the column filter's own
+// picks out, how many of a bundle's access points it picks, and the order Enter steps through them
+// in. The condition is the column filter's own
 // (`lib/filterCondition.ts`), so a substring, a regular expression and NOT read here exactly as
 // they do on every list.
 
 import type { MapLevel } from '../../types/api';
 import { compileCondition, type TextCondition } from '../../lib/filterCondition';
-import type { GraphLayout } from './graphLayout';
+import { HANG_GRID, type GraphLayout, type PlacedNode } from './graphLayout';
 import { graphId } from './topologyLevel';
 
 export interface MapSearch {
@@ -16,15 +16,13 @@ export interface MapSearch {
   matched: ReadonlySet<string> | null;
   /** For each bundle with a hit, how many of its access points match. */
   bundleHits: ReadonlyMap<string, number>;
-  /** How many of the level's nodes match, drawn or not. */
+  /** How many of the level's nodes match. */
   total: number;
-  /** How many of those have no line, so are counted on the level but not drawn. */
-  undrawn: number;
   /** The matched boxes top to bottom, then left to right: the order Enter steps through. */
   order: string[];
 }
 
-const NO_SEARCH: MapSearch = { matched: null, bundleHits: new Map(), total: 0, undrawn: 0, order: [] };
+const NO_SEARCH: MapSearch = { matched: null, bundleHits: new Map(), total: 0, order: [] };
 
 /** Run `cond` over the level's node names and map the hits onto the drawn boxes. */
 export function searchMap(level: MapLevel | null, layout: GraphLayout, cond: TextCondition): MapSearch {
@@ -33,25 +31,35 @@ export function searchMap(level: MapLevel | null, layout: GraphLayout, cond: Tex
   const hits = new Set(level.nodes.filter((n) => test([n.name])).map((n) => graphId('node', n.id)));
   const matched = new Set<string>();
   const bundleHits = new Map<string, number>();
-  let drawn = 0;
   for (const box of layout.nodes) {
     if (box.bundle) {
       const n = box.bundle.members.filter((m) => hits.has(m.id)).length;
       if (n > 0) {
         matched.add(box.id);
         bundleHits.set(box.id, n);
-        drawn += n;
       }
     } else if (hits.has(box.id)) {
       matched.add(box.id);
-      drawn += 1;
     }
   }
-  const order = layout.nodes
-    .filter((b) => matched.has(b.id))
-    .sort((a, b) => a.cy - b.cy || a.cx - b.cx || (a.id < b.id ? -1 : 1))
+  const order = readingOrder(layout.nodes.filter((b) => matched.has(b.id)));
+  return { matched, bundleHits, total: hits.size, order };
+}
+
+/** Box ids row by row, left to right in each. Boxes of different heights share a row's grid line, not
+ *  its middle (ADR-274 Inc.5), so centres a few pixels apart are one row. */
+export function readingOrder(boxes: readonly Pick<PlacedNode, 'id' | 'cx' | 'cy'>[]): string[] {
+  const row = new Map<string, number>();
+  let last = -Infinity;
+  let r = -1;
+  for (const b of [...boxes].sort((x, y) => x.cy - y.cy)) {
+    if (b.cy - last > HANG_GRID) r++;
+    last = b.cy;
+    row.set(b.id, r);
+  }
+  return [...boxes]
+    .sort((a, b) => row.get(a.id)! - row.get(b.id)! || a.cx - b.cx || (a.id < b.id ? -1 : 1))
     .map((b) => b.id);
-  return { matched, bundleHits, total: hits.size, undrawn: hits.size - drawn, order };
 }
 
 /** The two box ids a drawn line joins. A line the layout drew for a bundle carries a prefix; every

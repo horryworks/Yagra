@@ -32,7 +32,7 @@
       "level": "CDP/LLDP・共有サブネット・ルーティングから検出したリンク"
     },
     "empty": {
-      "level": "この階には、検出されたリンクを持つものがまだありません。"
+      "level": "この階にノードはありません。"
     },
     "accessPoint": "Wi-Fi アクセスポイント",
     "bundle": {
@@ -79,7 +79,8 @@
         "title": "この階",
         "folders": "サブグループ",
         "linked": "リンクのあるノード",
-        "isolated": "リンクのないノード（描いていない）",
+        "isolated": "リンクのないノード",
+        "isolatedLeftOut": "リンクのないノード（描いていない）",
         "edges": "線",
         "stubs": "このグループの外へのリンク"
       },
@@ -107,7 +108,6 @@
     "search": {
       "placeholder": "この階をホスト名で探す",
       "count_other": "一致 {{count}} 台",
-      "undrawn_other": "（線が無く地図に無い {{count}} 台）",
       "stepHint": "Enter: 次の一致・Shift+Enter: 前の一致"
     },
     "rows": "段（上から）",

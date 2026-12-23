@@ -40,6 +40,14 @@
 // islands, was one strip tens of thousands of pixels wide that no zoom could show. A level under
 // both thresholds lays out exactly as before.
 //
+// Since ADR-274 Inc.5 every box stands on the grid a dragged box snaps to: its top-left corner on a
+// multiple of `GRID`, and what hangs from it a multiple of `HANG_GRID` from its centre. So a box
+// moved by hand lines up with the ones nobody moved.
+//
+// Since ADR-191 Inc.16 a node with no link is drawn as well, one by one in a grid under everything
+// else: boxes first, in role order, then access points from a row of their own. They are placed
+// after the rest, so they never move a linked box.
+//
 // ⚠️ DETERMINISM IS A REQUIREMENT, NOT A NICETY.
 // The map re-fetches on a timer. A layout that depends on input order, on a random seed, or on
 // iteration-until-converged would reshuffle every cycle and be unusable. So: adjacency lists are
@@ -53,6 +61,17 @@
 
 import { MAP_ROLES, type MapRole, type NodeState } from '../../types/api';
 import { worstState } from '../../lib/nodeState';
+
+/** The grid a box's top-left corner stands on, computed or dragged (ADR-274). */
+export const GRID = 24;
+/** What hangs from a box stands this fine a grid away from its parent's centre, so it can sit
+ *  straight under the middle of it. */
+export const HANG_GRID = GRID / 2;
+
+/** `v` moved to the nearest multiple of `step`. */
+export function snap(v: number, step: number): number {
+  return Math.round(v / step) * step;
+}
 
 /** What a box on the map stands for: a node, a subfolder drawn as one box, or a stub for links
  *  that leave the level. */
@@ -104,16 +123,29 @@ export function boxSize(n: Pick<GraphNode, 'kind' | 'sub' | 'ap' | 'bundle'>): {
 /** The largest box: every grid cell fits it. */
 const BOX_W = Math.max(...GRAPH_NODE_KINDS.map((k) => BOX_SIZE[k].w));
 const BOX_H = Math.max(...GRAPH_NODE_KINDS.map((k) => BOX_SIZE[k].h));
-/** Gap between a box and the next column / row of the grid. */
+/** Gap between a box and the next column / row of the grid. With the largest box each makes a whole
+ *  number of `GRID` steps (240 by 120), which is what keeps every row and column on the grid. */
 const COL_GAP = 40;
-const ROW_GAP = 46;
+const ROW_GAP = 44;
 /** Outer padding around the whole diagram. */
-export const PAD = 24;
+export const PAD = GRID;
 /** Gutter between two connected components laid out side by side. */
 const COMPONENT_GAP = 2;
 
 export const CELL_W = BOX_W + COL_GAP;
 export const CELL_H = BOX_H + ROW_GAP;
+
+/** Where a box's top-left corner goes inside its cell: the grid point nearest to centring it across,
+ *  and the first one at or below centring it down, so every box shorter than a folder's shares one
+ *  top edge along a row. */
+function cornerInCell(size: { w: number; h: number }): { x: number; y: number } {
+  return { x: snap((BOX_W - size.w) / 2, GRID), y: Math.ceil((BOX_H - size.h) / 2 / GRID) * GRID };
+}
+
+/** The lowest any box reaches in its row. */
+const ROW_BOTTOM = Math.max(
+  ...[...GRAPH_NODE_KINDS.map((k) => BOX_SIZE[k]), NODE_TALL, AP_SIZE].map((s) => cornerInCell(s).y + s.h),
+);
 
 /** A rank never wraps at fewer boxes than this, so a small site draws as it always has. */
 export const ROW_WRAP_MIN = 8;
@@ -273,9 +305,6 @@ export interface GraphLayout {
   /** Full diagram size in px (before pan/zoom), so the caller can fit-to-view. */
   width: number;
   height: number;
-  /** Nodes with no link at all — shown as a count rather than as a field of loose boxes. A folder
-   *  with no link is placed, since its box is the way down a level. */
-  isolatedCount: number;
   /** How many connected components the graph has. More than one is normal, not an error: a device
    *  that speaks no discovery protocol, or a site reached over a link nothing reported, is its own
    *  island. */
@@ -404,7 +433,6 @@ export function layoutGraph(input: GraphInput): GraphLayout {
   }
   for (const list of adj.values()) list.sort();
 
-  const isolatedCount = input.nodes.filter((n) => n.kind === 'node' && !adj.has(n.id)).length;
   const looseFolders = input.nodes
     .filter((n) => n.kind === 'folder' && !adj.has(n.id))
     .sort((x, y) => byText(x.name, y.name) || byText(x.id, y.id));
@@ -555,6 +583,26 @@ export function layoutGraph(input: GraphInput): GraphLayout {
     });
   }
 
+  // 6b'. A node with no link (ADR-191 Inc.16), under the loose folders: boxes in role order, then
+  //      access points from a row of their own. The grid is as wide as the level already is, so it
+  //      adds height before it adds width.
+  const looseNodes = input.nodes.filter((n) => n.kind === 'node' && !adj.has(n.id));
+  if (looseNodes.length > 0) {
+    let used = 0;
+    for (const { col } of cell.values()) used = Math.max(used, col + 1);
+    const cols = Math.max(4, Math.ceil(Math.sqrt(looseNodes.length)), used);
+    let top = maxRank >= 0 ? maxRank + 2 : 0;
+    for (const group of [looseNodes.filter((n) => !n.ap), looseNodes.filter((n) => n.ap)]) {
+      group.sort((x, y) => tierOf(x) - tierOf(y) || byText(x.name, y.name) || byText(x.id, y.id));
+      group.forEach((n, i) => {
+        const rank = top + Math.floor(i / cols);
+        cell.set(n.id, { col: i % cols, rank });
+        maxRank = Math.max(maxRank, rank);
+      });
+      if (group.length > 0) top = maxRank + 1;
+    }
+  }
+
   // 6c. Each hung access point's parent: of its backbone neighbours, the one in the highest row,
   //     then the lowest id. One linked only to other access points takes the parent of the nearest
   //     one that has its own (fewest hops, then lowest id) — a mesh repeater hangs beside the AP it
@@ -605,12 +653,13 @@ export function layoutGraph(input: GraphInput): GraphLayout {
     const r = cell.get(parent)!.rank;
     if ((badj.get(parent) ?? []).some((n) => (cell.get(n)?.rank ?? -1) > r)) beside.add(parent);
   }
-  const besideOffset = (parent: string) => boxSize(byId.get(parent)!).w / 2 + SIDE_GAP + AP_PITCH / 2;
+  const besideOffset = (parent: string) =>
+    Math.ceil((boxSize(byId.get(parent)!).w / 2 + SIDE_GAP + AP_PITCH / 2) / HANG_GRID) * HANG_GRID;
 
   // 6d. Column widths and row heights. A column is centred on its boxes and reaches out on the
   //     right for anything drawn beside one; a row grows by one band when something hangs under it.
-  //     With no access point every column is CELL_W and every row CELL_H, so a level without one
-  //     lays out exactly as before.
+  //     With no access point every column is CELL_W and every row CELL_H. A widened column is
+  //     rounded up to the grid, so the columns after it stay on it.
   let maxCol = 0;
   for (const { col } of cell.values()) maxCol = Math.max(maxCol, col);
   const colL = new Array<number>(maxCol + 1).fill(BOX_W / 2);
@@ -625,7 +674,7 @@ export function layoutGraph(input: GraphInput): GraphLayout {
   let x = PAD;
   for (let c = 0; c <= maxCol; c++) {
     colLeft.push(x);
-    x += colL[c] + colR[c] + COL_GAP;
+    x += Math.ceil((colL[c] + colR[c] + COL_GAP) / GRID) * GRID;
   }
   const rowTop: number[] = [];
   let y = PAD;
@@ -633,8 +682,6 @@ export function layoutGraph(input: GraphInput): GraphLayout {
     rowTop.push(y);
     y += CELL_H + apBands[r] * AP_LINE_H;
   }
-  const cxOf = (col: number) => colLeft[col] + colL[col];
-  const cyOf = (rank: number) => rowTop[rank] + BOX_H / 2;
 
   const placed: PlacedNode[] = [];
   const at = new Map<string, { cx: number; cy: number; w: number; h: number; rootCause: string | null }>();
@@ -643,11 +690,20 @@ export function layoutGraph(input: GraphInput): GraphLayout {
     at.set(n.id, { cx, cy, w: size.w, h: size.h, rootCause: n.rootCause });
     placed.push({ ...n, cx, cy, w: size.w, h: size.h, suppressed: n.rootCause != null });
   };
-  for (const [id, { col, rank }] of cell) put(byId.get(id)!, cxOf(col), cyOf(rank));
+  for (const [id, { col, rank }] of cell) {
+    const n = byId.get(id)!;
+    const size = boxSize(n);
+    const corner = cornerInCell(size);
+    put(n, colLeft[col] + corner.x + size.w / 2, rowTop[rank] + corner.y + size.h / 2);
+  }
   for (const [parent, item] of items) {
-    const { col, rank } = cell.get(parent)!;
-    if (beside.has(parent)) put(item, cxOf(col) + besideOffset(parent), cyOf(rank));
-    else put(item, cxOf(col), rowTop[rank] + CELL_H + boxSize(item).h / 2);
+    const p = at.get(parent)!;
+    if (beside.has(parent)) {
+      put(item, p.cx + besideOffset(parent), p.cy);
+    } else {
+      const middle = rowTop[cell.get(parent)!.rank] + CELL_H + boxSize(item).h / 2;
+      put(item, p.cx, p.cy + snap(middle - p.cy, HANG_GRID));
+    }
     placed[placed.length - 1].hungFrom = parent;
   }
   placed.sort((a, b) => byText(a.id, b.id));
@@ -731,13 +787,13 @@ export function layoutGraph(input: GraphInput): GraphLayout {
     const aFirst = pa.rank <= pb.rank;
     const [from, to] = aFirst ? [pa, pb] : [pb, pa];
     const [fromId, toId] = aFirst ? [a, b] : [b, a];
-    const hFrom = boxSize(byId.get(fromId)!).h;
-    const hTo = boxSize(byId.get(toId)!).h;
-    const x1 = cxOf(from.col);
-    const x2 = cxOf(to.col);
+    const qFrom = at.get(fromId)!;
+    const qTo = at.get(toId)!;
+    const x1 = qFrom.cx;
+    const x2 = qTo.cx;
     const adjacent = to.rank - from.rank === 1;
-    const y1 = adjacent ? cyOf(from.rank) + hFrom / 2 : cyOf(from.rank);
-    const y2 = adjacent ? cyOf(to.rank) - hTo / 2 : cyOf(to.rank);
+    const y1 = adjacent ? qFrom.cy + qFrom.h / 2 : qFrom.cy;
+    const y2 = adjacent ? qTo.cy - qTo.h / 2 : qTo.cy;
     const suppressed = byId.get(toId)?.rootCause != null;
 
     if (adjacent) {
@@ -747,7 +803,7 @@ export function layoutGraph(input: GraphInput): GraphLayout {
       // Bow outwards by an amount that grows with the span.
       const span = Math.max(Math.abs(x2 - x1), Math.abs(to.rank - from.rank) * CELL_H);
       const bow = Math.min(CELL_W, span / 3 + BOX_W / 2);
-      const dir = x1 <= x2 ? 1 : -1;
+      const dir = from.col <= to.col ? 1 : -1;
       const mx = (x1 + x2) / 2 + dir * bow;
       const my = (y1 + y2) / 2;
       // The point on the quadratic curve at t = 1/2.
@@ -776,14 +832,13 @@ export function layoutGraph(input: GraphInput): GraphLayout {
 
   // The last row ends at its boxes, or at the bottom of the band under it: the circle and the two
   // lines of text a bundle carries under it.
-  const bottomOf = (r: number) => (apBands[r] > 0 ? CELL_H + AP_LINE_H - 8 : BOX_H);
+  const bottomOf = (r: number) => (apBands[r] > 0 ? CELL_H + AP_LINE_H - 8 : ROW_BOTTOM);
   const hasNodes = placed.length > 0;
   return {
     nodes: placed,
     edges,
     width: hasNodes ? colLeft[maxCol] + colL[maxCol] + colR[maxCol] + PAD : 0,
     height: hasNodes ? rowTop[maxRank] + bottomOf(maxRank) + PAD : 0,
-    isolatedCount,
     componentCount: components.length,
   };
 }

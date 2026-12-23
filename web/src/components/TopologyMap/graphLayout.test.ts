@@ -10,6 +10,8 @@ import {
   worstState,
   CELL_H,
   CELL_W,
+  GRID,
+  HANG_GRID,
   NODE_TALL,
   ROW_ORDER,
   ROW_WRAP_MIN,
@@ -152,13 +154,6 @@ describe('layoutGraph', () => {
     }
   });
 
-  it('counts nodes with no link rather than drawing a field of loose boxes', () => {
-    const nodes = ['a', 'b', 'lonely'].map((id) => node(id));
-    const out = layoutGraph({ nodes, links: [link('a', 'b')] });
-    expect(out.isolatedCount).toBe(1);
-    expect(out.nodes.map((n) => n.id)).toEqual(['a', 'b']);
-  });
-
   it('handles an empty graph', () => {
     const out = layoutGraph({ nodes: [], links: [] });
     expect(out.nodes).toHaveLength(0);
@@ -179,7 +174,7 @@ describe('layoutGraph', () => {
   it('ignores a self-link', () => {
     const out = layoutGraph({ nodes: [node('a')], links: [link('a', 'a')] });
     expect(out.edges).toHaveLength(0);
-    expect(out.isolatedCount).toBe(1);
+    expect(out.nodes).toHaveLength(1);
   });
 
   it('collapses a duplicated link to one edge', () => {
@@ -232,7 +227,7 @@ describe('layoutGraph', () => {
     expect(out.componentCount).toBe(1);
   });
 
-  it('places a folder with no link, and counts only nodes as isolated', () => {
+  it('places a folder with no link above the nodes with none', () => {
     // A subfolder's box is the way down a level, so it is drawn even when nothing links to it.
     const nodes = [
       node('a'),
@@ -242,17 +237,13 @@ describe('layoutGraph', () => {
       node('f0', { kind: 'folder', name: 'site-a' }),
     ];
     const out = layoutGraph({ nodes, links: [link('a', 'b')] });
-    expect(out.isolatedCount).toBe(1);
-    const ids = out.nodes.map((n) => n.id);
-    expect(ids).toContain('f0');
-    expect(ids).toContain('f1');
-    expect(ids).not.toContain('lonely');
     // Below the linked component, in name order.
     const f0 = out.nodes.find((n) => n.id === 'f0')!;
     const f1 = out.nodes.find((n) => n.id === 'f1')!;
     const a = out.nodes.find((n) => n.id === 'a')!;
     expect(f0.cy).toBeGreaterThan(a.cy);
     expect(f0.cx).toBeLessThan(f1.cx);
+    expect(out.nodes.find((n) => n.id === 'lonely')!.cy).toBeGreaterThan(f0.cy);
   });
 
   it('lays out a level of only unlinked folders deterministically', () => {
@@ -344,10 +335,10 @@ describe('layoutGraph — access points (ADR-191 Inc.5, Inc.9)', () => {
     }
   }
 
-  it('keeps the old grid exactly when a level has no access point', () => {
+  it('spaces rows one cell apart when a level has no access point', () => {
     const out = layoutGraph({ nodes: [node('a'), node('b')], links: [link('a', 'b')], anchorId: 'a' });
-    expect([byId(out, 'a').cx, byId(out, 'a').cy]).toEqual([24 + 100, 24 + 38]);
-    expect([byId(out, 'b').cx, byId(out, 'b').cy]).toEqual([24 + 100, 24 + CELL_H + 38]);
+    expect([byId(out, 'a').cx, byId(out, 'a').cy]).toEqual([48 + 75, 48 + 21]);
+    expect([byId(out, 'b').cx, byId(out, 'b').cy]).toEqual([48 + 75, 48 + CELL_H + 21]);
   });
 
   it('draws two or more access points under one parent as one bundle, centred under it', () => {
@@ -425,7 +416,10 @@ describe('layoutGraph — access points (ADR-191 Inc.5, Inc.9)', () => {
     const dist = byId(out, 'dist');
     const a = byId(out, 'a');
     expect(a.cy).toBe(dist.cy);
-    expect(a.cx).toBe(dist.cx + dist.w / 2 + SIDE_GAP + AP_PITCH / 2);
+    // Clear of the box by the gap, on the first half cell from the box's middle that is.
+    const clear = dist.w / 2 + SIDE_GAP + AP_PITCH / 2;
+    expect(a.cx - dist.cx).toBeGreaterThanOrEqual(clear);
+    expect(a.cx - dist.cx).toBeLessThan(clear + HANG_GRID);
     // The line to the parent runs sideways, from the box's edge to the circle's.
     const side = out.edges.find((e) => e.y1 === dist.cy && e.y2 === dist.cy)!;
     expect([side.x1, side.x2]).toEqual([dist.cx + dist.w / 2, a.cx - a.w / 2]);
@@ -455,13 +449,56 @@ describe('layoutGraph — access points (ADR-191 Inc.5, Inc.9)', () => {
   it('draws a switch whose only links go to access points', () => {
     const out = layoutGraph({ nodes: [node('sw'), ap('a')], links: [link('sw', 'a')] });
     expect(out.nodes.map((n) => n.id).sort()).toEqual(['a', 'sw']);
-    expect(out.isolatedCount).toBe(0);
   });
 
-  it('still counts an access point with no link instead of drawing it', () => {
-    const out = layoutGraph({ nodes: [node('sw'), node('r'), ap('lonely')], links: [link('sw', 'r')] });
-    expect(out.nodes.map((n) => n.id).sort()).toEqual(['r', 'sw']);
-    expect(out.isolatedCount).toBe(1);
+  it('draws nodes with no link below the rest, boxes in role order and then access points', () => {
+    const { nodes, links } = segment();
+    const loose = [
+      node('z-server'),
+      node('b-sw', { role: 'l2_switch' }),
+      node('c-router', { role: 'edge' }),
+      ap('lonely-1'),
+      ap('lonely-0'),
+    ];
+    const out = layoutGraph({ nodes: [...nodes, ...loose], links });
+    const lowest = Math.max(...nodes.map((n) => byId(out, n.id).cy));
+    const boxes = ['c-router', 'b-sw', 'z-server'].map((id) => byId(out, id));
+    const aps = ['lonely-0', 'lonely-1'].map((id) => byId(out, id));
+    expect(boxes.every((b) => b.cy === boxes[0].cy && b.cy > lowest)).toBe(true);
+    expect(boxes.map((b) => b.cx)).toEqual([...boxes.map((b) => b.cx)].sort((x, y) => x - y));
+    expect(aps.every((a) => a.cy === aps[0].cy && a.cy > boxes[0].cy)).toBe(true);
+    expect(aps[0].cx).toBeLessThan(aps[1].cx);
+    expect(aps.every((a) => a.hungFrom === undefined && !a.bundle)).toBe(true);
+    // Same content in another order, same pixels.
+    expect(layoutGraph({ nodes: shuffle([...loose, ...nodes], 3), links: shuffle(links, 5) })).toEqual(out);
+  });
+
+  it('does not move a linked box when nodes with no link are added', () => {
+    const { nodes, links } = floor(3);
+    const before = layoutGraph({ nodes, links });
+    const extra = Array.from({ length: 40 }, (_, i) => (i % 2 ? ap(`loose-${i}`) : node(`loose-${i}`)));
+    const after = layoutGraph({ nodes: [...nodes, ...extra], links });
+    for (const n of before.nodes) {
+      expect([byId(after, n.id).cx, byId(after, n.id).cy], n.id).toEqual([n.cx, n.cy]);
+    }
+    expect(after.edges).toEqual(before.edges);
+    expect(after.nodes).toHaveLength(before.nodes.length + extra.length);
+    for (const [i, p] of after.nodes.entries()) {
+      expect(p.cx + p.w / 2).toBeLessThanOrEqual(after.width);
+      expect(p.cy + p.h / 2).toBeLessThanOrEqual(after.height);
+      for (const q of after.nodes.slice(i + 1)) {
+        const apart = Math.abs(p.cx - q.cx) >= (p.w + q.w) / 2 || Math.abs(p.cy - q.cy) >= (p.h + q.h) / 2;
+        expect(apart, `${p.id} over ${q.id}`).toBe(true);
+      }
+    }
+  });
+
+  it('draws a level of only unlinked access points, one circle each', () => {
+    const out = layoutGraph({ nodes: ['a', 'b', 'c'].map((id) => ap(id)), links: [] });
+    expect(out.nodes.map((n) => [n.id, n.w, n.bundle])).toEqual(
+      ['a', 'b', 'c'].map((id) => [id, AP_SIZE.w, undefined]),
+    );
+    expect(out.height).toBeGreaterThan(0);
   });
 
   it('lays out an island of access points with no switch like any box', () => {
@@ -509,12 +546,13 @@ describe('layoutGraph — role rows (ADR-191 Inc.6)', () => {
   const l3 = as('l3_switch');
   const l2 = as('l2_switch');
 
-  /** Each backbone box's row, numbered from 0 at the top. Rows are read off the centres, which
-   *  only ever grow with the row. */
+  /** Each backbone box's row, numbered from 0 at the top. Centres closer than half a row are one
+   *  row: boxes of different heights share its grid line, not its middle. */
   function rows(out: ReturnType<typeof layoutGraph>): Record<string, number> {
     const boxes = out.nodes.filter((n) => !n.ap);
     const ys = [...new Set(boxes.map((n) => n.cy))].sort((a, b) => a - b);
-    return Object.fromEntries(boxes.map((n) => [n.id, ys.indexOf(n.cy)]));
+    const tops = ys.filter((y, i) => i === 0 || y - ys[i - 1] > CELL_H / 2);
+    return Object.fromEntries(boxes.map((n) => [n.id, tops.filter((y) => y <= n.cy).length - 1]));
   }
 
   it('puts the router on top even when the core switch has the most links', () => {
@@ -734,5 +772,73 @@ describe('layoutGraph — a shape a pane can be fitted to (ADR-191 Inc.14)', () 
     const a = layoutGraph({ nodes, links });
     const b = layoutGraph({ nodes: shuffle(nodes, 7), links: shuffle(links, 11) });
     expect(b).toEqual(a);
+  });
+});
+
+describe('layoutGraph — every box stands on the grid (ADR-274 Inc.5)', () => {
+  /** Every kind and height of box, a thing hanging below and one beside its parent, an island of
+   *  access points, and a folder with no link. */
+  function everything() {
+    const ap = (id: string) => node(id, { ap: true, role: 'access_point' });
+    const nodes = [
+      node('rt', { role: 'edge' }),
+      node('core', { role: 'l3_switch', sub: 'floor-1' }),
+      node('sw1', { role: 'l2_switch' }),
+      node('sw2', { role: 'l2_switch', sub: 'floor-2' }),
+      node('f', { kind: 'folder' }),
+      node('x', { kind: 'external' }),
+      node('loose', { kind: 'folder' }),
+      ...['c1', 'c2', 'a1', 'b1', 'b2', 'i1', 'i2', 'f1'].map(ap),
+    ];
+    const links = [
+      link('rt', 'core'),
+      link('core', 'sw1'),
+      link('core', 'sw2'),
+      link('core', 'f'),
+      link('rt', 'x'),
+      link('core', 'c1'),
+      link('core', 'c2'),
+      link('sw1', 'a1'),
+      link('sw2', 'b1'),
+      link('sw2', 'b2'),
+      link('f', 'f1'),
+      link('i1', 'i2'),
+    ];
+    return layoutGraph({ nodes, links });
+  }
+
+  it('puts a box by its top-left corner, and a hung thing by its distance from its parent', () => {
+    const out = everything();
+    const byId = new Map(out.nodes.map((n) => [n.id, n]));
+    let boxes = 0;
+    let hung = 0;
+    for (const n of out.nodes) {
+      const parent = n.hungFrom ? byId.get(n.hungFrom)! : null;
+      const step = parent ? HANG_GRID : GRID;
+      const x = parent ? n.cx - parent.cx : n.cx - n.w / 2;
+      const y = parent ? n.cy - parent.cy : n.cy - n.h / 2;
+      expect([x % step, y % step], n.id).toEqual([0, 0]);
+      if (parent) hung++;
+      else boxes++;
+    }
+    expect([boxes, hung]).toEqual([9, 4]);
+    expect([CELL_W % GRID, CELL_H % GRID]).toEqual([0, 0]);
+  });
+
+  it('keeps everything apart and inside the drawing', () => {
+    const out = everything();
+    // A hung thing carries its label: as wide as the pitch, two lines under the circle.
+    const rects = out.nodes.map((n) => {
+      const w = n.ap ? AP_PITCH : n.w;
+      const below = n.hungFrom ? 36 : 0;
+      return { id: n.id, l: n.cx - w / 2, r: n.cx + w / 2, t: n.cy - n.h / 2, b: n.cy + n.h / 2 + below };
+    });
+    rects.forEach((p, i) => {
+      expect(p.r, p.id).toBeLessThanOrEqual(out.width);
+      expect(p.b, p.id).toBeLessThanOrEqual(out.height);
+      for (const q of rects.slice(i + 1)) {
+        expect(p.l < q.r && q.l < p.r && p.t < q.b && q.t < p.b, `${p.id} overlaps ${q.id}`).toBe(false);
+      }
+    });
   });
 });

@@ -161,7 +161,7 @@ function GroupMapOpen({
   const view = useTopologyLevel(groupId, pending.here);
   const placing = useMapPlacing(groupId, view.level, view.placement, pending);
   const search = useMapSearch(view.level, view.layout, mq, writeMq, groupId);
-  // The box is not offered over a level that says "too big", "no lines yet" or failed to load: it
+  // The box is not offered over a level that says "too big", "no nodes" or failed to load: it
   // would count hits nobody can see. It stays while the next folder's level loads, so a term being
   // typed and the caret survive moving between folders. A term still inside the editor's debounce
   // when the operator clicks elsewhere is not lost: the editor commits it when the box loses focus.
