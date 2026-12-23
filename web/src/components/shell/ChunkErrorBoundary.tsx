@@ -8,10 +8,12 @@
 // It catches only what `isChunkLoadError` recognises. Any other render error is thrown again from
 // `render`, which hands it to whatever caught it before this existed.
 
-import { Component, type ReactNode } from 'react';
+import { Component, useEffect, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '../ui/Button';
 import { EmptyState } from '../ui/EmptyState';
+import { autoReload } from '../../lib/buildReload';
+import { buildWatch } from '../../lib/buildWatch';
 import { isChunkLoadError } from '../../lib/chunkLoad';
 
 interface Props {
@@ -47,6 +49,11 @@ export class ChunkErrorBoundary extends Component<Props, State> {
 
 function ChunkLoadFailed() {
   const { t } = useTranslation();
+  // An upgrade is the usual cause, and then the new build is one reload away (ADR-290). When it is
+  // not — a dropped VPN — nothing newer is found and the button stays.
+  useEffect(() => {
+    void buildWatch.check(true).then(() => autoReload());
+  }, []);
   return (
     <EmptyState
       text={t('chunkError.text')}

@@ -11,6 +11,8 @@ import type { ChangeEvent, FormEvent } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { api, ApiError, errMsg } from '../services/api';
+import { useAutoReload } from '../hooks/useNewBuild';
+import { POLL_INTERVAL_MS } from '../lib/sharedPoll';
 import { useAuthStore, useConfigStore } from '../store';
 import { Logo } from '../components/shell/Logo';
 import { Button } from '../components/ui/Button';
@@ -34,6 +36,11 @@ export function LoginPage({ embedded = false }: { embedded?: boolean }) {
   const [ssoEnabled, setSsoEnabled] = useState(false);
   // Set when the password was right but has to be replaced before a session is issued (ADR-288).
   const [mustChange, setMustChange] = useState(false);
+  // An upgrade signs everybody out into this form, still running the old build (ADR-290). Move to
+  // the new one while nothing is typed; somebody mid-password gets it as they sign in
+  // (`useShellReload`). Asked often: the web server is replaced after core, so the new build
+  // appears some seconds after this form does.
+  useAutoReload(() => !busy && !mustChange && username === '' && password === '', POLL_INTERVAL_MS);
   // Read from the store, not fetched: `App` has already settled the config by the time this screen
   // renders, and a second request for the same document would be a second answer to one question.
   const publicBoard = useConfigStore((s) => s.config?.public_dashboard) === true;

@@ -134,6 +134,7 @@
   },
   "shell": {
     "home": "Home",
+    "loadNewVersion": "Load new version",
     "menu": "Menu",
     "desktopView": "Desktop view",
     "wordmark": "Yagra",

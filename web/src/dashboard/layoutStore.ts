@@ -18,6 +18,7 @@
 
 import { create } from 'zustand';
 import i18n from '../i18n';
+import { holdReload } from '../lib/reloadHold';
 import { ApiError, api } from '../services/api';
 import { currentViewer, useLastBoardStore } from '../store';
 import { mayLoad, maySave, type BoardGate } from './layoutAccess';
@@ -141,6 +142,8 @@ export function createLayoutStore(config: LayoutStoreConfig) {
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
   // What the armed timer will write, so `load()` can send it NOW instead of racing it.
   let pendingSave: Board[] | null = null;
+  // Held from the edit until its save is on its way: a reload in between would drop it (ADR-290).
+  let releaseReload: (() => void) | undefined;
   // Bumped by every edit. A load that was already in flight when one happened is answering a
   // question that is now out of date, and adopting it would silently undo the edit on screen.
   let editSeq = 0;
@@ -177,7 +180,10 @@ export function createLayoutStore(config: LayoutStoreConfig) {
       saveTimer = undefined;
       const boards = pendingSave;
       pendingSave = null;
-      return boards ? persist(boards) : Promise.resolve();
+      const saved = boards ? persist(boards) : Promise.resolve();
+      releaseReload?.(); // the request holds for itself from here
+      releaseReload = undefined;
+      return saved;
     };
 
     const scheduleSave = (boards: Board[]) => {
@@ -195,6 +201,7 @@ export function createLayoutStore(config: LayoutStoreConfig) {
       }
       if (saveTimer) clearTimeout(saveTimer);
       pendingSave = boards;
+      releaseReload ??= holdReload();
       saveTimer = setTimeout(() => void flushSave(), SAVE_DEBOUNCE_MS);
     };
 

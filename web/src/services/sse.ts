@@ -11,6 +11,7 @@
 import type { Alert, AnalysisJob, NodeState, ReportRun } from '../types/api';
 import { isNodeState } from '../lib/nodeState';
 import { isRunState } from '../reports/runStatus';
+import { buildWatch } from '../lib/buildWatch';
 import { getToken, isAnonymousPreview, notifyAuthFailure } from './api';
 
 // Origin prefix, empty by default — the same meaning `services/api.ts` gives it, with `/api/v1`
@@ -204,7 +205,11 @@ function subscribeSSE(
           throw new Error(`stream ${path} failed with status ${res.status}`);
         }
         opened += 1;
-        if (opened > 1) onResync?.();
+        if (opened > 1) {
+          onResync?.();
+          // The server was away and is back — the likeliest moment for a new build (ADR-290).
+          void buildWatch.check();
+        }
         const reader = res.body.getReader();
         const decoder = new TextDecoder();
         let buffer = '';

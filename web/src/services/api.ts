@@ -252,6 +252,7 @@ import type {
 import type { DiscoverySettingsBody } from '../pages/neighborSettings';
 import type { PreviewQuery } from '../pages/rulePreview';
 import { filenameFromDisposition } from '../lib/download';
+import { holdReloadWhile } from '../lib/reloadHold';
 import { buildUrl, type Op, type Ok, type OptsArg, type PathsWith } from './typedPaths';
 
 /** Request body to create a collection item (scalar or table). */
@@ -356,7 +357,14 @@ export function errMsg(e: unknown, fallback: string): string {
   return e instanceof ApiError ? e.message : fallback;
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+function request<T>(path: string, init?: RequestInit): Promise<T> {
+  // A write that is still being sent holds back an automatic reload (ADR-290): moving to another
+  // screen lets it finish, a reload would cut it off.
+  const writes = init?.method !== undefined && init.method !== 'GET';
+  return writes ? holdReloadWhile(send<T>(path, init)) : send<T>(path, init);
+}
+
+async function send<T>(path: string, init?: RequestInit): Promise<T> {
   // Attach the bearer token when logged in; otherwise keep the single-arg call shape
   // for plain GETs (tests assert on it).
   let finalInit = init;
@@ -426,7 +434,11 @@ function arm<T>(p: Promise<unknown>): Promise<T> {
  *  would 401 on any auth-enabled deployment. This is the one implementation of that; the report
  *  export grew its own first and the support bundle would have been the second copy of the same
  *  22 lines, differing in a URL (extensibility §3). */
-async function fetchBlob(
+function fetchBlob(url: string, fallbackCode: string, init?: RequestInit): Promise<Download> {
+  return holdReloadWhile(sendForBlob(url, fallbackCode, init));
+}
+
+async function sendForBlob(
   url: string,
   fallbackCode: string,
   init?: RequestInit,
@@ -481,7 +493,7 @@ function uploadRaw<T>(
   file: Blob,
   onProgress?: (fraction: number) => void,
 ): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
+  const sent = new Promise<T>((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open('POST', `${BASE}${url}`);
     if (authToken) xhr.setRequestHeader('Authorization', `Bearer ${authToken}`);
@@ -512,6 +524,7 @@ function uploadRaw<T>(
     };
     xhr.send(file);
   });
+  return holdReloadWhile(sent);
 }
 
 /** A downloaded attachment. `filename` is `null` when the server sent no usable one. */

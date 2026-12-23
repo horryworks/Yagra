@@ -37,6 +37,7 @@ import { Callout } from '../components/ui/Section';
 import { ScreenLink } from '../components/ui/ScreenLink';
 import { useAlertStream } from '../hooks/useAlertStream';
 import { api, setAnonymousPreview } from '../services/api';
+import { useAutoReload } from '../hooks/useNewBuild';
 import { useCan } from '../store';
 import { CatalogModal } from './CatalogModal';
 import { LinksEnabledContext } from '../components/ui/linksEnabled';
@@ -273,6 +274,8 @@ export function PublicShell() {
   const { t } = useTranslation('dashboard');
   const [failed, setFailed] = useState<string | null>(null);
   const status = usePublicLayoutStore((s) => s.status);
+  // Nobody is here to press anything, and there is nothing to lose (ADR-290).
+  useAutoReload(() => true);
 
   useEffect(() => {
     // Surface the one failure a visitor can act on: this deployment is public but nobody has

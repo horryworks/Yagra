@@ -28,6 +28,7 @@ import {
 import { adoptCollapsed } from './lib/nodeTree';
 import { adoptGeoPlace, type GeoPlace } from './pages/geoProjection';
 import { isKnownTimeZone } from './lib/timeZone';
+import { holdReload } from './lib/reloadHold';
 import type { TableId } from './lib/tableIds';
 
 /** Coalesce a burst of adjustments into one write. Same value and same reason as the dashboard's
@@ -63,6 +64,13 @@ interface ServerPrefsDoc {
  *  running an N-1 core does not PUT into a 404 every 800ms for the rest of the session. */
 let supported = true;
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
+/** Held from a change until its save is on its way (ADR-290). */
+let releaseReload: (() => void) | undefined;
+
+function letReload(): void {
+  releaseReload?.();
+  releaseReload = undefined;
+}
 
 /** Whether this browser has a collapsed-folder layout worth sending even when it is empty (ADR-154
  *  decision 8): the account's document carried one when it was read, or a folder was pressed in
@@ -215,6 +223,7 @@ export async function loadServerPrefs(): Promise<void> {
 export function resetServerPrefs(): void {
   if (saveTimer) clearTimeout(saveTimer);
   saveTimer = undefined;
+  letReload();
   supported = true;
   collapsedHeld = false;
   loading = undefined;
@@ -227,15 +236,21 @@ function scheduleSave(): void {
   if (!supported || !getToken()) return;
   if (saveTimer) clearTimeout(saveTimer);
   const queuedIn = session;
+  releaseReload ??= holdReload();
   saveTimer = setTimeout(() => {
     saveTimer = undefined;
     const send = () => {
       // Asked again after any wait: the load may have just found an N-1 core, or the operator may
       // have signed out while it was in flight.
-      if (queuedIn !== session || !supported || !getToken()) return;
+      if (queuedIn !== session) return; // the reset let go of the hold already
+      if (!supported || !getToken()) {
+        letReload();
+        return;
+      }
       // Deliberately unhandled beyond swallowing: see this file's header. A failed save leaves the
       // local value correct for this browser, which is the state the operator can actually see.
       api.putPreferences(currentDoc()).catch(() => undefined);
+      if (saveTimer === undefined) letReload(); // the request holds for itself from here
     };
     if (loading) void loading.then(send);
     else send();

@@ -134,6 +134,7 @@
   },
   "shell": {
     "home": "ホーム",
+    "loadNewVersion": "新しい版に切り替え",
     "menu": "メニュー",
     "desktopView": "デスクトップ表示",
     "wordmark": "Yagra",

@@ -10,6 +10,7 @@ import { useAlertStore, useCan, useSectionRouteStore } from '../../store';
 import { Logo } from './Logo';
 import { UserMenu } from './UserMenu';
 import { GlobalSearch } from './GlobalSearch';
+import { NewBuildButton } from './NewBuildButton';
 import { ZoneClock } from './ZoneClock';
 import './TopBar.css';
 
@@ -52,6 +53,7 @@ export function TopBar() {
       </nav>
 
       <div className="topbar-right">
+        <NewBuildButton />
         {/* Global search is a permanent affordance (decision 3). Nodes only for now — the popover
             says so, because a nodes-only result set that looks fleet-wide is worse than none. */}
         {/* The display zone's clock and its picker (ADR-221): left of search, where the operator

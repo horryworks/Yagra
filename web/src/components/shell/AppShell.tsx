@@ -29,6 +29,7 @@ import { useViewportMode } from '../../lib/viewport';
 import { useTroubleshootStream } from '../../troubleshoot/useTroubleshootStream';
 import { TroubleshootToast } from '../../troubleshoot/TroubleshootToast';
 import { useAlertStream } from '../../hooks/useAlertStream';
+import { useShellReload } from '../../hooks/useNewBuild';
 import { useConfigChangeStream } from '../../lib/configChanges';
 import { usePrefsStore } from '../../prefs';
 import { NothingPolledBanner } from './NothingPolledBanner';
@@ -45,6 +46,7 @@ export function AppShell() {
   useTroubleshootStream();
   useAlertStream();
   useConfigChangeStream();
+  useShellReload(pathname);
 
   // Close the drawer on any route change — covers the browser Back button and a tap on the
   // already-current route (which wouldn't change the pathname otherwise).

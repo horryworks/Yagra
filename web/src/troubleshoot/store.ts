@@ -6,7 +6,8 @@
 import { create } from 'zustand';
 import { api } from '../services/api';
 import type { AnalysisJob, AnalysisJobInput } from '../types/api';
-import { shouldNotify } from './notifyWatch';
+import { addReloadGuard } from '../lib/reloadHold';
+import { isFinished, shouldNotify } from './notifyWatch';
 import { byNewestCreated } from '../lib/sort';
 
 export interface Toast {
@@ -108,6 +109,12 @@ export const useTroubleshootStore = create<TroubleshootStore>((set, get) => ({
     set((s) => ({ toast: { msg, linkTo, key: (s.toast?.key ?? 0) + 1 } })),
   dismissToast: () => set({ toast: null }),
 }));
+
+// The watch list lives in this page only, so a reload would drop the notice (ADR-290).
+addReloadGuard(() => {
+  const { jobs, watched } = useTroubleshootStore.getState();
+  return jobs.some((j) => watched.has(j.id) && !isFinished(j.state));
+});
 
 /** Number of jobs currently running (drives the sidebar badge + intro stat). */
 export function runningCount(jobs: AnalysisJob[]): number {

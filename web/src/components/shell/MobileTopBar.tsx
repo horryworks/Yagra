@@ -12,6 +12,7 @@ import { Logo } from './Logo';
 import { UserMenu } from './UserMenu';
 import { ZoneClock } from './ZoneClock';
 import { GlobalSearch } from './GlobalSearch';
+import { NewBuildButton } from './NewBuildButton';
 import './MobileTopBar.css';
 
 interface Props {
@@ -72,6 +73,7 @@ export function MobileTopBar({ onOpenMenu }: Props) {
       </button>
 
       <div className="mtopbar-right">
+        <NewBuildButton compact />
         <button
           ref={toggleRef}
           className="mtopbar-bell"
