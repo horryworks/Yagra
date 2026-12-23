@@ -15,8 +15,8 @@
 //! join the stored metadata with those query-time values.
 
 use super::error::{ApiError, ApiResult};
-use super::extract::{Admin, RequireManageConfig, RequireView, VisibleNode};
-use super::util::{now_unix_s, CreatedId};
+use super::extract::{Admin, ListSlot, RequireManageConfig, RequireView, Scoped, VisibleNode};
+use super::util::{now_unix_s, page_limit, CreatedId};
 use super::{is_valid_metric_name, is_valid_oid, ApiState};
 use crate::discover::collection::CreateTemplateOutcome;
 use axum::{
@@ -26,6 +26,7 @@ use axum::{
     Json, Router,
 };
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use uuid::Uuid;
 use yagra_common::{
     resolve_collection_set, OpticalFlavor, ScopedCollectionItem, METRIC_CISCO_TEMP_C,
@@ -44,6 +45,7 @@ use yagra_base::repo::INTERFACE_STALE_SECS;
     create_node_collection,
     delete_collection_item,
     list_node_interfaces,
+    list_fleet_interfaces,
     list_collection_templates,
     create_collection_template,
     delete_collection_template,
@@ -66,6 +68,7 @@ pub(super) fn routes() -> Router<ApiState> {
             "/api/v1/collection/:item_id",
             delete(delete_collection_item),
         )
+        .route("/api/v1/nodes/interfaces", get(list_fleet_interfaces))
         .route(
             "/api/v1/nodes/:node_id/interfaces",
             get(list_node_interfaces),
@@ -1012,6 +1015,160 @@ async fn list_node_interfaces(
         });
     }
     Ok(Json(out))
+}
+
+/// Keyset paging for the reads that carry what is *on* each node — its interfaces, its VLANs
+/// (ADR-289). The page is counted in **nodes**, and is smaller than the node list's because one
+/// node can carry hundreds of rows.
+#[derive(Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
+pub(crate) struct NodeContentsQuery {
+    /// `next_cursor` from the previous page; absent for the first.
+    pub cursor: Option<Uuid>,
+    /// Page size in nodes, 1–200 (default 50).
+    pub limit: Option<i64>,
+}
+
+/// The most nodes one page of a [`NodeContentsQuery`] read carries.
+const NODE_CONTENTS_MAX: i64 = 200;
+
+/// One page of the nodes `scope` may see, by id, and the cursor for the next (`None` ⇒ last page).
+/// Shared by the two reads that take a [`NodeContentsQuery`].
+pub(crate) async fn node_contents_page(
+    st: &ApiState,
+    scope: &super::scope::NodeScope,
+    q: &NodeContentsQuery,
+) -> ApiResult<(Vec<yagra_common::Node>, Option<String>)> {
+    let limit = page_limit(q.limit, 50, NODE_CONTENTS_MAX);
+    // One row past the page, as `list_nodes` does, so the last full page says so itself.
+    let mut nodes = st
+        .nodes
+        .list_page(scope.group_filter(), q.cursor, limit + 1)
+        .await
+        .map_err(|e| ApiError::from_internal(e.as_ref(), "list nodes", "failed to list nodes"))?;
+    let limit = usize::try_from(limit).unwrap_or(usize::MAX);
+    let has_more = nodes.len() > limit;
+    nodes.truncate(limit);
+    let next_cursor = nodes.last().filter(|_| has_more).map(|n| n.id.to_string());
+    Ok((nodes, next_cursor))
+}
+
+/// One interface in the fleet-wide read (ADR-289): how it is configured, not how it is doing.
+///
+/// Every field means what the same field of `GET /api/v1/nodes/{node_id}/interfaces` means. That
+/// read also gives live status, traffic, optical limits, duplex and media, which this one leaves
+/// out: the last two are only served there once the port's live status is known.
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+pub(crate) struct InterfaceConfigRow {
+    ifindex: u32,
+    if_name: Option<String>,
+    if_alias: Option<String>,
+    if_speed_bps: Option<i64>,
+    /// The IANAifType integer (6 = ethernetCsmacd).
+    if_type: Option<i32>,
+    transceiver_model: Option<String>,
+    last_seen_unix: Option<i64>,
+    /// Not reported by the device for a while; it may no longer exist.
+    stale: bool,
+    /// Every IP address configured on the interface, secondaries included.
+    addresses: Vec<InterfaceAddress>,
+    /// The port's mode, VLANs and aggregate. `null` when the device's VLANs are not reported.
+    vlan: Option<InterfaceVlan>,
+}
+
+/// One node and its interfaces.
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+pub(crate) struct NodeInterfaces {
+    id: yagra_common::NodeId,
+    name: String,
+    /// In `ifindex` order. Empty for a node no interface is known on.
+    interfaces: Vec<InterfaceConfigRow>,
+}
+
+/// One keyset page of the fleet-wide interface read.
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+pub(crate) struct NodeInterfacesPage {
+    nodes: Vec<NodeInterfaces>,
+    /// Pass back as `cursor` for the next page; `null` ⇒ this was the last one.
+    next_cursor: Option<String>,
+}
+
+/// Every node's interfaces with their addresses and VLANs, one page of nodes at a time, ordered by
+/// node id (ADR-289).
+///
+/// For a script that documents or draws the network. Join on the node id with
+/// `GET /api/v1/nodes/inventory`, `GET /api/v1/nodes/vlans` and `GET /api/v1/topology/links`. For
+/// live status and traffic, read `GET /api/v1/nodes/{node_id}/interfaces`.
+#[utoipa::path(
+    get, path = "/api/v1/nodes/interfaces", tag = "collection",
+    params(NodeContentsQuery),
+    responses(
+        (status = 200, description = "One page of nodes, each with its interfaces; a node with none is listed with an empty array", body = NodeInterfacesPage),
+        (status = 401, description = "No valid bearer token", body = super::error::ErrorBody),
+        (status = 403, description = "Role lacks the View permission", body = super::error::ErrorBody),
+        (status = 503, description = "Too many inventory reads in flight — retry shortly (`list_busy`), or this deployment has no inventory store", body = super::error::ErrorBody),
+    ),
+)]
+async fn list_fleet_interfaces(
+    _perm: RequireView,
+    _seat: ListSlot,
+    Scoped(scope): Scoped,
+    admin: Admin,
+    State(st): State<ApiState>,
+    Query(q): Query<NodeContentsQuery>,
+) -> ApiResult<Json<NodeInterfacesPage>> {
+    let (nodes, next_cursor) = node_contents_page(&st, &scope, &q).await?;
+    let ids: Vec<Uuid> = nodes.iter().map(|n| n.id.as_uuid()).collect();
+    // One read per store for the whole page, never one per node. A failed read is a 500 for the
+    // reason the per-node list gives: a blank column would read as a device that reports none.
+    let (mut metas, l3, vlans) = tokio::try_join!(
+        admin.repo.interfaces_for(&ids),
+        admin.l3.current_for(&ids),
+        admin.vlans.current_for(&ids),
+    )
+    .map_err(|e| {
+        ApiError::from_internal(
+            e.as_ref(),
+            "read fleet interfaces",
+            "failed to read interfaces",
+        )
+    })?;
+    let l3: HashMap<Uuid, _> = l3.into_iter().collect();
+    let mut vlans: HashMap<Uuid, _> = vlans.into_iter().collect();
+    let now = now_unix_s();
+    let nodes = nodes
+        .into_iter()
+        .map(|n| {
+            let id = n.id.as_uuid();
+            let metas = metas.remove(&id).unwrap_or_default();
+            let mut addresses = addresses_by_ifindex(l3.get(&id));
+            let vlans = VlanJoin::new(vlans.remove(&id), &metas);
+            let interfaces = metas
+                .into_iter()
+                .map(|m| {
+                    let ifindex = u32::try_from(m.ifindex).unwrap_or(0);
+                    InterfaceConfigRow {
+                        ifindex,
+                        stale: m.last_seen_s.is_none_or(|s| now - s > INTERFACE_STALE_SECS),
+                        if_name: m.if_name,
+                        if_alias: m.if_alias,
+                        if_speed_bps: m.if_speed,
+                        if_type: m.if_type,
+                        transceiver_model: m.transceiver_model,
+                        last_seen_unix: m.last_seen_s,
+                        addresses: addresses.remove(&ifindex).unwrap_or_default(),
+                        vlan: vlans.for_port(ifindex),
+                    }
+                })
+                .collect();
+            NodeInterfaces {
+                id: n.id,
+                name: n.name,
+                interfaces,
+            }
+        })
+        .collect();
+    Ok(Json(NodeInterfacesPage { nodes, next_cursor }))
 }
 
 #[cfg(test)]

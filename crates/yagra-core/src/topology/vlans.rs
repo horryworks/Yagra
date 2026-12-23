@@ -58,6 +58,24 @@ impl VlanRepo {
         })
         .transpose()
     }
+
+    /// The current snapshots of `nodes`, for those that have one (ADR-289). A node no walk has
+    /// been recorded for is absent, which is [`Self::current`]'s `None`.
+    pub async fn current_for(&self, nodes: &[Uuid]) -> anyhow::Result<Vec<(Uuid, VlanSnapshot)>> {
+        if nodes.is_empty() {
+            return Ok(Vec::new());
+        }
+        let rows = sqlx::query("SELECT node_id, ports FROM node_vlans WHERE node_id = ANY($1)")
+            .bind(nodes)
+            .fetch_all(&self.pool)
+            .await?;
+        rows.into_iter()
+            .map(|row| {
+                let snapshot: Json<VlanSnapshot> = row.try_get("ports")?;
+                Ok((row.try_get("node_id")?, snapshot.0))
+            })
+            .collect()
+    }
 }
 
 #[cfg(test)]

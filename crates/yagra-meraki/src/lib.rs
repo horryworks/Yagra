@@ -1627,8 +1627,20 @@ impl MerakiDeviceRepo {
     /// the network monitored here, lowest node id first: a warm-spare pair is answered in the same
     /// order every time, and the caller skips one it may not see rather than losing the gateway.
     pub async fn vlan_context(&self, node_id: Uuid) -> anyhow::Result<Option<MerakiVlanContext>> {
-        let row = sqlx::query(
-            "SELECT d.product_type, n.lan_vlans, \
+        Ok(self.vlan_contexts(&[node_id]).await?.remove(&node_id))
+    }
+
+    /// [`Self::vlan_context`] for each of `nodes`, in one query (ADR-289). A node with no Meraki
+    /// binding is absent.
+    pub async fn vlan_contexts(
+        &self,
+        nodes: &[Uuid],
+    ) -> anyhow::Result<HashMap<Uuid, MerakiVlanContext>> {
+        if nodes.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let rows = sqlx::query(
+            "SELECT d.node_id, d.product_type, n.lan_vlans, \
                ARRAY(SELECT m.node_id FROM meraki_devices m \
                  WHERE m.org_id = d.org_id AND m.network_id = d.network_id \
                    AND m.product_type = 'appliance' \
@@ -1636,21 +1648,25 @@ impl MerakiDeviceRepo {
              FROM meraki_devices d \
              LEFT JOIN meraki_org_networks n \
                ON n.org_id = d.org_id AND n.network_id = d.network_id \
-             WHERE d.node_id = $1",
+             WHERE d.node_id = ANY($1)",
         )
-        .bind(node_id)
-        .fetch_optional(&self.pool)
+        .bind(nodes)
+        .fetch_all(&self.pool)
         .await?;
-        let Some(row) = row else {
-            return Ok(None);
-        };
-        let vlans: Option<sqlx::types::Json<Vec<inventory::NetworkVlan>>> =
-            row.try_get("lan_vlans")?;
-        Ok(Some(MerakiVlanContext {
-            product_type: row.try_get("product_type")?,
-            vlans: vlans.map(|j| j.0),
-            mx_nodes: row.try_get("mx_nodes")?,
-        }))
+        rows.into_iter()
+            .map(|row| {
+                let vlans: Option<sqlx::types::Json<Vec<inventory::NetworkVlan>>> =
+                    row.try_get("lan_vlans")?;
+                Ok((
+                    row.try_get("node_id")?,
+                    MerakiVlanContext {
+                        product_type: row.try_get("product_type")?,
+                        vlans: vlans.map(|j| j.0),
+                        mx_nodes: row.try_get("mx_nodes")?,
+                    },
+                ))
+            })
+            .collect()
     }
 }
 

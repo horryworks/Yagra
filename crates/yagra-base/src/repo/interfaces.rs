@@ -214,19 +214,37 @@ pub struct InterfaceIdent {
 impl NodeRepo {
     /// Interfaces discovered on a node (metadata for the interfaces view), ordered by index.
     pub async fn list_interfaces(&self, node_id: Uuid) -> anyhow::Result<Vec<InterfaceMeta>> {
+        Ok(self
+            .interfaces_for(&[node_id])
+            .await?
+            .remove(&node_id)
+            .unwrap_or_default())
+    }
+
+    /// The interfaces of each of `nodes`, ordered by index — [`Self::list_interfaces`] for a page
+    /// of nodes in one query (ADR-289). A node with no interface is absent.
+    pub async fn interfaces_for(
+        &self,
+        nodes: &[Uuid],
+    ) -> anyhow::Result<HashMap<Uuid, Vec<InterfaceMeta>>> {
+        if nodes.is_empty() {
+            return Ok(HashMap::new());
+        }
         let rows = sqlx::query(
-            "SELECT ifindex, if_name, if_alias, if_speed, if_duplex, if_type, \
+            "SELECT node_id, ifindex, if_name, if_alias, if_speed, if_duplex, if_type, \
                     if_media, transceiver_model, \
                     rx_power_low_dbm, rx_power_high_dbm, tx_power_low_dbm, tx_power_high_dbm, \
                     extract(epoch FROM last_seen)::bigint AS last_seen_s \
-             FROM interfaces WHERE node_id = $1 ORDER BY ifindex",
+             FROM interfaces WHERE node_id = ANY($1) ORDER BY node_id, ifindex",
         )
-        .bind(node_id)
+        .bind(nodes)
         .fetch_all(&self.pool)
         .await?;
-        rows.into_iter()
-            .map(|row| {
-                Ok(InterfaceMeta {
+        let mut out: HashMap<Uuid, Vec<InterfaceMeta>> = HashMap::new();
+        for row in rows {
+            out.entry(row.try_get("node_id")?)
+                .or_default()
+                .push(InterfaceMeta {
                     ifindex: row.try_get("ifindex")?,
                     if_name: row.try_get("if_name")?,
                     if_alias: row.try_get("if_alias")?,
@@ -240,9 +258,9 @@ impl NodeRepo {
                     tx_power_low_dbm: row.try_get("tx_power_low_dbm")?,
                     tx_power_high_dbm: row.try_get("tx_power_high_dbm")?,
                     last_seen_s: row.try_get("last_seen_s")?,
-                })
-            })
-            .collect()
+                });
+        }
+        Ok(out)
     }
 
     /// Interface identity (name/alias/speed) for every interface on the given node ids, keyed by

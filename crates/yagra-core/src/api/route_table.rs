@@ -1858,6 +1858,26 @@ pub(crate) const ROUTES: &[(&str, &str, Scoping, Mcp)] = &[
     ),
     (
         "GET",
+        "/api/v1/nodes/interfaces",
+        GroupFiltered,
+        // ADR-289 decision 6, for the reason `/nodes/inventory` above is exempt.
+        Exempt(
+            "the bulk form of fields one tool already answers: get_node_status gives one node's \
+             interfaces with their addresses, VLANs and aggregates",
+        ),
+    ),
+    (
+        "GET",
+        "/api/v1/nodes/vlans",
+        GroupFiltered,
+        // ADR-289 decision 6, likewise.
+        Exempt(
+            "the bulk form of fields one tool already answers: get_node_status gives one node's \
+             VLANs with their names, states and gateways",
+        ),
+    ),
+    (
+        "GET",
         "/api/v1/nodes/duplicates",
         // `GroupFiltered`, like `/reclassify` (ADR-148): every answer is a node, and `manage_config`
         // is Operator-held and an Operator can be scoped.
@@ -3306,6 +3326,18 @@ mod tests {
             "a bulk read for scripts that reconcile the inventory against another system (ADR-249, \
              asked for by a NetBox reconcile job); the WebUI shows the same fields one node at a \
              time from `/nodes/{node_id}`",
+        ),
+        (
+            "GET",
+            "/api/v1/nodes/interfaces",
+            "a bulk read for scripts that document or draw the network (ADR-289, GitHub issue 71); \
+             the WebUI shows one node's ports from `/nodes/{node_id}/interfaces`",
+        ),
+        (
+            "GET",
+            "/api/v1/nodes/vlans",
+            "a bulk read for scripts that document or draw the network (ADR-289, GitHub issue 71); \
+             the WebUI shows one node's VLANs from `/nodes/{node_id}/vlans`",
         ),
     ];
 

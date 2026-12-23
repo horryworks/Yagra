@@ -14362,6 +14362,80 @@
         }
       }
     },
+    "/api/v1/nodes/interfaces": {
+      "get": {
+        "tags": [
+          "collection"
+        ],
+        "summary": "Every node's interfaces with their addresses and VLANs, one page of nodes at a time, ordered by\nnode id (ADR-289).",
+        "description": "For a script that documents or draws the network. Join on the node id with\n`GET /api/v1/nodes/inventory`, `GET /api/v1/nodes/vlans` and `GET /api/v1/topology/links`. For\nlive status and traffic, read `GET /api/v1/nodes/{node_id}/interfaces`.",
+        "operationId": "list_fleet_interfaces",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "`next_cursor` from the previous page; absent for the first.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size in nodes, 1–200 (default 50).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of nodes, each with its interfaces; a node with none is listed with an empty array",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NodeInterfacesPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role lacks the View permission",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Too many inventory reads in flight — retry shortly (`list_busy`), or this deployment has no inventory store",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/nodes/inventory": {
       "get": {
         "tags": [
@@ -15249,6 +15323,80 @@
           },
           "503": {
             "description": "This deployment has no write side (skeleton mode)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/nodes/vlans": {
+      "get": {
+        "tags": [
+          "collection"
+        ],
+        "summary": "Every node's VLANs with their names, states and gateways, one page of nodes at a time, ordered\nby node id (ADR-289).",
+        "description": "For a script that documents or draws the network. Which ports carry each VLAN is in\n`GET /api/v1/nodes/interfaces`; join the two on the node id.",
+        "operationId": "list_fleet_vlans",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "`next_cursor` from the previous page; absent for the first.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size in nodes, 1–200 (default 50).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of nodes, each with its VLANs; a node with none is listed with an empty array",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NodeVlansPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role lacks the View permission",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Too many inventory reads in flight — retry shortly (`list_busy`), or this deployment has no inventory store",
             "content": {
               "application/json": {
                 "schema": {
@@ -40364,6 +40512,84 @@
           }
         }
       },
+      "InterfaceConfigRow": {
+        "type": "object",
+        "description": "One interface in the fleet-wide read (ADR-289): how it is configured, not how it is doing.\n\nEvery field means what the same field of `GET /api/v1/nodes/{node_id}/interfaces` means. That\nread also gives live status, traffic, optical limits, duplex and media, which this one leaves\nout: the last two are only served there once the port's live status is known.",
+        "required": [
+          "ifindex",
+          "stale",
+          "addresses"
+        ],
+        "properties": {
+          "addresses": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InterfaceAddress"
+            },
+            "description": "Every IP address configured on the interface, secondaries included."
+          },
+          "if_alias": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "if_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "if_speed_bps": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "if_type": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The IANAifType integer (6 = ethernetCsmacd)."
+          },
+          "ifindex": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "last_seen_unix": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "stale": {
+            "type": "boolean",
+            "description": "Not reported by the device for a while; it may no longer exist."
+          },
+          "transceiver_model": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "vlan": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/InterfaceVlan",
+                "description": "The port's mode, VLANs and aggregate. `null` when the device's VLANs are not reported."
+              }
+            ]
+          }
+        }
+      },
       "InterfaceHeatmap": {
         "type": "object",
         "description": "A links × time grid. `values[i][j]` is link `i`'s throughput at `timestamps[j]`, so every row\nis the same length and the client can shade cells without bounds checks.",
@@ -44961,6 +45187,52 @@
           }
         }
       },
+      "NodeInterfaces": {
+        "type": "object",
+        "description": "One node and its interfaces.",
+        "required": [
+          "id",
+          "name",
+          "interfaces"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/NodeId"
+          },
+          "interfaces": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InterfaceConfigRow"
+            },
+            "description": "In `ifindex` order. Empty for a node no interface is known on."
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "NodeInterfacesPage": {
+        "type": "object",
+        "description": "One keyset page of the fleet-wide interface read.",
+        "required": [
+          "nodes"
+        ],
+        "properties": {
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Pass back as `cursor` for the next page; `null` ⇒ this was the last one."
+          },
+          "nodes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NodeInterfaces"
+            }
+          }
+        }
+      },
       "NodeInventoryPage": {
         "type": "object",
         "description": "One keyset page of the inventory read.",
@@ -45658,6 +45930,52 @@
           "active",
           "suspended"
         ]
+      },
+      "NodeVlans": {
+        "type": "object",
+        "description": "One node and its VLANs.",
+        "required": [
+          "id",
+          "name",
+          "vlans"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/NodeId"
+          },
+          "name": {
+            "type": "string"
+          },
+          "vlans": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NodeVlan"
+            },
+            "description": "By VLAN ID, as `GET /api/v1/nodes/{node_id}/vlans` lists them. Empty for a node whose VLANs\nare not read."
+          }
+        }
+      },
+      "NodeVlansPage": {
+        "type": "object",
+        "description": "One keyset page of the fleet-wide VLAN read.",
+        "required": [
+          "nodes"
+        ],
+        "properties": {
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Pass back as `cursor` for the next page; `null` ⇒ this was the last one."
+          },
+          "nodes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NodeVlans"
+            }
+          }
+        }
       },
       "NodeWireless": {
         "type": "object",
