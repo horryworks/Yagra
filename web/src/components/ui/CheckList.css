@@ -54,6 +54,33 @@
   color: var(--text-secondary);
 }
 
+.checklist-sub {
+  margin-left: var(--space-2);
+  color: var(--text-secondary);
+}
+
+/* A row that cannot be ticked stops inviting a click. Its reason keeps its strength and wraps
+   rather than being cut: it is the one thing on the row that explains it. */
+.checklist-row.is-blocked {
+  cursor: not-allowed;
+}
+
+.checklist-row.is-blocked:hover {
+  background: none;
+}
+
+.checklist-row.is-blocked .checklist-label,
+.checklist-row.is-blocked .checklist-sub {
+  color: var(--text-tertiary);
+}
+
+.checklist-why {
+  max-width: 60%;
+  color: var(--text-secondary);
+  font-size: var(--font-sm);
+  text-align: right;
+}
+
 .checklist-detail {
   flex: none;
   color: var(--text-tertiary);

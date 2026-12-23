@@ -31,6 +31,7 @@ import { Button } from '../../components/ui/Button';
 import { Modal } from '../../components/ui/Modal';
 import { ConfirmDeleteModal } from '../../components/ui/ConfirmDeleteModal';
 import { Field, TextInput, Select } from '../../components/ui/Field';
+import { CheckList } from '../../components/ui/CheckList';
 import { CheckField, ChoiceGroup, FieldGroup, Fields } from '../../components/ui/FormLayout';
 import { Inline, Page, Stack } from '../../components/ui/Page';
 import { ItemList, ItemRow } from '../../components/ui/Section';
@@ -143,14 +144,6 @@ function AddOrgModal({
     );
   };
 
-  const toggle = (id: string) =>
-    setSelected((s) => {
-      const next = new Set(s);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-
   const create = () => {
     if (!key) return;
     form.submit(() =>
@@ -243,26 +236,20 @@ function AddOrgModal({
           {/* Nothing left to tick: say so, rather than leave a list of dead checkboxes over a
               disabled "Add 0 organizations" to be worked out. */}
           {allAlreadyAdded(orgs) && <p className="muted">{t('meraki.addOrg.allAdded')}</p>}
-          {/* A scrolling pick list, not `CheckField`s: a row already added keeps its tag at full
-              strength while the rest of it dims, which a disabled `CheckField` cannot do. */}
-          <div className="meraki-org-picker">
-            {orgs.length === 0 && <p className="muted">{t('meraki.addOrg.noOrgs')}</p>}
-            {orgs.map((o) => (
-              <label className={`meraki-check-row${o.already_added ? ' added' : ''}`} key={o.id}>
-                <input
-                  type="checkbox"
-                  checked={selected.has(o.id)}
-                  disabled={o.already_added}
-                  onChange={() => toggle(o.id)}
-                />
-                <span className="meraki-check-name">{o.name || o.id}</span>
-                <span className="meraki-check-sub mono">{o.id}</span>
-                {o.already_added && (
-                  <span className="meraki-check-tag">{t('meraki.addOrg.alreadyAdded')}</span>
-                )}
-              </label>
-            ))}
-          </div>
+          {orgs.length === 0 ? (
+            <p className="muted">{t('meraki.addOrg.noOrgs')}</p>
+          ) : (
+            <CheckList
+              items={orgs.map((o) => ({
+                key: o.id,
+                label: o.name || o.id,
+                detail: o.id,
+                blocked: o.already_added ? t('meraki.addOrg.alreadyAdded') : undefined,
+              }))}
+              selected={selected}
+              onChange={setSelected}
+            />
+          )}
           <FormError form={form} />
         </>
       )}
@@ -302,14 +289,6 @@ function NetworksModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [org.id]);
 
-  const toggle = (id: string) =>
-    setMonitored((s) => {
-      const next = new Set(s);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-
   const save = () => {
     if (!networks) return;
     const on = networks.filter((n) => monitored.has(n.network_id)).map((n) => n.network_id);
@@ -345,19 +324,15 @@ function NetworksModal({
         ) : networks.length === 0 ? (
           <p className="muted">{t('meraki.networks.empty')}</p>
         ) : (
-          <div className="meraki-org-picker">
-            {networks.map((n) => (
-              <label className="meraki-check-row" key={n.network_id}>
-                <input
-                  type="checkbox"
-                  checked={monitored.has(n.network_id)}
-                  onChange={() => toggle(n.network_id)}
-                />
-                <span className="meraki-check-name">{n.name || n.network_id}</span>
-                <span className="meraki-check-sub mono">{n.network_id}</span>
-              </label>
-            ))}
-          </div>
+          <CheckList
+            items={networks.map((n) => ({
+              key: n.network_id,
+              label: n.name || n.network_id,
+              detail: n.network_id,
+            }))}
+            selected={monitored}
+            onChange={setMonitored}
+          />
         )}
       </FieldGroup>
       <FormError form={form} />

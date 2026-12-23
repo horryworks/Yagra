@@ -20,7 +20,12 @@ const groups = (() => {
       parent_id: null,
       origin: null,
       name: 'ymock-site',
-      prefixes: [{ prefix: '192.0.2.0/24', description: 'ymock-lan', source: 'manual' }],
+      prefixes: [
+        { prefix: '192.0.2.0/24', description: 'ymock-lan', source: 'manual' },
+        { prefix: '198.51.100.0/24', description: 'ymock-nas', source: 'manual' },
+        // Never sweepable: listed with its reason, never ticked and never counted.
+        { prefix: '2001:db8::/64', description: '', source: 'manual' },
+      ],
     },
   ] as unknown as Json;
 })();
@@ -61,8 +66,44 @@ test('the toggle is as wide as its two words, and Scan sits under the settings a
   // Site swaps the range field for the site picker and its ranges, and keeps the toggle's width.
   await toggle.getByRole('button', { name: 'Site' }).click();
   await expect(page.locator('textarea.disco-range')).toHaveCount(0);
-  await expect(page.locator('.disco-prefix-cidr')).toHaveText(['192.0.2.0/24']);
+  await expect(page.locator('.disco-site-ranges .checklist-label .mono')).toHaveText([
+    '192.0.2.0/24',
+    '198.51.100.0/24',
+    '2001:db8::/64',
+  ]);
   expect((await toggle.boundingBox())?.width ?? 0).toBeLessThan(260);
+  expect(errors.uncaught).toEqual([]);
+});
+
+// ADR-256 Inc.4: one box over a site's ranges ticks them all or none.
+test("a site's ranges are ticked and cleared together, except one that cannot be swept", async ({
+  page,
+  errors,
+}) => {
+  await page.goto('/nodes/discovery?group=00000000-0000-4000-8000-0000000000c1');
+  const list = page.locator('.disco-site-ranges .checklist');
+  const all = list.getByRole('checkbox', { name: 'Select all' });
+  const lan = list.getByRole('checkbox', { name: '192.0.2.0/24' });
+  const nas = list.getByRole('checkbox', { name: '198.51.100.0/24' });
+  const v6 = list.getByRole('checkbox', { name: '2001:db8::/64' });
+
+  // A chosen site opens with everything sweepable ticked, so the first press clears.
+  await expect(all).toBeChecked();
+  await expect(list.locator('.checklist-head')).toContainText('2 / 2');
+  await expect(v6).toBeDisabled();
+  await expect(v6).not.toBeChecked();
+  await expect(list).toContainText('IPv6');
+  await all.click();
+  await expect(lan).not.toBeChecked();
+  await expect(nas).not.toBeChecked();
+
+  // One ticked: the box shows a dash, and a press takes the rest - but not the IPv6 row.
+  await lan.click();
+  await expect(all).toHaveAttribute('aria-checked', 'mixed');
+  await all.click();
+  await expect(nas).toBeChecked();
+  await expect(v6).not.toBeChecked();
+  await expect(page.locator('.disco-site-ranges')).toContainText('508 addresses');
   expect(errors.uncaught).toEqual([]);
 });
 

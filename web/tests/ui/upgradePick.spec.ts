@@ -136,6 +136,30 @@ test('the boxes open ticked, and the ones that cannot move are closed and say wh
   await expect(dialog.getByRole('button', { name: 'Upgrade 1 component' })).toBeVisible();
 });
 
+// ADR-256 Inc.4. The locked rows are the point: a box that took them would ask for an upgrade of a
+// site that cannot replace itself.
+test('one box ticks and clears every component that can move', async ({ page }) => {
+  await page.goto('/settings/upgrade');
+  await page.getByRole('button', { name: 'Upgrade' }).first().click();
+  const dialog = page.locator('[role="dialog"]');
+  const all = dialog.getByRole('checkbox', { name: 'Select all' });
+  await expect(all).toBeChecked();
+  await all.click();
+  await expect(dialog).toContainText('0 of 2 selected');
+  await pickRow(page, 'site-remote').locator('input[type="checkbox"]').check();
+  await expect(all).toHaveAttribute('aria-checked', 'mixed');
+  await all.click();
+  await expect(dialog).toContainText('2 of 2 selected');
+  await expect(pickRow(page, 'site-bare').locator('input[type="checkbox"]')).not.toBeChecked();
+
+  // The phone's two-column grid drops the other headings and keeps the box over the rows' boxes.
+  await page.setViewportSize({ width: 390, height: 800 });
+  await expect(all).toBeVisible();
+  const head = await all.boundingBox();
+  const row = await pickRow(page, 'core + web').locator('input[type="checkbox"]').boundingBox();
+  expect(Math.abs((head?.x ?? 0) - (row?.x ?? 99))).toBeLessThan(2);
+});
+
 test('unticking core turns the press into a poller-only request', async ({ page }) => {
   const posted: Array<Record<string, unknown>> = [];
   await page.route('**/api/v1/system/upgrade', async (route) => {

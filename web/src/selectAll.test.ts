@@ -4,8 +4,8 @@
 // four different ways to select everything and one had none.
 //
 // What these checks cannot see is said beside each. A hand-built table (Discovery's candidates)
-// and a list of boxes (the credential picker, the folder scopes, Rediscover - Inc.2) use
-// `SelectAllBox` directly; nothing here forces that, the rule in `ui-conventions.md` does.
+// and a list of boxes (the credential picker, the folder scopes, Rediscover - Inc.2; Upgrade's
+// components - Inc.4) use `SelectAllBox` directly, and other lists use `CheckList`; nothing here forces that, the rule in `ui-conventions.md` does.
 
 import { describe, expect, it } from 'vitest';
 import { SRC, codeOnly, readSources } from './testSupport/sources';

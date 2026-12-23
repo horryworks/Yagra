@@ -42,6 +42,18 @@ const discovered: Schemas['MerakiOrgOption'][] = [
   { id: '1002', name: 'ymock-org-new', already_added: false },
 ];
 
+/** The organization's networks, one of the two collected from. */
+const networks = (() => {
+  const [first] = defaultBodyFor('/api/v1/meraki/orgs/{id}/networks') as unknown as Record<
+    string,
+    unknown
+  >[];
+  return [
+    { ...first, network_id: 'N_1', name: 'ymock-net-a', monitored: true },
+    { ...first, network_id: 'N_2', name: 'ymock-net-b', monitored: false },
+  ] as unknown as Json;
+})();
+
 test.use({
   mockConfig: {
     overrides: {
@@ -49,6 +61,7 @@ test.use({
       '/api/v1/credentials': credentials,
       '/api/v1/meraki/orgs': orgs,
       '/api/v1/meraki/orgs/discover': discovered as unknown as Json,
+      '/api/v1/meraki/orgs/{id}/networks': networks,
     },
   },
 });
@@ -81,8 +94,8 @@ test('a saved key is sent by its id alone, and an organization already added can
   // Said outright as well, because it is the point: the server refuses a body that names both.
   expect(Object.keys(body)).not.toContain('api_key');
 
-  const here = dialog.locator('.meraki-check-row').filter({ hasText: 'ymock-org-here' });
-  const fresh = dialog.locator('.meraki-check-row').filter({ hasText: 'ymock-org-new' });
+  const here = dialog.locator('.checklist-row').filter({ hasText: 'ymock-org-here' });
+  const fresh = dialog.locator('.checklist-row').filter({ hasText: 'ymock-org-new' });
   await expect(here.locator('input[type="checkbox"]')).toBeDisabled();
   await expect(here.locator('input[type="checkbox"]')).not.toBeChecked();
   await expect(here).toContainText('Already added');
@@ -92,5 +105,32 @@ test('a saved key is sent by its id alone, and an organization already added can
   // One of the two can be added, and the button counts that one.
   await expect(dialog.getByRole('button', { name: 'Add 1 organization' })).toBeEnabled();
 
+  // "Select all" covers the one that can be added and never the one already here (ADR-256 Inc.4).
+  const all = dialog.getByRole('checkbox', { name: 'Select all' });
+  await expect(all).toBeChecked();
+  await all.click();
+  await expect(fresh.locator('input[type="checkbox"]')).not.toBeChecked();
+  await all.click();
+  await expect(fresh.locator('input[type="checkbox"]')).toBeChecked();
+  await expect(here.locator('input[type="checkbox"]')).not.toBeChecked();
+  await expect(dialog.getByRole('button', { name: 'Add 1 organization' })).toBeEnabled();
+
+  expect(errors.uncaught).toEqual([]);
+});
+
+test('every network is ticked and cleared with one box (ADR-256 Inc.4)', async ({ page, errors }) => {
+  await page.goto('/settings/integrations/meraki');
+  await page.getByRole('button', { name: 'Networks' }).first().click();
+  const dialog = page.getByRole('dialog');
+  const all = dialog.getByRole('checkbox', { name: 'Select all' });
+  const rows = dialog.locator('.checklist-rows input[type="checkbox"]');
+  await expect(rows).toHaveCount(2);
+  await expect(all).toHaveAttribute('aria-checked', 'mixed');
+  await all.click();
+  await expect(rows.nth(0)).toBeChecked();
+  await expect(rows.nth(1)).toBeChecked();
+  await all.click();
+  await expect(rows.nth(0)).not.toBeChecked();
+  await expect(rows.nth(1)).not.toBeChecked();
   expect(errors.uncaught).toEqual([]);
 });

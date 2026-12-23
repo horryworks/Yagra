@@ -21,6 +21,7 @@ import { Inline, Page, Stack } from '../components/ui/Page';
 import { Facts } from '../components/ui/Facts';
 import { Disclosure, SectionHead } from '../components/ui/Section';
 import { CheckField } from '../components/ui/FormLayout';
+import { SelectAllBox } from '../components/ui/SelectAllBox';
 import { TextInput } from '../components/ui/Field';
 import { LoadBlockNotice } from '../components/ui/LoadBlockNotice';
 import { classifyLoadError, type LoadBlock } from '../lib/loadState';
@@ -970,7 +971,11 @@ export function UpgradePage() {
           <Stack gap={12}>
             <div className="upgrade-pick">
               <div className="upgrade-pick-head">
-                <span />
+                <SelectAllBox
+                  visibleKeys={movable.map((r) => r.id)}
+                  selected={new Set(selected)}
+                  onChange={(next) => setSelected([...next])}
+                />
                 <span>{t('pick.component')}</span>
                 <span>{t('pick.pool')}</span>
                 <span>{t('pick.now')}</span>

@@ -64,7 +64,7 @@
       "why": "the collection status and the expandable metric rows (split from NodeDetail.css, ADR-246 Inc.6)"
     },
     "components/NodeDetail/ConfigBackupTab.css": {
-      "lines": 347,
+      "lines": 346,
       "why": "before ADR-246"
     },
     "components/NodeDetail/DnsHealth.css": {
@@ -104,7 +104,7 @@
       "why": "before ADR-246"
     },
     "components/NodeDetail/RangeControl.css": {
-      "lines": 226,
+      "lines": 210,
       "why": "before ADR-246"
     },
     "components/NodePicker/NodePicker.css": {
@@ -272,7 +272,7 @@
       "why": "before ADR-246"
     },
     "pages/ConfigBackupsPage.css": {
-      "lines": 55,
+      "lines": 53,
       "why": "before ADR-246"
     },
     "pages/ConfigBundlePage.css": {
@@ -288,7 +288,7 @@
       "why": "The delivery log's opened row: the verdict line, the attempt list and the response block (ADR-195), moved out of RoutingPage.css when the log became its own page (ADR-262)."
     },
     "pages/DiscoveryPage.css": {
-      "lines": 487,
+      "lines": 426,
       "why": "before ADR-246"
     },
     "pages/DuplicateNodesPage.css": {
@@ -320,7 +320,7 @@
       "why": "before ADR-246"
     },
     "pages/integrations/MerakiIntegrationPage.css": {
-      "lines": 93,
+      "lines": 40,
       "why": "before ADR-246"
     },
     "pages/integrations/MerakiOrgPage.css": {

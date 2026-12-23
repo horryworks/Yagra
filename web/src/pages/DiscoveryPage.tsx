@@ -118,6 +118,7 @@ import { facetCounts } from '../lib/filterCounts';
 import { buildPredicate } from '../lib/filterPredicate';
 import { isSnmpCredentialKind } from '../lib/credentialKinds';
 import { nodeHref } from '../lib/entityHref';
+import { CheckList } from '../components/ui/CheckList';
 import { SelectAllBox } from '../components/ui/SelectAllBox';
 import './DiscoveryPage.css';
 
@@ -482,14 +483,6 @@ export function DiscoveryPage() {
     setCheckedPrefixes(
       picked ? defaultChecked(prefixRows(picked.prefixes, sweepLimit)) : new Set(),
     );
-  };
-
-  const togglePrefix = (prefix: string) => {
-    setCheckedPrefixes((cur) => {
-      const next = new Set(cur);
-      if (!next.delete(prefix)) next.add(prefix);
-      return next;
-    });
   };
 
   // Seed per-row form state when new candidates arrive. The suggested profile is resolved
@@ -1017,43 +1010,23 @@ export function DiscoveryPage() {
                 that one out" is a routine operation and it should not be a text edit. */}
             {siteId && (
               <div className="disco-site-ranges">
-                <div
-                  className="disco-prefixes"
-                  role="group"
-                  aria-label={t('discovery.site.rangesLabel')}
-                >
-                  {siteRows.map((r) =>
-                    r.unsweepable ? (
-                      // No checkbox, and the reason in the row rather than on hover: IPv6 will
-                      // never be sweepable, while a range that is merely too large is one someone
-                      // could narrow in NetBox.
-                      <div className="disco-prefix is-off" key={r.prefix}>
-                        <span className="disco-prefix-cidr mono">{r.prefix}</span>
-                        {r.description && (
-                          <span className="disco-prefix-desc">{r.description}</span>
-                        )}
-                        <span className="disco-prefix-why">
-                          {t(`discovery.site.cannot.${r.unsweepable}`, { max: sweepLimit })}
-                        </span>
-                      </div>
-                    ) : (
-                      <label className="disco-prefix" key={r.prefix}>
-                        <input
-                          type="checkbox"
-                          checked={checkedPrefixes.has(r.prefix)}
-                          disabled={inFlight}
-                          onChange={() => togglePrefix(r.prefix)}
-                        />
-                        <span className="disco-prefix-cidr mono">{r.prefix}</span>
-                        {r.description && (
-                          <span className="disco-prefix-desc">{r.description}</span>
-                        )}
-                        <span className="disco-prefix-hosts">
-                          {t('discovery.site.hosts', { count: r.hosts })}
-                        </span>
-                      </label>
-                    ),
-                  )}
+                <div role="group" aria-label={t('discovery.site.rangesLabel')}>
+                  {/* A range that cannot be swept keeps its row and says why there: IPv6 will never
+                      be sweepable, while one that is merely too large could be narrowed in NetBox. */}
+                  <CheckList
+                    items={siteRows.map((r) => ({
+                      key: r.prefix,
+                      label: r.prefix,
+                      mono: true,
+                      sub: r.description || undefined,
+                      ...(r.unsweepable
+                        ? { blocked: t(`discovery.site.cannot.${r.unsweepable}`, { max: sweepLimit }) }
+                        : { detail: t('discovery.site.hosts', { count: r.hosts }) }),
+                    }))}
+                    selected={checkedPrefixes}
+                    onChange={setCheckedPrefixes}
+                    disabled={inFlight}
+                  />
                 </div>
                 {/* The total, always, including when it is too big, so an over-large selection
                     does not read as an empty one. */}

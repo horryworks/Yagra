@@ -1,6 +1,6 @@
 /* Settings ▸ Integrations ▸ Cisco Meraki. The frame is the shared parts (ADR-246): Page, Card,
    ItemList, CheckField, ChoiceGroup, Fields. What is left is this screen's own: an organization's
-   name link and its state word, and the dialogs' scrolling pick lists. */
+   name link and its state word. */
 
 /* A link to the organization's own page. It keeps the row's text colour so the list still reads as
    a list of names — the visible way in is the row's "Devices" button, and this is the shortcut for
@@ -38,56 +38,3 @@
 
 /* The sync line under it is `MerakiSyncStatus` — its rules live in that component's own file,
    because the organization's page renders the same line. */
-
-/* The add dialog's organizations and the networks dialog's networks: a list that scrolls. */
-.meraki-org-picker {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  max-height: 320px;
-  overflow-y: auto;
-}
-
-.meraki-check-row {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-2);
-  padding: var(--space-1-5) var(--space-1);
-  cursor: pointer;
-  border-radius: var(--radius);
-}
-
-.meraki-check-row:hover {
-  background: var(--bg-tertiary);
-}
-
-.meraki-check-name {
-  color: var(--text-primary);
-}
-
-.meraki-check-sub {
-  color: var(--text-tertiary);
-  font-size: var(--font-xs);
-}
-
-/* An organization that is monitored already: its box cannot be ticked, so the row stops inviting
-   a click. The row is not faded as a whole — the tag at its end is the explanation, and fading it
-   along with the rest would dim the one thing that says why. */
-.meraki-check-row.added {
-  cursor: not-allowed;
-}
-
-.meraki-check-row.added:hover {
-  background: none;
-}
-
-.meraki-check-row.added .meraki-check-name {
-  color: var(--text-tertiary);
-}
-
-.meraki-check-tag {
-  margin-left: auto;
-  flex: none;
-  color: var(--text-secondary);
-  font-size: var(--font-xs);
-}

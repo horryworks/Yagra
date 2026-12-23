@@ -239,14 +239,14 @@
   background: var(--bg-tertiary);
 }
 
-.upgrade-pick-row input {
+.upgrade-pick input {
   width: 16px;
   height: 16px;
   accent-color: var(--accent-color);
   cursor: pointer;
 }
 
-.upgrade-pick-row input:disabled {
+.upgrade-pick input:disabled {
   cursor: not-allowed;
   opacity: 0.5;
 }
@@ -286,13 +286,13 @@
   font-size: var(--font-sm);
 }
 
-/* Under a phone, the seven-column grid becomes two: the name keeps its own line and everything
-   else stacks under it, rather than each column shrinking to nothing. */
+/* Under a phone: the box and the name keep the first line, everything else stacks under it. */
 @media (max-width: 720px) {
-  .upgrade-pick-head {
+  .upgrade-pick-head > :nth-child(n + 3) {
     display: none;
   }
 
+  .upgrade-pick-head,
   .upgrade-pick-row {
     grid-template-columns: 24px 1fr;
     row-gap: var(--space-0-5);

@@ -32,7 +32,7 @@ export interface PrefixRow {
    *  too large to sweep — a row that says "8,388,606 addresses, too large" explains itself, and
    *  one that says nothing does not. */
   hosts: number;
-  /** Why this row has no checkbox, or `undefined` when it has one. */
+  /** Why this row cannot be ticked, or `undefined` when it can. */
   unsweepable?: UnsweepableReason;
 }
 
