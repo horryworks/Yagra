@@ -10,6 +10,8 @@
 
 ## Unreleased
 
+## v0.3.103 — Yagra alerts when a device restarts, the network map draws nodes with no link, and scripts can read every node's ports and VLANs in bulk
+
 ### New Features
 
 - **Yagra now alerts when a device restarts.** Every device polled over SNMP has its uptime compared with the poll before; when it went back, the new alert "Device restarted" (warning) opens, and it closes by itself once the device has been up 30 minutes. **After the upgrade this rule is on for every node.** Change its severity, or narrow or remove it, under Thresholds, where its metric is `device_restarted` (1 from the restart until 30 minutes up, otherwise 0), which can also be charted. Servers and other devices on a profile with the Host resources template also report the host's own uptime, now collected as `hr_system_uptime_ticks`, so restarting only `snmpd` there raises nothing; on other devices, restarting only the SNMP agent looks like a device restart. The 497-day wrap of the uptime counter is not a restart. A device that also sends a `coldStart` trap normally raises one alert, not two. A restart found inside a maintenance window raises none. A restart that happens while Yagra itself is down is missed, and Meraki nodes read from the Dashboard are not covered.
@@ -20,6 +22,7 @@
 - **Four more lists have a "Select all" box.** It ticks or clears every row at once: a site's IP ranges in Discovery, the organizations and the networks in the Cisco Meraki settings, and the components in the Upgrade dialog. Rows that cannot be chosen are left out, and say why in the row. On a touch screen, the rows of every such list are now tall enough to tap in the desktop layout too, not only in the phone layout.
 - **The network map draws nodes with no discovered link.** They used to be only a count in the side panel, so an access point whose switch reports no neighbor was nowhere on the map. Now each one is drawn on its own below the linked part: boxes first, in role order, then access points as circles. They can be pressed, searched and placed by hand like any other. When a level's linked and unlinked nodes together pass 2,000, the unlinked ones are left out and the side panel says so; if none of them has a link, the map itself says that instead of drawing nothing. API clients: `GET /api/v1/topology/map` (and `get_topology kind=map` over MCP) now lists these nodes in `nodes`; `linked_node_count` and `isolated_count` mean what they did.
 - **The network map's automatic layout stands on the snap grid.** Boxes nobody has moved used to sit a few pixels off the grid points, so a box placed with Snap on never lined up with them. Every box now has its top-left corner on a grid point. Boxes placed by hand stay where they were put; the others move by up to a few dozen pixels, more toward the bottom or right of a large map.
+- **The maker behind a MAC address knows the newest registrations.** The IEEE registry compiled into Yagra was refreshed (10 more assignments).
 
 ## v0.3.102 — Yagra Census can supply the site folders and IP ranges, and a new account chooses its own password first
 

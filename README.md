@@ -28,7 +28,7 @@ polling**. Users access it through the WebUI.
 > smaller the deployment the worse it is, so a first installation is hit hardest. v0.2.6 fixed it;
 > see [RELEASE_NOTES.md](RELEASE_NOTES.md) for the full explanation.
 
-> Status: **v0.3.102 — Yagra Census can supply the site folders and IP ranges, and a new account chooses its own password first**
+> Status: **v0.3.103 — Yagra alerts when a device restarts, the network map draws nodes with no link, and scripts can read every node's ports and VLANs in bulk**
 > A functional stack (ICMP / SNMP v2c+v3 / URL monitoring / DNS monitoring / Cisco Meraki via
 > the read-only Dashboard API, a folder tree pulled read-only from NetBox or Yagra Census, passive event
 > monitoring, discovery & classification, alerting, dashboards, and reports) over PostgreSQL,
