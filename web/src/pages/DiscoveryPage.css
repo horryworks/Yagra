@@ -44,6 +44,7 @@
   resize: vertical;
 }
 
+/* The chosen site's ranges (ADR-100 decision 10), drawn instead of the free-text field; never both. */
 .disco-site-ranges {
   display: flex;
   flex-direction: column;
@@ -402,9 +403,6 @@ html[data-viewport='mobile'] .disco-scan {
   flex-wrap: wrap;
 }
 
-/* ── The chosen site's ranges, one tickable row each (ADR-100 decision 10) ───────────────────
-   Drawn under the Site row instead of the free-text field; the two are one control in two shapes
-   and are never on screen together. */
 /* The Folder cell (ADR-131): where this device would land, and — when filing by IP range — why.
    Two stacked lines, the second muted, matching .disco-identity's shape one column to the left. */
 .disco-dest {

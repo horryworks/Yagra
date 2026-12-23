@@ -3,8 +3,8 @@
 #   https://standards-oui.ieee.org/oui/oui.csv
 #   https://standards-oui.ieee.org/oui28/mam.csv
 #   https://standards-oui.ieee.org/oui36/oui36.csv
-# fetched: 2026-12-22
-# counts: MA-L=40659 MA-L-repeats-dropped=3 MA-M=6674 MA-S=7331 withheld=3
+# fetched: 2026-12-23
+# counts: MA-L=40667 MA-L-repeats-dropped=3 MA-M=6674 MA-S=7333 withheld=3
 000000	XEROX CORPORATION
 000001	XEROX CORPORATION
 000002	XEROX CORPORATION
@@ -11970,6 +11970,7 @@
 0092FA	SHENZHEN WISKY TECHNOLOGY CO.,LTD
 009337	Intel Corporate
 009363	Uni-Link Technology Co., Ltd.
+0093A2	Maritime Infrastructure Partners
 0094A1	F5 Inc.
 0094EC	Huawei Device Co., Ltd.
 009569	LSD Science and Technology Co.,Ltd.
@@ -15516,6 +15517,7 @@
 10A932	Beijing Cyber Cloud Technology Co. ,Ltd.
 10ABC9	Samsung Electronics Co.,Ltd
 10AC64	HUAWEI TECHNOLOGIES CO.,LTD
+10ACA5	Jiangxi Risound Electronics Co.,LTD
 10AE60	Amazon Technologies Inc.
 10AEA5	Duskrise inc.
 10AF78	Shenzhen ATUE Technology Co., Ltd
@@ -17461,6 +17463,7 @@
 203D66	Commscope
 203DB2	HUAWEI TECHNOLOGIES CO.,LTD
 203DBD	LG Innotek
+203F11	eero inc.
 204005	feno GmbH
 20406A	AMPAK Technology,Inc.
 20415A	Smarteh d.o.o.
@@ -18379,6 +18382,7 @@
 281D21	IN ONE SMART TECHNOLOGY(H,K,)LIMITED
 281DAA	ASTI India Private Limited
 281DFB	HUAWEI TECHNOLOGIES CO.,LTD
+281E6F	EM Microelectronic
 281F81	SOXAI Inc.
 28221E	HUAWEI TECHNOLOGIES CO.,LTD
 282246	Beijing Sinoix Communication Co., LTD
@@ -22310,6 +22314,7 @@
 442063	AUMOVIO Germany GmbH
 44227C	HUAWEI TECHNOLOGIES CO.,LTD
 442295	China Mobile Iot Limited company
+4422AA	Nokia
 4422BE	rescuetrack GmbH
 4422F1	S.FAC, INC
 44237C	Beijing Xiaomi Mobile Software Co., Ltd
@@ -32656,6 +32661,7 @@
 70ECE4	Apple, Inc.
 70EDFA	imperix Ltd
 70EE50	Netatmo
+70EE86	eero inc.
 70EEA3	Eoptolink Technology Inc. Ltd,
 70EF00	Apple, Inc.
 70F087	Apple, Inc.
@@ -36209,6 +36215,7 @@
 8C1F6400C	Guan Show Technologe Co., Ltd.
 8C1F6400D	T4I Sp. z o.o.
 8C1F6400E	HAMAYAN TECHNOLOGY
+8C1F6400F	Trust Marketing
 8C1F64011	DEUTA-WERKE GmbH
 8C1F64014	Cristal Controles Ltee
 8C1F64016	Signtel Communications Pvt Ltd
@@ -36607,6 +36614,7 @@
 8C1F64228	Shenzhen Chuanxin Micro Technology Co., Ltd
 8C1F6422D	KAYSONS ELECTRICALS PRIVATE LIMITED
 8C1F6422E	Jide Car Rastreamento e Monitoramento LTDA
+8C1F6422F	Beijing Boolean Intelligence Technology Co., Ltd
 8C1F64231	Shenzhen zhushida Technology lnformation Co.,Ltd
 8C1F64232	Monnit Corporation
 8C1F64233	TCL OPERATIONS POLSKA SP. Z O.O.
@@ -46676,6 +46684,7 @@ C436C0	BUFFALO.INC
 C436DA	Rusteletech Ltd.
 C43772	Virtuozzo International GmbH
 C43875	Sonos, Inc.
+C43884	Nokia
 C438D3	TAGATEC CO.,LTD
 C4393A	SMC Networks Inc
 C43960	GD Midea Air-Conditioning Equipment Co.,Ltd.
@@ -50656,6 +50665,7 @@ E0508B	Zhejiang Dahua Technology Co., Ltd.
 E05124	NXP Semiconductors
 E05163	Arcadyan Corporation
 E051D8	China Dragon Technology Limited
+E0522E	EM Microelectronic
 E0553D	Cisco Meraki
 E05597	Emergent Vision Technologies Inc.
 E05689	Lootom Telcovideo Network (Wuxi) Co Ltd
