@@ -8,10 +8,16 @@
 
 .row-press.is-picked {
   --row-bg: color-mix(in srgb, var(--accent-color) 18%, var(--bg-secondary));
-  background: var(--row-bg);
   box-shadow: inset 2px 0 0 var(--accent-color);
 }
 
 .row-press.is-picked:hover {
   --row-bg: color-mix(in srgb, var(--accent-color) 27%, var(--bg-secondary));
+}
+
+/* Named with `:hover` too: a table's own `.dt-row:hover` ties with one more class and comes later,
+   and it painted the ticked row under the pointer as if it were not ticked. */
+.row-press.is-picked,
+.row-press.is-picked:hover {
+  background: var(--row-bg);
 }

@@ -140,3 +140,17 @@ test('dragging over the text of a row to copy it does not tick the row', async (
   expect((await page.evaluate(() => String(getSelection()))).length).toBeGreaterThan(3);
   await expect(row.getByRole('checkbox')).not.toBeChecked();
 });
+
+test('a ticked row still looks ticked under the pointer', async ({ page }) => {
+  await page.goto('/nodes/collection/reclassify');
+  const rows = page.locator('.dt-row');
+  const paint = (i: number) => rows.nth(i).evaluate((el) => getComputedStyle(el).backgroundColor);
+  await rows.nth(0).locator('.dt-cell').first().click({ position: { x: 2, y: 2 } });
+  await rows.nth(1).hover();
+  const [picked, plainHover] = [await paint(0), await paint(1)];
+  await rows.nth(0).hover();
+  await expect.poll(() => paint(0)).not.toBe(picked);
+  // It answers the pointer, but not in the colour of a row that is not ticked.
+  expect(await paint(0)).not.toBe(plainHover);
+  await expect(rows.nth(0)).toHaveClass(/is-picked/);
+});
