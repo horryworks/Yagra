@@ -52,7 +52,7 @@ pub(crate) fn hours_unfetched(node: &StaleWatchNode, now: DateTime<Utc>) -> Opti
     let since = node.last_success_at.unwrap_or(node.settings_saved_at);
     let age = (now - since).to_std().ok()?;
     #[allow(clippy::cast_precision_loss)] // hours of a duration that fits in an i64 of seconds
-    (age >= STALE_AFTER).then(|| age.as_secs() as f64 / 3600.0)
+    (age >= STALE_AFTER).then_some(age.as_secs() as f64 / 3600.0)
 }
 
 /// Whether a node is stale: it has gone [`STALE_AFTER`] without a fetch that worked, or its alert
