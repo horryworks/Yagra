@@ -4,7 +4,7 @@
 // drawer and toast. Live data ⇒ not persisted (coding-conventions).
 
 import { create } from 'zustand';
-import { api } from '../services/api';
+import { api, getToken } from '../services/api';
 import type { AnalysisJob, AnalysisJobInput } from '../types/api';
 import { addReloadGuard } from '../lib/reloadHold';
 import { isFinished, shouldNotify } from './notifyWatch';
@@ -111,7 +111,10 @@ export const useTroubleshootStore = create<TroubleshootStore>((set, get) => ({
 }));
 
 // The watch list lives in this page only, so a reload would drop the notice (ADR-290).
+// Not while signed out: the notice is drawn inside the shell, and nothing updates the jobs there, so
+// a run the upgrade caught in progress would keep the sign-in page on the old build.
 addReloadGuard(() => {
+  if (getToken() === null) return false;
   const { jobs, watched } = useTroubleshootStore.getState();
   return jobs.some((j) => watched.has(j.id) && !isFinished(j.state));
 });

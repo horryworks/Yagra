@@ -304,7 +304,7 @@ curl -sN http://<yagra-host>:8080/mcp \
 is comfortable for a working fleet. The composition starts every service, the optional stores
 included, and that whole stack measures 1.0–1.4 GB of RAM. Disk is driven by metric series count ×
 retention rather than node count — and it is collected *interfaces*, not nodes, that make series —
-see **[System requirements](https://yagra.pages.dev/docs/reference/requirements/)** for the measured
+see **[System requirements](https://yagra.dev/docs/reference/requirements/)** for the measured
 per-container footprints and the sizing formula.
 
 Keep the host's clock on NTP, and every remote poller host's too: Yagra judges each device's clock

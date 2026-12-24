@@ -12,7 +12,7 @@
 
 ### Improvements
 
-- **An open browser tab moves to the new WebUI after an upgrade.** It used to keep running the old screens until someone reloaded the page. Now a "Load new version" button appears in the top bar, and the next move to another screen loads the new version by itself. The sign-in page and the public dashboard reload on their own, and so does a dashboard nobody has touched for five minutes. An automatic reload never cuts off a save, an upload or an open dialog. The upgrade that brings this change still needs one manual reload.
+- **An open browser tab moves to the new WebUI after an upgrade.** It used to keep running the old screens until someone reloaded the page. Now a "Load new version" button appears in the top bar, and the next move to another screen loads the new version by itself. The sign-in page and the public dashboard reload on their own, and so does a dashboard nobody has touched for five minutes. An automatic reload never cuts off a save, an upload or an open dialog, and the button lets a save that is still being sent finish first. The upgrade that brings this change still needs one manual reload.
 
 ### Bug Fixes
 

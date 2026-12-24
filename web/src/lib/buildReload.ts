@@ -5,7 +5,7 @@
 
 import { api } from '../services/api';
 import { buildWatch, type BuildId, type BuildWatch } from './buildWatch';
-import { reloadReleased } from './reloadHold';
+import { reloadReleased, workHeld } from './reloadHold';
 
 /** The builds this tab has already reloaded for, as a JSON array in sessionStorage. */
 export const RELOADED_FOR_KEY = 'yagra_reloaded_for';
@@ -108,6 +108,17 @@ function watchTouch(): () => boolean {
     for (const e of TOUCHES) document.removeEventListener(e, onTouch, true);
     return touched;
   };
+}
+
+/** Reload because somebody asked for it: a save still on its way gets a moment to leave, and then
+ *  the page reloads whatever happened. A waited-for notice does not count, or the button would seem
+ *  dead while an analysis runs. */
+export async function reloadOnRequest(
+  reload: () => void = () => window.location.reload(),
+  waitMs: number = WAIT_MS,
+): Promise<void> {
+  await reloadReleased(waitMs, workHeld);
+  reload();
 }
 
 /** Reload into the newer build if there is one and nothing would be lost; otherwise do nothing. */

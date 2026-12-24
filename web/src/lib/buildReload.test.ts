@@ -4,10 +4,12 @@ import {
   claimReload,
   createAutoReload,
   isUnattendedBoard,
+  reloadOnRequest,
   UNATTENDED_AFTER_MS,
   type ReloadDeps,
 } from './buildReload';
 import { createBuildWatch } from './buildWatch';
+import { addReloadGuard, holdReload } from './reloadHold';
 
 function memoryStorage(): Storage {
   const m = new Map<string, string>();
@@ -108,6 +110,37 @@ describe('claimReload', () => {
       },
     } as unknown as Storage;
     expect(claimReload(full, 'B')).toBe(false);
+  });
+});
+
+describe('reloadOnRequest', () => {
+  it('lets a save leave first', async () => {
+    const release = holdReload();
+    const reload = vi.fn();
+    const asked = reloadOnRequest(reload, 5_000);
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    expect(reload).not.toHaveBeenCalled();
+    release();
+    await asked;
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('reloads after the wait even when a write never ends', async () => {
+    const release = holdReload();
+    const reload = vi.fn();
+    await reloadOnRequest(reload, 60);
+    release();
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not wait for a notice', async () => {
+    const remove = addReloadGuard(() => true);
+    const reload = vi.fn();
+    const started = Date.now();
+    await reloadOnRequest(reload, 5_000);
+    remove();
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(Date.now() - started).toBeLessThan(1_000);
   });
 });
 

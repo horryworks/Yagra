@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { reloadHeld } from '../lib/reloadHold';
+import { setToken } from '../services/api';
 import { runningCount, useTroubleshootStore } from './store';
 import type { AnalysisJob } from '../types/api';
 
@@ -76,5 +78,27 @@ describe('troubleshoot jobs store', () => {
     expect(useTroubleshootStore.getState().toast?.key).toBe((first?.key ?? 0) + 1);
     useTroubleshootStore.getState().dismissToast();
     expect(useTroubleshootStore.getState().toast).toBeNull();
+  });
+});
+
+describe('a completion notice somebody waits for', () => {
+  afterEach(() => {
+    setToken(null);
+    useTroubleshootStore.setState({ watched: new Set() });
+  });
+
+  it('holds an automatic reload while the run goes on, and only while signed in', () => {
+    setToken('t');
+    const store = useTroubleshootStore.getState();
+    store.setJobs([job({ id: 'a' })]);
+    expect(reloadHeld()).toBe(false);
+    store.watchJob('a');
+    expect(reloadHeld()).toBe(true);
+    // The upgrade ended the session: nothing updates the run on the sign-in page.
+    setToken(null);
+    expect(reloadHeld()).toBe(false);
+    setToken('t');
+    store.upsertJob(job({ id: 'a', state: 'done' }));
+    expect(reloadHeld()).toBe(false);
   });
 });

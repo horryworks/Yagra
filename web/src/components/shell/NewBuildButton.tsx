@@ -4,12 +4,13 @@
 
 import { useTranslation } from 'react-i18next';
 import { useNewBuild } from '../../hooks/useNewBuild';
+import { reloadOnRequest } from '../../lib/buildReload';
 import { Button } from '../ui/Button';
 
 export function NewBuildButton({ compact = false }: { compact?: boolean }) {
   const { t } = useTranslation('nav');
   if (!useNewBuild()) return null;
-  const load = () => window.location.reload();
+  const load = () => void reloadOnRequest();
   const mark = <span aria-hidden>↻</span>;
   if (compact) {
     return (

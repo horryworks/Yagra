@@ -35,6 +35,11 @@ export function addReloadGuard(isPending: () => boolean): () => void {
   };
 }
 
+/** Whether a save, a write or a transfer is still on its way. */
+export function workHeld(): boolean {
+  return holds > 0;
+}
+
 /** Whether something would be lost by reloading now. */
 export function reloadHeld(): boolean {
   return holds > 0 || [...guards].some((isPending) => isPending());
@@ -44,9 +49,12 @@ export function reloadHeld(): boolean {
 const LOOK_AGAIN_MS = 50;
 
 /** Resolves to true as soon as nothing is pending, or to false after `waitMs`. */
-export async function reloadReleased(waitMs: number): Promise<boolean> {
+export async function reloadReleased(
+  waitMs: number,
+  held: () => boolean = reloadHeld,
+): Promise<boolean> {
   const until = Date.now() + waitMs;
-  while (reloadHeld()) {
+  while (held()) {
     if (Date.now() >= until) return false;
     await new Promise((resolve) => setTimeout(resolve, LOOK_AGAIN_MS));
   }
