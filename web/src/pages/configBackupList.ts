@@ -37,26 +37,17 @@ export function canSwitchOn(row: ConfigBackupRow): boolean {
   return !row.enabled && row.model != null;
 }
 
-/** What switching `rows` on or off sends. `skipped` are the rows that cannot be switched on (no
- *  model); `needsInput` says the dialog must ask how the never-configured ones are reached. */
+/** What switching `rows` on or off acts on. `ask` says the dialog must open first: a row has no
+ *  model yet, or was never set up and so needs its logins picked. */
 export interface SwitchPlan {
   ids: string[];
-  skipped: ConfigBackupRow[];
-  needsInput: boolean;
-  /** How many of `ids` have settings of their own, and so keep their own logins (ADR-240 Inc.2). */
-  keeping: number;
+  ask: boolean;
 }
 
 export function planSwitch(rows: readonly ConfigBackupRow[], enabled: boolean): SwitchPlan {
-  if (!enabled) {
-    return { ids: rows.filter((r) => r.enabled).map((r) => r.node_id), skipped: [], needsInput: false, keeping: 0 };
-  }
-  const off = rows.filter((r) => !r.enabled);
-  const take = off.filter(canSwitchOn);
+  const take = rows.filter((r) => r.enabled !== enabled);
   return {
     ids: take.map((r) => r.node_id),
-    skipped: off.filter((r) => !canSwitchOn(r)),
-    needsInput: take.some((r) => !r.configured),
-    keeping: take.filter((r) => r.configured).length,
+    ask: enabled && take.some((r) => !r.configured || r.model == null),
   };
 }

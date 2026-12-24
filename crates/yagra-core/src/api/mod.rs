@@ -795,6 +795,9 @@ fn changes_monitoring_config(path: &str) -> bool {
         || path == "/api/v1/nodes/move-preview"
         // The same proposal over a subtree or the whole inventory (ADR-176). Same blind spot.
         || path == "/api/v1/nodes/move-preview/subtree"
+        // Where the nodes about to be switched on for config backup stand (ADR-224 decision 11).
+        // It writes nothing. Same blind spot: it demands ManageConfig.
+        || path == "/api/v1/config-backups/plan"
         // Which selected nodes would take their device's name (ADR-208 Inc.2). It writes nothing —
         // the rename that may follow is `POST /nodes/name-from-device`, which is **not** listed here.
         // The same blind spot as the move preview: it demands ManageConfig, so the read-shape check
@@ -2229,6 +2232,9 @@ mod tests {
                 "{path} changes what an open Config tab shows"
             );
         }
+        // The look before the switch writes nothing, so nobody hears about it.
+        let plan = "/api/v1/config-backups/plan";
+        assert!(!changes_monitoring_config(plan) && !changes_what_the_tree_draws(plan));
         // The node itself, and the sibling whose name only starts the same, are not swallowed.
         for path in [
             node.to_owned(),

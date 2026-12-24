@@ -3,13 +3,16 @@
 //
 // WHY A BROWSER. Which logins the dialog offers, that nothing is ticked at first, that it cannot be
 // sent until one is, and what the switch then carries are wired in `ConfigBackupSwitchOnModal.tsx`
-// and `ConfigBackupsPage.tsx`, which Vitest never runs. How many nodes keep their own logins is
-// `configBackupList.test.ts`'s.
+// and `ConfigBackupsPage.tsx`, which Vitest never runs, and so are the ways in from the inventory
+// tree (`NodesPage.tsx`, `NodeTree.tsx`; decision 10). Which nodes are sent is
+// `configBackupPlan.test.ts`'s.
 
 import type { components } from '../../src/api/schema';
+import type { Page } from '@playwright/test';
 import { expect, test } from '../support/app';
 import { BOOTSTRAP_OVERRIDES } from '../support/bootstrap';
 import { defaultBodyFor, type Json } from '../support/openapi';
+import { CHILD_ID, CHILD_NAME, groupSummary, membersByGroup, NODE_ID, twoLevelGroups } from '../support/twoLevelTree';
 
 type Schemas = components['schemas'];
 
@@ -18,9 +21,10 @@ const STOPPED = '00000000-0000-4000-8000-0000000000e2';
 const LOGIN = '00000000-0000-4000-8000-0000000000c1';
 const SECOND = '00000000-0000-4000-8000-0000000000c3';
 
-const row = (node_id: string, configured: boolean) =>
+const row = (node_id: string, configured: boolean, over: Partial<Schemas['ConfigBackupRow']> = {}) =>
   ({
     node_id,
+    name: `ymock-${node_id.slice(-2)}`,
     configured,
     enabled: false,
     login_confirmed: false,
@@ -29,7 +33,24 @@ const row = (node_id: string, configured: boolean) =>
     poller: 'ready',
     auto_save: false,
     save_supported: true,
+    ...over,
   }) satisfies Schemas['ConfigBackupRow'];
+
+const planned = (node_id: string, over: Partial<Schemas['PlanNode']> = {}) =>
+  ({
+    node_id,
+    name: `ymock-${node_id.slice(-2)}`,
+    enabled: false,
+    configured: false,
+    model: 'ios',
+    ...over,
+  }) satisfies Schemas['PlanNode'];
+
+const plan = (nodes: Schemas['PlanNode'][], not_devices = 0) =>
+  ({ nodes, not_devices, models: ['ios', 'vrp'] }) satisfies Schemas['ConfigBackupPlan'] as unknown as Json;
+
+const bodyOf = (page: Page, path: string) =>
+  page.waitForRequest((r) => r.method() === 'POST' && new URL(r.url()).pathname === path);
 
 const credentials = (() => {
   const [first] = defaultBodyFor('/api/v1/credentials') as unknown as Schemas['CredentialSummary'][];
@@ -45,6 +66,7 @@ test.use({
     overrides: {
       ...BOOTSTRAP_OVERRIDES,
       '/api/v1/config-backups': [row(FRESH, false), row(STOPPED, true)] as unknown as Json,
+      '/api/v1/config-backups/plan': plan([planned(FRESH), planned(STOPPED, { configured: true })]),
       '/api/v1/credentials': credentials,
     },
   },
@@ -93,4 +115,136 @@ test("the dialog's select-all row sends every CLI login as null", async ({ page 
   );
   await dialog.getByRole('button', { name: 'Turn on 2' }).click();
   expect((await sent).postDataJSON()).toMatchObject({ login_order: null });
+});
+
+test.describe('a list with folders and a device of no known model', () => {
+  const BARE = '00000000-0000-4000-8000-0000000000e3';
+  test.use({
+    mockConfig: {
+      overrides: {
+        ...BOOTSTRAP_OVERRIDES,
+        '/api/v1/node-groups': twoLevelGroups(),
+        '/api/v1/config-backups': [
+          row(FRESH, false, { group_id: CHILD_ID }),
+          row(STOPPED, true),
+          row(BARE, true, { group_id: CHILD_ID, model: null }),
+        ] as unknown as Json,
+        '/api/v1/config-backups/plan': plan([planned(FRESH), planned(BARE, { configured: true, model: null })]),
+        '/api/v1/credentials': credentials,
+      },
+    },
+  });
+
+  test('narrowed by folder, select-all takes only what is left, and a model is picked in the dialog', async ({
+    page,
+    errors,
+  }) => {
+    // The parent's name: the folder is matched on its whole path.
+    await page.goto('/nodes/config-backups?folder=region');
+    await expect(page.locator('.dt-row')).toHaveCount(2);
+    await expect(page.locator('.dt-row').first()).toContainText(CHILD_NAME);
+    await page.locator('.dt-head').getByRole('checkbox', { name: 'Select all' }).click();
+    const planAsked = bodyOf(page, '/api/v1/config-backups/plan');
+    await page.getByRole('button', { name: 'Turn on 2' }).click();
+    expect((await planAsked).postDataJSON()).toEqual({ node_ids: [FRESH, BARE] });
+
+    const dialog = page.getByRole('dialog');
+    // Off until a model is picked for it.
+    await expect(dialog.getByRole('button', { name: 'Turn on 1' })).toBeDisabled();
+    // The name keeps its room beside the select (it was squeezed to nothing once).
+    const name = dialog.locator('.checklist-rows .checklist-label');
+    expect(await name.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await dialog.getByLabel('ymock-e3').selectOption('vrp');
+    await dialog.locator('.cred-picker').getByRole('checkbox', { name: /ymock-ops-login/ }).check();
+    const sent = bodyOf(page, '/api/v1/config-backups/switch');
+    await dialog.getByRole('button', { name: 'Turn on 2' }).click();
+    expect((await sent).postDataJSON()).toEqual({
+      node_ids: [FRESH, BARE],
+      enabled: true,
+      input: 'ssh_then_telnet',
+      login_order: [LOGIN],
+      models: { [BARE]: 'vrp' },
+    });
+    expect(errors.uncaught).toEqual([]);
+  });
+});
+
+test.describe('from the inventory tree', () => {
+  const overrides = {
+    ...BOOTSTRAP_OVERRIDES,
+    '/api/v1/node-groups': twoLevelGroups(),
+    '/api/v1/node-groups/summary': groupSummary(),
+    '/api/v1/nodes/by-group': membersByGroup,
+    '/api/v1/config-backups/plan': plan(
+      [planned(NODE_ID, { configured: true }), planned(FRESH, { enabled: true, configured: true })],
+      1,
+    ),
+    '/api/v1/credentials': credentials,
+  };
+  test.use({ mockConfig: { overrides } });
+
+  test('a folder is planned whole, and devices with settings are switched on without logins', async ({
+    page,
+    errors,
+  }) => {
+    await page.goto('/nodes');
+    await page.locator('.ntree-grow', { hasText: CHILD_NAME }).click({ button: 'right' });
+    const planAsked = bodyOf(page, '/api/v1/config-backups/plan');
+    await page.getByRole('menu').getByRole('button', { name: 'Turn on config backup…', exact: true }).click();
+    expect((await planAsked).postDataJSON()).toEqual({ group_id: CHILD_ID });
+
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.locator('.form-status')).toHaveText([
+      '1 already set up keeps its own logins',
+      'Already on: 1',
+      'Not a device: 1',
+    ]);
+    await expect(dialog.locator('.cred-picker')).toHaveCount(0);
+    const sent = bodyOf(page, '/api/v1/config-backups/switch');
+    await dialog.getByRole('button', { name: 'Turn on 1' }).click();
+    expect((await sent).postDataJSON()).toEqual({ node_ids: [NODE_ID], enabled: true });
+    await expect(dialog).toHaveCount(0);
+    expect(errors.uncaught).toEqual([]);
+  });
+});
+
+test('the working set reaches the same dialog from the bar and from the right-click menu', async ({ page }) => {
+  await page.goto('/nodes');
+  const nodes = page.locator('.ntree-node');
+  await expect(nodes).toHaveCount(3);
+  await nodes.nth(0).click();
+  await nodes.nth(2).click({ modifiers: ['Shift'] });
+  await page.locator('.nodes-selbar').getByRole('button', { name: 'More…' }).click();
+  let planAsked = bodyOf(page, '/api/v1/config-backups/plan');
+  await page.getByRole('menuitem', { name: 'Turn on config backup…' }).click();
+  const { node_ids } = (await planAsked).postDataJSON() as { node_ids: string[] };
+  expect(node_ids).toHaveLength(3);
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+
+  await nodes.nth(1).click({ button: 'right' });
+  planAsked = bodyOf(page, '/api/v1/config-backups/plan');
+  await page.getByRole('menu').getByRole('button', { name: 'Turn on config backup for 3 selected…' }).click();
+  expect((await planAsked).postDataJSON()).toEqual({ node_ids });
+});
+
+test.describe('an account limited to some folders', () => {
+  const me = BOOTSTRAP_OVERRIDES['/api/v1/auth/me'] as Record<string, Json>;
+  test.use({
+    mockConfig: {
+      overrides: {
+        ...BOOTSTRAP_OVERRIDES,
+        '/api/v1/auth/me': { ...me, scope: { Groups: [CHILD_ID] } } as unknown as Json,
+        '/api/v1/node-groups': twoLevelGroups(),
+      },
+    },
+  });
+
+  // The server refuses it, so the item is not drawn (ADR-056).
+  test('is not offered it on a folder', async ({ page }) => {
+    await page.goto('/nodes');
+    await page.locator('.ntree-grow', { hasText: CHILD_NAME }).click({ button: 'right' });
+    const menu = page.getByRole('menu');
+    await expect(menu.getByRole('button', { name: 'Edit / move…' })).toBeVisible();
+    await expect(menu.getByRole('button', { name: /config backup/ })).toHaveCount(0);
+  });
 });

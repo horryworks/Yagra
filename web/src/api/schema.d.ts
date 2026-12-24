@@ -929,6 +929,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/config-backups/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["plan_config_backups"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/config-backups/switch": {
         parameters: {
             query?: never;
@@ -8023,6 +8039,18 @@ export interface components {
             /** @description How fast it tries its logins. Omitted: `normal`. */
             scan_mode?: components["schemas"]["ScanMode"];
         };
+        /** @description What switching a set of nodes on would meet. */
+        ConfigBackupPlan: {
+            /** @description The models a person may pick. */
+            models: string[];
+            /** @description The devices among them that the caller can see, by name. */
+            nodes: components["schemas"]["PlanNode"][];
+            /**
+             * @description How many of them are not devices with a command line (URL and DNS monitors, Meraki
+             *     equipment, access points) and so are left out.
+             */
+            not_devices: number;
+        };
         /** @description One node in the fleet-wide list. */
         ConfigBackupRow: {
             /** @description Yagra saves it on its own after a fetch finds it unsaved (ADR-222 Inc.11). */
@@ -8036,6 +8064,11 @@ export interface components {
             credential_id?: string | null;
             /** @description Whether it is fetched. */
             enabled: boolean;
+            /**
+             * Format: uuid
+             * @description The folder the node is filed in; `null` at the top level.
+             */
+            group_id?: string | null;
             input?: null | components["schemas"]["BackupInput"];
             last?: null | components["schemas"]["AttemptView"];
             last_auto_save?: null | components["schemas"]["SaveRecord"];
@@ -8050,6 +8083,7 @@ export interface components {
              *     one, and then it cannot be switched on from the list.
              */
             model?: string | null;
+            name: string;
             /** Format: uuid */
             node_id: string;
             /** @description A fetch is out and not yet answered. */
@@ -14185,6 +14219,31 @@ export interface components {
             /** @description The range it forms, `network/length`. */
             subnet: string;
         };
+        /** @description Which nodes to look at: exactly one of the two. */
+        PlanBody: {
+            /**
+             * Format: uuid
+             * @description Every node in this folder and the folders under it.
+             */
+            group_id?: string | null;
+            /** @description The nodes, by id. */
+            node_ids?: string[] | null;
+        };
+        /** @description Where one node stands before it is switched on. */
+        PlanNode: {
+            /** @description Whether it has settings, which it keeps when switched on. */
+            configured: boolean;
+            /** @description Already switched on. */
+            enabled: boolean;
+            /**
+             * @description The model it would be fetched with; `null` when one has to be picked for it in the switch's
+             *     `models`.
+             */
+            model?: string | null;
+            name: string;
+            /** Format: uuid */
+            node_id: string;
+        };
         /** @description What an out-of-schedule poll dispatched. */
         PollNowResult: {
             /**
@@ -16974,11 +17033,18 @@ export interface components {
              *     with settings keeps its own order; switching off ignores it.
              */
             login_order?: string[] | null;
+            /**
+             * @description The model for nodes none is known for, by node id. Ignored for a node whose model is
+             *     known, and when switching off.
+             */
+            models?: {
+                [key: string]: string;
+            };
             node_ids: string[];
         };
         /** @description What a switch did. */
         SwitchResult: {
-            /** @description Not switched on: no model is picked and the profile names none. */
+            /** @description Not switched on: no model is picked, `models` names none, and neither does the profile. */
             no_model: string[];
             /** @description Switched by this call. */
             switched: string[];
@@ -21973,6 +22039,75 @@ export interface operations {
             };
         };
     };
+    plan_config_backups: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlanBody"];
+            };
+        };
+        responses: {
+            /** @description Where each device named, or in the folder's subtree, stands: already on, with settings of its own, and the model it would be fetched with. Writes nothing */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfigBackupPlan"];
+                };
+            };
+            /** @description Neither or both of `node_ids` and `group_id`, or no node named (`invalid_config_backup`); more than 5,000 nodes (`too_many_nodes`); the folder does not exist (`invalid_group`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description No valid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Role lacks ManageConfig */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description The folder is not one this caller may see */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description This deployment has no write side (skeleton mode) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
     switch_config_backups: {
         parameters: {
             query?: never;
@@ -21995,7 +22130,7 @@ export interface operations {
                     "application/json": components["schemas"]["SwitchResult"];
                 };
             };
-            /** @description No node, more than 5,000, an unknown input, an empty `login_order` or one naming a login that is not a CLI login or naming one twice, or a node with no settings switched on without `input` (`invalid_config_backup`, `input_required`) */
+            /** @description No node, more than 5,000, an unknown input, an empty `login_order` or one naming a login that is not a CLI login or naming one twice, a model Yagra does not offer or one for a node `node_ids` does not name, or a node with no settings switched on without `input` (`invalid_config_backup`, `input_required`) */
             400: {
                 headers: {
                     [name: string]: unknown;

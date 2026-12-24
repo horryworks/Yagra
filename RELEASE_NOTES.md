@@ -10,6 +10,12 @@
 
 ## Unreleased
 
+### New Features
+
+- **Turn on config backup for many devices from the inventory tree.** Pick several nodes and open "More…", or right-click a folder to take every device under it, and choose "Turn on config backup…". A device whose model Yagra does not know can be given one in the same dialog; before, that meant opening each device's Config tab. Up to 5,000 nodes at a time. The devices are fetched in the next scheduled run.
+- **Config backups can be narrowed by node, folder and model.** The list has Folder and Model columns, and a folder's name also finds the devices in the folders under it, so "select all" takes only the devices you mean.
+- **API: `POST /api/v1/config-backups/plan`** says where the nodes you name, or a folder's, stand before you switch them on. `POST /api/v1/config-backups/switch` takes `models`, a model per node for those Yagra knows none for, and each row of `GET /api/v1/config-backups` carries `name` and `group_id`.
+
 ### Bug Fixes
 
 - **Config backup on several hundred nodes no longer stops Yagra from answering.** Core keeps two ports open for every node with config backup on, and at around 500 nodes it reached the container's default limit of 1,024 open files. The WebUI, the API and the health check then stopped answering, and metrics were not stored. Core now raises that limit to 65,536 when it starts, and logs a warning if the host does not allow it.

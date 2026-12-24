@@ -16,7 +16,7 @@ import { useCan, useScope } from '../store';
 import type { ConfigBackupRow } from '../types/api';
 import { Page, Stack } from '../components/ui/Page';
 import { PageHeader } from '../components/ui/PageHeader';
-import { TableSpacer, TableToolbar } from '../components/ui/TableToolbar';
+import { ListToolbar } from '../components/ui/ListToolbar';
 import { DataTable, type Column } from '../components/ui/DataTable';
 import { EmptyState } from '../components/ui/EmptyState';
 import { EntityName } from '../components/ui/EntityName';
@@ -25,6 +25,9 @@ import { TimeCell } from '../components/ui/tableCells';
 import { useLoad } from '../lib/useLoad';
 import { LoadGate } from '../components/ui/LoadGate';
 import { nodeHref } from '../lib/entityHref';
+import { columnLabels } from '../lib/listToolbar';
+import { folderPaths } from '../lib/nodeTree';
+import { useClientFilters } from '../lib/useClientFilters';
 import { isCliCredentialKind } from '../lib/credentialKinds';
 import { markOf, stateKeyOf } from '../lib/configBackupMarks';
 import { attemptLine, loginLabel } from '../components/NodeDetail/configBackupForm';
@@ -43,6 +46,7 @@ import {
   stateOf,
   type ListFilter,
 } from './configBackupList';
+import { configBackupFilters, modelsIn } from './configBackupFilters';
 import { ConfigBackupSwitchOnModal } from './ConfigBackupSwitchOnModal';
 import { scheduleLine } from './configBackupSchedule';
 import { ConfigBackupScheduleModal } from './ConfigBackupScheduleModal';
@@ -54,7 +58,7 @@ import './ConfigBackupsPage.css';
 export function ConfigBackupsPage() {
   const { t } = useTranslation('nodes');
   const canCreds = useCan('manage_credentials');
-  const { nodeName } = useEntityNames();
+  const { nodeName, groups } = useEntityNames();
   const list = useLoad(() => api.listConfigBackups('all'), [], {
     initial: [] as ConfigBackupRow[],
     intervalMs: 30_000,
@@ -99,27 +103,26 @@ export function ConfigBackupsPage() {
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [switching, setSwitching] = useState(false);
   const [switchError, setSwitchError] = useState<string | null>(null);
-  const [asking, setAsking] = useState<{ ids: string[]; skipped: string[]; keeping: number } | null>(null);
-  const counts = useMemo(() => countsOf(list.data), [list.data]);
-  const filter: ListFilter = picking ?? defaultFilter(counts);
-  const shown = useMemo(() => rowsIn(list.data, filter), [list.data, filter]);
-  // Only rows still on screen count as picked: a filter change or a reload drops the rest.
-  const picked = useMemo(() => shown.filter((r) => selected.has(r.node_id)), [shown, selected]);
+  const [asking, setAsking] = useState<string[] | null>(null);
+  // From every row, not the narrowed ones: typing in a column filter must not move the view.
+  const filter: ListFilter = picking ?? defaultFilter(countsOf(list.data));
+  const paths = useMemo(() => folderPaths(groups), [groups]);
+  const models = useMemo(() => modelsIn(list.data), [list.data]);
 
   const pickFilter = (next: ListFilter) => {
     setFilter(next);
     setSelected(new Set());
   };
   const reload = list.reload;
-  /** Switch `rows`: off at once; on at once when every one has settings, else ask first how the
-   *  never-configured ones are reached. */
+  /** Switch `rows`: off at once; on at once when every one has a model and settings, else ask
+   *  first for what is missing. */
   const onSwitch = useCallback(
     (rows: readonly ConfigBackupRow[], enabled: boolean) => {
       const plan = planSwitch(rows, enabled);
       if (plan.ids.length === 0) return;
-      if (enabled && plan.needsInput) {
+      if (plan.ask) {
         setFilter((p) => p ?? filter);
-        setAsking({ ids: plan.ids, skipped: plan.skipped.map((r) => nodeName(r.node_id)), keeping: plan.keeping });
+        setAsking(plan.ids);
         return;
       }
       // Keep the view the operator is working in: the reload changes the counts the unpicked
@@ -178,14 +181,27 @@ export function ConfigBackupsPage() {
       const l = loginLabel(id, names, []);
       return l.kind === 'name' ? l.name : '—';
     };
-    return [
+    const folderOf = (r: ConfigBackupRow) => (r.group_id ? (paths.get(r.group_id) ?? []).join(' / ') : '');
+    const cols: Column<ConfigBackupRow>[] = [
       {
         key: 'node',
         header: t('config.list.cols.node'),
         width: '1fr',
         render: (r) => (
-          <EntityName name={nodeName(r.node_id)} id={r.node_id} to={`${nodeHref(r.node_id)}?tab=config`} />
+          <EntityName name={r.name} id={r.node_id} to={`${nodeHref(r.node_id)}?tab=config`} />
         ),
+      },
+      {
+        key: 'folder',
+        header: t('config.list.cols.folder'),
+        width: '1fr',
+        render: (r) => folderOf(r) || '—',
+      },
+      {
+        key: 'model',
+        header: t('config.model'),
+        width: '120px',
+        render: (r) => r.model ?? '—',
       },
       {
         key: 'backup',
@@ -280,7 +296,16 @@ export function ConfigBackupsPage() {
         render: (r) => (r.try_after ? <TimeCell iso={r.try_after} /> : '—'),
       },
     ];
-  }, [t, nodeName, names, canCreds, canOff, canOn, canSave, switching, onSwitch, onAutoSave]);
+    const filters = configBackupFilters(t, models, folderOf);
+    for (const c of cols) c.filter = filters[c.key];
+    return cols;
+  }, [t, nodeName, names, paths, models, canCreds, canOff, canOn, canSave, switching, onSwitch, onAutoSave]);
+  const filtering = useClientFilters(columns, list.data);
+  // The states count what the column filters leave, so "Not set up 12" is what pressing it shows.
+  const counts = useMemo(() => countsOf(filtering.shown), [filtering.shown]);
+  const shown = useMemo(() => rowsIn(filtering.shown, filter), [filtering.shown, filter]);
+  // Only rows still on screen count as picked: a filter change or a reload drops the rest.
+  const picked = useMemo(() => shown.filter((r) => selected.has(r.node_id)), [shown, selected]);
 
   const onPlan = planSwitch(picked, true);
   const offPlan = planSwitch(picked, false);
@@ -348,7 +373,10 @@ export function ConfigBackupsPage() {
       {/* The filter and the switches act on the list, so a refused read shows the notice instead
           of them (LoadGate), not above them. */}
       <LoadGate load={list}>
-        <TableToolbar>
+        <ListToolbar
+          list={filtering}
+          labels={columnLabels(columns)}
+          leading={
           <div className="cfgbl-filter">
             <Segmented
               ariaLabel={t('config.list.filter')}
@@ -360,7 +388,8 @@ export function ConfigBackupsPage() {
               onChange={(next) => pickFilter(next as ListFilter)}
             />
           </div>
-          <TableSpacer />
+          }
+        >
           {picked.length > 0 && (
             <div className="cfgbl-bulk">
               <span>{t('config.list.picked', { count: picked.length })}</span>
@@ -386,12 +415,15 @@ export function ConfigBackupsPage() {
               )}
             </div>
           )}
-        </TableToolbar>
+        </ListToolbar>
         {switchError && <p className="form-error">{switchError}</p>}
         <DataTable
           tableId="nodes.configBackups"
           rows={shown}
           columns={columns}
+          filters={filtering.filters}
+          onFiltersChange={filtering.setFilters}
+          filterCounts={filtering.counts}
           rowKey={(r) => r.node_id}
           selection={
             canOff
@@ -404,7 +436,13 @@ export function ConfigBackupsPage() {
               : undefined
           }
           loading={list.loading}
-          empty={list.error ?? <EmptyState text={t(`config.list.emptyOf.${filter}`)} />}
+          empty={
+            list.error ?? (
+              <EmptyState
+                text={filtering.anyFiltered ? t('common:filter.noMatch') : t(`config.list.emptyOf.${filter}`)}
+              />
+            )
+          }
         />
       </LoadGate>
       {autoAsk && (
@@ -458,9 +496,7 @@ export function ConfigBackupsPage() {
       )}
       {asking && (
         <ConfigBackupSwitchOnModal
-          ids={asking.ids}
-          skipped={asking.skipped}
-          keeping={asking.keeping}
+          target={{ kind: 'nodes', ids: asking }}
           onClose={() => setAsking(null)}
           onSaved={() => {
             setAsking(null);

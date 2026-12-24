@@ -60,6 +60,7 @@ import {
 import { pollerFilters } from '../pages/pollerFilters';
 import { siteRowFilters, SUBNET_FILTER_PREFIX, subnetRowFilters } from '../pages/missingPrefixes';
 import { overlapFilters } from '../pages/subnetOverlaps';
+import { configBackupFilters } from '../pages/configBackupFilters';
 import { channelFilters, routingRuleFilters } from '../pages/routingFilters';
 import { DELIVERY_FILTER_PREFIX, deliveryFilters } from '../pages/deliveryLogQuery';
 import { windowFilters } from '../pages/suppressionFilters';
@@ -241,6 +242,11 @@ const REGISTRY: readonly Entry[] = [
     module: 'pages/subnetOverlaps.ts',
     name: 'overlapFilters',
     build: () => specColumns(overlapFilters(t)),
+  },
+  {
+    module: 'pages/configBackupFilters.ts',
+    name: 'configBackupFilters',
+    build: () => specColumns(configBackupFilters(t, [], () => '')),
   },
   {
     module: 'pages/pollerFilters.ts',
@@ -489,6 +495,7 @@ const ROUTES: readonly Route[] = [
     ],
   },
   { path: '/settings/pollers', own: [], tables: [{ entries: ['pollerFilters'], prefix: '' }] },
+  { path: '/nodes/config-backups', own: [], tables: [{ entries: ['configBackupFilters'], prefix: '' }] },
   { path: '/nodes/subnet-overlaps', own: [], tables: [{ entries: ['overlapFilters'], prefix: '' }] },
   {
     // Two layouts of one answer; only one table is drawn at a time, but both keep their filter.

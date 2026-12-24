@@ -304,6 +304,11 @@ interface Props {
   onMoveNodeByPrefix?: (node: NodeSummary) => void;
   /** Propose a folder by IP range for every node in this folder's subtree (ADR-176). Omit to hide it. */
   onMoveGroupByPrefix?: (groupId: string) => void;
+  /** Turn config backup on for the working set, or for every device under a folder (ADR-224
+   *  decision 10). Omit both to hide the items: they hand logins to devices, so they take more
+   *  than `canEdit`. */
+  onBackupChecked?: () => void;
+  onBackupGroup?: (groupId: string) => void;
   /** Move nodes into a group (or null = ungroup) — a drop, of one row or of the whole working set.
    *  **A list even for one** (ADR-124 Inc.4): the drag used to hand over a single id and the page
    *  used to answer it with the single-node endpoint, which is how a three-row selection moved one
@@ -446,6 +451,8 @@ export function NodeTree({
   onTagChecked,
   onMoveNodeByPrefix,
   onMoveGroupByPrefix,
+  onBackupChecked,
+  onBackupGroup,
   onMoveNodes,
   onMoveGroup,
   onSortGroupChildren,
@@ -2250,6 +2257,17 @@ export function NodeTree({
           {t('tree.tagSelected', { count })}
         </button>
       )}
+      {onBackupChecked && (
+        <button
+          type="button"
+          onClick={() => {
+            onBackupChecked();
+            setMenu(null);
+          }}
+        >
+          {t('tree.backupSelected', { count })}
+        </button>
+      )}
     </>
   );
 
@@ -2504,6 +2522,17 @@ export function NodeTree({
                   }}
                 >
                   {t('tree.moveGroupByPrefix')}
+                </button>
+              )}
+              {onBackupGroup && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onBackupGroup(menu.group.id);
+                    setMenu(null);
+                  }}
+                >
+                  {t('tree.backupGroup')}
                 </button>
               )}
               {/* Arrange this folder's own children in name order (ADR-130). Two items rather

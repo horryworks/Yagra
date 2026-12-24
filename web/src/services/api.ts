@@ -43,6 +43,7 @@ import type {
   CredentialSummary,
   RevealedCredential,
   ConfigBackupListState,
+  ConfigBackupPlan,
   ConfigBackupRow,
   ConfigBackupSwitchResult,
   ConfigAutoSaveSwitchResult,
@@ -1419,13 +1420,19 @@ export const api = {
   listConfigBackups: (state?: ConfigBackupListState): Promise<ConfigBackupRow[]> =>
     apiGet('/api/v1/config-backups', { query: { state } }),
 
+  /** Where the nodes named, or every node under a folder, stand before they are switched on
+   *  (ADR-224 decision 11). Writes nothing. */
+  planConfigBackups: (body: { node_ids: string[] } | { group_id: string }): Promise<ConfigBackupPlan> =>
+    apiPost('/api/v1/config-backups/plan', { body }),
+
   /** Switch many nodes on or off at once (ADR-224). `input` is how a node with no settings yet is
-   *  reached; a node with settings keeps its own. */
+   *  reached; a node with settings keeps its own. `models` names one for a node none is known for. */
   switchConfigBackups: (body: {
     node_ids: string[];
     enabled: boolean;
     input?: BackupInput;
     login_order?: string[] | null;
+    models?: Record<string, string>;
   }): Promise<ConfigBackupSwitchResult> => apiPost('/api/v1/config-backups/switch', { body }),
 
   /** When config backups are fetched, and where the latest run stands (ADR-210 stage 6). */

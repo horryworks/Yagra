@@ -4492,6 +4492,86 @@
         }
       }
     },
+    "/api/v1/config-backups/plan": {
+      "post": {
+        "tags": [
+          "nodes"
+        ],
+        "operationId": "plan_config_backups",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlanBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Where each device named, or in the folder's subtree, stands: already on, with settings of its own, and the model it would be fetched with. Writes nothing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigBackupPlan"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Neither or both of `node_ids` and `group_id`, or no node named (`invalid_config_backup`); more than 5,000 nodes (`too_many_nodes`); the folder does not exist (`invalid_group`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role lacks ManageConfig",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The folder is not one this caller may see",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "This deployment has no write side (skeleton mode)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/config-backups/switch": {
       "post": {
         "tags": [
@@ -4520,7 +4600,7 @@
             }
           },
           "400": {
-            "description": "No node, more than 5,000, an unknown input, an empty `login_order` or one naming a login that is not a CLI login or naming one twice, or a node with no settings switched on without `input` (`invalid_config_backup`, `input_required`)",
+            "description": "No node, more than 5,000, an unknown input, an empty `login_order` or one naming a login that is not a CLI login or naming one twice, a model Yagra does not offer or one for a node `node_ids` does not name, or a node with no settings switched on without `input` (`invalid_config_backup`, `input_required`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -34062,11 +34142,42 @@
           }
         }
       },
+      "ConfigBackupPlan": {
+        "type": "object",
+        "description": "What switching a set of nodes on would meet.",
+        "required": [
+          "nodes",
+          "not_devices",
+          "models"
+        ],
+        "properties": {
+          "models": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The models a person may pick."
+          },
+          "nodes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlanNode"
+            },
+            "description": "The devices among them that the caller can see, by name."
+          },
+          "not_devices": {
+            "type": "integer",
+            "description": "How many of them are not devices with a command line (URL and DNS monitors, Meraki\nequipment, access points) and so are left out.",
+            "minimum": 0
+          }
+        }
+      },
       "ConfigBackupRow": {
         "type": "object",
         "description": "One node in the fleet-wide list.",
         "required": [
           "node_id",
+          "name",
           "enabled",
           "configured",
           "login_confirmed",
@@ -34095,6 +34206,14 @@
           "enabled": {
             "type": "boolean",
             "description": "Whether it is fetched."
+          },
+          "group_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The folder the node is filed in; `null` at the top level."
           },
           "input": {
             "oneOf": [
@@ -34146,6 +34265,9 @@
               "null"
             ],
             "description": "The model it is fetched with: the one picked, else its profile's; `null` when neither names\none, and then it cannot be switched on from the list."
+          },
+          "name": {
+            "type": "string"
           },
           "node_id": {
             "type": "string",
@@ -46758,6 +46880,65 @@
           }
         }
       },
+      "PlanBody": {
+        "type": "object",
+        "description": "Which nodes to look at: exactly one of the two.",
+        "properties": {
+          "group_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Every node in this folder and the folders under it."
+          },
+          "node_ids": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The nodes, by id."
+          }
+        }
+      },
+      "PlanNode": {
+        "type": "object",
+        "description": "Where one node stands before it is switched on.",
+        "required": [
+          "node_id",
+          "name",
+          "enabled",
+          "configured"
+        ],
+        "properties": {
+          "configured": {
+            "type": "boolean",
+            "description": "Whether it has settings, which it keeps when switched on."
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "Already switched on."
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The model it would be fetched with; `null` when one has to be picked for it in the switch's\n`models`."
+          },
+          "name": {
+            "type": "string"
+          },
+          "node_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "PollNowResult": {
         "type": "object",
         "description": "What an out-of-schedule poll dispatched.",
@@ -52614,6 +52795,17 @@
             },
             "description": "The CLI logins a node that has no settings yet tries, in order (ADR-240 Inc.2 decision\n12). Omitted or `null`: every CLI login, in the try order of Credentials & secrets. A node\nwith settings keeps its own order; switching off ignores it."
           },
+          "models": {
+            "type": "object",
+            "description": "The model for nodes none is known for, by node id. Ignored for a node whose model is\nknown, and when switching off.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
           "node_ids": {
             "type": "array",
             "items": {
@@ -52638,7 +52830,7 @@
               "type": "string",
               "format": "uuid"
             },
-            "description": "Not switched on: no model is picked and the profile names none."
+            "description": "Not switched on: no model is picked, `models` names none, and neither does the profile."
           },
           "switched": {
             "type": "array",

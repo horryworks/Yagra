@@ -517,6 +517,9 @@ export type AttemptView = components['schemas']['AttemptView'];
 /** One node in Nodes ▸ Config backups. */
 export type ConfigBackupRow = components['schemas']['ConfigBackupRow'];
 export type ConfigBackupListState = components['schemas']['ListState'];
+/** What switching a set of nodes on would meet (ADR-224 decision 11). */
+export type ConfigBackupPlan = components['schemas']['ConfigBackupPlan'];
+export type ConfigBackupPlanNode = components['schemas']['PlanNode'];
 export type ConfigBackupSwitchResult = components['schemas']['SwitchResult'];
 export type ConfigAutoSaveSwitchResult = components['schemas']['AutoSaveSwitchResult'];
 export type ConfigBackupScheduleView = components['schemas']['ConfigBackupScheduleView'];

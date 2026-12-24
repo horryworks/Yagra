@@ -6,6 +6,7 @@ import { autoSaveFailed, autoSaveResult, autoSaveTargets, canAutoSave, lastAutoS
 function row(id: string, over: Partial<ConfigBackupRow>): ConfigBackupRow {
   return {
     node_id: id,
+    name: 'sw-01',
     enabled: true,
     configured: true,
     model: 'vrp',

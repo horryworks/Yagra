@@ -1,11 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { describe, expect, it } from 'vitest';
 import type { ConfigBackupRow } from '../types/api';
+import { specColumns } from '../lib/columnFilter';
+import { applyFilters } from '../lib/filterPredicate';
+import { configBackupFilters, modelsIn, NO_MODEL } from './configBackupFilters';
 import { countsOf, defaultFilter, planSwitch, rowsIn, stateOf } from './configBackupList';
 
 function row(id: string, over: Partial<ConfigBackupRow>): ConfigBackupRow {
   return {
     node_id: id,
+    name: id,
+    group_id: null,
     enabled: false,
     configured: false,
     model: 'ios',
@@ -38,17 +43,32 @@ describe('config backup list', () => {
   });
 
   it('switches off only what is on', () => {
-    expect(planSwitch([running, stopped], false)).toEqual({ ids: ['a'], skipped: [], needsInput: false, keeping: 0 });
+    expect(planSwitch([running, stopped], false)).toEqual({ ids: ['a'], ask: false });
   });
 
-  it('switches on what has a model, and asks for an input only for a node with no settings', () => {
-    expect(planSwitch([running, stopped], true)).toEqual({ ids: ['b'], skipped: [], needsInput: false, keeping: 1 });
-    const plan = planSwitch([stopped, fresh, noModel], true);
-    expect(plan.ids).toEqual(['b', 'c']);
-    expect(plan.skipped).toEqual([noModel]);
-    expect(plan.needsInput).toBe(true);
-    // The stopped node has settings, so it keeps its own logins; the fresh one takes those picked.
-    expect(plan.keeping).toBe(1);
+  it('switches on what is off, and asks first when a model or the logins are missing', () => {
+    expect(planSwitch([running, stopped], true)).toEqual({ ids: ['b'], ask: false });
+    expect(planSwitch([stopped, fresh], true)).toEqual({ ids: ['b', 'c'], ask: true });
+    expect(planSwitch([stopped, noModel], true)).toEqual({ ids: ['b', 'd'], ask: true });
+  });
+});
+
+describe('narrowing the list', () => {
+  const rows = [
+    row('a', { name: 'sw-01', group_id: 'rack' }),
+    row('b', { name: 'sw-02', group_id: null, model: 'vrp' }),
+    row('c', { name: 'ap-01', group_id: 'rack', model: null, configured: true }),
+  ];
+  const cols = specColumns(
+    configBackupFilters(((k: string) => k) as never, modelsIn(rows), (r) => (r.group_id ? 'site-a / rack-1' : '')),
+  );
+  const ids = (f: Record<string, string>) => applyFilters(rows, cols, f, 0).map((r) => r.node_id);
+
+  it('matches a folder on its whole path, a name, and the absence of a model', () => {
+    expect(ids({ folder: 'site-a' })).toEqual(['a', 'c']);
+    expect(ids({ node: 'sw' })).toEqual(['a', 'b']);
+    expect(ids({ model: NO_MODEL })).toEqual(['c']);
+    expect(modelsIn(rows)).toEqual(['ios', 'vrp']);
   });
 });
 

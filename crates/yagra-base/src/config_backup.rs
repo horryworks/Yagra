@@ -306,6 +306,9 @@ pub enum OverviewState {
 #[derive(Debug, Clone)]
 pub struct BackupOverview {
     pub node_id: Uuid,
+    pub name: String,
+    /// The folder it is filed in; `None` at the top level.
+    pub group_id: Option<Uuid>,
     /// The node's settings; `None` when it has none yet.
     pub config: Option<NodeConfigBackup>,
     /// What names its model when no override does.
@@ -316,6 +319,21 @@ pub struct BackupOverview {
     /// Yagra saves this node on its own after a fetch finds it unsaved (ADR-222 Inc.11); `false`
     /// for a node with no settings.
     pub auto_save: bool,
+}
+
+/// Where one node stands before it is switched on with others
+/// (`POST /api/v1/config-backups/plan`, ADR-224 decision 11).
+#[derive(Debug, Clone)]
+pub struct PlanEntry {
+    pub node_id: Uuid,
+    pub name: String,
+    pub enabled: bool,
+    /// Whether it has settings, which it keeps when switched on.
+    pub configured: bool,
+    /// The model a person picked for it.
+    pub model_override: Option<String>,
+    /// What names its model when no override does.
+    pub platform: Platform,
 }
 
 /// How long attempts are kept.
@@ -953,7 +971,7 @@ impl ConfigBackupRepo {
         let tables = ModelTables::new();
         // A node with no settings has no rotation, so its columns read as a fresh one's.
         let rows = sqlx::query(&format!(
-            "SELECT n.id AS node_id, p.name AS profile_name, n.sys_descr, \
+            "SELECT n.id AS node_id, n.name, n.group_id, p.name AS profile_name, n.sys_descr, \
                     (b.node_id IS NOT NULL) AS configured, \
                     COALESCE(b.enabled, false) AS enabled, b.login_order, \
                     COALESCE(b.input, 'ssh_then_telnet') AS input, b.model_override, \
@@ -1007,6 +1025,8 @@ impl ConfigBackupRepo {
                 };
                 Ok(BackupOverview {
                     node_id,
+                    name: r.try_get("name")?,
+                    group_id: r.try_get("group_id")?,
                     config: if configured {
                         Some(config_of(r)?)
                     } else {
@@ -1022,6 +1042,42 @@ impl ConfigBackupRepo {
             .collect()
     }
 
+    /// Where each of `nodes` that `groups` lets the caller see stands, by name — nodes no model is
+    /// known for included, which [`Self::overview`] leaves out (ADR-224 decision 11).
+    pub async fn plan(
+        &self,
+        nodes: &[Uuid],
+        groups: Option<&[Uuid]>,
+    ) -> anyhow::Result<Vec<PlanEntry>> {
+        let rows = sqlx::query(&format!(
+            "SELECT n.id AS node_id, n.name, p.name AS profile_name, n.sys_descr, \
+                    (b.node_id IS NOT NULL) AS configured, \
+                    COALESCE(b.enabled, false) AS enabled, b.model_override \
+             FROM nodes n \
+             LEFT JOIN node_config_backup b ON b.node_id = n.id \
+             LEFT JOIN profiles p ON p.id = n.profile_id \
+             WHERE n.id = ANY($1) AND {} \
+             ORDER BY n.name, n.id",
+            crate::repo::scope_predicate(2, "n.group_id"),
+        ))
+        .bind(nodes)
+        .bind(groups)
+        .fetch_all(&self.pool)
+        .await?;
+        rows.iter()
+            .map(|r| {
+                Ok(PlanEntry {
+                    node_id: r.try_get("node_id")?,
+                    name: r.try_get("name")?,
+                    enabled: r.try_get("enabled")?,
+                    configured: r.try_get("configured")?,
+                    model_override: r.try_get("model_override")?,
+                    platform: platform_of(r)?,
+                })
+            })
+            .collect()
+    }
+
     /// Switch many nodes on or off at once, in one transaction (ADR-224 decision 4). Only nodes
     /// `groups` lets the caller see are touched. A node with settings keeps them and changes only
     /// whether it is fetched; switching one on keeps a login that worked and otherwise starts its
@@ -1029,7 +1085,9 @@ impl ConfigBackupRepo {
     /// none is given `input`, `login_order` (`None` is every CLI login, ADR-240 Inc.2 decision 12)
     /// and the normal pace — and when `input` is `None` and such a node is named, nothing is
     /// written and the outcome lists them in `needs_input`. A node whose model is not known is
-    /// never switched on. `login_order` is the caller's to check: this writes what it is handed.
+    /// never switched on, unless `models` names one for it (decision 12); for a node whose model is
+    /// known, `models` changes nothing. `login_order` and `models` are the caller's to check: this
+    /// writes what it is handed.
     pub async fn switch(
         &self,
         nodes: &[Uuid],
@@ -1037,6 +1095,7 @@ impl ConfigBackupRepo {
         enabled: bool,
         input: Option<BackupInput>,
         login_order: Option<&[Uuid]>,
+        models: &HashMap<Uuid, String>,
     ) -> anyhow::Result<SwitchOutcome> {
         let scope = crate::repo::scope_predicate(2, "n.group_id");
         let mut tx = self.pool.begin().await?;
@@ -1073,7 +1132,26 @@ impl ConfigBackupRepo {
         .bind(&tables.word)
         .fetch_all(&mut *tx)
         .await?;
-        let fresh: Vec<Uuid> = sqlx::query_scalar(&format!(
+        // The ones a model was picked for. A node with settings takes it into them here, so the
+        // update below finds it modelled; one with none joins the nodes to add.
+        let picked: Vec<Uuid> = out
+            .no_model
+            .iter()
+            .copied()
+            .filter(|id| models.contains_key(id))
+            .collect();
+        out.no_model.retain(|id| !models.contains_key(id));
+        let picked_models: Vec<&str> = picked.iter().map(|id| models[id].as_str()).collect();
+        let had_settings: Vec<Uuid> = sqlx::query_scalar(
+            "UPDATE node_config_backup b SET model_override = m.model, updated_at = now() \
+             FROM unnest($1::uuid[], $2::text[]) AS m(id, model) \
+             WHERE b.node_id = m.id RETURNING b.node_id",
+        )
+        .bind(&picked)
+        .bind(&picked_models)
+        .fetch_all(&mut *tx)
+        .await?;
+        let mut fresh: Vec<Uuid> = sqlx::query_scalar(&format!(
             "SELECT n.id FROM nodes n JOIN profiles p ON p.id = n.profile_id \
              WHERE n.id = ANY($1) AND {scope} AND {has_model} \
                AND NOT EXISTS (SELECT 1 FROM node_config_backup b WHERE b.node_id = n.id) \
@@ -1086,6 +1164,8 @@ impl ConfigBackupRepo {
         .bind(&tables.word)
         .fetch_all(&mut *tx)
         .await?;
+        fresh.extend(picked.iter().filter(|id| !had_settings.contains(id)));
+        fresh.sort_unstable();
         if fresh.is_empty() {
             return self
                 .switch_on_configured(tx, nodes, groups, &tables, out)
@@ -1100,13 +1180,18 @@ impl ConfigBackupRepo {
             "INSERT INTO node_config_backup \
                (node_id, enabled, login_order, input, model_override, bound_address, \
                 round_started_at, scan_mode) \
-             SELECT id, true, $4, $2, NULL, address, now(), $3 FROM nodes WHERE id = ANY($1) \
+             SELECT n.id, true, $4, $2, m.model, n.address, now(), $3 \
+             FROM nodes n \
+             LEFT JOIN unnest($5::uuid[], $6::text[]) AS m(id, model) ON m.id = n.id \
+             WHERE n.id = ANY($1) \
              ON CONFLICT (node_id) DO NOTHING RETURNING node_id",
         )
         .bind(&fresh)
         .bind(input.as_str())
         .bind(ScanMode::Normal.as_str())
         .bind(login_order)
+        .bind(&picked)
+        .bind(&picked_models)
         .fetch_all(&mut *tx)
         .await?;
         let mut out = self
@@ -1694,7 +1779,14 @@ mod tests {
         );
 
         let done = repo
-            .switch(&nodes, None, true, Some(BackupInput::Ssh), None)
+            .switch(
+                &nodes,
+                None,
+                true,
+                Some(BackupInput::Ssh),
+                None,
+                &HashMap::new(),
+            )
             .await
             .expect("switch");
         assert_eq!(done.switched.len(), 2);
@@ -1753,7 +1845,7 @@ mod tests {
         // Without an input, a node with no settings stops the whole call.
         let all = [running, stopped, fresh, unknown];
         let held = repo
-            .switch(&all, None, true, None, None)
+            .switch(&all, None, true, None, None, &HashMap::new())
             .await
             .expect("switch");
         assert_eq!(held.needs_input, [fresh]);
@@ -1761,7 +1853,14 @@ mod tests {
         assert_eq!(ids(list(OverviewState::Off).await.expect("off")), [stopped]);
 
         let done = repo
-            .switch(&all, None, true, Some(BackupInput::Ssh), Some(&[login]))
+            .switch(
+                &all,
+                None,
+                true,
+                Some(BackupInput::Ssh),
+                Some(&[login]),
+                &HashMap::new(),
+            )
             .await
             .expect("switch");
         let mut both = vec![stopped, fresh];
@@ -1797,16 +1896,90 @@ mod tests {
 
         // A folder the nodes are not in switches nothing.
         let other = repo
-            .switch(&all, Some(&[Uuid::new_v4()]), false, None, None)
+            .switch(
+                &all,
+                Some(&[Uuid::new_v4()]),
+                false,
+                None,
+                None,
+                &HashMap::new(),
+            )
             .await
             .expect("switch");
         assert!(other.switched.is_empty());
         let stop = repo
-            .switch(&all, None, false, None, None)
+            .switch(&all, None, false, None, None, &HashMap::new())
             .await
             .expect("switch");
         assert_eq!(stop.switched.len(), 3);
         assert!(list(OverviewState::On).await.expect("on").is_empty());
+    }
+
+    /// A model picked for a node none is known for switches it on, whether or not it has settings;
+    /// one named for a node whose model is known changes nothing, and nothing is kept when the call
+    /// is held for an input (ADR-224 decision 12). The plan tells the same nodes apart.
+    #[sqlx::test(migrator = "crate::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn a_model_picked_with_the_switch_reaches_only_a_node_without_one(pool: PgPool) {
+        let repo = ConfigBackupRepo::new(pool.clone());
+        let site = crate::pgtest::group(&pool, "site-a").await;
+        let known = crate::pgtest::node(&pool, "sw-01", 1, Some(site)).await;
+        let bare = crate::pgtest::node(&pool, "sw-02", 2, Some(site)).await;
+        let stopped = crate::pgtest::node(&pool, "sw-03", 3, None).await;
+        let left = crate::pgtest::node(&pool, "sw-04", 4, None).await;
+        on_modelled_profile(&pool, known).await;
+        let mut off = on(BackupInput::Telnet, None);
+        off.enabled = false;
+        assert!(repo.put(stopped, &off, false).await.expect("put"));
+        let all = [known, bare, stopped, left];
+
+        let plan = repo.plan(&all, None).await.expect("plan");
+        assert_eq!(
+            plan.iter()
+                .map(|p| (p.name.as_str(), p.configured, p.platform.model().is_some()))
+                .collect::<Vec<_>>(),
+            [
+                ("sw-01", false, true),
+                ("sw-02", false, false),
+                ("sw-03", true, false),
+                ("sw-04", false, false),
+            ]
+        );
+        let scoped = repo.plan(&all, Some(&[site])).await.expect("plan");
+        assert_eq!(scoped.len(), 2, "only the folder the caller may see");
+
+        let models: HashMap<Uuid, String> = [known, bare, stopped]
+            .into_iter()
+            .map(|n| (n, "vrp".to_owned()))
+            .collect();
+        let held = repo
+            .switch(&all, None, true, None, None, &models)
+            .await
+            .expect("switch");
+        let mut needs = vec![known, bare];
+        needs.sort_unstable();
+        assert_eq!(held.needs_input, needs);
+        let kept = repo.get(stopped).await.expect("get").expect("row");
+        assert_eq!(kept.model_override, None, "a held call writes nothing");
+
+        let done = repo
+            .switch(&all, None, true, Some(BackupInput::Ssh), None, &models)
+            .await
+            .expect("switch");
+        let mut three = vec![known, bare, stopped];
+        three.sort_unstable();
+        assert_eq!(done.switched, three);
+        assert_eq!(done.no_model, [left]);
+        let mut stored = HashMap::new();
+        for n in [known, bare, stopped] {
+            let row = repo.get(n).await.expect("get").expect("row");
+            stored.insert(n, row.model_override);
+        }
+        assert_eq!(stored[&known], None, "its profile already names one");
+        assert_eq!(stored[&bare].as_deref(), Some("vrp"));
+        assert_eq!(stored[&stopped].as_deref(), Some("vrp"));
+        let kept = repo.get(stopped).await.expect("get").expect("row");
+        assert_eq!(kept.input, BackupInput::Telnet, "its own settings are kept");
     }
 
     /// A node keeps its relay port, two nodes never share one, and a deleted node's port is not
@@ -2059,7 +2232,7 @@ mod tests {
         // The same through the list's switch.
         repo.set_auto_save(&[b], true).await.expect("b on");
         assert!(deployment_auto_save(&pool).await);
-        repo.switch(&[b], None, false, None, None)
+        repo.switch(&[b], None, false, None, None, &HashMap::new())
             .await
             .expect("switch off");
         assert!(!repo.auto_save_of(b).await.expect("b"));

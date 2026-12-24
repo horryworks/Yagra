@@ -22,7 +22,8 @@
 //! Fleet-wide, `GET /api/v1/config-backups`: every node switched on that the caller can see, with
 //! its rotation and its last attempt — the Nodes ▸ Config backups list and the tree's marks. With
 //! `state`, also the nodes switched off and those that could be (ADR-224).
-//! `POST /api/v1/config-backups/switch` switches many at once, under the PUT's permissions.
+//! `POST /api/v1/config-backups/switch` switches many at once, under the PUT's permissions, and
+//! `POST /api/v1/config-backups/plan` says beforehand where the nodes named, or a folder's, stand.
 //!
 //! And two routes for oxidized itself, outside `/api/v1`, both behind the source token the
 //! one-shot `oxidized-config` wrote (compared in constant time). nginx forwards only `/api/` and
@@ -37,6 +38,7 @@
 //! - `POST /internal/oxidized/events`, where oxidized's hook reports how each fetch ended (stage 3
 //!   decision 21). It takes the node, the event and oxidized's error type, never the message.
 
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use axum::{
@@ -52,6 +54,7 @@ use yagra_base::config_backup::{
     Attempt, AttemptOutcome, BackupInput, NodeConfigBackup, OverviewState, Protocol, ScanMode,
 };
 use yagra_base::config_save::SaveRecord;
+use yagra_common::NodeKind;
 
 use super::error::{ApiError, ApiResult};
 use super::extract::{
@@ -79,6 +82,7 @@ use crate::oxidized::{
         cancel_fetch,
         rescan_logins,
         list_config_backups,
+        plan_config_backups,
         switch_config_backups,
         get_schedule,
         put_schedule,
@@ -118,6 +122,7 @@ pub(super) fn routes() -> Router<ApiState> {
             post(rescan_logins),
         )
         .route("/api/v1/config-backups", get(list_config_backups))
+        .route("/api/v1/config-backups/plan", post(plan_config_backups))
         .route("/api/v1/config-backups/switch", post(switch_config_backups))
         .route(
             "/api/v1/config-backup-schedule",
@@ -1126,6 +1131,9 @@ async fn rescan_logins(
 #[derive(Debug, Serialize, utoipa::ToSchema)]
 pub(crate) struct ConfigBackupRow {
     node_id: Uuid,
+    name: String,
+    /// The folder the node is filed in; `null` at the top level.
+    group_id: Option<Uuid>,
     /// Whether it is fetched.
     enabled: bool,
     /// Whether it has settings; `false` for a node that was never switched on.
@@ -1213,6 +1221,8 @@ pub(crate) async fn config_backup_rows(
                 .is_some_and(|m| yagra_common::config_save::commands_for(m).is_some());
             ConfigBackupRow {
                 node_id: r.node_id,
+                name: r.name,
+                group_id: r.group_id,
                 enabled: r.config.as_ref().is_some_and(|c| c.enabled),
                 configured: r.config.is_some(),
                 model,
@@ -1289,6 +1299,114 @@ async fn list_config_backups(
 /// The most nodes one switch may name.
 const MAX_SWITCH: usize = 5_000;
 
+/// Which nodes to look at: exactly one of the two.
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub(super) struct PlanBody {
+    /// The nodes, by id.
+    #[serde(default)]
+    node_ids: Option<Vec<Uuid>>,
+    /// Every node in this folder and the folders under it.
+    #[serde(default)]
+    group_id: Option<Uuid>,
+}
+
+/// Where one node stands before it is switched on.
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+pub(crate) struct PlanNode {
+    node_id: Uuid,
+    name: String,
+    /// Already switched on.
+    enabled: bool,
+    /// Whether it has settings, which it keeps when switched on.
+    configured: bool,
+    /// The model it would be fetched with; `null` when one has to be picked for it in the switch's
+    /// `models`.
+    model: Option<String>,
+}
+
+/// What switching a set of nodes on would meet.
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+pub(crate) struct ConfigBackupPlan {
+    /// The devices among them that the caller can see, by name.
+    nodes: Vec<PlanNode>,
+    /// How many of them are not devices with a command line (URL and DNS monitors, Meraki
+    /// equipment, access points) and so are left out.
+    not_devices: usize,
+    /// The models a person may pick.
+    models: Vec<String>,
+}
+
+#[utoipa::path(
+    post, path = "/api/v1/config-backups/plan", tag = "nodes",
+    request_body = PlanBody,
+    responses(
+        (status = 200, description = "Where each device named, or in the folder's subtree, stands: already on, with settings of its own, and the model it would be fetched with. Writes nothing", body = ConfigBackupPlan),
+        (status = 400, description = "Neither or both of `node_ids` and `group_id`, or no node named (`invalid_config_backup`); more than 5,000 nodes (`too_many_nodes`); the folder does not exist (`invalid_group`)", body = super::error::ErrorBody),
+        (status = 401, description = "No valid bearer token", body = super::error::ErrorBody),
+        (status = 403, description = "Role lacks ManageConfig", body = super::error::ErrorBody),
+        (status = 404, description = "The folder is not one this caller may see", body = super::error::ErrorBody),
+        (status = 503, description = "This deployment has no write side (skeleton mode)", body = super::error::ErrorBody),
+    ),
+)]
+async fn plan_config_backups(
+    _perm: RequireManageConfig,
+    Scoped(scope): Scoped,
+    admin: Admin,
+    Json(body): Json<PlanBody>,
+) -> ApiResult<Json<ConfigBackupPlan>> {
+    let bad = |m: &str| ApiError::bad_request("invalid_config_backup", m.to_owned());
+    let ids = match (body.node_ids, body.group_id) {
+        (Some(ids), None) if ids.is_empty() => return Err(bad("name at least one node")),
+        (Some(ids), None) => ids,
+        (None, Some(group)) => {
+            super::scope::require_visible_group(&scope, group)?;
+            super::groups::require_group_exists(&admin, Some(group)).await?;
+            admin
+                .groups
+                .nodes_under(Some(group), scope.group_filter())
+                .await
+                .map_err(|e| read_failed(&e))?
+        }
+        _ => return Err(bad("name either node_ids or group_id")),
+    };
+    if ids.len() > MAX_SWITCH {
+        return Err(ApiError::bad_request(
+            "too_many_nodes",
+            format!(
+                "{} nodes; at most {MAX_SWITCH} can be switched at once, so choose a smaller folder",
+                ids.len()
+            ),
+        ));
+    }
+    let entries = admin
+        .config_backup
+        .plan(&ids, scope.group_filter())
+        .await
+        .map_err(|e| read_failed(&e))?;
+    let seen: Vec<Uuid> = entries.iter().map(|e| e.node_id).collect();
+    let kinds = super::nodes::node_kinds(&admin, &seen).await;
+    let total = entries.len();
+    let nodes: Vec<PlanNode> = entries
+        .into_iter()
+        .filter(|e| kinds.get(&e.node_id).copied().unwrap_or(NodeKind::Device) == NodeKind::Device)
+        .map(|e| PlanNode {
+            node_id: e.node_id,
+            name: e.name,
+            enabled: e.enabled,
+            configured: e.configured,
+            model: oxidized::source::model_of(e.model_override.as_deref(), &e.platform),
+        })
+        .collect();
+    Ok(Json(ConfigBackupPlan {
+        not_devices: total - nodes.len(),
+        nodes,
+        models: yagra_common::oxidized_model::MODELS
+            .iter()
+            .map(|m| (*m).to_owned())
+            .collect(),
+    }))
+}
+
 /// Many nodes switched on or off at once (ADR-224 decision 4).
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
 pub(super) struct SwitchBody {
@@ -1303,6 +1421,10 @@ pub(super) struct SwitchBody {
     /// with settings keeps its own order; switching off ignores it.
     #[serde(default)]
     login_order: Option<Vec<Uuid>>,
+    /// The model for nodes none is known for, by node id. Ignored for a node whose model is
+    /// known, and when switching off.
+    #[serde(default)]
+    models: HashMap<Uuid, String>,
 }
 
 /// What a switch did.
@@ -1310,7 +1432,7 @@ pub(super) struct SwitchBody {
 pub(crate) struct SwitchResult {
     /// Switched by this call.
     switched: Vec<Uuid>,
-    /// Not switched on: no model is picked and the profile names none.
+    /// Not switched on: no model is picked, `models` names none, and neither does the profile.
     no_model: Vec<Uuid>,
     /// Named but not switched for another reason: already in that state, or not a node the caller
     /// can see.
@@ -1322,7 +1444,7 @@ pub(crate) struct SwitchResult {
     request_body = SwitchBody,
     responses(
         (status = 200, description = "Switched in one transaction. A node with settings keeps them; one with none gets `input`, `login_order` (every CLI login when it is left out) and the normal pace. Nothing is fetched at once: the logins are tried by the rotation within the lockout limits, and the configuration is fetched in the next scheduled run. The bundled oxidized is asked to re-read its node list", body = SwitchResult),
-        (status = 400, description = "No node, more than 5,000, an unknown input, an empty `login_order` or one naming a login that is not a CLI login or naming one twice, or a node with no settings switched on without `input` (`invalid_config_backup`, `input_required`)", body = super::error::ErrorBody),
+        (status = 400, description = "No node, more than 5,000, an unknown input, an empty `login_order` or one naming a login that is not a CLI login or naming one twice, a model Yagra does not offer or one for a node `node_ids` does not name, or a node with no settings switched on without `input` (`invalid_config_backup`, `input_required`)", body = super::error::ErrorBody),
         (status = 401, description = "No valid bearer token", body = super::error::ErrorBody),
         (status = 403, description = "Role lacks ManageConfig; or the backup is switched on by an account restricted to folders (`scope_unsupported`), by a role without ManageCredentials, or by an API token (`login_not_permitted`)", body = super::error::ErrorBody),
         (status = 503, description = "This deployment has no write side (skeleton mode)", body = super::error::ErrorBody),
@@ -1347,6 +1469,17 @@ async fn switch_config_backups(
     if body.input == Some(BackupInput::Unknown) {
         return Err(bad("input must be ssh, telnet or ssh_then_telnet"));
     }
+    if body.enabled {
+        let named: HashSet<Uuid> = body.node_ids.iter().copied().collect();
+        for (node, model) in &body.models {
+            if !yagra_common::oxidized_model::is_model(model) {
+                return Err(bad("model is not one Yagra offers"));
+            }
+            if !named.contains(node) {
+                return Err(bad("models names a node node_ids does not"));
+            }
+        }
+    }
     // Only switching on hands an order to anything; switching off ignores it.
     let login_order = body.login_order.filter(|_| body.enabled);
     if let Some(order) = login_order.as_deref() {
@@ -1370,6 +1503,7 @@ async fn switch_config_backups(
             body.enabled,
             body.input,
             login_order.as_deref(),
+            &body.models,
         )
         .await
         .map_err(|e| {
@@ -2157,6 +2291,83 @@ mod tests {
         assert_eq!(body["enabled"], true);
         assert_eq!(body["login_order"], serde_json::json!([second.to_string()]));
         assert_eq!(body["candidates"], serde_json::json!([second.to_string()]));
+    }
+
+    /// The plan over a folder finds the nodes under it, a model picked in the switch reaches the one
+    /// without, and what the switch could not honour is refused (ADR-224 decisions 11, 12 and 14).
+    #[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn a_folder_is_planned_and_switched_on_with_the_models_picked(pool: sqlx::PgPool) {
+        use crate::api::tests_support::{live_state, send, token};
+        let st = live_state(pool.clone()).await;
+        let site = yagra_base::pgtest::group(&pool, "site-a").await;
+        let rack = yagra_base::pgtest::group(&pool, "rack-1").await;
+        sqlx::query("UPDATE node_groups SET parent_id = $2 WHERE id = $1")
+            .bind(rack)
+            .bind(site)
+            .execute(&pool)
+            .await
+            .expect("nest the folder");
+        let node = yagra_base::pgtest::node(&pool, "sw-01", 1, Some(rack)).await;
+        let monitor = yagra_base::pgtest::node(&pool, "url-01", 2, Some(site)).await;
+        let outside = yagra_base::pgtest::node(&pool, "sw-09", 3, None).await;
+        sqlx::query("INSERT INTO url_checks (node_id, url) VALUES ($1, 'https://example.com')")
+            .bind(monitor)
+            .execute(&pool)
+            .await
+            .expect("url monitor");
+        let operator = token(&st, yagra_common::Role::Operator);
+        let plan = "/api/v1/config-backups/plan";
+        let switch = "/api/v1/config-backups/switch";
+
+        for body in [
+            serde_json::json!({}),
+            serde_json::json!({"node_ids": []}),
+            serde_json::json!({"node_ids": [node], "group_id": site}),
+        ] {
+            let (status, body) = send(&st, "POST", plan, &operator, Some(body)).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        }
+        let many: Vec<Uuid> = (0..=MAX_SWITCH).map(|_| Uuid::new_v4()).collect();
+        let body = serde_json::json!({ "node_ids": many });
+        let (status, body) = send(&st, "POST", plan, &operator, Some(body)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(body["error"]["code"], "too_many_nodes");
+        let viewer = token(&st, yagra_common::Role::Viewer);
+        let folder = serde_json::json!({ "group_id": site });
+        let (status, _) = send(&st, "POST", plan, &viewer, Some(folder.clone())).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+
+        let (status, body) = send(&st, "POST", plan, &operator, Some(folder)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["not_devices"], 1, "the URL monitor: {body}");
+        assert_eq!(body["nodes"].as_array().map(Vec::len), Some(1), "{body}");
+        assert_eq!(body["nodes"][0]["node_id"], node.to_string());
+        assert!(body["nodes"][0]["model"].is_null());
+
+        for models in [
+            serde_json::json!({ node.to_string(): "ios; rm -rf" }),
+            serde_json::json!({ outside.to_string(): "ios" }),
+        ] {
+            let bad = serde_json::json!({
+                "node_ids": [node], "enabled": true, "input": "ssh", "models": models,
+            });
+            let (status, body) = send(&st, "POST", switch, &operator, Some(bad)).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+            assert_eq!(body["error"]["code"], "invalid_config_backup", "{body}");
+        }
+        let on = serde_json::json!({
+            "node_ids": [node], "enabled": true, "input": "ssh",
+            "models": { node.to_string(): "vrp" },
+        });
+        let (status, body) = send(&st, "POST", switch, &operator, Some(on)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["switched"], serde_json::json!([node.to_string()]));
+        let (status, body) = send(&st, "GET", "/api/v1/config-backups", &operator, None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body[0]["name"], "sw-01");
+        assert_eq!(body[0]["group_id"], rack.to_string());
+        assert_eq!(body[0]["model"], "vrp");
     }
 
     /// An Operator signed in switches the backup on, but an Admin-role API token cannot, on either

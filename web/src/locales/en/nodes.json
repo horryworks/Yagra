@@ -991,7 +991,9 @@
       "ok": "Config backed up",
       "busy": "Config backup in progress",
       "trouble": "Config backup needs attention"
-    }
+    },
+    "backupGroup": "Turn on config backup…",
+    "backupSelected": "Turn on config backup for {{count}} selected…"
   },
   "moveNode": {
     "title": "Move {{name}}",
@@ -1305,7 +1307,8 @@
     "more": "More…",
     "maintenance": "Maintenance…",
     "pollNow": "Poll now",
-    "nameFromDevice": "Name from device"
+    "nameFromDevice": "Name from device",
+    "backup": "Turn on config backup…"
   },
   "groupPicker": {
     "none": "No folder",
@@ -1423,6 +1426,7 @@
     "list": {
       "cols": {
         "node": "Node",
+        "folder": "Folder",
         "state": "State",
         "last": "Last attempt",
         "login": "Login",
@@ -1463,7 +1467,18 @@
         "skipped_one": "Left out, no model: {{names}}",
         "skipped_other": "Left out, no model ({{count}}): {{names}}",
         "keeping_one": "{{count}} already set up keeps its own logins",
-        "keeping_other": "{{count}} already set up keep their own logins"
+        "keeping_other": "{{count}} already set up keep their own logins",
+        "titleAny": "Turn on config backup",
+        "leaveOff": "Leave off",
+        "unmodelled": "No known model",
+        "allUnmodelled_one": "{{count}} device",
+        "allUnmodelled_other": "All {{count}}",
+        "more_one": "{{count}} more",
+        "more_other": "{{count}} more",
+        "already_one": "Already on: {{count}}",
+        "already_other": "Already on: {{count}}",
+        "notDevices_one": "Not a device: {{count}}",
+        "notDevices_other": "Not devices: {{count}}"
       }
     },
     "unavailable": "This deployment has no config backup service.",

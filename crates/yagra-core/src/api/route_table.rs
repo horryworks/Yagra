@@ -1704,6 +1704,16 @@ pub(crate) const ROUTES: &[(&str, &str, Scoping, Mcp)] = &[
     ),
     (
         "POST",
+        "/api/v1/config-backups/plan",
+        GroupFiltered,
+        Exempt(
+            "the look before a write: which of these nodes would be switched on for config backup \
+             and which still need a model, so the only thing to do with it is press Turn on, which \
+             MCP cannot; one node's backup settings are in get_node_status",
+        ),
+    ),
+    (
+        "POST",
         "/api/v1/config-backups/switch",
         GroupFiltered,
         NO_MCP_WRITE,

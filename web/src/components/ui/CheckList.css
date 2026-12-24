@@ -35,6 +35,12 @@
   flex: none;
 }
 
+/* A row that is a name and a choice instead of a box (a model per device, ADR-224). */
+.checklist .checklist-row select.field {
+  flex: none;
+  width: 45%;
+}
+
 .checklist-head {
   border-top: none;
   background: var(--bg-secondary);

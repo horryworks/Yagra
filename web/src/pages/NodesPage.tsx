@@ -26,7 +26,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { api, errMsg } from '../services/api';
-import { useCan, useNodeTabStore } from '../store';
+import { useCan, useNodeTabStore, useScope } from '../store';
 import { usePrefsStore } from '../prefs';
 import { setNodeTreePinnedOnly, setNodeTreeWithNodesOnly } from '../serverPrefs';
 import { usePinsStore } from '../pinsStore';
@@ -119,6 +119,8 @@ import {
   MoveByPrefixModal,
   type MoveByPrefixSource,
 } from '../components/MoveByPrefixModal/MoveByPrefixModal';
+import { ConfigBackupSwitchOnModal } from './ConfigBackupSwitchOnModal';
+import type { SwitchOnTarget } from './configBackupPlan';
 import { BulkTagModal } from '../components/NodeTree/BulkTagModal';
 import { DeleteNodesModal } from '../components/NodeTree/DeleteNodesModal';
 import { RediscoverModal } from '../components/NodeTree/RediscoverModal';
@@ -154,6 +156,10 @@ export function NodesPage() {
   // Viewer was offered every one of them (ADR-056 Inc.2).
   const canConfig = useCan('manage_config');
   const canMaintenance = useCan('manage_maintenance');
+  // Switching config backup on hands logins to devices, so the server also asks for these two
+  // (ADR-210 stage 8).
+  const canCreds = useCan('manage_credentials');
+  const canBackup = useScope() === 'All' && canConfig && canCreds;
   const [groups, setGroups] = useState<NodeGroup[]>([]);
   // Server-side rollups: per-group direct counts drive the tree's group-row health bars (correct
   // over the whole fleet even before members load, A-1/A-3); the fleet summary drives the header
@@ -359,6 +365,8 @@ export function NodesPage() {
   /** Nodes the IP-range proposal is about. Same two entry points, same shape (ADR-124 decision 6). */
   const [movingByPrefix, setMovingByPrefix] = useState<MoveByPrefixSource | null>(null);
   const [taggingNodes, setTaggingNodes] = useState<NodeSummary[] | null>(null);
+  /** What config backup is about to be turned on for (ADR-224 decision 10). `null` ⇒ closed. */
+  const [backingUp, setBackingUp] = useState<SwitchOnTarget | null>(null);
   /** Node whose edit dialog is open, from the tree's right-click. The row is all this page has, so
    *  the dialog loads the detail itself (`EditNodeModalById`) — like Delete/Move above, editing does
    *  not move the selection, so the right pane keeps showing whatever the operator was looking at. */
@@ -953,6 +961,13 @@ export function NodesPage() {
         onSelect: () => setNaming({ kind: 'nodes', nodes }),
       });
     }
+    if (canBackup) {
+      items.push({
+        key: 'backup',
+        label: t('select.backup'),
+        onSelect: () => setBackingUp({ kind: 'nodes', ids: nodes.map((n) => n.id) }),
+      });
+    }
     if (canMaintenance) {
       items.push({
         key: 'maintenance',
@@ -961,7 +976,7 @@ export function NodesPage() {
       });
     }
     return items;
-  }, [checked, canConfig, canMaintenance, pollNodes, t]);
+  }, [checked, canConfig, canBackup, canMaintenance, pollNodes, t]);
 
   // Once loaded, validate the URL selection: keep it if the entity still exists; otherwise fall
   // back to the first problem node (warning/critical/unreachable), else clear it. The fallback is
@@ -1464,6 +1479,12 @@ export function NodesPage() {
               canConfig ? (groupId) => setMovingByPrefix({ kind: 'subtree', groupId }) : undefined
             }
             onTagChecked={canConfig ? () => setTaggingNodes([...checked.values()]) : undefined}
+            onBackupChecked={
+              canBackup
+                ? () => setBackingUp({ kind: 'nodes', ids: [...checked.values()].map((n) => n.id) })
+                : undefined
+            }
+            onBackupGroup={canBackup ? (id) => setBackingUp({ kind: 'group', id }) : undefined}
             onMoveNodes={moveNodes}
             onMoveGroup={moveGroup}
             onReorderGroup={reorderGroup}
@@ -1865,6 +1886,20 @@ export function NodesPage() {
             // what makes it re-read a freshly tagged selected node (quietly, ADR-203).
             setDetailNonce((v) => v + 1);
             void reload();
+          }}
+        />
+      )}
+
+      {backingUp && (
+        <ConfigBackupSwitchOnModal
+          target={backingUp}
+          onClose={() => setBackingUp(null)}
+          onSaved={() => {
+            if (backingUp.kind === 'nodes') clearChecked();
+            setBackingUp(null);
+            configBackups.reload();
+            // An open Config tab re-reads what it shows.
+            setDetailNonce((v) => v + 1);
           }}
         />
       )}

@@ -987,7 +987,9 @@
       "ok": "config バックアップ中",
       "busy": "config バックアップ進行中",
       "trouble": "config バックアップに問題あり"
-    }
+    },
+    "backupGroup": "config のバックアップをオンにする…",
+    "backupSelected": "選択した {{count}} 件の config のバックアップをオンにする…"
   },
   "moveNode": {
     "title": "{{name}} を移動",
@@ -1295,7 +1297,8 @@
     "more": "その他…",
     "maintenance": "メンテナンス…",
     "pollNow": "今すぐポーリング",
-    "nameFromDevice": "名前を sysName に合わせる"
+    "nameFromDevice": "名前を sysName に合わせる",
+    "backup": "config のバックアップをオンにする…"
   },
   "groupPicker": {
     "none": "グループなし",
@@ -1413,6 +1416,7 @@
     "list": {
       "cols": {
         "node": "ノード",
+        "folder": "フォルダ",
         "state": "状態",
         "last": "最後の試行",
         "login": "ログイン",
@@ -1453,7 +1457,18 @@
         "skipped_one": "機種が無いので外す: {{names}}",
         "skipped_other": "機種が無い {{count}} 台を外す: {{names}}",
         "keeping_one": "設定済みの {{count}} 台は今のログインのまま",
-        "keeping_other": "設定済みの {{count}} 台は今のログインのまま"
+        "keeping_other": "設定済みの {{count}} 台は今のログインのまま",
+        "titleAny": "config のバックアップをオンにする",
+        "leaveOff": "オンにしない",
+        "unmodelled": "機種が決まっていないノード",
+        "allUnmodelled_one": "{{count}} 台すべて",
+        "allUnmodelled_other": "{{count}} 台すべて",
+        "more_one": "ほか {{count}} 台",
+        "more_other": "ほか {{count}} 台",
+        "already_one": "すでにオン: {{count}} 台",
+        "already_other": "すでにオン: {{count}} 台",
+        "notDevices_one": "機器ではないノード: {{count}} 件",
+        "notDevices_other": "機器ではないノード: {{count}} 件"
       }
     },
     "unavailable": "この環境には config バックアップがありません。",

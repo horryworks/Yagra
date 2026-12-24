@@ -75,7 +75,7 @@ const PROSE_CEILING: Record<string, [number, number]> = {
   metrics: [127, 65],
   monitoring: [11387, 6815], // Discovery's folded scan settings say what they will use (ADR-244, 2026-11-07)
   nav: [2765, 1269], // + the Flows tab, its one item and its description: a new screen (ADR-282, 2026-12-15)
-  nodes: [17234, 9935], // + the Yagra Census folder's "no longer in Census" mark, in the tree and on the folder (ADR-286 Inc.1, 2026-12-21); + the Flows screen: its view and column names and its scoped-account state line (ADR-282, 2026-12-15)
+  nodes: [17240, 9951], // + the tree's "Turn on config backup for N selected" menu item (ADR-224 Inc.2, 2026-12-24); + the Yagra Census folder's "no longer in Census" mark, in the tree and on the folder (ADR-286 Inc.1, 2026-12-21); + the Flows screen: its view and column names and its scoped-account state line (ADR-282, 2026-12-15)
   rca: [1022, 528],
   reports: [792, 500], // + a schedule's send state lines: no channels yet, no WebUI address so no link, choose a day, and the send failure (ADR-279, 2026-12-03)
   settings: [217, 101],
