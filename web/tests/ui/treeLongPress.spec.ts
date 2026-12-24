@@ -82,6 +82,8 @@ async function longPress(page: Page, row: Locator) {
 test('a long press opens the menu below the row, and the lift neither closes it nor selects', async ({
   page,
 }) => {
+  // A tall phone, so the whole folder menu has room below its row (the next test is the other case).
+  await page.setViewportSize({ width: 390, height: 960 });
   await openTree(page);
   const folder = page.locator('.ntree-grow').first();
   const before = selected(page);
