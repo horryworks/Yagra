@@ -1788,10 +1788,17 @@ fn parse_node_row_values(json: &serde_json::Value) -> std::collections::HashMap<
 /// The freshness probes ask about all four node kinds' liveness series at once (ADR-059), and one
 /// selector keeps that one round-trip rather than four. Caller guarantees a non-empty list — an
 /// empty alternation would match every series in the store, which is the opposite of "nothing".
-/// The names are internal `const`s (`[a-z_]` only), so there is nothing to escape; a metric name
-/// operators can supply must never be routed through here.
+///
+/// Each name is escaped, for the pattern and then for the quoted string around it. The liveness
+/// names are `const`s, but the stale-alert sweep asks about whatever metric an open alert is on,
+/// and a configuration bundle can carry a name no REST edge has checked. A valid metric name has
+/// nothing to escape, so it comes out as it went in.
 fn name_selector(metrics: &[&str]) -> String {
-    format!("__name__=~\"{}\"", metrics.join("|"))
+    let names: Vec<String> = metrics
+        .iter()
+        .map(|m| promql_label_escape(&regex::escape(m)))
+        .collect();
+    format!("__name__=~\"{}\"", names.join("|"))
 }
 
 /// Collapse repeated ids, preserving nothing about order (callers hold sets).
@@ -3400,6 +3407,17 @@ mod tests {
             format!("last_over_time({{{sel}}}[600s])"),
             "last_over_time({__name__=~\"wlan_ap_up|meraki_device_up|http_up|dns_up|icmp_rtt_ms\"}[600s])"
         );
+    }
+
+    #[test]
+    fn a_metric_name_cannot_leave_the_freshness_selector() {
+        // A quote would end the matcher and a bare `|` or `.*` would widen it.
+        assert_eq!(
+            name_selector(&[r#"x"} or up{a=""#]),
+            r#"__name__=~"x\"\\} or up\\{a=\"""#
+        );
+        assert_eq!(name_selector(&["a|.*"]), r#"__name__=~"a\\|\\.\\*""#);
+        assert_eq!(name_selector(&["ns:cpu_5m"]), r#"__name__=~"ns:cpu_5m""#);
     }
 
     #[test]
