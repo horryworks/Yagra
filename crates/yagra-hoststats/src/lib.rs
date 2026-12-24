@@ -347,8 +347,87 @@ pub fn available_bytes(_path: &Path) -> Option<u64> {
     None
 }
 
+/// The process's limit on open files, as [`raise_open_file_limit`] left it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OpenFileLimit {
+    /// The soft limit found.
+    pub before: u64,
+    /// The soft limit now in force.
+    pub now: u64,
+}
+
+/// The soft limit to ask for: `want`, as far as the hard limit allows, and never less than what the
+/// process already has.
+#[cfg(any(unix, test))]
+fn open_file_target(soft: u64, hard: u64, want: u64) -> u64 {
+    want.min(hard).max(soft)
+}
+
+/// Raise this process's soft limit on open files (`RLIMIT_NOFILE`) towards `want`, never lowering
+/// it. Every socket counts against that limit, and a process that reaches it accepts no connection
+/// and opens none. Docker hands a container a soft limit of 1024 under a much higher hard one, and
+/// a process may move its own soft limit up to the hard one without any privilege.
+///
+/// `Ok(None)` off-unix, where there is no such limit.
+///
+/// # Errors
+/// The error of `getrlimit(2)` or `setrlimit(2)`; the limit is then unchanged.
+#[cfg(unix)]
+// `rlim_t` is `u64` on 64-bit Linux and not everywhere else.
+#[allow(clippy::unnecessary_cast)]
+pub fn raise_open_file_limit(want: u64) -> std::io::Result<Option<OpenFileLimit>> {
+    let mut lim = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    // SAFETY: `lim` is a live, exclusively borrowed `rlimit` that the call only writes into.
+    if unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut lim) } != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    let before = lim.rlim_cur as u64;
+    let now = open_file_target(before, lim.rlim_max as u64, want);
+    if now != before {
+        lim.rlim_cur = now as libc::rlim_t;
+        // SAFETY: `lim` is a live, initialised `rlimit` that the call only reads.
+        if unsafe { libc::setrlimit(libc::RLIMIT_NOFILE, &lim) } != 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+    }
+    Ok(Some(OpenFileLimit { before, now }))
+}
+
+/// There is no such limit off-unix (the Windows dev box); the container target is Linux.
+///
+/// # Errors
+/// None.
+#[cfg(not(unix))]
+pub fn raise_open_file_limit(_want: u64) -> std::io::Result<Option<OpenFileLimit>> {
+    Ok(None)
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_open_file_target_rises_to_the_hard_limit_and_never_falls() {
+        // What Docker hands a container.
+        assert_eq!(super::open_file_target(1024, 524_288, 65_536), 65_536);
+        assert_eq!(super::open_file_target(1024, 4096, 65_536), 4096);
+        assert_eq!(super::open_file_target(262_144, 524_288, 65_536), 262_144);
+    }
+
+    /// Against the kernel, not the arithmetic: the limit read back is the one asked for.
+    #[cfg(unix)]
+    #[test]
+    fn raising_the_open_file_limit_takes_effect() {
+        let first = super::raise_open_file_limit(0).unwrap().unwrap();
+        assert_eq!(first.before, first.now, "asking for less changes nothing");
+        let raised = super::raise_open_file_limit(first.now.saturating_add(1))
+            .unwrap()
+            .unwrap();
+        let read_back = super::raise_open_file_limit(0).unwrap().unwrap();
+        assert_eq!(read_back.before, raised.now);
+    }
+
     use super::*;
 
     #[test]

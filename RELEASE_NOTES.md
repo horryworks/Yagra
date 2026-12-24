@@ -10,6 +10,10 @@
 
 ## Unreleased
 
+### Bug Fixes
+
+- **Config backup on several hundred nodes no longer stops Yagra from answering.** Core keeps two ports open for every node with config backup on, and at around 500 nodes it reached the container's default limit of 1,024 open files. The WebUI, the API and the health check then stopped answering, and metrics were not stored. Core now raises that limit to 65,536 when it starts, and logs a warning if the host does not allow it.
+
 ## v0.3.104 — Open browser tabs move to the new WebUI after an upgrade, a failed bus or flow-reception change no longer leaves alerting paused, and the MAC maker registry is refreshed
 
 ### Improvements

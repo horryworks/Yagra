@@ -154,6 +154,8 @@ async fn main() -> anyhow::Result<()> {
     // Structured logs + optional OpenTelemetry span export (self-observability). The guard flushes
     // spans at shutdown, so keep it alive for the whole process (`main` awaits the run loop below).
     let _telemetry = yagra_telemetry::init("yagra-core");
+    // Before anything opens a listener.
+    raise_open_file_limit();
 
     // Self-observability (ADR / monitoring-conventions): install the Prometheus recorder
     // up front so `metrics::counter!` calls anywhere are captured; `/metrics` renders it.
@@ -170,6 +172,30 @@ async fn main() -> anyhow::Result<()> {
     match Config::from_env() {
         Some(cfg) => run_live(cfg, metrics).await,
         None => run_skeleton(metrics).await,
+    }
+}
+
+/// How many files and sockets core asks to be allowed to hold at once. The config-backup relay
+/// listens on two ports for every node it covers, all the time (`oxidized/relay.rs`), so the count
+/// grows with the inventory: this covers the relay's whole port range (40,000) with room left.
+const OPEN_FILES_WANTED: u64 = 65_536;
+
+/// Raise core's own limit on open files (ADR-210 stage 12). Docker's default of 1024 ran out on a
+/// PoC deployment at 488 nodes with config backup on, and core then accepted no connection at all:
+/// no WebUI, no health check, no metric writes. Core starts either way; a limit that stayed low is
+/// logged, because what it causes later does not name it.
+fn raise_open_file_limit() {
+    match yagra_hoststats::raise_open_file_limit(OPEN_FILES_WANTED) {
+        Ok(Some(limit)) if limit.now < OPEN_FILES_WANTED => tracing::warn!(
+            limit = limit.now,
+            wanted = OPEN_FILES_WANTED,
+            "the open-file limit could not be raised as far as wanted; config backup on many nodes may use it up"
+        ),
+        Ok(Some(limit)) => {
+            tracing::info!(before = limit.before, limit = limit.now, "open-file limit");
+        }
+        Ok(None) => {}
+        Err(e) => tracing::warn!(error = %e, "the open-file limit could not be raised"),
     }
 }
 
