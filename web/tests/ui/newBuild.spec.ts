@@ -160,6 +160,7 @@ test('an untouched sign-in form reloads at once, and keeps the address', async (
 });
 
 test('a sign-in form being filled in reloads after the sign-in', async ({ page }) => {
+  test.setTimeout(60_000); // up to 15 s of it is the wait below, which left a busy machine no room
   await signedOut(page, { firstDocumentOnly: true });
   let documents = () => 0;
   await page.goto('/alerts');
