@@ -10,6 +10,8 @@
 
 ## Unreleased
 
+## v0.3.106 — Select table rows by clicking them and several at once with Shift+click, turn on config backup from one device's menu, and a configuration import leaves out metric names Yagra cannot use
+
 ### Improvements
 
 - **Importing a configuration bundle leaves out metric names Yagra cannot use.** A threshold rule or collection item with such a name (a space or a hyphen in it, for example) is skipped, and a URL monitor loses only the extraction rule that carries it. Everything else is imported, and the result, dry run included, says what was left out. Before, the import stored them as they were, and they never worked.

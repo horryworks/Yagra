@@ -28,7 +28,7 @@ polling**. Users access it through the WebUI.
 > smaller the deployment the worse it is, so a first installation is hit hardest. v0.2.6 fixed it;
 > see [RELEASE_NOTES.md](RELEASE_NOTES.md) for the full explanation.
 
-> Status: **v0.3.105 — Turn on config backup for many devices at once from the inventory tree, narrow the config backups by node, folder and model, and config backup on hundreds of nodes no longer stops Yagra from answering**
+> Status: **v0.3.106 — Select table rows by clicking them and several at once with Shift+click, turn on config backup from one device's menu, and a configuration import leaves out metric names Yagra cannot use**
 > A functional stack (ICMP / SNMP v2c+v3 / URL monitoring / DNS monitoring / Cisco Meraki via
 > the read-only Dashboard API, a folder tree pulled read-only from NetBox or Yagra Census, passive event
 > monitoring, discovery & classification, alerting, dashboards, and reports) over PostgreSQL,
