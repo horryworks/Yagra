@@ -28,7 +28,7 @@ polling**. Users access it through the WebUI.
 > smaller the deployment the worse it is, so a first installation is hit hardest. v0.2.6 fixed it;
 > see [RELEASE_NOTES.md](RELEASE_NOTES.md) for the full explanation.
 
-> Status: **v0.3.104 — Open browser tabs move to the new WebUI after an upgrade, a failed bus or flow-reception change no longer leaves alerting paused, and the MAC maker registry is refreshed**
+> Status: **v0.3.105 — Turn on config backup for many devices at once from the inventory tree, narrow the config backups by node, folder and model, and config backup on hundreds of nodes no longer stops Yagra from answering**
 > A functional stack (ICMP / SNMP v2c+v3 / URL monitoring / DNS monitoring / Cisco Meraki via
 > the read-only Dashboard API, a folder tree pulled read-only from NetBox or Yagra Census, passive event
 > monitoring, discovery & classification, alerting, dashboards, and reports) over PostgreSQL,

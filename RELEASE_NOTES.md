@@ -10,6 +10,8 @@
 
 ## Unreleased
 
+## v0.3.105 — Turn on config backup for many devices at once from the inventory tree, narrow the config backups by node, folder and model, and config backup on hundreds of nodes no longer stops Yagra from answering
+
 ### New Features
 
 - **Turn on config backup for many devices from the inventory tree.** Pick several nodes and open "More…", or right-click a folder to take every device under it, and choose "Turn on config backup…". A device whose model Yagra does not know can be given one in the same dialog; before, that meant opening each device's Config tab. Up to 5,000 nodes at a time. The devices are fetched in the next scheduled run.
@@ -20,6 +22,10 @@
 
 - **Config backup on several hundred nodes no longer stops Yagra from answering.** Core keeps two ports open for every node with config backup on, and at around 500 nodes it reached the container's default limit of 1,024 open files. The WebUI, the API and the health check then stopped answering, and metrics were not stored. Core now raises that limit to 65,536 when it starts, and logs a warning if the host does not allow it.
 - **Setting up config backup on many nodes one by one no longer slows Yagra down.** Each save made Yagra rebuild the polling plan of the whole fleet, which none of these settings affect. On a deployment with 7,000 nodes, a save every few seconds kept the CPU busy and made every screen slow. Saving a node's config backup, switching many nodes at once and searching for a login again no longer do this. Open screens still update.
+
+### Security
+
+- **An imported configuration can no longer change a metrics query.** The check that closes alerts whose data stopped arriving puts the alert's metric name into a query. A configuration bundle could carry a name with special characters in it, and those characters became part of the query. They are now treated as plain text. Importing a bundle needs an Admin.
 
 ## v0.3.104 — Open browser tabs move to the new WebUI after an upgrade, a failed bus or flow-reception change no longer leaves alerting paused, and the MAC maker registry is refreshed
 
