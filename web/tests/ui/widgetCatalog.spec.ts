@@ -182,11 +182,15 @@ async function probeMirror(cell: import('@playwright/test').Locator) {
     const near = (row: number, rgb: number[]) =>
       Math.hypot(...rgb.map((v, i) => v - at(row)[i]));
 
-    /** The colour most of a band is — the ground, since gridlines and series are a few rows. */
+    /** The colour most of a band is — the ground, since gridlines and series are a few rows.
+     *  Several columns wide: near :00 and :30 the time axis puts a vertical gridline exactly on the
+     *  middle column, and read alone that column is the grid's colour in both halves. */
+    const wide = 9;
+    const strip = ctx.getImageData(x - 4, top, wide, height).data;
     const ground = (from: number, to: number) => {
       const seen = new Map<string, number>();
-      for (let r = from; r < to; r++) {
-        const k = at(r).join(',');
+      for (let p = from * wide; p < to * wide; p++) {
+        const k = strip.slice(p * 4, p * 4 + 4).join(',');
         seen.set(k, (seen.get(k) ?? 0) + 1);
       }
       return [...seen].sort((a, b) => b[1] - a[1])[0][0].split(',').map(Number);

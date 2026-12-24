@@ -3,8 +3,8 @@
 #   https://standards-oui.ieee.org/oui/oui.csv
 #   https://standards-oui.ieee.org/oui28/mam.csv
 #   https://standards-oui.ieee.org/oui36/oui36.csv
-# fetched: 2026-12-23
-# counts: MA-L=40667 MA-L-repeats-dropped=3 MA-M=6674 MA-S=7333 withheld=3
+# fetched: 2026-12-24
+# counts: MA-L=40671 MA-L-repeats-dropped=3 MA-M=6678 MA-S=7337 withheld=3
 000000	XEROX CORPORATION
 000001	XEROX CORPORATION
 000002	XEROX CORPORATION
@@ -18438,6 +18438,7 @@
 2834FF	Apple, Inc.
 28353A	HUAWEI TECHNOLOGIES CO.,LTD
 283545	SHENZHEN CHUANGWEI-RGB ELECTRONICS CO.,LTD
+283602	Terasys Co., Ltd.
 283613	IEEE Registration Authority
 2836130	Shandong SIASUN Industrial Software Research Institute Co., Ltd
 2836131	Hi-p (Suzhou) Electronics Co,Ltd
@@ -19253,7 +19254,7 @@
 2C9EEC	Jabil Circuit Penang
 2C9EFC	CANON INC.
 2C9FFB	WNC Corporation
-2CA02F	Veroguard Systems Pty Ltd
+2CA02F	Keyek, Incorporated
 2CA042	Huawei Device Co., Ltd.
 2CA157	acromate, Inc.
 2CA17D	Commscope
@@ -24399,6 +24400,7 @@
 50E9DF	Quectel Wireless Solutions Co.,Ltd.
 50EAD6	Apple, Inc.
 50EB1A	Brocade Communications Systems LLC
+50EB40	AMD
 50EB71	Intel Corporate
 50EBF6	ASUSTek COMPUTER INC.
 50EC50	Beijing Xiaomi Mobile Software Co., Ltd
@@ -28439,6 +28441,7 @@
 709383	Intelligent Optical Network High Tech CO.,LTD.
 7093C1	eero inc.
 7093F8	Space Monkey, Inc.
+7095A7	Zhanwang
 709620	Hewlett Packard Enterprise
 709684	Apple, Inc.
 709741	Arcadyan Corporation
@@ -36212,6 +36215,7 @@
 8C1F64007	INTOWN CO., LTD.
 8C1F64009	Converging Systems Inc.
 8C1F6400A	TaskUnite Inc. (dba AMPAworks)
+8C1F6400B	Optaric Inc
 8C1F6400C	Guan Show Technologe Co., Ltd.
 8C1F6400D	T4I Sp. z o.o.
 8C1F6400E	HAMAYAN TECHNOLOGY
@@ -36472,6 +36476,7 @@
 8C1F6415C	TRON FUTURE TECH INC.
 8C1F6415D	Nhoa Energy Srl
 8C1F6415E	Dynomotion, Inc
+8C1F6415F	COBB Tuning Products, LLC
 8C1F64162	Texas Space Communications, Inc
 8C1F64164	Revo - Tec GmbH
 8C1F64166	Hikari Alphax Inc.
@@ -37278,7 +37283,7 @@
 8C1F645A1	Breas Medical AB
 8C1F645A2	CMI, Inc.
 8C1F645A4	DAVE SRL
-8C1F645A5	Condor Elektronik Scharco GmbH
+8C1F645A5	Scharco Elektronik GmbH
 8C1F645A6	Kinney Industries, Inc
 8C1F645A7	RCH SPA
 8C1F645A8	VERSABYTE DATA SYSTEMS PVT LTD
@@ -38136,6 +38141,7 @@
 8C1F64A14	UPLUSIT
 8C1F64A15	See All AI Inc.
 8C1F64A17	Pneumax Spa
+8C1F64A18	SUNRICH TECHNOLOGY LIMITED
 8C1F64A19	Power Electronics Espana, S.L.
 8C1F64A1B	Zilica Limited
 8C1F64A1C	manageon
@@ -38955,6 +38961,7 @@
 8C1F64E66	ENLESS WIRELESS
 8C1F64E68	LHA Systems (Pty) Ltd
 8C1F64E69	FullohmKD
+8C1F64E6A	Boutronic
 8C1F64E6B	Terratel Technology s.r.o.
 8C1F64E6C	Fuse Energy
 8C1F64E6E	HUMAN DGM. CO., LTD.
@@ -40144,7 +40151,7 @@
 90ADF7	vivo Mobile Communication Co., Ltd.
 90ADFC	Telechips, Inc.
 90AE1B	TP-LINK TECHNOLOGIES CO.,LTD.
-90AF59	Choice IT Global LLC
+90AF59	DataLight Optics
 90AFD1	netKTI Co., Ltd
 90B021	Intel Corporate
 90B0ED	Apple, Inc.
@@ -48909,6 +48916,7 @@ D0DAD7	Apple, Inc.
 D0DB32	Nokia Corporation
 D0DBB7	Casa Systems
 D0DC2C	Cisco Systems, Inc
+D0DC38	Nintendo Co.,Ltd
 D0DD49	Juniper Networks
 D0DD7C	zte corporation
 D0DF9A	Liteon Technology Corporation
@@ -50088,10 +50096,14 @@ DC39182	Chamsys Ltd
 DC39183	astTECS Communications Private Limited
 DC39184	DEBIX TECHNOLOGY INC
 DC39185	TIKMANY TELESYSTEMS PVT LTD
+DC39186	MicroView OPTO-Electronic Co., Ltd
 DC39187	CoolPoint Co., Ltd.
+DC39188	SoulWorks LLC
 DC39189	Hexing Electrical Co.,Ltd.
 DC3918A	Versa Controls Measurement Technologies Private Limited
+DC3918B	SHENZHEN CHUANGWEI ELECTRONIC APPLIANCE TECH CO., LTD.
 DC3918C	Yancheng Ruisuan Electronic Technology Co.,Ltd.
+DC3918D	IOSS GmbH
 DC396F	AVM Audiovisuelles Marketing und Computersysteme GmbH
 DC3979	Cisco Systems, Inc
 DC39FD	Extreme Networks, Inc.
