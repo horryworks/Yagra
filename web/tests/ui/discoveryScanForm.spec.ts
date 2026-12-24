@@ -104,6 +104,17 @@ test("a site's ranges are ticked and cleared together, except one that cannot be
   await expect(nas).toBeChecked();
   await expect(v6).not.toBeChecked();
   await expect(page.locator('.disco-site-ranges')).toContainText('508 addresses');
+
+  // Inc.5: the row is a label, so a modifier click on its text must press it once, not twice.
+  const text = (s: string) => list.locator('.checklist-label .mono', { hasText: s });
+  await text('198.51.100.0/24').click({ modifiers: ['Control'] });
+  await expect(nas).not.toBeChecked();
+  await expect(lan).toBeChecked();
+  await text('192.0.2.0/24').click({ modifiers: ['Shift'] });
+  await expect(lan).toBeChecked();
+  await expect(nas).toBeChecked();
+  await text('2001:db8::/64').click({ modifiers: ['Control'], force: true });
+  await expect(v6).not.toBeChecked();
   expect(errors.uncaught).toEqual([]);
 });
 

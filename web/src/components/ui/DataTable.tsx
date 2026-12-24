@@ -6,7 +6,7 @@
 // parent can load the next page.
 
 import { useEffect, useMemo, useRef } from 'react';
-import type { ReactNode } from 'react';
+import type { MouseEvent, ReactNode } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useTranslation } from 'react-i18next';
 import { useViewportMode } from '../../lib/viewport';
@@ -21,8 +21,11 @@ import { ColumnResizeHandles, ColumnWidthReset } from './ColumnResizeHandles';
 import { useColumnWidths } from './useColumnWidths';
 import { SortableItem, SortableList } from './Sortable';
 import { SelectAllBox } from './SelectAllBox';
-import { toggleOne } from '../../lib/selectAll';
+import { useRowPress } from './useRowPress';
 import './DataTable.css';
+
+/** What a table with no `selection` hands `useRowPress`; no row of it is ever pressed. */
+const NONE_SELECTED: ReadonlySet<string> = new Set();
 
 export interface Column<T> {
   key: string;
@@ -156,7 +159,8 @@ interface Props<T> {
    *  A screen never writes its own checkbox column or its own "select all" — `selectAll.test.ts`
    *  fails the build for either. Keys are `rowKey`. On a phone the box sits in a row above the
    *  cards, because a card repeats the header and a box there would select every row from any
-   *  card. ⚠️ A `renderCard` must draw the row's own box itself; none of the selecting tables
+   *  card. Shift+click takes a run of rows and Ctrl/⌘+click one more, anywhere on the row
+   *  (`useRowPress`). ⚠️ A `renderCard` must draw the row's own box itself; none of the selecting tables
    *  has one today. */
   selection?: {
     selected: ReadonlySet<string>;
@@ -216,6 +220,12 @@ export function DataTable<T>({
     () => (selection ? rows.filter((r) => isSelectable?.(r) ?? true).map(rowKey) : []),
     [selection, rows, isSelectable, rowKey],
   );
+  const press = useRowPress(
+    selectableKeys,
+    selection?.selected ?? NONE_SELECTED,
+    selection?.onChange,
+    selection?.disabled,
+  );
   // The selection column is an ordinary first column, so the grids, the widths and the generic
   // card all treat it like any other. Its header is the box on a desktop and plain text on a
   // phone, where the box moves above the cards.
@@ -242,15 +252,13 @@ export function DataTable<T>({
             aria-label={t('select.row', { name: selection.nameOf(row) })}
             checked={selection.selected.has(rowKey(row))}
             disabled={selection.disabled}
-            onChange={(e) =>
-              selection.onChange(toggleOne(selection.selected, rowKey(row), e.target.checked))
-            }
+            onChange={(e) => press.onBox(e, rowKey(row))}
             onClick={(e) => e.stopPropagation()}
           />
         ) : null,
     };
     return [select, ...ownColumns];
-  }, [selection, ownColumns, cardMode, selectableKeys, rowKey, t]);
+  }, [selection, ownColumns, cardMode, selectableKeys, press, rowKey, t]);
   const scrollRef = useRef<HTMLDivElement>(null);
   // ⚠️ ONE const, used by THREE grids: `.dt-head`, `.dt-filters` and every `.dt-row`. If they ever
   // disagree the filter controls sit under the wrong columns, and nothing catches it — `.tsx` tests
@@ -441,8 +449,14 @@ export function DataTable<T>({
           <div className="dt-body" style={{ height: virtualizer.getTotalSize() }}>
             {items.map((vi) => {
               const row = rows[vi.index];
-              const onClick =
+              const open =
                 onRowClick && (rowClickable?.(row) ?? true) ? () => onRowClick(row) : undefined;
+              const onClick = selection
+                ? (e: MouseEvent<HTMLElement>) => {
+                    if (!press.onRow(e, rowKey(row))) open?.();
+                  }
+                : open;
+              const onMouseDown = selection ? press.onRowMouseDown : undefined;
               if (cardMode) {
                 // Variable-height card: measured by the virtualizer (data-index + measureElement).
                 const cardBody = renderCard ? (
@@ -465,10 +479,11 @@ export function DataTable<T>({
                       id={rowKey(row)}
                       data-index={vi.index}
                       extraRef={virtualizer.measureElement}
-                      className={onClick ? 'dt-card clickable' : 'dt-card'}
+                      className={open ? 'dt-card clickable' : 'dt-card'}
                       offsetY={vi.start}
                       disabled={sortable.disabled}
                       onClick={onClick}
+                      onMouseDown={onMouseDown}
                     >
                       {cardBody}
                     </SortableItem>
@@ -479,9 +494,10 @@ export function DataTable<T>({
                     key={rowKey(row)}
                     data-index={vi.index}
                     ref={virtualizer.measureElement}
-                    className={onClick ? 'dt-card clickable' : 'dt-card'}
+                    className={open ? 'dt-card clickable' : 'dt-card'}
                     style={{ transform: `translateY(${vi.start}px)` }}
                     onClick={onClick}
+                    onMouseDown={onMouseDown}
                   >
                     {cardBody}
                   </div>
@@ -498,7 +514,7 @@ export function DataTable<T>({
                 // decoration — a taller cell without this class overflows into the next row
                 // rather than pushing it down.
                 autoRowHeight ? 'dt-row-auto' : '',
-                onClick ? 'clickable' : '',
+                open ? 'clickable' : '',
                 rowClass?.(row) ?? '',
               ]
                 .filter(Boolean)
@@ -515,6 +531,7 @@ export function DataTable<T>({
                     offsetY={vi.start}
                     disabled={sortable.disabled}
                     onClick={onClick}
+                    onMouseDown={onMouseDown}
                   >
                     {cells}
                   </SortableItem>
@@ -536,6 +553,7 @@ export function DataTable<T>({
                       transform: `translateY(${vi.start}px)`,
                     }}
                     onClick={onClick}
+                    onMouseDown={onMouseDown}
                   >
                     {cells}
                   </div>
@@ -557,6 +575,7 @@ export function DataTable<T>({
                     className={rowCls}
                     style={{ gridTemplateColumns: template }}
                     onClick={onClick}
+                    onMouseDown={onMouseDown}
                   >
                     {cells}
                   </div>

@@ -14,6 +14,7 @@
 
 - **Importing a configuration bundle leaves out metric names Yagra cannot use.** A threshold rule or collection item with such a name (a space or a hyphen in it, for example) is skipped, and a URL monitor loses only the extraction rule that carries it. Everything else is imported, and the result, dry run included, says what was left out. Before, the import stored them as they were, and they never worked.
 - **Config backup can be turned on from one device's own menu in the inventory tree.** Right-click a device that is not backed up and choose "Turn on config backup…". Before, only a selection of nodes or a folder had it.
+- **Select several rows with Shift+click and Ctrl+click.** Shift+click takes every row from the last one you pressed, and Ctrl+click (⌘ on a Mac) adds or removes one. Both work anywhere on the row, not only on its checkbox, and Shift+click on a ticked box clears the whole run. This works on Config backups, Duplicate nodes, Reclassify, a Meraki organization's devices and Discovery's results, and in the checkbox lists for IP ranges, Meraki networks, notification rules and report schedules.
 
 ### Bug Fixes
 

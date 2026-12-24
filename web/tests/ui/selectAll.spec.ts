@@ -75,3 +75,45 @@ test('a phone gets one select-all row above the cards, not a box in every card',
     await expect(box).toBeChecked();
   }
 });
+
+// Shift and Ctrl clicks (ADR-256 Inc.5). What a range holds is `lib/selectAll.test.ts`'s; here it
+// is which clicks reach it: the modifier keys of a real event, and the row around the box.
+test('Shift takes a run of rows and Ctrl one more, on the box or anywhere on the row', async ({ page }) => {
+  await page.goto('/nodes/collection/reclassify');
+  const box = (n: number) => page.getByRole('checkbox', { name: `Select ymock-node-${n}` });
+  const row = (n: number) => page.locator('.dt-row').filter({ has: box(n) });
+  // The row's own padding, right of the box: never a link or a button.
+  const onRow = (n: number, modifiers: ('Shift' | 'Control')[]) =>
+    row(n).locator('.dt-cell').first().click({ modifiers, position: { x: 2, y: 2 } });
+  const expectTicked = async (want: boolean[]) => {
+    for (const [i, on] of want.entries()) await expect(box(i + 1)).toBeChecked({ checked: on });
+  };
+  await expectTicked([false, false, false]);
+
+  // On the boxes: a run, then the same run cleared.
+  await box(1).click();
+  await box(3).click({ modifiers: ['Shift'] });
+  await expectTicked([true, true, true]);
+  await box(1).click({ modifiers: ['Shift'] });
+  await expectTicked([false, false, false]);
+
+  // On the row: Ctrl picks rows apart, and a plain click still does nothing.
+  await onRow(1, ['Control']);
+  await onRow(3, ['Control']);
+  await expectTicked([true, false, true]);
+  await onRow(2, []);
+  await expectTicked([true, false, true]);
+  await onRow(1, ['Shift']);
+  await expectTicked([true, true, true]);
+  expect(await page.evaluate(() => String(getSelection()))).toBe('');
+  await onRow(2, ['Control']);
+  await expectTicked([true, false, true]);
+});
+
+test('Ctrl+click on a name in a row opens the link and leaves the row alone', async ({ page, context }) => {
+  await page.goto('/nodes/collection/reclassify');
+  const opened = context.waitForEvent('page');
+  await page.getByRole('link', { name: 'ymock-node-2' }).click({ modifiers: ['Control'] });
+  await (await opened).close();
+  await expect(page.getByRole('checkbox', { name: 'Select ymock-node-2' })).not.toBeChecked();
+});

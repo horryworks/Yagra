@@ -120,6 +120,7 @@ import { isSnmpCredentialKind } from '../lib/credentialKinds';
 import { nodeHref } from '../lib/entityHref';
 import { CheckList } from '../components/ui/CheckList';
 import { SelectAllBox } from '../components/ui/SelectAllBox';
+import { useRowPress } from '../components/ui/useRowPress';
 import './DiscoveryPage.css';
 
 /** A stable empty list, so `candidates` keeps its identity between renders when there is no scan
@@ -722,6 +723,7 @@ export function DiscoveryPage() {
         Object.entries(cur).map(([addr, r]) => [addr, { ...r, selected: next.has(addr) }]),
       ),
     );
+  const press = useRowPress(tickable, ticked, setTicked);
 
   /** Ask the server where the candidates it has not answered for yet would be filed.
    *
@@ -1272,6 +1274,8 @@ export function DiscoveryPage() {
                 <div
                   className={inTree || alike ? 'disco-row existing' : 'disco-row'}
                   key={c.address}
+                  onClick={(e) => press.onRow(e, c.address)}
+                  onMouseDown={press.onRowMouseDown}
                 >
                   {/* Wrapper is display:contents on desktop (input stays the grid cell) and a real
                       sticky cell on mobile so the select column stays pinned during h-scroll. */}
@@ -1280,7 +1284,7 @@ export function DiscoveryPage() {
                       type="checkbox"
                       checked={r.selected && !inTree}
                       disabled={!!inTree}
-                      onChange={(e) => patchRow(c.address, { selected: e.target.checked })}
+                      onChange={(e) => press.onBox(e, c.address)}
                     />
                   </div>
                   <span className="mono">

@@ -29,6 +29,7 @@ import {
   type ElementType,
   type ReactNode,
   type Ref,
+  type MouseEventHandler,
 } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DndContext, closestCenter } from '@dnd-kit/core';
@@ -115,7 +116,8 @@ interface SortableItemProps {
   /** A ref of the caller's own, kept alongside the one the drag needs (a virtualizer's measure). */
   extraRef?: Ref<HTMLElement>;
   disabled?: boolean;
-  onClick?: () => void;
+  onClick?: MouseEventHandler<HTMLElement>;
+  onMouseDown?: MouseEventHandler<HTMLElement>;
   children: ReactNode;
   [attr: `data-${string}`]: string | number | undefined;
 }
@@ -130,6 +132,7 @@ export function SortableItem({
   extraRef,
   disabled = false,
   onClick,
+  onMouseDown,
   children,
   ...data
 }: SortableItemProps) {
@@ -166,6 +169,7 @@ export function SortableItem({
       style={placed}
       className={[className, isDragging ? 'is-dragging' : ''].filter(Boolean).join(' ') || undefined}
       onClick={onClick}
+      onMouseDown={onMouseDown}
       {...data}
     >
       <GripContext.Provider value={wiring}>{children}</GripContext.Provider>

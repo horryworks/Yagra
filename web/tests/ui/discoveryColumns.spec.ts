@@ -107,6 +107,28 @@ test('the Credential filter keeps the devices SNMP answered', async ({ page, err
   expect(errors.uncaught).toEqual([]);
 });
 
+// ADR-256 Inc.5: this table is hand-built, so it wires the modifier clicks itself.
+test('Shift and Ctrl clicks tick candidates from anywhere on the row but its fields', async ({ page, errors }) => {
+  await page.goto('/nodes/discovery');
+  const rows = page.locator('.disco-row');
+  await expect(rows).toHaveCount(3);
+  const box = (i: number) => rows.nth(i).getByRole('checkbox');
+  const address = (i: number) => rows.nth(i).locator(':scope > .mono').first();
+  for (let i = 0; i < 3; i += 1) await box(i).uncheck();
+
+  await address(0).click({ modifiers: ['Control'] });
+  await address(2).click({ modifiers: ['Shift'] });
+  for (let i = 0; i < 3; i += 1) await expect(box(i)).toBeChecked();
+  await address(1).click({ modifiers: ['Control'] });
+  await expect(box(1)).not.toBeChecked();
+  await expect(box(2)).toBeChecked();
+
+  // The name field keeps its own Ctrl+click.
+  await rows.nth(1).getByRole('textbox').click({ modifiers: ['Control'] });
+  await expect(box(1)).not.toBeChecked();
+  expect(errors.uncaught).toEqual([]);
+});
+
 // Unregistered devices: the same one-template shape. Its last track was `auto`, which sizes to its
 // own row's content (the header's label and funnel, Detect in a data row), so every row resolved the template to different widths and the columns
 // shifted under their headers even with ordinary data.
