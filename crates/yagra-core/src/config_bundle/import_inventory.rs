@@ -20,6 +20,7 @@
 use super::import::Ids;
 use super::import::{bump, counter, id_set, keep_ref};
 use super::*;
+use crate::discover::collection::item_name_fault;
 use sqlx::{Postgres, Transaction};
 use std::collections::BTreeMap;
 use yagra_base::seed_ids;
@@ -102,6 +103,16 @@ pub(super) async fn write<'a>(
                 "collection_template_items",
                 NoteCode::SkippedMissingReference,
                 Some("template_id"),
+            );
+            c.skipped += 1;
+            continue;
+        }
+        // The name rule the API edge applies to the same table (ADR-040).
+        if item_name_fault(&i.metric_name, &i.collection, &i.oid).is_some() {
+            notes.add(
+                "collection_template_items",
+                NoteCode::SkippedInvalidValue,
+                Some("metric_name"),
             );
             c.skipped += 1;
             continue;

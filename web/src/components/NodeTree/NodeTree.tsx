@@ -304,10 +304,11 @@ interface Props {
   onMoveNodeByPrefix?: (node: NodeSummary) => void;
   /** Propose a folder by IP range for every node in this folder's subtree (ADR-176). Omit to hide it. */
   onMoveGroupByPrefix?: (groupId: string) => void;
-  /** Turn config backup on for the working set, or for every device under a folder (ADR-224
-   *  decision 10). Omit both to hide the items: they hand logins to devices, so they take more
+  /** Turn config backup on for the working set, for one device, or for every device under a folder
+   *  (ADR-224 decision 10). Omit them to hide the items: they hand logins to devices, so they take more
    *  than `canEdit`. */
   onBackupChecked?: () => void;
+  onBackupNode?: (nodeId: string) => void;
   onBackupGroup?: (groupId: string) => void;
   /** Move nodes into a group (or null = ungroup) — a drop, of one row or of the whole working set.
    *  **A list even for one** (ADR-124 Inc.4): the drag used to hand over a single id and the page
@@ -452,6 +453,7 @@ export function NodeTree({
   onMoveNodeByPrefix,
   onMoveGroupByPrefix,
   onBackupChecked,
+  onBackupNode,
   onBackupGroup,
   onMoveNodes,
   onMoveGroup,
@@ -2639,6 +2641,25 @@ export function NodeTree({
                       : pollItems.nameTheRow
                         ? t('tree.nameFromDeviceNamed', { name: menu.node.name })
                         : t('tree.nameFromDevice')}
+                  </button>
+                )}
+              {/* One device that is not backed up yet. A row in the working set gets the batch item
+                  among the selection's own instead. */}
+              {onBackupNode &&
+                pollItems &&
+                pollItems.scope !== 'selection' &&
+                menu.node.kind === 'device' &&
+                !backups?.has(menu.node.id) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onBackupNode(menu.node.id);
+                      setMenu(null);
+                    }}
+                  >
+                    {pollItems.nameTheRow
+                      ? t('tree.backupNamed', { name: menu.node.name })
+                      : t('tree.backupGroup')}
                   </button>
                 )}
               {/* 🚨 These two act on the row even while the menu also carries

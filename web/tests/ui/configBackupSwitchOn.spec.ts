@@ -10,7 +10,7 @@
 import type { components } from '../../src/api/schema';
 import type { Page } from '@playwright/test';
 import { expect, test } from '../support/app';
-import { BOOTSTRAP_OVERRIDES } from '../support/bootstrap';
+import { BOOTSTRAP_OVERRIDES, TREE_SIBLING_IDS } from '../support/bootstrap';
 import { defaultBodyFor, type Json } from '../support/openapi';
 import { CHILD_ID, CHILD_NAME, groupSummary, membersByGroup, NODE_ID, twoLevelGroups } from '../support/twoLevelTree';
 
@@ -225,6 +225,55 @@ test('the working set reaches the same dialog from the bar and from the right-cl
   planAsked = bodyOf(page, '/api/v1/config-backups/plan');
   await page.getByRole('menu').getByRole('button', { name: 'Turn on config backup for 3 selected…' }).click();
   expect((await planAsked).postDataJSON()).toEqual({ node_ids });
+});
+
+test.describe("one row's own menu", () => {
+  // The three ungrouped nodes the mock answers: an access point, a device, a device backed up already.
+  const members = BOOTSTRAP_OVERRIDES['/api/v1/nodes/by-group'] as (url: URL) => Json;
+  test.use({
+    mockConfig: {
+      overrides: {
+        ...BOOTSTRAP_OVERRIDES,
+        '/api/v1/nodes/by-group': (url: URL) => {
+          const body = members(url) as unknown as Schemas['GroupNodes'];
+          const nodes = body.nodes.map((n, i) => ({ ...n, kind: i === 0 ? 'wireless_ap' : 'device' }));
+          return { ...body, nodes } as unknown as Json;
+        },
+        '/api/v1/config-backups': [row(TREE_SIBLING_IDS[2], true, { enabled: true })] as unknown as Json,
+        '/api/v1/config-backups/plan': plan([planned(TREE_SIBLING_IDS[1])]),
+        '/api/v1/credentials': credentials,
+      },
+    },
+  });
+
+  test('offers one device, and neither an access point nor a device backed up already', async ({ page }) => {
+    await page.goto('/nodes');
+    const nodes = page.locator('.ntree-node');
+    await expect(nodes).toHaveCount(3);
+    await expect(nodes.nth(2).locator('.ntree-backup')).toBeVisible();
+    const menu = page.getByRole('menu');
+    const item = menu.getByRole('button', { name: 'Turn on config backup…', exact: true });
+    for (const other of [0, 2]) {
+      await nodes.nth(other).click({ button: 'right' });
+      await expect(menu.getByRole('button', { name: 'Edit node…' })).toBeVisible();
+      await expect(item).toHaveCount(0);
+      await page.keyboard.press('Escape');
+      await expect(menu).toHaveCount(0);
+    }
+
+    await nodes.nth(1).click({ button: 'right' });
+    const planAsked = bodyOf(page, '/api/v1/config-backups/plan');
+    await item.click();
+    expect((await planAsked).postDataJSON()).toEqual({ node_ids: [TREE_SIBLING_IDS[1]] });
+    await expect(page.getByRole('dialog').getByRole('button', { name: 'Turn on 1' })).toBeVisible();
+    await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+
+    // With other rows picked, the item says which one device it is about.
+    await nodes.nth(0).click();
+    await nodes.nth(2).click({ modifiers: ['Control'] });
+    await nodes.nth(1).click({ button: 'right' });
+    await expect(menu.getByRole('button', { name: /^Turn on config backup for “.+-b”…$/ })).toBeVisible();
+  });
 });
 
 test.describe('an account limited to some folders', () => {

@@ -42,8 +42,9 @@ pub enum NoteCode {
     WebhookTokenReset,
     /// A schedule's next firing instant was recomputed from its cadence rather than carried.
     ScheduleNextRunRecomputed,
-    /// A row was not imported because one of its values is outside the vocabulary that field
-    /// accepts. The bundle was written by hand or by a different product.
+    /// A row was not imported because one of its values is not one that field accepts, such as a
+    /// metric name with a space in it. For a URL monitor's `json_extract` only the extraction rule
+    /// was left out, and the monitor was imported.
     SkippedInvalidValue,
 }
 

@@ -992,6 +992,7 @@
       "busy": "Config backup in progress",
       "trouble": "Config backup needs attention"
     },
+    "backupNamed": "Turn on config backup for “{{name}}”…",
     "backupGroup": "Turn on config backup…",
     "backupSelected": "Turn on config backup for {{count}} selected…"
   },

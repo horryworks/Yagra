@@ -163,12 +163,13 @@ pub use topology::{
 };
 pub use trap::trap_oid_name;
 pub use url_check::{
-    host_ip, is_ssrf_blocked, json_metric_value, resolve_json_path, url_monitor_reserved_metrics,
-    BodyMatch, BodyMatchMode, ExpectedStatus, HttpAuth, HttpMethod, JsonExtract, UrlCheckConfig,
-    BODY_MATCH_MODES, BODY_MAX_BYTES_RANGE, BODY_PATTERN_MAX_LEN, DEFAULT_BODY_MAX_BYTES,
-    HTTP_AUTH_SCHEMES, JSON_PATH_MAX_LEN, MAX_JSON_EXTRACTS, METRIC_HTTP_BODY_MATCH,
-    METRIC_HTTP_BODY_TRUNCATED, METRIC_HTTP_RESPONSE_TIME_MS, METRIC_HTTP_STATUS_CODE,
-    METRIC_HTTP_UP, METRIC_NAME_MAX_LEN, METRIC_SSL_CERT_DAYS_TO_EXPIRY,
+    host_ip, is_ssrf_blocked, json_extract_name_fault, json_metric_value, resolve_json_path,
+    url_monitor_reserved_metrics, BodyMatch, BodyMatchMode, ExpectedStatus, ExtractNameFault,
+    HttpAuth, HttpMethod, JsonExtract, UrlCheckConfig, BODY_MATCH_MODES, BODY_MAX_BYTES_RANGE,
+    BODY_PATTERN_MAX_LEN, DEFAULT_BODY_MAX_BYTES, HTTP_AUTH_SCHEMES, JSON_PATH_MAX_LEN,
+    MAX_JSON_EXTRACTS, METRIC_HTTP_BODY_MATCH, METRIC_HTTP_BODY_TRUNCATED,
+    METRIC_HTTP_RESPONSE_TIME_MS, METRIC_HTTP_STATUS_CODE, METRIC_HTTP_UP, METRIC_NAME_MAX_LEN,
+    METRIC_SSL_CERT_DAYS_TO_EXPIRY,
 };
 pub use vlan::{
     ids_from_bitmap, parse_vlan_list, ranges_from_ids, svi_vlan, PortMode, PortVlan, VlanDialect,

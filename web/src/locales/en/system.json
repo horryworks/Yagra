@@ -764,7 +764,8 @@
       "reference_dropped": "Imported, but a reference this deployment does not have was cleared",
       "secret_dropped_imported_disabled": "A secret cannot be carried between deployments, so this arrives disabled unless one is already stored here — re-enter it, then enable",
       "webhook_token_reset": "A webhook ingest token cannot be carried, so the source arrives disabled with an unusable token — rotate it to get a working one",
-      "schedule_next_run_recomputed": "The next run was recomputed from the cadence on this clock"
+      "schedule_next_run_recomputed": "The next run was recomputed from the cadence on this clock",
+      "skipped_invalid_value": "Skipped: a value is not valid"
     }
   },
   "netbox": {

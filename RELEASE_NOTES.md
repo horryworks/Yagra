@@ -10,6 +10,15 @@
 
 ## Unreleased
 
+### Improvements
+
+- **Importing a configuration bundle leaves out metric names Yagra cannot use.** A threshold rule or collection item with such a name (a space or a hyphen in it, for example) is skipped, and a URL monitor loses only the extraction rule that carries it. Everything else is imported, and the result, dry run included, says what was left out. Before, the import stored them as they were, and they never worked.
+- **Config backup can be turned on from one device's own menu in the inventory tree.** Right-click a device that is not backed up and choose "Turn on config backup…". Before, only a selection of nodes or a folder had it.
+
+### Bug Fixes
+
+- **The import result says why a row with an invalid value was skipped.** It used to show the internal code `skipped_invalid_value`.
+
 ## v0.3.105 — Turn on config backup for many devices at once from the inventory tree, narrow the config backups by node, folder and model, and config backup on hundreds of nodes no longer stops Yagra from answering
 
 ### New Features

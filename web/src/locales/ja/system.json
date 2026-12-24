@@ -738,7 +738,8 @@
       "reference_dropped": "取り込みましたが、このデプロイに存在しない参照は解除しました",
       "secret_dropped_imported_disabled": "秘密情報はデプロイ間を渡れません。ここに既に保存されている場合を除き、無効の状態で作成します。再入力してから有効にしてください",
       "webhook_token_reset": "webhook の受信トークンは渡せないため、使えないトークンを持つ無効な状態で作成します。ローテーションして、使えるトークンを発行してください",
-      "schedule_next_run_recomputed": "次回実行時刻はこのデプロイの時計で再計算しました"
+      "schedule_next_run_recomputed": "次回実行時刻はこのデプロイの時計で再計算しました",
+      "skipped_invalid_value": "スキップ: 値が正しくありません"
     }
   },
   "netbox": {

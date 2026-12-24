@@ -17,8 +17,8 @@
 use super::error::{ApiError, ApiResult};
 use super::extract::{Admin, ListSlot, RequireManageConfig, RequireView, Scoped, VisibleNode};
 use super::util::{now_unix_s, page_limit, CreatedId};
-use super::{is_valid_metric_name, is_valid_oid, ApiState};
-use crate::discover::collection::CreateTemplateOutcome;
+use super::{is_valid_oid, ApiState};
+use crate::discover::collection::{item_name_fault, CreateTemplateOutcome, ItemNameFault};
 use axum::{
     extract::{Path, Query, State},
     http::StatusCode,
@@ -28,10 +28,7 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use uuid::Uuid;
-use yagra_common::{
-    resolve_collection_set, OpticalFlavor, ScopedCollectionItem, METRIC_CISCO_TEMP_C,
-    METRIC_IF_RX_POWER_DBM, METRIC_IF_TX_POWER_DBM,
-};
+use yagra_common::{resolve_collection_set, OpticalFlavor, ScopedCollectionItem};
 
 // The staleness window lives with the column it describes (`repo::interfaces`), because it is one
 // half of an invariant whose other half is the lazy-touch window the writer uses — see
@@ -111,22 +108,22 @@ pub(super) struct CreateCollectionItem {
 /// table and feed the same poller, so an item that is unacceptable on one must be unacceptable on
 /// the other. Two copies would eventually disagree, and the looser one becomes the way in.
 fn validate_item(body: &CreateCollectionItem) -> Result<(), ApiError> {
-    if !is_valid_metric_name(&body.metric_name) {
-        return Err(ApiError::bad_request(
-            "invalid_metric_name",
-            "metric_name must be a valid identifier",
-        ));
-    }
-    // The liveness sentinel is a *check* name, not a metric, and the two share an identity space:
-    // `check_id` is a hash of `(node, name)`, so a collected metric spelled this way would land on
-    // the node's liveness check state and have its samples fight the reachability outcome for the
-    // same dwell window. Nothing downstream would report an error — the node would just start
-    // flipping. Refuse it here, where the operator can be told why (ADR-075).
-    if body.metric_name == crate::alerts::LIVENESS {
-        return Err(ApiError::bad_request(
-            "reserved_metric_name",
-            "that name is reserved for the built-in reachability check",
-        ));
+    let name_fault = item_name_fault(&body.metric_name, &body.collection, &body.oid);
+    match name_fault {
+        Some(ItemNameFault::Invalid) => {
+            return Err(ApiError::bad_request(
+                "invalid_metric_name",
+                "metric_name must be a valid identifier",
+            ))
+        }
+        Some(ItemNameFault::Reserved) => {
+            return Err(ApiError::bad_request(
+                "reserved_metric_name",
+                "that name is reserved for the built-in reachability check",
+            ))
+        }
+        // Said below, once the OID is known to name a dialect.
+        Some(ItemNameFault::NotOptical) | None => {}
     }
     if !is_valid_oid(&body.oid) {
         return Err(ApiError::bad_request(
@@ -153,20 +150,7 @@ fn validate_item(body: &CreateCollectionItem) -> Result<(), ApiError> {
                 "oid must be the entry OID of a supported optical MIB",
             ));
         }
-        // The correlated Cisco table carries one reading that is not a port's: the chassis
-        // temperature (ADR-070 decision 2). It is permitted **only** for that dialect, because
-        // only that walk produces rows with no interface behind them — allowing it everywhere
-        // would let an operator configure an item the poller can never publish, which is the
-        // "stored, listed, silently never collected" outcome this whole block exists to prevent.
-        let permitted: &[&str] = match OpticalFlavor::from_root(&body.oid) {
-            Some(OpticalFlavor::CiscoEntitySensor) => &[
-                METRIC_IF_RX_POWER_DBM,
-                METRIC_IF_TX_POWER_DBM,
-                METRIC_CISCO_TEMP_C,
-            ],
-            _ => &[METRIC_IF_RX_POWER_DBM, METRIC_IF_TX_POWER_DBM],
-        };
-        if !permitted.contains(&body.metric_name.as_str()) {
+        if name_fault == Some(ItemNameFault::NotOptical) {
             return Err(ApiError::bad_request(
                 "invalid_optical_metric",
                 "an optical item must be named if_rx_power_dbm or if_tx_power_dbm \
@@ -1257,6 +1241,7 @@ mod tests {
     use axum::http::Request;
     use tower::ServiceExt;
     use yagra_common::{Principal, Role, Scope};
+    use yagra_common::{METRIC_CISCO_TEMP_C, METRIC_IF_RX_POWER_DBM, METRIC_IF_TX_POWER_DBM};
 
     const ID: &str = "00000000-0000-0000-0000-000000000001";
 

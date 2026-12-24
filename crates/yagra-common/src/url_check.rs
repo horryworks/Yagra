@@ -251,6 +251,37 @@ pub const fn url_monitor_reserved_metrics() -> [&'static str; 6] {
     ]
 }
 
+/// Why an extraction rule may not use a metric name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExtractNameFault {
+    /// Not a legal metric name, so its series could be written but never queried.
+    Invalid,
+    /// Longer than [`METRIC_NAME_MAX_LEN`].
+    TooLong,
+    /// One of [`url_monitor_reserved_metrics`]: the rule would overwrite the monitor's own series.
+    Reserved,
+    /// Another rule of the same monitor already uses it, so the value would depend on rule order.
+    Duplicate,
+}
+
+/// What is wrong with `name` as an extraction rule's metric, given the names `taken` by the rules
+/// before it. The API edge and the configuration-bundle import both ask this, so neither can
+/// accept a name the other refuses.
+#[must_use]
+pub fn json_extract_name_fault(name: &str, taken: &[String]) -> Option<ExtractNameFault> {
+    if !crate::is_valid_metric_name(name) {
+        Some(ExtractNameFault::Invalid)
+    } else if name.chars().count() > METRIC_NAME_MAX_LEN {
+        Some(ExtractNameFault::TooLong)
+    } else if url_monitor_reserved_metrics().contains(&name) {
+        Some(ExtractNameFault::Reserved)
+    } else if taken.iter().any(|t| t == name) {
+        Some(ExtractNameFault::Duplicate)
+    } else {
+        None
+    }
+}
+
 // ⚠️ `ToSchema`: the `///` below is published verbatim to API clients. Design notes go in `//`.
 //
 // **Why a dotted path and deliberately not JSONPath.** A rule must resolve to exactly one number,

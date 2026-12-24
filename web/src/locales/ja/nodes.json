@@ -988,6 +988,7 @@
       "busy": "config バックアップ進行中",
       "trouble": "config バックアップに問題あり"
     },
+    "backupNamed": "「{{name}}」の config のバックアップをオンにする…",
     "backupGroup": "config のバックアップをオンにする…",
     "backupSelected": "選択した {{count}} 件の config のバックアップをオンにする…"
   },

@@ -1484,6 +1484,7 @@ export function NodesPage() {
                 ? () => setBackingUp({ kind: 'nodes', ids: [...checked.values()].map((n) => n.id) })
                 : undefined
             }
+            onBackupNode={canBackup ? (id) => setBackingUp({ kind: 'nodes', ids: [id] }) : undefined}
             onBackupGroup={canBackup ? (id) => setBackingUp({ kind: 'group', id }) : undefined}
             onMoveNodes={moveNodes}
             onMoveGroup={moveGroup}
@@ -1895,7 +1896,8 @@ export function NodesPage() {
           target={backingUp}
           onClose={() => setBackingUp(null)}
           onSaved={() => {
-            if (backingUp.kind === 'nodes') clearChecked();
+            // One row's own item leaves the working set alone.
+            if (backingUp.kind === 'nodes' && backingUp.ids.every((id) => checked.has(id))) clearChecked();
             setBackingUp(null);
             configBackups.reload();
             // An open Config tab re-reads what it shows.

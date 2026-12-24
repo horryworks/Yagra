@@ -14,7 +14,9 @@
 //! is a schedule that fires immediately and then drifts.
 
 use super::import::Ids;
-use super::import::{bump, counter, id_set, keep_ref, next_run, unusable_token_hash};
+use super::import::{
+    bump, counter, id_set, keep_ref, next_run, unusable_token_hash, usable_extract_rules,
+};
 use super::*;
 use chrono::{DateTime, Utc};
 use sqlx::{Postgres, Transaction};
@@ -94,6 +96,12 @@ pub(super) async fn write<'a>(
             c.skipped += 1;
             continue;
         };
+        // The API refuses such a name with a 400. Stored, it is a rule no series can ever match.
+        if !yagra_common::is_valid_metric_name(&t.metric) {
+            notes.add("thresholds", NoteCode::SkippedInvalidValue, Some("metric"));
+            c.skipped += 1;
+            continue;
+        }
         // ADR-081: the four bounds are the truth. An older bundle carries none of them, and
         // folds through the one conversion the database read also uses — so "what an old
         // bundle meant" is decided in one place rather than two.
@@ -220,6 +228,16 @@ pub(super) async fn write<'a>(
             "url_checks",
             "credential_id",
         );
+        // Only the refused rules go; the monitor stays. Skipping the row would leave its node with
+        // no check attached, which reads as a plain device rather than a URL monitor.
+        let (json_extract, refused) = usable_extract_rules(u.json_extract.as_ref());
+        for _ in 0..refused {
+            notes.add(
+                "url_checks",
+                NoteCode::SkippedInvalidValue,
+                Some("json_extract"),
+            );
+        }
         sqlx::query(
             "INSERT INTO url_checks (node_id, url, method, expected_status, verify_tls, \
                                          follow_redirects, timeout_ms, credential_id, body_match, \
@@ -243,7 +261,7 @@ pub(super) async fn write<'a>(
         .bind(u.timeout_ms)
         .bind(credential)
         .bind(&u.body_match)
-        .bind(&u.json_extract)
+        .bind(&json_extract)
         .bind(u.body_max_bytes)
         .execute(&mut *tx)
         .await?;

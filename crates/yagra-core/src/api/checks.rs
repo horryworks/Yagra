@@ -722,48 +722,39 @@ fn validate_json_extract(cfg: &UrlCheckConfig) -> Result<(), ApiError> {
             "a HEAD request returns no body — use GET or POST to extract from it",
         ));
     }
-    let reserved = yagra_common::url_monitor_reserved_metrics();
-    let mut seen: Vec<&str> = Vec::with_capacity(cfg.json_extract.len());
+    let mut seen: Vec<String> = Vec::with_capacity(cfg.json_extract.len());
     for rule in &cfg.json_extract {
-        if !yagra_common::is_valid_metric_name(&rule.metric) {
-            // Shared with every other edge where a metric name enters series identity: a name that
-            // fails this would be written and then be unqueryable, which surfaces much later as
-            // "the extraction is broken" rather than as the naming mistake it was.
-            return Err(ApiError::bad_request(
-                "invalid_metric_name",
-                format!("{:?} is not a valid metric name", rule.metric),
-            ));
-        }
-        if rule.metric.chars().count() > yagra_common::METRIC_NAME_MAX_LEN {
-            return Err(ApiError::bad_request(
-                "metric_name_too_long",
-                format!(
-                    "a metric name may be at most {} characters",
-                    yagra_common::METRIC_NAME_MAX_LEN
+        // The rules themselves live in `json_extract_name_fault`, which the configuration-bundle
+        // import asks too; what stays here is how each refusal is worded.
+        if let Some(fault) = yagra_common::json_extract_name_fault(&rule.metric, &seen) {
+            use yagra_common::ExtractNameFault as Fault;
+            let (code, message) = match fault {
+                Fault::Invalid => (
+                    "invalid_metric_name",
+                    format!("{:?} is not a valid metric name", rule.metric),
                 ),
-            ));
-        }
-        if reserved.contains(&rule.metric.as_str()) {
-            // The specific hazard: an extraction named `http_up` would overwrite the node's own
-            // availability series with an arbitrary number out of a JSON body — monitoring
-            // reporting whatever the monitored service felt like saying.
-            return Err(ApiError::bad_request(
-                "reserved_metric_name",
-                format!(
-                    "{:?} is a metric this monitor already reports — choose another name",
-                    rule.metric
+                Fault::TooLong => (
+                    "metric_name_too_long",
+                    format!(
+                        "a metric name may be at most {} characters",
+                        yagra_common::METRIC_NAME_MAX_LEN
+                    ),
                 ),
-            ));
+                Fault::Reserved => (
+                    "reserved_metric_name",
+                    format!(
+                        "{:?} is a metric this monitor already reports — choose another name",
+                        rule.metric
+                    ),
+                ),
+                Fault::Duplicate => (
+                    "duplicate_metric_name",
+                    format!("{:?} is used by more than one extraction rule", rule.metric),
+                ),
+            };
+            return Err(ApiError::bad_request(code, message));
         }
-        if seen.contains(&rule.metric.as_str()) {
-            // Two rules writing one series would make the value depend on rule order, which is not
-            // a thing an operator should have to know about.
-            return Err(ApiError::bad_request(
-                "duplicate_metric_name",
-                format!("{:?} is used by more than one extraction rule", rule.metric),
-            ));
-        }
-        seen.push(&rule.metric);
+        seen.push(rule.metric.clone());
         let path = rule.path.trim();
         if path.is_empty() {
             return Err(ApiError::bad_request(

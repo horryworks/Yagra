@@ -10,7 +10,58 @@ use serde::Serialize;
 use sqlx::{PgPool, Row};
 use std::collections::BTreeSet;
 use uuid::Uuid;
-use yagra_common::{CollectionItem, CollectionKind, MetricKind, ScopeLevel, ScopedCollectionItem};
+use yagra_common::{
+    CollectionItem, CollectionKind, MetricKind, OpticalFlavor, ScopeLevel, ScopedCollectionItem,
+    METRIC_CISCO_TEMP_C, METRIC_IF_RX_POWER_DBM, METRIC_IF_TX_POWER_DBM,
+};
+
+/// Why a collection item may not carry a metric name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ItemNameFault {
+    /// Not a legal metric name.
+    Invalid,
+    /// The liveness sentinel, which is a check's name and not a metric's.
+    Reserved,
+    /// An optical item named for a reading its dialect does not publish.
+    NotOptical,
+}
+
+/// What is wrong with a collection item's metric name. The API edge and the configuration-bundle
+/// import both ask this: they write the same table, and the looser one would be the way in.
+///
+/// It judges the name only. An optical item whose OID names no known dialect is the caller's to
+/// refuse for the OID, so no name fault is reported for it.
+#[must_use]
+pub fn item_name_fault(metric_name: &str, collection: &str, oid: &str) -> Option<ItemNameFault> {
+    if !yagra_common::is_valid_metric_name(metric_name) {
+        return Some(ItemNameFault::Invalid);
+    }
+    // The liveness sentinel is a *check* name, not a metric, and the two share an identity space:
+    // `check_id` is a hash of `(node, name)`, so a collected metric spelled this way would land on
+    // the node's liveness check state and have its samples fight the reachability outcome for the
+    // same dwell window. Nothing downstream would report an error — the node would just start
+    // flipping (ADR-075).
+    if metric_name == crate::alerts::LIVENESS {
+        return Some(ItemNameFault::Reserved);
+    }
+    if collection != CollectionKind::Optical.as_str() {
+        return None;
+    }
+    // The correlated Cisco table carries one reading that is not a port's: the chassis
+    // temperature (ADR-070 decision 2). It is permitted **only** for that dialect, because
+    // only that walk produces rows with no interface behind them — allowing it everywhere
+    // would let an operator configure an item the poller can never publish: stored, listed and
+    // silently never collected.
+    let light = [METRIC_IF_RX_POWER_DBM, METRIC_IF_TX_POWER_DBM].contains(&metric_name);
+    let permitted = match OpticalFlavor::from_root(oid)? {
+        OpticalFlavor::CiscoEntitySensor => light || metric_name == METRIC_CISCO_TEMP_C,
+        OpticalFlavor::EntitySensor
+        | OpticalFlavor::Huawei
+        | OpticalFlavor::Juniper
+        | OpticalFlavor::H3c => light,
+    };
+    (!permitted).then_some(ItemNameFault::NotOptical)
+}
 
 /// A stored collection item with its id and scope, for the API (the scheduler ignores id).
 #[derive(Debug, Clone, Serialize, utoipa::ToSchema)]

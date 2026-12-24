@@ -2247,14 +2247,16 @@ export type BundleNote = components['schemas']['BundleNote'];
 /** Why a row was skipped or changed. A silent drop is the failure that matters here — a bundle
  *  that quietly left half the rules behind imports without error and is discovered mid-incident —
  *  so every one of these gets its own sentence in both locales. */
-export const BUNDLE_NOTE_CODES = [
-  'skipped_builtin',
-  'skipped_missing_reference',
-  'reference_dropped',
-  'secret_dropped_imported_disabled',
-  'webhook_token_reset',
-  'schedule_next_run_recomputed',
-] as const;
+const BUNDLE_NOTE_CODE_SET: Record<BundleNote['code'], true> = {
+  skipped_builtin: true,
+  skipped_missing_reference: true,
+  reference_dropped: true,
+  secret_dropped_imported_disabled: true,
+  webhook_token_reset: true,
+  schedule_next_run_recomputed: true,
+  skipped_invalid_value: true,
+};
+export const BUNDLE_NOTE_CODES = Object.keys(BUNDLE_NOTE_CODE_SET) as BundleNote['code'][];
 
 // ── Bus certificate + remote-poller acceptance (ADR-065) ────────────────────────────────────────
 

@@ -100,6 +100,34 @@ pub(super) fn keep_ref(
     }
 }
 
+/// The extraction rules of a URL monitor that may be stored, and how many were refused.
+///
+/// A rule goes when its metric name is one the API would refuse, or when it does not read as a rule
+/// at all: the column is decoded as a whole list, so one unreadable element would make every read
+/// of the monitor fail. `None` when no rule is left, which is how a monitor without any is stored.
+/// A value that is not a list is passed through for the column's own CHECK to refuse.
+pub(super) fn usable_extract_rules(
+    stored: Option<&serde_json::Value>,
+) -> (Option<serde_json::Value>, usize) {
+    let Some(rules) = stored.and_then(serde_json::Value::as_array) else {
+        return (stored.cloned(), 0);
+    };
+    let mut taken: Vec<String> = Vec::with_capacity(rules.len());
+    let mut kept = Vec::with_capacity(rules.len());
+    for raw in rules {
+        let Ok(rule) = serde_json::from_value::<yagra_common::JsonExtract>(raw.clone()) else {
+            continue;
+        };
+        if yagra_common::json_extract_name_fault(&rule.metric, &taken).is_none() {
+            taken.push(rule.metric);
+            kept.push(raw.clone());
+        }
+    }
+    let refused = rules.len() - kept.len();
+    let kept = (!kept.is_empty()).then_some(serde_json::Value::Array(kept));
+    (kept, refused)
+}
+
 /// The next firing instant for a preset cadence, recomputed on the target's clock.
 pub(super) fn next_run(
     frequency: &str,
@@ -469,6 +497,92 @@ mod tests {
             .expect("the skipped rule is reported");
         assert_eq!(note.code, NoteCode::SkippedInvalidValue);
         assert_eq!(note.count, 1);
+    }
+
+    /// Every reason the API refuses an extraction rule's name, plus a rule that does not decode.
+    #[test]
+    fn only_the_extraction_rules_with_a_usable_name_are_kept() {
+        let rule = |m: &str| serde_json::json!({ "metric": m, "path": "a.b" });
+        let long = "x".repeat(yagra_common::METRIC_NAME_MAX_LEN + 1);
+        let stored = serde_json::json!([
+            rule("queue_depth"),
+            rule("queue-depth"),
+            rule(&long),
+            rule(yagra_common::METRIC_HTTP_UP),
+            rule("queue_depth"),
+            { "metric": "no_path" },
+            rule("workers"),
+        ]);
+        let (kept, refused) = usable_extract_rules(Some(&stored));
+        assert_eq!(
+            kept,
+            Some(serde_json::json!([rule("queue_depth"), rule("workers")]))
+        );
+        assert_eq!(refused, 5);
+
+        let all_bad = serde_json::json!([rule("a b")]);
+        assert_eq!(usable_extract_rules(Some(&all_bad)), (None, 1));
+        assert_eq!(usable_extract_rules(None), (None, 0));
+    }
+
+    /// A metric name the API would refuse costs its own row, or its own extraction rule, and
+    /// nothing else. The URL monitor itself must survive: without it the node is a plain device.
+    #[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn an_invalid_metric_name_is_skipped_and_the_rest_is_imported(pool: sqlx::PgPool) {
+        let mut bundle = testkit::full_bundle();
+        let mut rule = bundle.thresholds[0].clone();
+        rule.id = Uuid::new_v4();
+        rule.metric = "cpu pct".to_owned();
+        bundle.thresholds.push(rule);
+        for name in ["cpu-pct", crate::alerts::LIVENESS] {
+            let mut item = bundle.collection_template_items[0].clone();
+            item.id = Uuid::new_v4();
+            item.metric_name = name.to_owned();
+            bundle.collection_template_items.push(item);
+        }
+        bundle.url_checks[0].json_extract = Some(serde_json::json!([
+            { "metric": "queue_depth", "path": "q" },
+            { "metric": "queue-depth", "path": "q" },
+        ]));
+        let mut before = Vec::new();
+        for (table, _) in EXPECTED_ROWS {
+            before.push(yagra_base::pgtest::rows(&pool, table).await);
+        }
+
+        let repo = ConfigBundleRepo::new(pool.clone());
+        let dry = repo.import(&bundle, true).await.expect("dry run");
+        let report = repo.import(&bundle, false).await.expect("import");
+        assert_eq!(dry.notes, report.notes, "the dry run must say the same");
+
+        // The same rows the clean fixture writes: every valid row arrived, no invalid one did.
+        for (i, (table, want)) in EXPECTED_ROWS.into_iter().enumerate() {
+            let gained = yagra_base::pgtest::rows(&pool, table).await - before[i];
+            assert_eq!(gained, want, "{table}");
+        }
+        let stored: serde_json::Value =
+            sqlx::query_scalar("SELECT json_extract FROM url_checks WHERE node_id = $1")
+                .bind(bundle.url_checks[0].node_id)
+                .fetch_one(&pool)
+                .await
+                .expect("the monitor is stored");
+        assert_eq!(
+            stored,
+            serde_json::json!([{ "metric": "queue_depth", "path": "q" }])
+        );
+        for (table, field, count) in [
+            ("thresholds", "metric", 1),
+            ("collection_template_items", "metric_name", 2),
+            ("url_checks", "json_extract", 1),
+        ] {
+            let note = report
+                .notes
+                .iter()
+                .find(|n| n.table == table && n.field.as_deref() == Some(field))
+                .unwrap_or_else(|| panic!("{table} is not reported"));
+            assert_eq!(note.code, NoteCode::SkippedInvalidValue);
+            assert_eq!(note.count, count, "{table}");
+        }
     }
 
     /// An import writes nothing into the fifteen tables the format deliberately leaves out.
