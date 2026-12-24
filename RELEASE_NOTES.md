@@ -13,6 +13,7 @@
 ### Bug Fixes
 
 - **Config backup on several hundred nodes no longer stops Yagra from answering.** Core keeps two ports open for every node with config backup on, and at around 500 nodes it reached the container's default limit of 1,024 open files. The WebUI, the API and the health check then stopped answering, and metrics were not stored. Core now raises that limit to 65,536 when it starts, and logs a warning if the host does not allow it.
+- **Setting up config backup on many nodes one by one no longer slows Yagra down.** Each save made Yagra rebuild the polling plan of the whole fleet, which none of these settings affect. On a deployment with 7,000 nodes, a save every few seconds kept the CPU busy and made every screen slow. Saving a node's config backup, switching many nodes at once and searching for a login again no longer do this. Open screens still update.
 
 ## v0.3.104 — Open browser tabs move to the new WebUI after an upgrade, a failed bus or flow-reception change no longer leaves alerting paused, and the MAC maker registry is refreshed
 

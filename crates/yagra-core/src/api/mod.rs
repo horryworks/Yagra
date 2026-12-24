@@ -806,13 +806,14 @@ fn changes_monitoring_config(path: &str) -> bool {
         // what holds it. The trailing segment keeps `PUT /credentials/{id}` (a real re-seal,
         // which the scheduler must pick up) dirty.
         || (path.starts_with("/api/v1/credentials/") && path.ends_with("/reveal"))
+        // What config backup is set to: one node, many at once, and forgetting a login (ADR-210
+        // stage 13).
+        || changes_config_backup_settings(path)
         // Asking the bundled oxidized to fetch a node now (ADR-210 stage 2). It writes nothing a
-        // rebuild reads; the configuration it fetches with is `PUT …/config-backup`, which is not
-        // listed and does bump the signal. Same blind spot as the previews: ManageConfig.
+        // rebuild reads. Same blind spot as the previews: ManageConfig.
         || (path.starts_with("/api/v1/nodes/") && path.ends_with("/config-backup/fetch"))
         // Cutting that fetch (ADR-210 stage 5 decision 54): it records an attempt and closes a relay
-        // connection, neither of which a rebuild reads. `…/rescan` forgets a login in the same
-        // table and is left dirty, as `PUT …/config-backup` is.
+        // connection, neither of which a rebuild reads.
         || (path.starts_with("/api/v1/nodes/") && path.ends_with("/config-backup/cancel"))
         // Asking for a save (ADR-222), switching automatic save, and the config backup schedule
         // (ADR-210 stage 6): they write `config_saves`, `node_config_backup.auto_save` (with its
@@ -929,16 +930,35 @@ fn changes_monitoring_config(path: &str) -> bool {
         || path == "/api/v1/system/relocation/archive")
 }
 
-/// Whether a write the config generation deliberately ignores still changes what the inventory
-/// tree draws, so open tabs must hear about it (ADR-019 Inc.2).
+/// Whether a path writes how a node's configuration is backed up (ADR-210 stage 13).
+///
+/// All three write `node_config_backup` and its mirror in `config_save_settings`, and no rebuild
+/// reads either: the relay listeners reconcile on their own timer, and the two that change what is
+/// fetched ask oxidized to re-read its list themselves. Counted as monitoring changes, switching
+/// nodes on one after another rebuilt the whole fleet's poll specs per save - about ten CPU-seconds
+/// each on a deployment with 1,800 nodes to resolve, which kept it saturated for as long as the
+/// operator went on.
+///
+/// Exempt from the config generation and still told to the browsers, so both functions beside this
+/// one ask it. Invisible to the mechanical read-shape check: the handlers demand ManageConfig.
+fn changes_config_backup_settings(path: &str) -> bool {
+    path == "/api/v1/config-backups/switch"
+        || (path.starts_with("/api/v1/nodes/")
+            && (path.ends_with("/config-backup") || path.ends_with("/config-backup/rescan")))
+}
+
+/// Whether a write the config generation deliberately ignores still changes what an open screen
+/// draws - first the inventory tree - so open tabs must hear about it (ADR-019 Inc.2).
 ///
 /// Folder sorting writes `sort_order`, which no rebuild reads (hence its exemption above) and which
 /// is exactly the order the tree lists a folder's children in. A map level's placement (ADR-274) is
-/// the same shape for the network map: open maps re-read it on this signal. An allow-list, not a
-/// deny-list like its neighbour, because the default for an exempt path is "nobody else sees it".
+/// the same shape for the network map: open maps re-read it on this signal. So are a node's config
+/// backup settings, which an open Config tab shows. An allow-list, not a deny-list like its
+/// neighbour, because the default for an exempt path is "nobody else sees it".
 fn changes_what_the_tree_draws(path: &str) -> bool {
     (path.starts_with("/api/v1/node-groups/") && path.ends_with("/sort"))
         || path == "/api/v1/topology/map/placement"
+        || changes_config_backup_settings(path)
 }
 
 /// Liveness probe for the deploy/orchestrator — no auth, no store access. Both the leader and HA
@@ -2056,12 +2076,9 @@ mod tests {
             !changes_monitoring_config("/api/v1/credentials/order"),
             "the credential order is read by no rebuild"
         );
-        // ADR-210 stage 2: fetching now writes nothing; the configuration write stays dirty.
+        // ADR-210 stage 2: fetching now writes nothing.
         assert!(!changes_monitoring_config(
             "/api/v1/nodes/00000000-0000-4000-8000-000000000001/config-backup/fetch"
-        ));
-        assert!(changes_monitoring_config(
-            "/api/v1/nodes/00000000-0000-4000-8000-000000000001/config-backup"
         ));
         // ADR-222 and ADR-210 stage 6: a save, automatic save and the schedule are read by no
         // rebuild.
@@ -2191,6 +2208,42 @@ mod tests {
         assert!(!changes_what_the_tree_draws(
             "/api/v1/topology/link-overrides"
         ));
+    }
+
+    /// ADR-210 stage 13: switching config backup on node after node must not rebuild the fleet's
+    /// poll specs each time, and an open Config tab must still hear about it.
+    #[test]
+    fn config_backup_settings_tell_the_screens_without_rebuilding_the_fleet() {
+        let node = "/api/v1/nodes/00000000-0000-4000-8000-000000000001";
+        for path in [
+            format!("{node}/config-backup"),
+            format!("{node}/config-backup/rescan"),
+            "/api/v1/config-backups/switch".to_owned(),
+        ] {
+            assert!(
+                !changes_monitoring_config(&path),
+                "{path} is read by no rebuild"
+            );
+            assert!(
+                changes_what_the_tree_draws(&path),
+                "{path} changes what an open Config tab shows"
+            );
+        }
+        // The node itself, and the sibling whose name only starts the same, are not swallowed.
+        for path in [
+            node.to_owned(),
+            format!("{node}/bindings"),
+            "/api/v1/config-backup-remote".to_owned(),
+        ] {
+            assert!(
+                changes_monitoring_config(&path),
+                "{path} must still rebuild"
+            );
+        }
+        // A fetch is not a setting: it stays silent on both.
+        assert!(!changes_what_the_tree_draws(&format!(
+            "{node}/config-backup/fetch"
+        )));
     }
 
     /// Both integrations' "Sync now" only record a request; the sync loop that serves it bumps the
