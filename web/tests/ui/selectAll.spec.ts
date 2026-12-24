@@ -76,9 +76,9 @@ test('a phone gets one select-all row above the cards, not a box in every card',
   }
 });
 
-// Shift and Ctrl clicks (ADR-256 Inc.5). What a range holds is `lib/selectAll.test.ts`'s; here it
+// Pressing rows (ADR-256 Inc.5, Inc.6). What a range holds is `lib/selectAll.test.ts`'s; here it
 // is which clicks reach it: the modifier keys of a real event, and the row around the box.
-test('Shift takes a run of rows and Ctrl one more, on the box or anywhere on the row', async ({ page }) => {
+test('a press on the row ticks it, Shift takes a run and Ctrl one more, on the box or the row', async ({ page }) => {
   await page.goto('/nodes/collection/reclassify');
   const box = (n: number) => page.getByRole('checkbox', { name: `Select ymock-node-${n}` });
   const row = (n: number) => page.locator('.dt-row').filter({ has: box(n) });
@@ -97,11 +97,20 @@ test('Shift takes a run of rows and Ctrl one more, on the box or anywhere on the
   await box(1).click({ modifiers: ['Shift'] });
   await expectTicked([false, false, false]);
 
-  // On the row: Ctrl picks rows apart, and a plain click still does nothing.
+  // On the row: a plain click ticks it, marks it, and starts the run a Shift+click takes.
+  await onRow(1, []);
+  await expectTicked([true, false, false]);
+  await expect(row(1)).toHaveClass(/is-picked/);
+  await expect(row(2)).not.toHaveClass(/is-picked/);
+  await onRow(3, ['Shift']);
+  await expectTicked([true, true, true]);
+  await onRow(1, []);
+  await onRow(2, []);
+  await expectTicked([false, false, true]);
+  await onRow(3, []);
+
   await onRow(1, ['Control']);
   await onRow(3, ['Control']);
-  await expectTicked([true, false, true]);
-  await onRow(2, []);
   await expectTicked([true, false, true]);
   await onRow(1, ['Shift']);
   await expectTicked([true, true, true]);
@@ -116,4 +125,18 @@ test('Ctrl+click on a name in a row opens the link and leaves the row alone', as
   await page.getByRole('link', { name: 'ymock-node-2' }).click({ modifiers: ['Control'] });
   await (await opened).close();
   await expect(page.getByRole('checkbox', { name: 'Select ymock-node-2' })).not.toBeChecked();
+});
+
+test('dragging over the text of a row to copy it does not tick the row', async ({ page }) => {
+  await page.goto('/nodes/collection/reclassify');
+  const row = page.locator('.dt-row').first();
+  const text = row.getByText('ymock-profile').first();
+  const at = await text.boundingBox();
+  if (!at) throw new Error('no text to drag over');
+  await page.mouse.move(at.x + 1, at.y + at.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(at.x + at.width - 1, at.y + at.height / 2, { steps: 5 });
+  await page.mouse.up();
+  expect((await page.evaluate(() => String(getSelection()))).length).toBeGreaterThan(3);
+  await expect(row.getByRole('checkbox')).not.toBeChecked();
 });

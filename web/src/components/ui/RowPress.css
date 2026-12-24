@@ -1,0 +1,17 @@
+/* A row that is ticked by pressing anywhere on it (`useRowPress`, ADR-256 Inc.6). A ticked row
+   carries the accent tint of the inventory tree's working set and an accent bar at its left edge,
+   so it cannot be taken for the row under the pointer, which only changes its surface. `--row-bg`
+   is for a sticky cell, which has to paint the same colour over what scrolls under it. */
+.row-press {
+  cursor: pointer;
+}
+
+.row-press.is-picked {
+  --row-bg: color-mix(in srgb, var(--accent-color) 18%, var(--bg-secondary));
+  background: var(--row-bg);
+  box-shadow: inset 2px 0 0 var(--accent-color);
+}
+
+.row-press.is-picked:hover {
+  --row-bg: color-mix(in srgb, var(--accent-color) 27%, var(--bg-secondary));
+}

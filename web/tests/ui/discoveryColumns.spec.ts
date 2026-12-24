@@ -108,7 +108,7 @@ test('the Credential filter keeps the devices SNMP answered', async ({ page, err
 });
 
 // ADR-256 Inc.5: this table is hand-built, so it wires the modifier clicks itself.
-test('Shift and Ctrl clicks tick candidates from anywhere on the row but its fields', async ({ page, errors }) => {
+test('a press ticks a candidate from anywhere on the row but its fields', async ({ page, errors }) => {
   await page.goto('/nodes/discovery');
   const rows = page.locator('.disco-row');
   await expect(rows).toHaveCount(3);
@@ -116,14 +116,16 @@ test('Shift and Ctrl clicks tick candidates from anywhere on the row but its fie
   const address = (i: number) => rows.nth(i).locator(':scope > .mono').first();
   for (let i = 0; i < 3; i += 1) await box(i).uncheck();
 
-  await address(0).click({ modifiers: ['Control'] });
+  await address(0).click();
+  await expect(rows.nth(0)).toHaveClass(/is-picked/);
   await address(2).click({ modifiers: ['Shift'] });
   for (let i = 0; i < 3; i += 1) await expect(box(i)).toBeChecked();
   await address(1).click({ modifiers: ['Control'] });
   await expect(box(1)).not.toBeChecked();
   await expect(box(2)).toBeChecked();
 
-  // The name field keeps its own Ctrl+click.
+  // The name field is for typing in.
+  await rows.nth(1).getByRole('textbox').click();
   await rows.nth(1).getByRole('textbox').click({ modifiers: ['Control'] });
   await expect(box(1)).not.toBeChecked();
   expect(errors.uncaught).toEqual([]);

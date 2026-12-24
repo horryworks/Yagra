@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Shift+click for a run of rows and Ctrl/⌘+click for one more, on any list whose rows are ticked
-// (ADR-256 Inc.5). A click with a modifier counts anywhere on the row, not only on its box; one
-// without is left to whatever the row already does. What a press selects is `lib/selectAll.ts`;
-// this file reads the event and remembers the last row pressed.
+// Ticking rows by pressing them, on any list whose rows are ticked (ADR-256 Inc.5, Inc.6). A click
+// anywhere on the row does what its box does, Ctrl/⌘+click the same, and Shift+click takes the run
+// from the last row pressed. What a press selects is `lib/selectAll.ts`; this file reads the event
+// and remembers that row.
 
 import { useMemo, useRef } from 'react';
 import type { ChangeEvent, MouseEvent } from 'react';
 import { pressRow } from '../../lib/selectAll';
+import './RowPress.css';
 
 /** What answers a click itself: a link's Ctrl+click must stay "open in a new tab". */
 const CONTROL = 'a, button, input, select, textarea, label, [role="button"], [role="switch"]';
@@ -20,11 +21,21 @@ function controlHit(e: MouseEvent<HTMLElement>): Element | null {
 /** A popover a cell opens is drawn elsewhere, yet React bubbles its clicks to the row. */
 const isOutside = (e: MouseEvent<HTMLElement>) => !e.currentTarget.contains(e.target as Node);
 
+/** A drag that selected text in the row ends in a click too, and that one is not a press. */
+function draggedText(e: MouseEvent<HTMLElement>): boolean {
+  const s = window.getSelection();
+  return s !== null && !s.isCollapsed && e.currentTarget.contains(s.anchorNode);
+}
+
+/** The classes of a row that can be pressed. None for one that cannot: it has no box either. */
+export const rowPressClass = (pressable: boolean, picked: boolean): string =>
+  pressable ? (picked ? 'row-press is-picked' : 'row-press') : '';
+
 export interface RowPressHandlers {
   /** The row box's `onChange`. */
   onBox: (e: ChangeEvent<HTMLInputElement>, key: string) => void;
-  /** The row's `onClick`. True when it was a selecting press, so the row does nothing else. */
-  onRow: (e: MouseEvent<HTMLElement>, key: string) => boolean;
+  /** The row's `onClick`. */
+  onRow: (e: MouseEvent<HTMLElement>, key: string) => void;
   /** The row's `onMouseDown`: stops Shift+click from highlighting the text in between. */
   onRowMouseDown: (e: MouseEvent<HTMLElement>) => void;
 }
@@ -48,13 +59,14 @@ export function useRowPress(
         // A checkbox's change is dispatched from its click, which carries the modifier keys.
         press(key, (e.nativeEvent as unknown as { shiftKey?: boolean }).shiftKey === true, e.target.checked),
       onRow: (e, key) => {
-        if (!e.shiftKey && !e.ctrlKey && !e.metaKey) return false;
-        if (disabled || isOutside(e) || controlHit(e) || !visibleKeys.includes(key)) return false;
-        // A `<label>` row would also press its box, and browsers disagree on whether it does so
-        // with a modifier held.
+        if (disabled || isOutside(e) || controlHit(e) || !visibleKeys.includes(key)) return;
+        if (!e.shiftKey && !e.ctrlKey && !e.metaKey) {
+          // A `<label>` row presses its own box.
+          if (e.currentTarget instanceof HTMLLabelElement || draggedText(e)) return;
+        }
+        // Browsers disagree on whether a label presses its box with a modifier held.
         e.preventDefault();
         press(key, e.shiftKey, e.shiftKey || !selected.has(key));
-        return true;
       },
       onRowMouseDown: (e) => {
         if (!e.shiftKey || isOutside(e)) return;

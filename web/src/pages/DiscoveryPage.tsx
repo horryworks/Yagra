@@ -120,7 +120,7 @@ import { isSnmpCredentialKind } from '../lib/credentialKinds';
 import { nodeHref } from '../lib/entityHref';
 import { CheckList } from '../components/ui/CheckList';
 import { SelectAllBox } from '../components/ui/SelectAllBox';
-import { useRowPress } from '../components/ui/useRowPress';
+import { rowPressClass, useRowPress } from '../components/ui/useRowPress';
 import './DiscoveryPage.css';
 
 /** A stable empty list, so `candidates` keeps its identity between renders when there is no scan
@@ -1272,7 +1272,7 @@ export function DiscoveryPage() {
               const alike = inTree ? undefined : sameDevice.get(c.address);
               return (
                 <div
-                  className={inTree || alike ? 'disco-row existing' : 'disco-row'}
+                  className={`disco-row ${inTree || alike ? 'existing' : ''} ${rowPressClass(!inTree, r.selected)}`}
                   key={c.address}
                   onClick={(e) => press.onRow(e, c.address)}
                   onMouseDown={press.onRowMouseDown}

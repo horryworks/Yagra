@@ -21,7 +21,7 @@ import { ColumnResizeHandles, ColumnWidthReset } from './ColumnResizeHandles';
 import { useColumnWidths } from './useColumnWidths';
 import { SortableItem, SortableList } from './Sortable';
 import { SelectAllBox } from './SelectAllBox';
-import { useRowPress } from './useRowPress';
+import { rowPressClass, useRowPress } from './useRowPress';
 import './DataTable.css';
 
 /** What a table with no `selection` hands `useRowPress`; no row of it is ever pressed. */
@@ -159,8 +159,8 @@ interface Props<T> {
    *  A screen never writes its own checkbox column or its own "select all" — `selectAll.test.ts`
    *  fails the build for either. Keys are `rowKey`. On a phone the box sits in a row above the
    *  cards, because a card repeats the header and a box there would select every row from any
-   *  card. Shift+click takes a run of rows and Ctrl/⌘+click one more, anywhere on the row
-   *  (`useRowPress`). ⚠️ A `renderCard` must draw the row's own box itself; none of the selecting tables
+   *  card. A press anywhere on the row ticks it and Shift+click takes a run of rows
+   *  (`useRowPress`); a table with an `onRowClick` too keeps that for the plain click. ⚠️ A `renderCard` must draw the row's own box itself; none of the selecting tables
    *  has one today. */
   selection?: {
     selected: ReadonlySet<string>;
@@ -453,10 +453,15 @@ export function DataTable<T>({
                 onRowClick && (rowClickable?.(row) ?? true) ? () => onRowClick(row) : undefined;
               const onClick = selection
                 ? (e: MouseEvent<HTMLElement>) => {
-                    if (!press.onRow(e, rowKey(row))) open?.();
+                    if (open && !e.shiftKey && !e.ctrlKey && !e.metaKey) open();
+                    else press.onRow(e, rowKey(row));
                   }
                 : open;
               const onMouseDown = selection ? press.onRowMouseDown : undefined;
+              const pressCls = selection
+                ? rowPressClass(isSelectable?.(row) ?? true, selection.selected.has(rowKey(row)))
+                : '';
+              const cardCls = ['dt-card', open ? 'clickable' : '', pressCls].filter(Boolean).join(' ');
               if (cardMode) {
                 // Variable-height card: measured by the virtualizer (data-index + measureElement).
                 const cardBody = renderCard ? (
@@ -479,7 +484,7 @@ export function DataTable<T>({
                       id={rowKey(row)}
                       data-index={vi.index}
                       extraRef={virtualizer.measureElement}
-                      className={open ? 'dt-card clickable' : 'dt-card'}
+                      className={cardCls}
                       offsetY={vi.start}
                       disabled={sortable.disabled}
                       onClick={onClick}
@@ -494,7 +499,7 @@ export function DataTable<T>({
                     key={rowKey(row)}
                     data-index={vi.index}
                     ref={virtualizer.measureElement}
-                    className={open ? 'dt-card clickable' : 'dt-card'}
+                    className={cardCls}
                     style={{ transform: `translateY(${vi.start}px)` }}
                     onClick={onClick}
                     onMouseDown={onMouseDown}
@@ -515,6 +520,7 @@ export function DataTable<T>({
                 // rather than pushing it down.
                 autoRowHeight ? 'dt-row-auto' : '',
                 open ? 'clickable' : '',
+                pressCls,
                 rowClass?.(row) ?? '',
               ]
                 .filter(Boolean)
