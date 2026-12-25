@@ -330,6 +330,11 @@ pub struct BackupOverview {
     pub auto_save: bool,
     /// The save that shows it works is still to be made (Inc.13).
     pub auto_save_testing: bool,
+    /// The node's address no longer matches the one its settings were saved for, so its login is
+    /// withheld; `false` for a node with no settings.
+    pub address_changed: bool,
+    /// The logins that have failed in the current pass, in no particular order.
+    pub failed_logins: Vec<Uuid>,
 }
 
 /// Where one node stands before it is switched on with others
@@ -1068,6 +1073,13 @@ impl ConfigBackupRepo {
         use OverviewState::{All, Never, Off, On};
         // A node with no settings is listed only when it has a model.
         let tables = ModelTables::new();
+        // Named by what is not a failure, so a token a newer core wrote counts as one, as
+        // `AttemptOutcome::is_login_failure` has it.
+        let not_failures: Vec<&str> = AttemptOutcome::ALL
+            .iter()
+            .filter(|o| !o.is_login_failure())
+            .map(|o| o.as_str())
+            .collect();
         // A node with no settings has no rotation, so its columns read as a fresh one's.
         let rows = sqlx::query(&format!(
             "SELECT n.id AS node_id, n.name, n.group_id, p.name AS profile_name, n.sys_descr, \
@@ -1081,7 +1093,14 @@ impl ConfigBackupRepo {
                     a.credential_id AS a_credential_id, a.outcome AS a_outcome, \
                     a.new_version AS a_new_version, a.at AS a_at, a.input AS a_input, \
                     s.at AS last_success_at, COALESCE(b.auto_save, false) AS auto_save, \
-                    COALESCE({SAVE_TEST_WAITING}, false) AS auto_save_testing \
+                    COALESCE({SAVE_TEST_WAITING}, false) AS auto_save_testing, \
+                    (b.node_id IS NOT NULL AND b.bound_address IS DISTINCT FROM n.address) \
+                      AS address_changed, \
+                    ARRAY(SELECT DISTINCT t.credential_id FROM config_backup_attempts t \
+                          WHERE t.node_id = b.node_id AND t.credential_id IS NOT NULL \
+                            AND t.outcome <> ALL($8) \
+                            AND (b.round_started_at IS NULL OR t.at >= b.round_started_at)) \
+                      AS failed_logins \
              FROM nodes n \
              LEFT JOIN node_config_backup b ON b.node_id = n.id \
              LEFT JOIN profiles p ON p.id = n.profile_id \
@@ -1105,6 +1124,7 @@ impl ConfigBackupRepo {
         .bind(&tables.whole)
         .bind(&tables.descr_profile)
         .bind(&tables.word)
+        .bind(&not_failures)
         .fetch_all(&self.pool)
         .await?;
         rows.iter()
@@ -1138,6 +1158,8 @@ impl ConfigBackupRepo {
                     last_success_at: r.try_get("last_success_at")?,
                     auto_save: r.try_get("auto_save")?,
                     auto_save_testing: r.try_get("auto_save_testing")?,
+                    address_changed: r.try_get("address_changed")?,
+                    failed_logins: r.try_get("failed_logins")?,
                 })
             })
             .collect()
@@ -2495,6 +2517,8 @@ mod tests {
             Some(AttemptOutcome::AuthFailed)
         );
         assert_eq!(overview[0].last_success_at, Some(same.at));
+        assert_eq!(overview[0].failed_logins, vec![login]);
+        assert!(!overview[0].address_changed);
         // A folder the node is not in sees nothing.
         assert!(repo
             .overview(Some(&[Uuid::new_v4()]), OverviewState::All)

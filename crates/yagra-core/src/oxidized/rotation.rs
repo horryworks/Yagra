@@ -235,6 +235,19 @@ const fn device_answered(outcome: AttemptOutcome) -> bool {
     }
 }
 
+/// The first candidate that has not failed in the current pass; `None` when every one has.
+fn first_untried(candidates: &[Uuid], failed: impl Fn(&Uuid) -> bool) -> Option<Uuid> {
+    candidates.iter().copied().find(|c| !failed(c))
+}
+
+/// Whether a node looking for its login still has one to try in the current pass, so a refusal is
+/// a step of the search rather than its end. `failed` is the logins that failed in the pass.
+/// `false` for a node whose login works: nothing is being looked for.
+#[must_use]
+pub(crate) fn logins_left(rotation: &Rotation, candidates: &[Uuid], failed: &[Uuid]) -> bool {
+    !settled(rotation, candidates) && first_untried(candidates, |c| failed.contains(c)).is_some()
+}
+
 /// Which login a node tries next, over which protocol, and when.
 ///
 /// - `node`: its candidates (from [`candidates`]), its row, its own attempts, and its setting.
@@ -351,8 +364,8 @@ pub(crate) fn next_step(
         .filter(|a| a.outcome.is_login_failure())
         .filter_map(|a| a.credential_id)
         .collect();
-    match candidates.iter().find(|c| !tried.contains(c)) {
-        Some(c) => decide(*c, protocol, None),
+    match first_untried(candidates, |c| tried.contains(c)) {
+        Some(c) => decide(c, protocol, None),
         None => Step::Exhausted,
     }
 }

@@ -34299,6 +34299,7 @@
           "configured",
           "login_confirmed",
           "pending",
+          "logins_left",
           "poller",
           "auto_save",
           "auto_save_testing",
@@ -34380,6 +34381,10 @@
           },
           "login_confirmed": {
             "type": "boolean"
+          },
+          "logins_left": {
+            "type": "boolean",
+            "description": "It is still looking for its login and has at least one it has not tried in this pass, so a\nrefused login is not the end of the search. `false` once every login has failed, when its\nlogin works, and when it is not fetched whatever its poller does (switched off, no model,\nits address changed)."
           },
           "model": {
             "type": [

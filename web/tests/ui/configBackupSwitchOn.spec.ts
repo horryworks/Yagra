@@ -29,6 +29,7 @@ const row = (node_id: string, configured: boolean, over: Partial<Schemas['Config
     enabled: false,
     login_confirmed: false,
     pending: false,
+    logins_left: false,
     model: 'ios',
     poller: 'ready',
     auto_save: false,

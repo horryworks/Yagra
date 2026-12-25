@@ -22,6 +22,7 @@
 
 ### Bug Fixes
 
+- **A device whose login was refused reads "In progress" while Yagra still has another login to try.** Nodes ▸ Config backups and the mark in the inventory tree used to say "Needs attention" after the first refusal. They now say so once every login has failed, or when the device does not answer. `GET /api/v1/config-backups` carries `logins_left`.
 - **An automatic save that could not log in is recorded as failed.** Before, a login or connection failure ahead of the comparison left no record, so the device looked as if nothing had needed saving.
 
 ## v0.3.106 — Select table rows by clicking them and several at once with Shift+click, turn on config backup from one device's menu, and a configuration import leaves out metric names Yagra cannot use

@@ -23,6 +23,7 @@ function row(id: string, over: Partial<ConfigBackupRow>): ConfigBackupRow {
     credential_id: null,
     login_confirmed: true,
     pending: false,
+    logins_left: false,
     try_after: null,
     last: null,
     last_success_at: null,

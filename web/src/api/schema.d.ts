@@ -8110,6 +8110,13 @@ export interface components {
             last_success_at?: string | null;
             login_confirmed: boolean;
             /**
+             * @description It is still looking for its login and has at least one it has not tried in this pass, so a
+             *     refused login is not the end of the search. `false` once every login has failed, when its
+             *     login works, and when it is not fetched whatever its poller does (switched off, no model,
+             *     its address changed).
+             */
+            logins_left: boolean;
+            /**
              * @description The model it is fetched with: the one picked, else its profile's; `null` when neither names
              *     one, and then it cannot be switched on from the list.
              */

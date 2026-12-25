@@ -1161,6 +1161,11 @@ pub(crate) struct ConfigBackupRow {
     login_confirmed: bool,
     /// A fetch is out and not yet answered.
     pending: bool,
+    /// It is still looking for its login and has at least one it has not tried in this pass, so a
+    /// refused login is not the end of the search. `false` once every login has failed, when its
+    /// login works, and when it is not fetched whatever its poller does (switched off, no model,
+    /// its address changed).
+    logins_left: bool,
     /// When the lockout limits next allow a try, as the leader last worked it out.
     try_after: Option<DateTime<Utc>>,
     /// The newest attempt; `null` when none has been made.
@@ -1219,6 +1224,9 @@ pub(crate) async fn config_backup_rows(
         .overview(scope.group_filter(), state)
         .await
         .map_err(|e| read_failed(&e))?;
+    let logins = rotation::cli_logins(&admin.creds)
+        .await
+        .map_err(|e| read_failed(&e))?;
     let mut last_auto = admin
         .config_saves
         .last_auto_saves()
@@ -1234,6 +1242,17 @@ pub(crate) async fn config_backup_rows(
             let save_supported = model
                 .as_deref()
                 .is_some_and(|m| yagra_common::config_save::commands_for(m).is_some());
+            let logins_left = r.config.as_ref().is_some_and(|c| {
+                c.enabled
+                    && !r.address_changed
+                    && c.input != BackupInput::Unknown
+                    && model.is_some()
+                    && rotation::logins_left(
+                        &r.rotation,
+                        &rotation::candidates(c.login_order.as_deref(), &logins),
+                        &r.failed_logins,
+                    )
+            });
             ConfigBackupRow {
                 node_id: r.node_id,
                 name: r.name,
@@ -1245,6 +1264,7 @@ pub(crate) async fn config_backup_rows(
                 credential_id: r.rotation.credential_id,
                 login_confirmed: r.rotation.login_confirmed,
                 pending: rotation::in_flight(r.rotation.requested_at, now),
+                logins_left,
                 try_after: r.rotation.next_try_at.filter(|t| *t > now),
                 last: r.last.map(AttemptView::from),
                 last_success_at: r.last_success_at,
@@ -2265,6 +2285,54 @@ mod tests {
         assert_eq!(body[0]["enabled"], true);
         // The last PUT dropped the picked model and the node has no profile, so none is known.
         assert!(body[0]["model"].is_null(), "{body}");
+    }
+
+    /// The list says whether a node whose login was refused has another to try: yes after the
+    /// first of two, no after both, and no again for a login that works.
+    #[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn the_list_says_whether_a_login_is_left_to_try(pool: sqlx::PgPool) {
+        use crate::api::tests_support::{live_state, send, token};
+        let st = live_state(pool.clone()).await;
+        let node = yagra_base::pgtest::node(&pool, "sw-01", 1, None).await;
+        let first = yagra_base::pgtest::credential(&pool, "ops", "cli_login").await;
+        let second = yagra_base::pgtest::credential(&pool, "backup", "cli_login").await;
+        let repo = yagra_base::config_backup::ConfigBackupRepo::new(pool.clone());
+        let settings = NodeConfigBackup {
+            enabled: true,
+            login_order: Some(vec![first, second]),
+            input: BackupInput::Ssh,
+            model_override: Some("ios".to_owned()),
+            scan_mode: ScanMode::Normal,
+        };
+        repo.put(node, &settings, true).await.expect("put");
+        let viewer = token(&st, yagra_common::Role::Viewer);
+        for (login, outcome, left) in [
+            (first, AttemptOutcome::Unreachable, true),
+            (first, AttemptOutcome::AuthFailed, true),
+            (second, AttemptOutcome::AuthFailed, false),
+            (second, AttemptOutcome::Success, false),
+        ] {
+            let now = Utc::now();
+            assert!(repo
+                .dispatch(
+                    node,
+                    login,
+                    Protocol::Ssh,
+                    now,
+                    now - rotation::REQUEST_TIMEOUT
+                )
+                .await
+                .expect("dispatch"));
+            repo.record_result(node, outcome, None)
+                .await
+                .expect("record")
+                .expect("configured");
+            let (status, body) = send(&st, "GET", "/api/v1/config-backups", &viewer, None).await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            assert_eq!(body[0]["last"]["outcome"], outcome.as_str(), "{body}");
+            assert_eq!(body[0]["logins_left"], left, "{body}");
+        }
     }
 
     /// The node view says when a fetch last worked and whether the node is stale, by the reading

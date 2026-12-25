@@ -11,6 +11,7 @@ const row = (over: Partial<ConfigBackupRow>): ConfigBackupRow => ({
   credential_id: 'c1',
   login_confirmed: false,
   pending: false,
+  logins_left: false,
   try_after: null,
   last: null,
   last_success_at: null,
@@ -71,6 +72,16 @@ describe('config backup marks', () => {
     expect(
       markOf(row({ last: { at, credential_id: 'c1', outcome: 'unreachable', new_version: null } })),
     ).toBe('trouble');
+  });
+
+  it('a refused login is in progress while another is left to try, and a silent device is not', () => {
+    const last = (outcome: 'auth_failed' | 'other' | 'unreachable') => ({
+      last: { at, credential_id: 'c1', outcome, new_version: null },
+    });
+    expect(markOf(row({ ...last('auth_failed'), logins_left: true }))).toBe('busy');
+    expect(markOf(row({ ...last('other'), logins_left: true }))).toBe('busy');
+    expect(markOf(row({ ...last('auth_failed'), logins_left: false }))).toBe('trouble');
+    expect(markOf(row({ ...last('unreachable'), logins_left: true }))).toBe('trouble');
   });
 
   it('marks are keyed by node', () => {
