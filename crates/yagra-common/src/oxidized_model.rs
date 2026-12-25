@@ -94,6 +94,21 @@ pub const MODELS: &[&str] = &[
     "yamaha",
 ];
 
+/// Every way `profile_name` gives a model: its own row (no word), else its [`DESCR_MODELS`] rows
+/// in the order [`model_for`] tries them. Empty when nothing is confident of one. What a screen
+/// needs to say which devices would have a model before any of them is a node (ADR-224 Inc.3).
+#[must_use]
+pub fn model_rules(profile_name: &str) -> Vec<(Option<&'static str>, &'static str)> {
+    if let Some(model) = model_for_profile(profile_name) {
+        return vec![(None, model)];
+    }
+    DESCR_MODELS
+        .iter()
+        .filter(|(profile, _, _)| *profile == profile_name)
+        .map(|(_, word, model)| (Some(*word), *model))
+        .collect()
+}
+
 /// The model a built-in profile is fetched with, or `None` when no row is confident of one.
 #[must_use]
 pub fn model_for_profile(profile_name: &str) -> Option<&'static str> {
@@ -112,6 +127,32 @@ pub fn is_model(model: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The rules a screen reads give the answer [`model_for`] gives, for every profile in the
+    /// tables and for one in neither.
+    #[test]
+    fn the_rules_agree_with_the_model() {
+        let descrs = [
+            None,
+            Some("Cisco Controller"),
+            Some("Cisco IOS Software, C9800 Software (C9800_IOSXE-K9)"),
+            Some("something else"),
+        ];
+        let profiles = PROFILE_MODELS
+            .iter()
+            .map(|(p, _)| *p)
+            .chain(DESCR_MODELS.iter().map(|(p, _, _)| *p))
+            .chain(["Generic SNMP"]);
+        for profile in profiles {
+            for descr in descrs {
+                let by_rules = model_rules(profile)
+                    .into_iter()
+                    .find(|(word, _)| word.is_none_or(|w| descr.is_some_and(|d| descr_has(d, w))))
+                    .map(|(_, model)| model);
+                assert_eq!(by_rules, model_for(profile, descr), "{profile} {descr:?}");
+            }
+        }
+    }
 
     #[test]
     fn every_row_names_a_builtin_profile_and_a_pickable_model() {

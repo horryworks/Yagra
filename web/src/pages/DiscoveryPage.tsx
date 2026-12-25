@@ -9,7 +9,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Trans, useTranslation } from 'react-i18next';
 import { api, ApiError, errMsg } from '../services/api';
-import { useCan } from '../store';
+import { useCan, useScope } from '../store';
 import { usePrefsStore } from '../prefs';
 import type {
   CredentialSummary,
@@ -116,7 +116,15 @@ import { FilterHeaderCell } from '../components/ui/HeaderFilter';
 import { useFilterParams } from '../lib/useFilterParams';
 import { facetCounts } from '../lib/filterCounts';
 import { buildPredicate } from '../lib/filterPredicate';
-import { isSnmpCredentialKind } from '../lib/credentialKinds';
+import { isCliCredentialKind, isSnmpCredentialKind } from '../lib/credentialKinds';
+import { ConfigBackupSwitchOnModal } from './ConfigBackupSwitchOnModal';
+import {
+  backupReady,
+  hasBackupModel,
+  importBackupOf,
+  rememberedLogins,
+  sysDescrToSend,
+} from './discoveryBackup';
 import { nodeHref } from '../lib/entityHref';
 import { CheckList } from '../components/ui/CheckList';
 import { SelectAllBox } from '../components/ui/SelectAllBox';
@@ -264,6 +272,17 @@ export function DiscoveryPage() {
   /** An import is on its way. The button used to stay live, so a double click sent the batch twice —
    *  which the server now answers by skipping the second, but a second request is still wrong. */
   const [importing, setImporting] = useState(false);
+  // Config backup beside the import (ADR-224 Inc.3). Off on every visit: it sends logins to
+  // devices. Only the logins picked are remembered; `null` until one is touched here.
+  const canCreds = useCan('manage_credentials');
+  const canBackup = useScope() === 'All' && canConfig && canCreds;
+  const [backupOn, setBackupOn] = useState(false);
+  const [backupSshOnly, setBackupSshOnly] = useState(false);
+  const [backupPicked, setBackupPicked] = useState<string[] | null>(null);
+  const rememberedBackupLogins = usePrefsStore((s) => s.discoveryBackupLogins);
+  // The nodes just created that no model is known for, and whether their dialog is open.
+  const [unmodelled, setUnmodelled] = useState<string[]>([]);
+  const [pickingModels, setPickingModels] = useState(false);
   const [importNote, setImportNote] = useState<string | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
   const [profiles, setProfiles] = useState<ProfileSummary[]>([]);
@@ -322,6 +341,7 @@ export function DiscoveryPage() {
     setError(null);
     setImportNote(null);
     setImportError(null);
+    setUnmodelled([]);
   }, []);
 
   useEffect(() => {
@@ -413,6 +433,10 @@ export function DiscoveryPage() {
   }, [scanId, siteId, groupsReady, searchParams, setSearchParams]);
 
   const snmpCreds = creds.filter((c) => isSnmpCredentialKind(c.kind));
+  const cliLogins = creds.filter((c) => isCliCredentialKind(c.kind));
+  const backupLogins = backupPicked ?? rememberedLogins(rememberedBackupLogins, cliLogins);
+  const backingUp = canBackup && backupOn;
+  const profilesById = useMemo(() => new Map(profiles.map((p) => [p.id, p])), [profiles]);
 
   /** The chosen site's ranges, as rows with their address counts and their reasons. */
   const siteRows = useMemo(
@@ -774,6 +798,7 @@ export function DiscoveryPage() {
   const importSelected = () => {
     setImportNote(null);
     setImportError(null);
+    setUnmodelled([]);
     const nodes = selectedForImport(candidates, rowState, existing)
       .map((c) => {
         const r = rowState[c.address];
@@ -784,6 +809,9 @@ export function DiscoveryPage() {
           credential_id: r.credential_id || undefined,
           vendor: r.vendor.trim() || undefined,
           model: r.model.trim() || undefined,
+          sys_descr: backingUp
+            ? sysDescrToSend({ profile_id: r.profile_id, sysdescr: c.sysdescr }, profilesById)
+            : undefined,
           // ⚠️ `undefined` and `null` are different answers here. Absent means "follow the rule";
           // `null` is the operator choosing the tree root, which the server must not mistake for
           // "unset" and quietly resolve through the range match.
@@ -799,8 +827,24 @@ export function DiscoveryPage() {
       // The folder the sweep was aimed at, so a site's devices arrive filed rather than in a heap
       // at the tree root. Empty when the operator typed a range instead of picking a site, which
       // is the pre-ADR-100 behaviour and still the right answer for an ad-hoc sweep.
-      .importDiscovered(nodes, siteId || undefined, filingByPrefix || undefined)
+      .importDiscovered(
+        nodes,
+        siteId || undefined,
+        filingByPrefix || undefined,
+        backingUp
+          ? importBackupOf(
+              backupSshOnly,
+              backupLogins,
+              cliLogins.map((c) => c.id),
+            )
+          : undefined,
+      )
       .then((result) => {
+        if (backingUp && backupLogins.length > 0) {
+          usePrefsStore.getState().setDiscoveryBackupLogins(backupLogins);
+        }
+        setUnmodelled(result.config_backup?.no_model ?? []);
+        if (result.config_backup?.failed) setImportError(t('discovery.backup.failed'));
         // The sentences come from `importFiling.ts` so the "how many were filed, how many fell
         // back, how many were contested" judgement is somewhere a test can reach it.
         setImportNote(
@@ -823,7 +867,11 @@ export function DiscoveryPage() {
       .finally(() => setImporting(false));
   };
 
-  const selectedCount = selectedForImport(candidates, rowState, existing).length;
+  const selectedRows = selectedForImport(candidates, rowState, existing);
+  const selectedCount = selectedRows.length;
+  const withModel = selectedRows.filter((c) =>
+    hasBackupModel({ profile_id: rowState[c.address].profile_id, sysdescr: c.sysdescr }, profilesById),
+  ).length;
 
   /** The chosen site's path, for the sentence that says where an import lands. */
   const siteLabel = siteOptions.find((o) => o.id === siteId)?.label ?? '';
@@ -1394,14 +1442,52 @@ export function DiscoveryPage() {
               );
             })}
           </div>
+          {canBackup && selectedCount > 0 && (
+            <Fields className="disco-backup">
+              <CheckField
+                checked={backupOn}
+                disabled={importing}
+                onChange={setBackupOn}
+                label={t('discovery.backup.label', { on: withModel, total: selectedCount })}
+              />
+              {backupOn && (
+                <>
+                  <FieldGroup label={t('nodes:config.logins')}>
+                    <CredentialPicker
+                      options={cliLogins}
+                      selected={backupLogins}
+                      onChange={setBackupPicked}
+                      disabled={importing}
+                      emptyText={t('nodes:config.noLogins')}
+                    />
+                  </FieldGroup>
+                  <CheckField
+                    checked={backupSshOnly}
+                    disabled={importing}
+                    onChange={setBackupSshOnly}
+                    label={t('nodes:config.input.ssh')}
+                  />
+                </>
+              )}
+            </Fields>
+          )}
           {canConfig && (
             <Inline gap={12} justify="end">
               {importNote && <span className="disco-import-ok">✓ {importNote}</span>}
+              {unmodelled.length > 0 && (
+                <Button onClick={() => setPickingModels(true)}>
+                  {t('discovery.backup.pickModels', { count: unmodelled.length })}
+                </Button>
+              )}
               {importError && <span className="disco-import-err">{importError}</span>}
               <Button
                 variant="primary"
                 onClick={importSelected}
-                disabled={selectedCount === 0 || importing}
+                disabled={
+                  selectedCount === 0 ||
+                  importing ||
+                  !backupReady(backingUp, withModel, backupLogins)
+                }
               >
                 {/* Say it is working, not only that it cannot be pressed (ADR-131 Inc.2 decision 14):
                     on the PoC box an import sat for fifteen minutes behind a merely greyed button,
@@ -1417,6 +1503,16 @@ export function DiscoveryPage() {
         </Card>
       )}
       </>
+      )}
+      {pickingModels && (
+        <ConfigBackupSwitchOnModal
+          target={{ kind: 'nodes', ids: unmodelled }}
+          onClose={() => setPickingModels(false)}
+          onSaved={() => {
+            setPickingModels(false);
+            setUnmodelled([]);
+          }}
+        />
       )}
     </Page>
   );

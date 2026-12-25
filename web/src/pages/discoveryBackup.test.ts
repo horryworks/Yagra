@@ -1,0 +1,68 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+import { describe, expect, it } from 'vitest';
+import type { ProfileSummary } from '../types/api';
+import {
+  backupReady,
+  hasBackupModel,
+  importBackupOf,
+  rememberedLogins,
+  sysDescrToSend,
+} from './discoveryBackup';
+
+const profile = (id: string, config_models: ProfileSummary['config_models']): ProfileSummary => ({
+  id,
+  name: id,
+  category: 'router',
+  fallback: false,
+  config_models,
+});
+const profiles = new Map(
+  [
+    profile('ios', [{ model: 'ios' }]),
+    profile('wlc', [
+      { sys_descr_word: 'cisco controller', model: 'aireos' },
+      { sys_descr_word: 'c9800', model: 'ios' },
+    ]),
+    profile('linux', []),
+  ].map((p) => [p.id, p]),
+);
+
+describe('which devices have a model', () => {
+  it('takes the profile alone, or a word of the sysDescr whatever its case', () => {
+    expect(hasBackupModel({ profile_id: 'ios' }, profiles)).toBe(true);
+    expect(hasBackupModel({ profile_id: 'wlc', sysdescr: 'Cisco Controller' }, profiles)).toBe(true);
+    expect(hasBackupModel({ profile_id: 'wlc', sysdescr: 'other' }, profiles)).toBe(false);
+    expect(hasBackupModel({ profile_id: 'wlc' }, profiles)).toBe(false);
+    expect(hasBackupModel({ profile_id: 'linux' }, profiles)).toBe(false);
+    expect(hasBackupModel({ profile_id: '' }, profiles)).toBe(false);
+  });
+
+  it('sends the sysDescr only where the profile needs it', () => {
+    expect(sysDescrToSend({ profile_id: 'wlc', sysdescr: 'Cisco Controller' }, profiles)).toBe(
+      'Cisco Controller',
+    );
+    expect(sysDescrToSend({ profile_id: 'ios', sysdescr: 'Cisco IOS' }, profiles)).toBeUndefined();
+  });
+});
+
+describe('what the import sends', () => {
+  it('waits for a login only when a device would try one', () => {
+    expect(backupReady(false, 2, [])).toBe(true);
+    expect(backupReady(true, 2, [])).toBe(false);
+    expect(backupReady(true, 2, ['a'])).toBe(true);
+    expect(backupReady(true, 0, [])).toBe(true);
+  });
+
+  it('keeps the picked order, and says "all" when it is the whole try order', () => {
+    expect(importBackupOf(false, ['b', 'a'], ['a', 'b'])).toEqual({
+      input: 'ssh_then_telnet',
+      login_order: ['b', 'a'],
+    });
+    expect(importBackupOf(true, ['a', 'b'], ['a', 'b'])).toEqual({ input: 'ssh', login_order: null });
+    expect(importBackupOf(false, [], ['a'])).toEqual({ input: 'ssh_then_telnet', login_order: null });
+  });
+
+  it('drops a remembered login that was deleted', () => {
+    expect(rememberedLogins(['b', 'gone', 'a'], [{ id: 'a' }, { id: 'b' }])).toEqual(['b', 'a']);
+  });
+});

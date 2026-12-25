@@ -2244,15 +2244,19 @@ export const api = {
       credential_id?: string;
       vendor?: string;
       model?: string;
+      sys_descr?: string;
     }[],
     groupId?: string,
     fileByPrefix?: boolean,
+    /** Switch config backup on for the nodes created (ADR-224 Inc.3). */
+    configBackup?: { input: 'ssh' | 'ssh_then_telnet'; login_order: string[] | null },
   ): Promise<ImportResult> =>
     apiPost('/api/v1/discovery/import', {
       body: {
         nodes,
         ...(groupId ? { group_id: groupId } : {}),
         ...(fileByPrefix ? { file_by_prefix: true } : {}),
+        ...(configBackup ? { config_backup: configBackup } : {}),
       },
     }),
 

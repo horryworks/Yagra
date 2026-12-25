@@ -4,8 +4,8 @@ import { nodeProfileOf } from './nodeProfile';
 import type { ProfileSummary } from '../types/api';
 
 const profiles: ProfileSummary[] = [
-  { id: 'g', name: 'Generic SNMP', category: 'generic-snmp', fallback: true },
-  { id: 's', name: 'My switch', category: 'generic-snmp', fallback: false },
+  { id: 'g', name: 'Generic SNMP', category: 'generic-snmp', fallback: true, config_models: [] },
+  { id: 's', name: 'My switch', category: 'generic-snmp', fallback: false, config_models: [] },
 ];
 
 describe('nodeProfileOf (ADR-231)', () => {

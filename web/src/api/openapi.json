@@ -6047,7 +6047,7 @@
         },
         "responses": {
           "201": {
-            "description": "Nodes created, in one transaction",
+            "description": "Nodes created, in one transaction. Config backup is switched on after it: if only that fails, the nodes stand and `config_backup.failed` is true",
             "content": {
               "application/json": {
                 "schema": {
@@ -6057,7 +6057,7 @@
             }
           },
           "400": {
-            "description": "More nodes than one sweep can find, an unparseable address, an empty name, a binding id that is not a UUID, or a group_id no folder has",
+            "description": "More nodes than one sweep can find, an unparseable address, an empty name, a binding id that is not a UUID, a group_id no folder has, or a `config_backup` with an unknown input, an empty `login_order`, or a login that is not a CLI login or is named twice (`invalid_config_backup`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -6077,7 +6077,7 @@
             }
           },
           "403": {
-            "description": "Role lacks ManageConfig, or (`out_of_scope`) a folder-scoped caller left a row bound for the tree root, which it cannot see — name a folder; nothing is written",
+            "description": "Role lacks ManageConfig, or (`out_of_scope`) a folder-scoped caller left a row bound for the tree root, which it cannot see — name a folder; or `config_backup` was asked for by an account restricted to folders (`scope_unsupported`), by a role without ManageCredentials, or by an API token (`login_not_permitted`); nothing is written",
             "content": {
               "application/json": {
                 "schema": {
@@ -34787,6 +34787,26 @@
           }
         }
       },
+      "ConfigModelRule": {
+        "type": "object",
+        "description": "One way a profile gives a config backup model.",
+        "required": [
+          "model"
+        ],
+        "properties": {
+          "model": {
+            "type": "string",
+            "description": "The model."
+          },
+          "sys_descr_word": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The word the device's `sysDescr` must contain, ignoring case; `null` when the profile\nalone is enough."
+          }
+        }
+      },
       "ConfigText": {
         "type": "object",
         "description": "One version's text.",
@@ -40257,6 +40277,61 @@
         "description": "SNMP interface index (`ifIndex`).\n\nIdentifies an interface *within a node*. `ifIndex` can be re-numbered on reboot,\nso the `(NodeId, IfIndex)` pair is re-resolved against PostgreSQL interface\nmetadata on each discovery (ADR-011).\n\n⚠️ **A renumbering is NOT recorded anywhere, and this comment used to claim it was.**\nThere is no remap table and no code that writes one — `DELETE FROM interfaces` does not appear\nin the workspace, and nothing keys an interface by `if_name`. So when a device renumbers, the\nTSDB series silently becomes a different interface. ADR-011 carries this as remaining work; do\nnot read this doc as a description of behaviour that exists.",
         "minimum": 0
       },
+      "ImportBackup": {
+        "type": "object",
+        "description": "Config backup asked for together with a Discovery import (ADR-224 Inc.3).",
+        "required": [
+          "input"
+        ],
+        "properties": {
+          "input": {
+            "$ref": "#/components/schemas/BackupInput",
+            "description": "How the devices are reached."
+          },
+          "login_order": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The CLI logins they try, in order. Omitted or `null`: every CLI login, in the try order of\nCredentials & secrets."
+          }
+        }
+      },
+      "ImportBackupResult": {
+        "type": "object",
+        "description": "What an import did about config backup.",
+        "required": [
+          "switched",
+          "no_model",
+          "failed"
+        ],
+        "properties": {
+          "failed": {
+            "type": "boolean",
+            "description": "The nodes were created, but switching their backup on failed. Nothing was switched on."
+          },
+          "no_model": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Created but not switched on: their profile gives no model, so one has to be picked."
+          },
+          "switched": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The nodes this import created and switched on."
+          }
+        }
+      },
       "ImportDiscovered": {
         "type": "object",
         "description": "Import body: the selected devices to create as nodes.",
@@ -40264,6 +40339,17 @@
           "nodes"
         ],
         "properties": {
+          "config_backup": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ImportBackup",
+                "description": "Switch config backup on for the nodes this import creates (ADR-224 Inc.3). A row skipped\nbecause its address is already a node keeps the backup settings it has. Nothing is fetched\nat once: the next scheduled run does it."
+              }
+            ]
+          },
           "file_by_prefix": {
             "type": "boolean",
             "description": "File each device into the folder whose IP range contains its address, falling back to\n`group_id` for one no range covers — or that two folders claim equally well (ADR-131).\n\n⚠️ **This does not reverse ADR-100 decision 10.** That decision refuses a *per-row folder\nfield*, because fifty rows could then disagree and the screen would have to explain it.\nThis is a rule for the whole request: no row carries a choice, every destination is derived\nby one rule from data the operator did not type, and the request still names exactly one\noperator-chosen folder. One request, one intent, one thing to explain.\n\n`#[serde(default)]` so an N-1 client's body means exactly what it meant before."
@@ -40374,6 +40460,13 @@
               "null"
             ]
           },
+          "sys_descr": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The `sysDescr` the scan read. Some profiles need it to give a config backup model; left\nout, the first poll stores it."
+          },
           "vendor": {
             "type": [
               "string",
@@ -40470,6 +40563,17 @@
           "skipped_existing"
         ],
         "properties": {
+          "config_backup": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ImportBackupResult",
+                "description": "Present when the request asked for config backup, absent otherwise (ADR-224 Inc.3)."
+              }
+            ]
+          },
           "created": {
             "type": "integer",
             "format": "int32",
@@ -48078,12 +48182,20 @@
           "id",
           "name",
           "category",
-          "fallback"
+          "fallback",
+          "config_models"
         ],
         "properties": {
           "category": {
             "type": "string",
             "description": "Functional role token (kebab-case `ProfileCategory`) — the UI's grouping key."
+          },
+          "config_models": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConfigModelRule"
+            },
+            "description": "How a device on this profile gets its config backup model, in the order tried; empty when\none has to be picked by hand. Lets a screen count the devices it can back up before they\nare nodes (ADR-224 Inc.3)."
           },
           "fallback": {
             "type": "boolean",

@@ -10,6 +10,10 @@
 
 ## Unreleased
 
+### New Features
+
+- **Config backup can be turned on while importing from Discovery.** Tick "Back up configs" under the discovered devices, pick the CLI logins to try, and the devices you import are backed up from the next scheduled run. The count shows how many of the selected devices have a known model; the others are imported too, and a button lets you pick their model. The switch starts off every time, because it sends logins to devices. Over the API, `POST /api/v1/discovery/import` takes an optional `config_backup`, and `GET /api/v1/profiles` lists each profile's `config_models`.
+
 ## v0.3.106 — Select table rows by clicking them and several at once with Shift+click, turn on config backup from one device's menu, and a configuration import leaves out metric names Yagra cannot use
 
 ### Improvements

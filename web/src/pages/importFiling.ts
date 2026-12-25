@@ -191,7 +191,12 @@ export function importMessage(
   const skippedPart: ImportMessagePart[] =
     skipped > 0 ? [{ key: 'discovery.msg.skippedExisting', args: { count: skipped } }] : [];
   if (result.created === 0 && skipped > 0) return skippedPart;
-  return [...filingMessage(result, sitePath), ...skippedPart];
+  // Only what was switched on. A failure is not good news and is the page's to show in red; the
+  // devices with no model are offered as a button beside this sentence.
+  const on = result.config_backup?.switched.length ?? 0;
+  const backupPart: ImportMessagePart[] =
+    on > 0 ? [{ key: 'discovery.msg.backupOn', args: { count: on } }] : [];
+  return [...filingMessage(result, sitePath), ...backupPart, ...skippedPart];
 }
 
 /** The sentences about what was created and where it went. */

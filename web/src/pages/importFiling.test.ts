@@ -272,3 +272,18 @@ describe('importMessage', () => {
     expect(parts[0].key).toBe('discovery.msg.importedFiled');
   });
 });
+
+describe('importMessage and config backup (ADR-224 Inc.3)', () => {
+  const result = (switched: string[], failed = false): ImportResult => ({
+    created: 2,
+    skipped_existing: 0,
+    config_backup: { switched, no_model: [], failed },
+  });
+
+  it('says how many were switched on, and nothing when none was', () => {
+    const keys = (r: ImportResult) => importMessage(r, null).map((p) => p.key);
+    expect(keys(result(['a']))).toEqual(['discovery.msg.imported', 'discovery.msg.backupOn']);
+    expect(keys(result([]))).toEqual(['discovery.msg.imported']);
+    expect(keys(result([], true))).toEqual(['discovery.msg.imported']);
+  });
+});

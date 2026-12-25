@@ -129,6 +129,9 @@ interface PrefsStore {
    *  one has to reconcile the memory against what the deployment still has (a deleted credential, a
    *  removed pool), and that reconciliation is where the judgement is. */
   discoveryScan: DiscoveryScanMemory | null;
+  /** The CLI logins last picked for config backup beside a Discovery import, in order (ADR-224
+   *  Inc.3). Local-only, like [`discoveryScan`]; the switch itself is never remembered. */
+  discoveryBackupLogins: string[];
   /** Whether the inventory tree shows only what this account pinned (ADR-146). `null` = never set,
    *  which reads as off.
    *
@@ -218,6 +221,8 @@ interface PrefsStore {
   setDiscoveryScan: (scan: DiscoveryScanMemory) => void;
   /** Replace only the remembered ticked credentials — Detect's write (ADR-205 Inc.4). */
   setDiscoveryCredentials: (credentialIds: readonly string[]) => void;
+  /** Record the CLI logins an import was sent with (see [`discoveryBackupLogins`]). */
+  setDiscoveryBackupLogins: (credentialIds: string[]) => void;
   /** Record the Pinned only switch locally. ⚠️ Prefer `serverPrefs.ts`'s setter, which also syncs
    *  it to the account (see [`nodeTreePinnedOnly`]). */
   setNodeTreePinnedOnly: (on: boolean | null) => void;
@@ -276,6 +281,8 @@ export const usePrefsStore = create<PrefsStore>()(
       tableColumnWidths: {},
       // Same again: absent before ADR-134, read as `null`, no migration owed.
       discoveryScan: null,
+      // Same again: absent before ADR-224 Inc.3, read as `[]`, no migration owed.
+      discoveryBackupLogins: [],
       // Same again: absent before ADR-146, read as `null` (off), no migration owed.
       nodeTreePinnedOnly: null,
       // Same again: absent before ADR-159, read as `null` (off), no migration owed.
@@ -326,6 +333,7 @@ export const usePrefsStore = create<PrefsStore>()(
       setInterfaceDockHeight: (interfaceDockHeight) => set({ interfaceDockHeight }),
       setTableColumnWidths: (tableColumnWidths) => set({ tableColumnWidths }),
       setDiscoveryScan: (discoveryScan) => set({ discoveryScan }),
+      setDiscoveryBackupLogins: (discoveryBackupLogins) => set({ discoveryBackupLogins }),
       setDiscoveryCredentials: (ids) =>
         set((s) => ({ discoveryScan: withRememberedCredentials(s.discoveryScan, ids) })),
       setNodeTreePinnedOnly: (nodeTreePinnedOnly) => set({ nodeTreePinnedOnly }),

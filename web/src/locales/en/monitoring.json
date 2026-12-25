@@ -682,6 +682,12 @@
     "importSelectedCount": "Import {{count}} selected",
     "importSelectedNone": "Import selected",
     "importInProgress": "Importing…",
+    "backup": {
+      "label": "Back up configs: {{on}}/{{total}}",
+      "pickModels_one": "Pick a model: {{count}}",
+      "pickModels_other": "Pick models: {{count}}",
+      "failed": "Config backup stayed off."
+    },
     "badge": {
       "inTree": "In tree",
       "ping": "ping",
@@ -740,6 +746,8 @@
       "contested_other": "{{count}} of those are claimed by two folders.",
       "chosen_one": "{{count}} went where you chose.",
       "chosen_other": "{{count}} went where you chose.",
+      "backupOn_one": "Config backup on: {{count}}.",
+      "backupOn_other": "Config backup on: {{count}}.",
       "skippedExisting_one": "Skipped {{count}} device already in the tree.",
       "skippedExisting_other": "Skipped {{count}} devices already in the tree."
     },

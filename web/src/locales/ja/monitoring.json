@@ -669,6 +669,11 @@
     "importSelectedCount": "{{count}} 件の監視を開始",
     "importSelectedNone": "選択項目の監視を開始",
     "importInProgress": "監視を開始中…",
+    "backup": {
+      "label": "config のバックアップもオンにする（{{total}} 台中 {{on}} 台）",
+      "pickModels_other": "機種を選ぶ（{{count}} 台）",
+      "failed": "config のバックアップはオンにできませんでした。"
+    },
     "badge": {
       "inTree": "登録済み",
       "ping": "ping",
@@ -718,6 +723,7 @@
       "fellBackToRoot_other": "{{count}} 台はツリー直下へ入りました。",
       "contested_other": "そのうち {{count}} 台は 2 つのグループが主張しています。",
       "chosen_other": "{{count}} 台は指定したグループへ入りました。",
+      "backupOn_other": "{{count}} 台のバックアップをオンにしました。",
       "skippedExisting_other": "登録済みの {{count}} 台は取り込みませんでした。"
     },
     "err": {

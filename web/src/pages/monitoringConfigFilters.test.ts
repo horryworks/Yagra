@@ -35,6 +35,7 @@ const prof = (over: Partial<ProfileSummary> = {}): ProfileSummary => ({
   category: 'l2-switch',
   poll_interval_secs: null,
   fallback: false,
+  config_models: [],
   ...over,
 });
 

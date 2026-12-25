@@ -663,12 +663,14 @@ impl NodeRepo {
                     base + 1.0
                 }
             };
+            let id = Uuid::new_v4();
             sqlx::query(
                 "INSERT INTO nodes \
-                   (id, name, address, profile_id, credential_id, vendor, model, group_id, sort_order) \
-                 VALUES ($1, $2, $3::inet, $4, $5, $6, $7, $8, $9)",
+                   (id, name, address, profile_id, credential_id, vendor, model, group_id, sort_order, \
+                    sys_descr) \
+                 VALUES ($1, $2, $3::inet, $4, $5, $6, $7, $8, $9, $10)",
             )
-            .bind(Uuid::new_v4())
+            .bind(id)
             .bind(n.name)
             .bind(n.address.to_string())
             .bind(n.profile)
@@ -677,9 +679,11 @@ impl NodeRepo {
             .bind(n.model)
             .bind(n.group)
             .bind(order)
+            .bind(n.sys_descr.as_deref())
             .execute(&mut *tx)
             .await?;
             outcome.created += 1;
+            outcome.created_ids.push(id);
         }
         tx.commit().await?;
         Ok(outcome)
@@ -3656,6 +3660,7 @@ mod tests {
             credential: None,
             vendor: None,
             model: None,
+            sys_descr: None,
             group: None,
         }
     }

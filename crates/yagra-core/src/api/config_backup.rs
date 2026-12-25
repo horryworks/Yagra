@@ -1489,30 +1489,31 @@ async fn switch_config_backups(
         check_login_order(&admin, order).await?;
     }
     if body.enabled {
-        refuse_scoped_login(&scope)?;
-        hand_out.check()?;
+        may_switch_on(&scope, &hand_out)?;
     }
     let mut ids = body.node_ids;
     ids.sort_unstable();
     ids.dedup();
-    let out = admin
-        .config_backup
-        .switch(
-            &ids,
-            scope.group_filter(),
-            body.enabled,
-            body.input,
-            login_order.as_deref(),
-            &body.models,
+    let out = switch_and_record(
+        &admin,
+        actor.as_deref(),
+        &scope,
+        &ids,
+        Switch {
+            enabled: body.enabled,
+            input: body.input,
+            login_order: login_order.as_deref(),
+            models: &body.models,
+        },
+    )
+    .await
+    .map_err(|e| {
+        ApiError::from_internal(
+            e.as_ref(),
+            "switch config backups",
+            "failed to switch config backups",
         )
-        .await
-        .map_err(|e| {
-            ApiError::from_internal(
-                e.as_ref(),
-                "switch config backups",
-                "failed to switch config backups",
-            )
-        })?;
+    })?;
     if !out.needs_input.is_empty() {
         return Err(ApiError::bad_request(
             "input_required",
@@ -1522,27 +1523,150 @@ async fn switch_config_backups(
             ),
         ));
     }
-    if !out.switched.is_empty() {
-        reload_quietly(&admin).await;
-    }
-    // One row per node switched, beside `audit_mw`'s row for the request (ADR-224 decision 9):
-    // the path names no node, and switching one on hands it the CLI logins, so "who started
-    // sending passwords to this device, and when" has to be answerable per device.
-    let who = actor.as_deref().unwrap_or("(unknown)");
-    for id in &out.switched {
-        super::util::audit_record(
-            &admin.audit,
-            who,
-            &format!("config_backup.switch node={id} enabled={}", body.enabled),
-            200,
-        )
-        .await;
-    }
     Ok(Json(SwitchResult {
         unchanged: ids.len() - out.switched.len() - out.no_model.len(),
         switched: out.switched,
         no_model: out.no_model,
     }))
+}
+
+/// What a switch asks for, already checked.
+struct Switch<'a> {
+    enabled: bool,
+    input: Option<BackupInput>,
+    login_order: Option<&'a [Uuid]>,
+    models: &'a HashMap<Uuid, String>,
+}
+
+/// Switch the nodes, ask oxidized to re-read its list, and record each node switched: the half the
+/// bulk switch and the Discovery import share.
+async fn switch_and_record(
+    admin: &super::AdminState,
+    actor: Option<&str>,
+    scope: &super::scope::NodeScope,
+    ids: &[Uuid],
+    s: Switch<'_>,
+) -> anyhow::Result<yagra_base::config_backup::SwitchOutcome> {
+    let out = admin
+        .config_backup
+        .switch(
+            ids,
+            scope.group_filter(),
+            s.enabled,
+            s.input,
+            s.login_order,
+            s.models,
+        )
+        .await?;
+    if !out.switched.is_empty() {
+        reload_quietly(admin).await;
+    }
+    // One row per node switched, beside `audit_mw`'s row for the request (ADR-224 decision 9):
+    // the path names no node, and switching one on hands it the CLI logins, so "who started
+    // sending passwords to this device, and when" has to be answerable per device.
+    let who = actor.unwrap_or("(unknown)");
+    for id in &out.switched {
+        super::util::audit_record(
+            &admin.audit,
+            who,
+            &format!("config_backup.switch node={id} enabled={}", s.enabled),
+            200,
+        )
+        .await;
+    }
+    Ok(out)
+}
+
+/// Whether this caller may switch backups on at all.
+fn may_switch_on(
+    scope: &super::scope::NodeScope,
+    hand_out: &MayHandOutLogins,
+) -> Result<(), ApiError> {
+    refuse_scoped_login(scope)?;
+    hand_out.check()
+}
+
+/// Config backup asked for together with a Discovery import (ADR-224 Inc.3).
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub(super) struct ImportBackup {
+    /// How the devices are reached.
+    input: BackupInput,
+    /// The CLI logins they try, in order. Omitted or `null`: every CLI login, in the try order of
+    /// Credentials & secrets.
+    #[serde(default)]
+    login_order: Option<Vec<Uuid>>,
+}
+
+/// What an import did about config backup.
+#[derive(Debug, Default, Serialize, utoipa::ToSchema)]
+pub(crate) struct ImportBackupResult {
+    /// The nodes this import created and switched on.
+    switched: Vec<Uuid>,
+    /// Created but not switched on: their profile gives no model, so one has to be picked.
+    no_model: Vec<Uuid>,
+    /// The nodes were created, but switching their backup on failed. Nothing was switched on.
+    failed: bool,
+}
+
+/// Everything that can refuse an import's config backup, asked before the import writes a node.
+pub(super) async fn check_import_backup(
+    admin: &super::AdminState,
+    scope: &super::scope::NodeScope,
+    hand_out: &MayHandOutLogins,
+    nodes: usize,
+    ask: &ImportBackup,
+) -> ApiResult<()> {
+    let bad = |m: &str| ApiError::bad_request("invalid_config_backup", m.to_owned());
+    may_switch_on(scope, hand_out)?;
+    if nodes > MAX_SWITCH {
+        return Err(ApiError::bad_request(
+            "too_many_nodes",
+            format!("config backup can be switched on for at most {MAX_SWITCH} nodes at once"),
+        ));
+    }
+    if ask.input == BackupInput::Unknown {
+        return Err(bad("input must be ssh, telnet or ssh_then_telnet"));
+    }
+    match ask.login_order.as_deref() {
+        Some([]) => Err(bad("name at least one login, or leave login_order out")),
+        Some(order) => check_login_order(admin, order).await,
+        None => Ok(()),
+    }
+}
+
+/// Switch on the nodes an import just created. They exist whatever happens here, so a failure is
+/// part of the answer rather than an error: refused as a whole, the request would read as one to
+/// send again (decision 20).
+pub(super) async fn switch_on_imported(
+    admin: &super::AdminState,
+    actor: Option<&str>,
+    scope: &super::scope::NodeScope,
+    created: &[Uuid],
+    ask: &ImportBackup,
+) -> ImportBackupResult {
+    if created.is_empty() {
+        return ImportBackupResult::default();
+    }
+    let switch = Switch {
+        enabled: true,
+        input: Some(ask.input),
+        login_order: ask.login_order.as_deref(),
+        models: &HashMap::new(),
+    };
+    match switch_and_record(admin, actor, scope, created, switch).await {
+        Ok(out) => ImportBackupResult {
+            switched: out.switched,
+            no_model: out.no_model,
+            failed: false,
+        },
+        Err(e) => {
+            tracing::error!(error = %e, "config backup: imported nodes could not be switched on");
+            ImportBackupResult {
+                failed: true,
+                ..ImportBackupResult::default()
+            }
+        }
+    }
 }
 
 /// Ask oxidized to re-read its node list, off the request and never while a fetch is out, which a

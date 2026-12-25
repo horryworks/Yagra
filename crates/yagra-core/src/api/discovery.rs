@@ -24,8 +24,9 @@
 //! classification pipeline (`yagra_discovery::identify` → `classification.rs`) unchanged and stops
 //! there being two ways to create a node.
 
+use super::config_backup::{ImportBackup, ImportBackupResult, MayHandOutLogins};
 use super::error::{ApiError, ApiResult};
-use super::extract::{Admin, Leader, RequireManageConfig, RequireView, Scoped};
+use super::extract::{Actor, Admin, Leader, RequireManageConfig, RequireView, Scoped};
 use super::ApiState;
 use axum::{
     extract::{DefaultBodyLimit, Path, Query, State},
@@ -194,6 +195,9 @@ pub(crate) struct ImportResult {
     /// off, only `chosen` is counted and the rest went to `group_id`.
     #[serde(skip_serializing_if = "Option::is_none")]
     filed: Option<PrefixFiling>,
+    /// Present when the request asked for config backup, absent otherwise (ADR-224 Inc.3).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    config_backup: Option<ImportBackupResult>,
 }
 
 /// Resolve stored credential ids into the inline candidates the sweep job carries.
@@ -733,6 +737,10 @@ pub(super) struct ImportNode {
     vendor: Option<String>,
     #[serde(default)]
     model: Option<String>,
+    /// The `sysDescr` the scan read. Some profiles need it to give a config backup model; left
+    /// out, the first poll stores it.
+    #[serde(default)]
+    sys_descr: Option<String>,
     /// The folder this one device goes into, overriding both the IP-range rule and the request's
     /// `group_id` (ADR-131 decision 11).
     ///
@@ -780,22 +788,30 @@ pub(super) struct ImportDiscovered {
     /// `#[serde(default)]` so an N-1 client's body means exactly what it meant before.
     #[serde(default)]
     file_by_prefix: bool,
+    /// Switch config backup on for the nodes this import creates (ADR-224 Inc.3). A row skipped
+    /// because its address is already a node keeps the backup settings it has. Nothing is fetched
+    /// at once: the next scheduled run does it.
+    #[serde(default)]
+    config_backup: Option<ImportBackup>,
 }
 
 #[utoipa::path(
     post, path = "/api/v1/discovery/import", tag = "discovery",
     request_body = ImportDiscovered,
     responses(
-        (status = 201, description = "Nodes created, in one transaction", body = ImportResult),
-        (status = 400, description = "More nodes than one sweep can find, an unparseable address, an empty name, a binding id that is not a UUID, or a group_id no folder has", body = super::error::ErrorBody),
+        (status = 201, description = "Nodes created, in one transaction. Config backup is switched on after it: if only that fails, the nodes stand and `config_backup.failed` is true", body = ImportResult),
+        (status = 400, description = "More nodes than one sweep can find, an unparseable address, an empty name, a binding id that is not a UUID, a group_id no folder has, or a `config_backup` with an unknown input, an empty `login_order`, or a login that is not a CLI login or is named twice (`invalid_config_backup`)", body = super::error::ErrorBody),
         (status = 401, description = "No valid bearer token", body = super::error::ErrorBody),
-        (status = 403, description = "Role lacks ManageConfig, or (`out_of_scope`) a folder-scoped caller left a row bound for the tree root, which it cannot see — name a folder; nothing is written", body = super::error::ErrorBody),
+        (status = 403, description = "Role lacks ManageConfig, or (`out_of_scope`) a folder-scoped caller left a row bound for the tree root, which it cannot see — name a folder; or `config_backup` was asked for by an account restricted to folders (`scope_unsupported`), by a role without ManageCredentials, or by an API token (`login_not_permitted`); nothing is written", body = super::error::ErrorBody),
         (status = 503, description = "Skeleton mode has no write side", body = super::error::ErrorBody),
     ),
 )]
 async fn import_discovered(
     _guard: RequireManageConfig,
+    // Optional: needed only when config backup is asked for.
+    hand_out: MayHandOutLogins,
     Scoped(scope): Scoped,
+    Actor(actor): Actor,
     admin: Admin,
     Json(body): Json<ImportDiscovered>,
 ) -> ApiResult<(StatusCode, Json<ImportResult>)> {
@@ -876,6 +892,10 @@ async fn import_discovered(
             credential,
             vendor: n.vendor.as_deref().map(str::trim).filter(|s| !s.is_empty()),
             model: n.model.as_deref().map(str::trim).filter(|s| !s.is_empty()),
+            sys_descr: n
+                .sys_descr
+                .as_deref()
+                .and_then(yagra_discovery::sanitize_sys_descr),
             // Precedence, narrowest first (ADR-131 decision 11): the operator's own choice for this
             // row, else the IP-range rule applied below, else the request's folder.
             group: match n.group_id {
@@ -912,6 +932,10 @@ async fn import_discovered(
             "this token cannot see ungrouped nodes; choose a folder for every row",
         ));
     }
+    if let Some(ask) = &body.config_backup {
+        super::config_backup::check_import_backup(&admin, &scope, &hand_out, body.nodes.len(), ask)
+            .await?;
+    }
     let outcome = admin.repo.import_nodes(&prepared).await.map_err(|e| {
         ApiError::from_internal(
             e.as_ref(),
@@ -923,12 +947,26 @@ async fn import_discovered(
     // Reported when the rule was asked for, and also when it was off but the operator still
     // directed some rows — `None` there would say "nothing was decided per row", which is untrue.
     let filed = (body.file_by_prefix || any_chosen).then_some(counts);
+    let config_backup = match &body.config_backup {
+        Some(ask) => Some(
+            super::config_backup::switch_on_imported(
+                &admin,
+                actor.as_deref(),
+                &scope,
+                &outcome.created_ids,
+                ask,
+            )
+            .await,
+        ),
+        None => None,
+    };
     Ok((
         StatusCode::CREATED,
         Json(ImportResult {
             created: outcome.created,
             skipped_existing: u32::try_from(outcome.skipped.len()).unwrap_or(u32::MAX),
             filed,
+            config_backup,
         }),
     ))
 }
@@ -1699,6 +1737,7 @@ async fn import_discovered_endpoint(
             .as_deref()
             .map(str::trim)
             .filter(|s| !s.is_empty()),
+        sys_descr: None,
         // The folder the operator chose, else the root, then the IP-range rule below — the scan
         // import's order (ADR-179 Inc.8 decision 1). Until Inc.8 this was always the root.
         group: body.group_id,
@@ -1749,6 +1788,7 @@ async fn import_discovered_endpoint(
             filed: body
                 .file_by_prefix
                 .then(|| filing_counts(&buckets, &outcome.skipped)),
+            config_backup: None,
         }),
     ))
 }
@@ -2352,6 +2392,169 @@ mod tests {
             Some(fb_id),
             "a tie falls back rather than being broken"
         );
+    }
+
+    /// An import that asks for config backup switches on what it created and has a model for — a
+    /// wireless controller by the `sysDescr` it carried — names the rest, and leaves the node it
+    /// skipped as it was (ADR-224 Inc.3). Without the ask the answer carries no such field.
+    #[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn an_import_switches_config_backup_on_for_what_it_created(pool: sqlx::PgPool) {
+        use crate::api::tests_support::{live_state, send, token};
+        let st = live_state(pool.clone()).await;
+        let operator = token(&st, yagra_common::Role::Operator);
+        let ios = profile_named(&pool, "Cisco IOS/IOS-XE router").await;
+        let wlc = profile_named(&pool, "Cisco wireless controller").await;
+        let login = yagra_base::pgtest::credential(&pool, "ops", "cli_login").await;
+        let path = "/api/v1/discovery/import";
+
+        let (status, body) = send(
+            &st,
+            "POST",
+            path,
+            &operator,
+            Some(serde_json::json!({
+                "nodes": [{ "address": "10.7.0.1", "name": "old", "profile_id": ios }],
+            })),
+        )
+        .await;
+        assert_eq!(status, axum::http::StatusCode::CREATED, "{body}");
+        assert!(body.get("config_backup").is_none(), "{body}");
+
+        let (status, body) = send(
+            &st,
+            "POST",
+            path,
+            &operator,
+            Some(serde_json::json!({
+                "nodes": [
+                    { "address": "10.7.0.1", "name": "old", "profile_id": ios },
+                    { "address": "10.7.0.2", "name": "rtr", "profile_id": ios },
+                    { "address": "10.7.0.3", "name": "wlc", "profile_id": wlc,
+                      "sys_descr": "Cisco Controller" },
+                    { "address": "10.7.0.4", "name": "plain" },
+                ],
+                "config_backup": { "input": "ssh_then_telnet", "login_order": [login] },
+            })),
+        )
+        .await;
+        assert_eq!(status, axum::http::StatusCode::CREATED, "{body}");
+        assert_eq!(body["created"], 3, "{body}");
+        assert_eq!(body["config_backup"]["failed"], false, "{body}");
+
+        let id = |name: &'static str| {
+            let pool = pool.clone();
+            async move {
+                sqlx::query_scalar::<_, Uuid>("SELECT id FROM nodes WHERE name = $1")
+                    .bind(name)
+                    .fetch_one(&pool)
+                    .await
+                    .unwrap_or_else(|e| panic!("read {name}: {e}"))
+                    .to_string()
+            }
+        };
+        let mut on = vec![id("rtr").await, id("wlc").await];
+        on.sort();
+        assert_eq!(body["config_backup"]["switched"], serde_json::json!(on));
+        let plain = id("plain").await;
+        assert_eq!(
+            body["config_backup"]["no_model"],
+            serde_json::json!([plain])
+        );
+        let mut stored: Vec<(String, bool, String, Option<Vec<Uuid>>)> = sqlx::query_as(
+            "SELECT node_id::text, enabled, input, login_order FROM node_config_backup",
+        )
+        .fetch_all(&pool)
+        .await
+        .expect("settings");
+        stored.sort();
+        let want: Vec<_> = on
+            .into_iter()
+            .map(|n| (n, true, "ssh_then_telnet".to_owned(), Some(vec![login])))
+            .collect();
+        assert_eq!(stored, want, "only the two, never the one already there");
+        let audited: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM audit_log WHERE action LIKE 'config_backup.switch node=%'",
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("audit");
+        assert_eq!(audited, 2, "one row per device handed the logins");
+    }
+
+    /// A config backup the caller may not switch on, or that is malformed, refuses the import
+    /// before a node is written.
+    #[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn a_refused_config_backup_creates_no_node(pool: sqlx::PgPool) {
+        use crate::api::tests_support::{account_token, live_state, scoped_token, send, token};
+        let st = live_state(pool.clone()).await;
+        let folder = yagra_base::pgtest::group(&pool, "site-a").await;
+        let community = yagra_base::pgtest::credential(&pool, "public", "snmp_v2c").await;
+        let (admin, _) = account_token(&st, "fixture-admin", yagra_common::Role::Admin).await;
+        let mint = serde_json::json!({ "name": "ci", "role": "admin", "surfaces": ["rest"] });
+        let (_, minted) = send(&st, "POST", "/api/v1/api-tokens", &admin, Some(mint)).await;
+        let api_token = minted["token"].as_str().expect("the raw token").to_owned();
+        let operator = token(&st, yagra_common::Role::Operator);
+        let scoped = scoped_token(&st, &[folder]);
+
+        let ssh = serde_json::json!({ "input": "ssh" });
+        let cases = [
+            (&api_token, ssh.clone(), 403, "login_not_permitted"),
+            (&scoped, ssh, 403, "scope_unsupported"),
+            (
+                &operator,
+                serde_json::json!({ "input": "ssh", "login_order": [] }),
+                400,
+                "invalid_config_backup",
+            ),
+            (
+                &operator,
+                serde_json::json!({ "input": "ssh", "login_order": [community] }),
+                400,
+                "invalid_config_backup",
+            ),
+            (
+                &operator,
+                serde_json::json!({ "input": "unknown" }),
+                400,
+                "invalid_config_backup",
+            ),
+        ];
+        for (tok, ask, want, code) in cases {
+            let (status, body) = send(
+                &st,
+                "POST",
+                "/api/v1/discovery/import",
+                tok,
+                Some(serde_json::json!({
+                    "group_id": folder,
+                    "nodes": [{ "address": "10.7.1.1", "name": "sw" }],
+                    "config_backup": ask,
+                })),
+            )
+            .await;
+            assert_eq!(status.as_u16(), want, "{code}: {body}");
+            assert_eq!(body["error"]["code"], code, "{body}");
+        }
+        let nodes: i64 = sqlx::query_scalar("SELECT count(*) FROM nodes")
+            .fetch_one(&pool)
+            .await
+            .expect("count");
+        assert_eq!(nodes, 0);
+    }
+
+    /// The profile of this exact name, added when the fixture database has none.
+    async fn profile_named(pool: &sqlx::PgPool, name: &'static str) -> Uuid {
+        match sqlx::query_scalar("SELECT id FROM profiles WHERE name = $1")
+            .bind(name)
+            .fetch_optional(pool)
+            .await
+            .expect("read the profile")
+        {
+            Some(id) => id,
+            None => yagra_base::pgtest::profile(pool, name).await,
+        }
     }
 
     /// With the option off, the same data all lands in the one folder — the compatibility half.

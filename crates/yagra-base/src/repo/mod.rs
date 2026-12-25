@@ -237,6 +237,9 @@ pub struct NewNode<'a> {
     pub credential: Option<Uuid>,
     pub vendor: Option<&'a str>,
     pub model: Option<&'a str>,
+    /// The device's `sysDescr`, already sanitized, when the scan read one worth storing before the
+    /// first poll does (ADR-224 Inc.3). `None` leaves the column to that poll.
+    pub sys_descr: Option<String>,
     /// Inventory folder to file the node under, or `None` for the tree root (ADR-100 decision 10).
     ///
     /// ⚠️ **The caller must have checked the folder exists.** This is a foreign key, so a stale id
@@ -250,6 +253,8 @@ pub struct NewNode<'a> {
 pub struct ImportOutcome {
     /// Rows inserted.
     pub created: u32,
+    /// The ids of the nodes inserted, in the batch's order.
+    pub created_ids: Vec<Uuid>,
     /// Positions in the batch of the rows not inserted, ascending: a device node already stands at
     /// that address, or an earlier row of the same batch has just put one there.
     ///

@@ -31,6 +31,20 @@ pub struct ProfileSummary {
     /// make it a profile of its own (ADR-231). Decided here from the classifier's own constant,
     /// so the screen never compares a name.
     pub fallback: bool,
+    /// How a device on this profile gets its config backup model, in the order tried; empty when
+    /// one has to be picked by hand. Lets a screen count the devices it can back up before they
+    /// are nodes (ADR-224 Inc.3).
+    pub config_models: Vec<ConfigModelRule>,
+}
+
+/// One way a profile gives a config backup model.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+pub struct ConfigModelRule {
+    /// The word the device's `sysDescr` must contain, ignoring case; `null` when the profile
+    /// alone is enough.
+    pub sys_descr_word: Option<String>,
+    /// The model.
+    pub model: String,
 }
 
 impl NodeRepo {
@@ -47,6 +61,13 @@ impl NodeRepo {
                 Ok(ProfileSummary {
                     id: row.try_get("id")?,
                     fallback: name == yagra_common::GENERIC_SNMP_PROFILE,
+                    config_models: yagra_common::oxidized_model::model_rules(&name)
+                        .into_iter()
+                        .map(|(word, model)| ConfigModelRule {
+                            sys_descr_word: word.map(str::to_owned),
+                            model: model.to_owned(),
+                        })
+                        .collect(),
                     name,
                     category: row.try_get("category")?,
                     vendor: row.try_get("vendor")?,

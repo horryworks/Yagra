@@ -8302,6 +8302,16 @@ export interface components {
             lines: components["schemas"]["DiffLine"][];
             to: string;
         };
+        /** @description One way a profile gives a config backup model. */
+        ConfigModelRule: {
+            /** @description The model. */
+            model: string;
+            /**
+             * @description The word the device's `sysDescr` must contain, ignoring case; `null` when the profile
+             *     alone is enough.
+             */
+            sys_descr_word?: string | null;
+        };
         /** @description One version's text. */
         ConfigText: {
             oid: string;
@@ -10895,8 +10905,28 @@ export interface components {
          *     not read this doc as a description of behaviour that exists.
          */
         IfIndex: number;
+        /** @description Config backup asked for together with a Discovery import (ADR-224 Inc.3). */
+        ImportBackup: {
+            /** @description How the devices are reached. */
+            input: components["schemas"]["BackupInput"];
+            /**
+             * @description The CLI logins they try, in order. Omitted or `null`: every CLI login, in the try order of
+             *     Credentials & secrets.
+             */
+            login_order?: string[] | null;
+        };
+        /** @description What an import did about config backup. */
+        ImportBackupResult: {
+            /** @description The nodes were created, but switching their backup on failed. Nothing was switched on. */
+            failed: boolean;
+            /** @description Created but not switched on: their profile gives no model, so one has to be picked. */
+            no_model: string[];
+            /** @description The nodes this import created and switched on. */
+            switched: string[];
+        };
         /** @description Import body: the selected devices to create as nodes. */
         ImportDiscovered: {
+            config_backup?: null | components["schemas"]["ImportBackup"];
             /**
              * @description File each device into the folder whose IP range contains its address, falling back to
              *     `group_id` for one no range covers — or that two folders claim equally well (ADR-131).
@@ -10975,6 +11005,11 @@ export interface components {
             model?: string | null;
             name: string;
             profile_id?: string | null;
+            /**
+             * @description The `sysDescr` the scan read. Some profiles need it to give a config backup model; left
+             *     out, the first poll stores it.
+             */
+            sys_descr?: string | null;
             /** @description Maker/model pre-filled from discovery's sysDescr classification (editable before import). */
             vendor?: string | null;
         };
@@ -11012,6 +11047,7 @@ export interface components {
         };
         /** @description How many nodes an import created, and — when filing by IP range was asked for — how. */
         ImportResult: {
+            config_backup?: null | components["schemas"]["ImportBackupResult"];
             /** Format: int32 */
             created: number;
             filed?: null | components["schemas"]["PrefixFiling"];
@@ -14865,6 +14901,12 @@ export interface components {
         ProfileSummary: {
             /** @description Functional role token (kebab-case `ProfileCategory`) — the UI's grouping key. */
             category: string;
+            /**
+             * @description How a device on this profile gets its config backup model, in the order tried; empty when
+             *     one has to be picked by hand. Lets a screen count the devices it can back up before they
+             *     are nodes (ADR-224 Inc.3).
+             */
+            config_models: components["schemas"]["ConfigModelRule"][];
             /**
              * @description `true` on the one profile a device lands on when it answers SNMP and no classification
              *     rule recognised it — "Generic SNMP". The WebUI marks a node on it as generic and offers to
@@ -23341,7 +23383,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Nodes created, in one transaction */
+            /** @description Nodes created, in one transaction. Config backup is switched on after it: if only that fails, the nodes stand and `config_backup.failed` is true */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -23350,7 +23392,7 @@ export interface operations {
                     "application/json": components["schemas"]["ImportResult"];
                 };
             };
-            /** @description More nodes than one sweep can find, an unparseable address, an empty name, a binding id that is not a UUID, or a group_id no folder has */
+            /** @description More nodes than one sweep can find, an unparseable address, an empty name, a binding id that is not a UUID, a group_id no folder has, or a `config_backup` with an unknown input, an empty `login_order`, or a login that is not a CLI login or is named twice (`invalid_config_backup`) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -23368,7 +23410,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
-            /** @description Role lacks ManageConfig, or (`out_of_scope`) a folder-scoped caller left a row bound for the tree root, which it cannot see — name a folder; nothing is written */
+            /** @description Role lacks ManageConfig, or (`out_of_scope`) a folder-scoped caller left a row bound for the tree root, which it cannot see — name a folder; or `config_backup` was asked for by an account restricted to folders (`scope_unsupported`), by a role without ManageCredentials, or by an API token (`login_not_permitted`); nothing is written */
             403: {
                 headers: {
                     [name: string]: unknown;
