@@ -13,6 +13,16 @@
 ### New Features
 
 - **Config backup can be turned on while importing from Discovery.** Tick "Back up configs" under the discovered devices, pick the CLI logins to try, and the devices you import are backed up from the next scheduled run. The count shows how many of the selected devices have a known model; the others are imported too, and a button lets you pick their model. The switch starts off every time, because it sends logins to devices. Over the API, `POST /api/v1/discovery/import` takes an optional `config_backup`, and `GET /api/v1/profiles` lists each profile's `config_models`.
+- **Turn on and test Auto save for many devices at once.** Tick "Turn on auto save too" when you import from Discovery, or when you turn on config backup for several devices. Under Nodes ▸ Config backups, select rows and press "Auto save on" or "Test auto save". The Auto save column shows how each device's last save went, with the reason when it failed, and can be narrowed to failed, waiting or saved. A device's Config tab has a Test button too. Admins with access to every folder only.
+- **API: `POST /api/v1/config-backups/auto-save/test`** saves the nodes you name once each, up to 5,000. `POST /api/v1/config-backups/switch` and the `config_backup` of `POST /api/v1/discovery/import` take an optional `auto_save`. `GET /api/v1/config-backups` and a node's config backup carry `auto_save_testing`.
+
+### Improvements
+
+- **⚠️ Turning Auto save on now sends the save command to the device right away.** Yagra fetches the device and saves its running configuration to startup once, even when nothing is unsaved, so you learn at once whether the save works. Changes you had left unsaved on purpose go into startup too. Before, nothing was sent until a fetch found unsaved changes. The devices are done a few at a time, as many as the backup schedule allows. A device in a maintenance window waits for it to end, and one whose login is still being looked for waits until it is found. A device that already had Auto save on is not tested by the upgrade: select it and press "Test auto save".
+
+### Bug Fixes
+
+- **An automatic save that could not log in is recorded as failed.** Before, a login or connection failure ahead of the comparison left no record, so the device looked as if nothing had needed saving.
 
 ## v0.3.106 — Select table rows by clicking them and several at once with Shift+click, turn on config backup from one device's menu, and a configuration import leaves out metric names Yagra cannot use
 

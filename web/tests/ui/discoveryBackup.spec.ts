@@ -52,14 +52,15 @@ const overrides = {
   '/api/v1/credentials': credentials,
   '/api/v1/discovery/scan/{id}': scan,
   '/api/v1/profiles': [
-    profile(IOS, 'ymock-ios', [{ model: 'ios' }]),
-    profile(WLC, 'ymock-wlc', [{ sys_descr_word: 'cisco controller', model: 'aireos' }]),
+    profile(IOS, 'ymock-ios', [{ model: 'ios', can_save: true }]),
+    profile(WLC, 'ymock-wlc', [{ sys_descr_word: 'cisco controller', model: 'aireos', can_save: false }]),
     profile(PLAIN, 'ymock-server', []),
   ] as unknown as Json,
   '/api/v1/config-backups/plan': {
     nodes: [{ node_id: BARE, name: 'ymock-bare', enabled: false, configured: false, model: null }],
     not_devices: 0,
     models: ['ios', 'vrp'],
+    save_models: ['ios', 'vrp'],
   } as unknown as Json,
 };
 
@@ -117,6 +118,38 @@ test('the switch starts off, opens the CLI logins, and the import carries what w
   expect((await asked).postDataJSON()).toEqual({ node_ids: [BARE] });
   await expect(page.getByRole('dialog')).toContainText('ymock-bare');
   expect(errors.uncaught).toEqual([]);
+});
+
+// ADR-222 Inc.13: automatic save with the import. Off at first, counted by what can be saved, and
+// it says it writes to the devices before it is sent.
+test('automatic save is offered for the devices it can save, and sent once ticked', async ({ page }) => {
+  await answerImport(page, {
+    switched: ['a', 'b'],
+    no_model: [],
+    failed: false,
+    auto_save: [],
+    auto_save_failed: true,
+  });
+  await page.goto('/nodes/discovery');
+  await tickAll(page);
+  const box = page.locator('.disco-backup');
+  await expect(box.getByRole('checkbox', { name: /auto save/ })).toHaveCount(0);
+  await box.getByRole('checkbox', { name: 'Back up configs: 2/3' }).check();
+  await box.getByRole('checkbox', { name: /ymock-ops-login/ }).check();
+  const auto = box.getByRole('checkbox', { name: 'Turn on auto save too: 1/3' });
+  await expect(auto).not.toBeChecked();
+  await expect(box).not.toContainText('save command');
+  await auto.check();
+  await expect(box).toContainText('Sends the save command now (devices: 1)');
+
+  const sent = page.waitForRequest((r) => new URL(r.url()).pathname === IMPORT);
+  await page.getByRole('button', { name: 'Import 3 selected' }).click();
+  expect(((await sent).postDataJSON() as { config_backup: unknown }).config_backup).toEqual({
+    input: 'ssh_then_telnet',
+    login_order: [LOGIN],
+    auto_save: true,
+  });
+  await expect(page.locator('.disco-import-err')).toHaveText('Could not switch automatic save');
 });
 
 test('the count follows a row whose profile is changed', async ({ page }) => {

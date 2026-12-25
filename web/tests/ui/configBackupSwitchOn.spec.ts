@@ -32,6 +32,7 @@ const row = (node_id: string, configured: boolean, over: Partial<Schemas['Config
     model: 'ios',
     poller: 'ready',
     auto_save: false,
+    auto_save_testing: false,
     save_supported: true,
     ...over,
   }) satisfies Schemas['ConfigBackupRow'];
@@ -47,7 +48,7 @@ const planned = (node_id: string, over: Partial<Schemas['PlanNode']> = {}) =>
   }) satisfies Schemas['PlanNode'];
 
 const plan = (nodes: Schemas['PlanNode'][], not_devices = 0) =>
-  ({ nodes, not_devices, models: ['ios', 'vrp'] }) satisfies Schemas['ConfigBackupPlan'] as unknown as Json;
+  ({ nodes, not_devices, models: ['ios', 'vrp'], save_models: ['ios'] }) satisfies Schemas['ConfigBackupPlan'] as unknown as Json;
 
 const bodyOf = (page: Page, path: string) =>
   page.waitForRequest((r) => r.method() === 'POST' && new URL(r.url()).pathname === path);
@@ -99,6 +100,77 @@ test('the dialog offers the CLI logins unticked and sends the ones picked', asyn
     login_order: [SECOND],
   });
   expect(errors.uncaught).toEqual([]);
+});
+
+// ADR-222 Inc.13: the same dialog can switch automatic save on too.
+test('automatic save is off until ticked, and then goes with the switch', async ({ page }) => {
+  await page.goto('/nodes/config-backups');
+  await page.locator('.dt-head').getByRole('checkbox', { name: 'Select all' }).click();
+  await page.getByRole('button', { name: 'Turn on 2' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.locator('.cred-picker').getByRole('checkbox', { name: /ymock-ops-login/ }).check();
+  const auto = dialog.getByRole('checkbox', { name: 'Turn on auto save too: 2/2' });
+  await expect(auto).not.toBeChecked();
+  await auto.check();
+  await expect(dialog).toContainText('Sends the save command now (devices: 2)');
+  const sent = bodyOf(page, '/api/v1/config-backups/switch');
+  await dialog.getByRole('button', { name: 'Turn on 2' }).click();
+  expect((await sent).postDataJSON()).toMatchObject({ auto_save: true });
+});
+
+test.describe('automatic save in the list', () => {
+  const SAVED = '00000000-0000-4000-8000-0000000000e4';
+  const WAITING = '00000000-0000-4000-8000-0000000000e5';
+  const outcome = (state: 'saved' | 'failed', failure?: 'no_answer') => ({
+    id: SAVED,
+    origin: 'auto' as const,
+    state,
+    failure,
+    requested_at: '2026-12-25T01:00:00Z',
+    finished_at: '2026-12-25T01:00:20Z',
+    kept_startup: true,
+  });
+  const on = { enabled: true, auto_save: true };
+  test.use({
+    mockConfig: {
+      overrides: {
+        ...BOOTSTRAP_OVERRIDES,
+        '/api/v1/config-backups': [
+          row(FRESH, true, { ...on, last_auto_save: outcome('failed', 'no_answer') }),
+          row(SAVED, true, { ...on, last_auto_save: outcome('saved') }),
+          row(WAITING, true, { ...on, auto_save_testing: true }),
+        ] as unknown as Json,
+      },
+    },
+  });
+
+  test('each row says how its save went, and the failed ones are tested again together', async ({
+    page,
+    errors,
+  }) => {
+    await page.goto('/nodes/config-backups');
+    const rows = page.locator('.dt-row');
+    await expect(rows).toHaveCount(3);
+    await expect(rows.filter({ hasText: 'ymock-e4' })).toContainText('✓ Saved');
+    await expect(rows.filter({ hasText: 'ymock-e5' })).toContainText('Waiting for test');
+    // The longest reason stays on the switch's line, uncut.
+    const reason = rows.filter({ hasText: 'ymock-e1' }).getByText('✕ No confirmation from the device');
+    const beside = rows.filter({ hasText: 'ymock-e1' }).getByRole('switch').last();
+    const [a, b] = [await reason.boundingBox(), await beside.boundingBox()];
+    expect(Math.abs((a?.y ?? 0) + (a?.height ?? 0) / 2 - ((b?.y ?? 99) + (b?.height ?? 0) / 2))).toBeLessThan(6);
+
+    await page.goto('/nodes/config-backups?autoSave=failed');
+    await expect(rows).toHaveCount(1);
+    await page.locator('.dt-head').getByRole('checkbox', { name: 'Select all' }).click();
+    await page.getByRole('button', { name: 'Test auto save 1' }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toContainText('Sends the save command now (devices: 1)');
+    const sent = bodyOf(page, '/api/v1/config-backups/auto-save/test');
+    await dialog.getByRole('button', { name: 'Test', exact: true }).click();
+    expect((await sent).postDataJSON()).toEqual({ node_ids: [FRESH] });
+    await expect(dialog).toHaveCount(0);
+    expect(errors.uncaught).toEqual([]);
+  });
 });
 
 // ADR-240 decision 15: every login ticked in the try order is sent as null, so the nodes follow

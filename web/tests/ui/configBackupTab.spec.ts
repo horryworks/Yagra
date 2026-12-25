@@ -44,6 +44,7 @@ const off = {
   models: ['ios', 'nxos'],
   save_supported: true,
   auto_save: false,
+  auto_save_testing: false,
   saves: [],
 } satisfies Schemas['ConfigBackupView'];
 
@@ -125,6 +126,33 @@ const isPost = (path: string) => (r: { method(): string; url(): string }) =>
 
 /** The attention dot on the Config tab alone; the mock node's other tabs may wear their own. */
 const configTabDot = (page: Page) => page.getByRole('tab', { name: /^Config/ }).locator('.ui-tab-warn');
+
+// ADR-222 Inc.13: the save that shows automatic save works, asked for again from the node itself.
+test.describe('a node with automatic save on', () => {
+  test.use({ mockConfig: { overrides: overrides({ ...working, auto_save: true }) } });
+
+  test('is tested after a confirm that says what is sent', async ({ page }) => {
+    await page.goto(`/nodes/${NODE_ID}?tab=config`);
+    await page.getByRole('button', { name: 'Test', exact: true }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toContainText('Unsaved changes go into startup too.');
+    const sent = page.waitForRequest(isPost('/config-backups/auto-save/test'));
+    await dialog.getByRole('button', { name: 'Test', exact: true }).click();
+    expect((await sent).postDataJSON()).toEqual({ node_ids: [NODE_ID] });
+  });
+});
+
+test.describe('a node whose test is waiting', () => {
+  test.use({
+    mockConfig: { overrides: overrides({ ...working, auto_save: true, auto_save_testing: true }) },
+  });
+
+  test('says so, and is not asked twice', async ({ page }) => {
+    await page.goto(`/nodes/${NODE_ID}?tab=config`);
+    await expect(page.getByText('Waiting for test')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Test', exact: true })).toHaveCount(0);
+  });
+});
 
 test.describe('a node not backed up yet', () => {
   test.use({ mockConfig: { overrides: overrides(off) } });

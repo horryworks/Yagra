@@ -929,6 +929,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/config-backups/auto-save/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["test_auto_save"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/config-backups/plan": {
         parameters: {
             query?: never;
@@ -7124,6 +7140,17 @@ export interface components {
             /** @description Not switched on: the node is not backed up now, or its model has no save command. */
             unsupported: string[];
         };
+        /** @description The nodes to test automatic save on (Inc.13 decision 37). */
+        AutoSaveTestBody: {
+            node_ids: string[];
+        };
+        /** @description What asking for a test did. */
+        AutoSaveTestResult: {
+            /** @description Now waiting for their test. */
+            testing: string[];
+            /** @description Named but not asked: automatic save is off for the node, or its test is already waiting. */
+            unchanged: number;
+        };
         /**
          * @description How far back the graph looks. The tokens are the query parameter's values.
          * @enum {string}
@@ -8050,11 +8077,15 @@ export interface components {
              *     equipment, access points) and so are left out.
              */
             not_devices: number;
+            /** @description The ones among them Yagra has a save command for, so automatic save can be switched on. */
+            save_models: string[];
         };
         /** @description One node in the fleet-wide list. */
         ConfigBackupRow: {
             /** @description Yagra saves it on its own after a fetch finds it unsaved (ADR-222 Inc.11). */
             auto_save: boolean;
+            /** @description The one save that shows automatic save works is still to be made (Inc.13). */
+            auto_save_testing: boolean;
             /** @description Whether it has settings; `false` for a node that was never switched on. */
             configured: boolean;
             /**
@@ -8186,6 +8217,8 @@ export interface components {
              *     `POST /api/v1/config-backups/auto-save`.
              */
             auto_save: boolean;
+            /** @description The one save that shows automatic save works is still to be made (Inc.13). */
+            auto_save_testing: boolean;
             /** @description Whether this deployment has an oxidized at all. */
             available: boolean;
             /**
@@ -8304,6 +8337,8 @@ export interface components {
         };
         /** @description One way a profile gives a config backup model. */
         ConfigModelRule: {
+            /** @description Yagra has a save command for the model, so automatic save can be switched on (ADR-222). */
+            can_save: boolean;
             /** @description The model. */
             model: string;
             /**
@@ -10907,6 +10942,11 @@ export interface components {
         IfIndex: number;
         /** @description Config backup asked for together with a Discovery import (ADR-224 Inc.3). */
         ImportBackup: {
+            /**
+             * @description Switch automatic save on too for the devices whose model has a save command (ADR-222
+             *     Inc.13): each is saved once in the first login that works. Needs SaveDeviceConfig as well.
+             */
+            auto_save?: boolean;
             /** @description How the devices are reached. */
             input: components["schemas"]["BackupInput"];
             /**
@@ -10917,6 +10957,10 @@ export interface components {
         };
         /** @description What an import did about config backup. */
         ImportBackupResult: {
+            /** @description Automatic save switched on. Empty unless `auto_save` was asked for. */
+            auto_save: string[];
+            /** @description Their backup was switched on, but switching automatic save on failed for all of them. */
+            auto_save_failed: boolean;
             /** @description The nodes were created, but switching their backup on failed. Nothing was switched on. */
             failed: boolean;
             /** @description Created but not switched on: their profile gives no model, so one has to be picked. */
@@ -17067,6 +17111,12 @@ export interface components {
         };
         /** @description Many nodes switched on or off at once (ADR-224 decision 4). */
         SwitchBody: {
+            /**
+             * @description Switch automatic save on too for the nodes this call switches on whose model has a save
+             *     command (ADR-222 Inc.13): each is saved once as soon as it is fetched. Needs
+             *     SaveDeviceConfig as well. Ignored when switching off.
+             */
+            auto_save?: boolean;
             enabled: boolean;
             input?: null | components["schemas"]["BackupInput"];
             /**
@@ -17086,6 +17136,10 @@ export interface components {
         };
         /** @description What a switch did. */
         SwitchResult: {
+            /** @description Automatic save switched on by this call. Empty unless `auto_save` was asked for. */
+            auto_save: string[];
+            /** @description The backups were switched on, but switching automatic save on failed for all of them. */
+            auto_save_failed: boolean;
             /** @description Not switched on: no model is picked, `models` names none, and neither does the profile. */
             no_model: string[];
             /** @description Switched by this call. */
@@ -22034,13 +22088,73 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Switched. A node switched on is saved in the same login right after a fetch finds its running configuration differs from its startup one, outside a maintenance window; a failed save is tried again after the next fetch. Only a node backed up now whose model has a save command is switched on; switching the backup off switches this off too */
+            /** @description Switched. A node switched on is fetched and saved once at the next free slot, whether or not anything is unsaved, to show that the save works; its outcome is the node's `last_auto_save`. After that it is saved in the same login right after a fetch finds its running configuration differs from its startup one, outside a maintenance window; a failed save is tried again after the next fetch. Only a node backed up now whose model has a save command is switched on; switching the backup off switches this off too */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["AutoSaveSwitchResult"];
+                };
+            };
+            /** @description No node, or more than 5,000 (`invalid_auto_save`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description No valid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Role lacks SaveDeviceConfig, the caller is an API token (`token_not_permitted`), or the caller is restricted to folders (`scope_unsupported`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description This deployment has no write side (skeleton mode) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    test_auto_save: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AutoSaveTestBody"];
+            };
+        };
+        responses: {
+            /** @description Asked. Each node is fetched and its running configuration saved to startup once, whether or not the two differ, as switching automatic save on does. As many at a time as the backup schedule allows; a node in a maintenance window waits for it to end, and one with no working login waits for one to be found. The outcome is the node's `last_auto_save` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutoSaveTestResult"];
                 };
             };
             /** @description No node, or more than 5,000 (`invalid_auto_save`) */
@@ -23410,7 +23524,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
-            /** @description Role lacks ManageConfig, or (`out_of_scope`) a folder-scoped caller left a row bound for the tree root, which it cannot see — name a folder; or `config_backup` was asked for by an account restricted to folders (`scope_unsupported`), by a role without ManageCredentials, or by an API token (`login_not_permitted`); nothing is written */
+            /** @description Role lacks ManageConfig, or (`out_of_scope`) a folder-scoped caller left a row bound for the tree root, which it cannot see — name a folder; or `config_backup` was asked for by an account restricted to folders (`scope_unsupported`), by a role without ManageCredentials (or without SaveDeviceConfig, when it asks for `auto_save`), or by an API token (`login_not_permitted`); nothing is written */
             403: {
                 headers: {
                     [name: string]: unknown;

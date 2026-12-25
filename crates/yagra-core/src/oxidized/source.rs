@@ -429,6 +429,7 @@ mod tests {
             },
             address_changed: moved,
             auto_save: false,
+            save_test: None,
         }
     }
 

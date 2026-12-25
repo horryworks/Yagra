@@ -14,12 +14,22 @@ export interface BackupRow {
 
 type Profiles = ReadonlyMap<string, ProfileSummary>;
 
-/** Whether the row's device would have a model once imported. */
-export function hasBackupModel(row: BackupRow, profiles: Profiles): boolean {
+function modelRule(row: BackupRow, profiles: Profiles) {
   const descr = (row.sysdescr ?? '').toLowerCase();
-  return (profiles.get(row.profile_id)?.config_models ?? []).some(
+  return (profiles.get(row.profile_id)?.config_models ?? []).find(
     (m) => m.sys_descr_word == null || descr.includes(m.sys_descr_word),
   );
+}
+
+/** Whether the row's device would have a model once imported. */
+export function hasBackupModel(row: BackupRow, profiles: Profiles): boolean {
+  return modelRule(row, profiles) !== undefined;
+}
+
+/** Whether automatic save could be switched on for it too (ADR-222 Inc.13): the model it would get,
+ *  the first whose word matches as the server reads it, has a save command. */
+export function hasSaveModel(row: BackupRow, profiles: Profiles): boolean {
+  return modelRule(row, profiles)?.can_save ?? false;
 }
 
 /** The `sysDescr` to send with the row: only where the profile needs it to tell its models apart,
@@ -48,10 +58,12 @@ export function importBackupOf(
   sshOnly: boolean,
   picked: readonly string[],
   tryOrder: readonly string[],
-): { input: 'ssh' | 'ssh_then_telnet'; login_order: string[] | null } {
+  autoSave: boolean,
+): { input: 'ssh' | 'ssh_then_telnet'; login_order: string[] | null; auto_save?: true } {
   return {
     input: sshOnly ? 'ssh' : 'ssh_then_telnet',
     // None picked is only sent when no device has a model, so nothing would try them.
     login_order: picked.length > 0 ? orderToSend([...picked], tryOrder) : null,
+    ...(autoSave && { auto_save: true }),
   };
 }

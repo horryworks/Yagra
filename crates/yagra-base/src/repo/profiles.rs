@@ -45,6 +45,8 @@ pub struct ConfigModelRule {
     pub sys_descr_word: Option<String>,
     /// The model.
     pub model: String,
+    /// Yagra has a save command for the model, so automatic save can be switched on (ADR-222).
+    pub can_save: bool,
 }
 
 impl NodeRepo {
@@ -66,6 +68,7 @@ impl NodeRepo {
                         .map(|(word, model)| ConfigModelRule {
                             sys_descr_word: word.map(str::to_owned),
                             model: model.to_owned(),
+                            can_save: yagra_common::config_save::commands_for(model).is_some(),
                         })
                         .collect(),
                     name,

@@ -4,6 +4,7 @@ import type { ProfileSummary } from '../types/api';
 import {
   backupReady,
   hasBackupModel,
+  hasSaveModel,
   importBackupOf,
   rememberedLogins,
   sysDescrToSend,
@@ -18,10 +19,10 @@ const profile = (id: string, config_models: ProfileSummary['config_models']): Pr
 });
 const profiles = new Map(
   [
-    profile('ios', [{ model: 'ios' }]),
+    profile('ios', [{ model: 'ios', can_save: true }]),
     profile('wlc', [
-      { sys_descr_word: 'cisco controller', model: 'aireos' },
-      { sys_descr_word: 'c9800', model: 'ios' },
+      { sys_descr_word: 'cisco controller', model: 'aireos', can_save: false },
+      { sys_descr_word: 'c9800', model: 'ios', can_save: true },
     ]),
     profile('linux', []),
   ].map((p) => [p.id, p]),
@@ -35,6 +36,13 @@ describe('which devices have a model', () => {
     expect(hasBackupModel({ profile_id: 'wlc' }, profiles)).toBe(false);
     expect(hasBackupModel({ profile_id: 'linux' }, profiles)).toBe(false);
     expect(hasBackupModel({ profile_id: '' }, profiles)).toBe(false);
+  });
+
+  it('counts for automatic save only a model with a save command', () => {
+    expect(hasSaveModel({ profile_id: 'ios' }, profiles)).toBe(true);
+    expect(hasSaveModel({ profile_id: 'wlc', sysdescr: 'Cisco Controller' }, profiles)).toBe(false);
+    expect(hasSaveModel({ profile_id: 'wlc', sysdescr: 'Cisco C9800' }, profiles)).toBe(true);
+    expect(hasSaveModel({ profile_id: 'linux' }, profiles)).toBe(false);
   });
 
   it('sends the sysDescr only where the profile needs it', () => {
@@ -54,12 +62,20 @@ describe('what the import sends', () => {
   });
 
   it('keeps the picked order, and says "all" when it is the whole try order', () => {
-    expect(importBackupOf(false, ['b', 'a'], ['a', 'b'])).toEqual({
+    expect(importBackupOf(false, ['b', 'a'], ['a', 'b'], false)).toEqual({
       input: 'ssh_then_telnet',
       login_order: ['b', 'a'],
     });
-    expect(importBackupOf(true, ['a', 'b'], ['a', 'b'])).toEqual({ input: 'ssh', login_order: null });
-    expect(importBackupOf(false, [], ['a'])).toEqual({ input: 'ssh_then_telnet', login_order: null });
+    expect(importBackupOf(true, ['a', 'b'], ['a', 'b'], false)).toEqual({ input: 'ssh', login_order: null });
+    expect(importBackupOf(false, [], ['a'], false)).toEqual({ input: 'ssh_then_telnet', login_order: null });
+  });
+
+  it('asks for automatic save only when it is ticked', () => {
+    expect(importBackupOf(true, ['a'], ['a', 'b'], true)).toEqual({
+      input: 'ssh',
+      login_order: ['a'],
+      auto_save: true,
+    });
   });
 
   it('drops a remembered login that was deleted', () => {

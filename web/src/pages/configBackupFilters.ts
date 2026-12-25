@@ -6,6 +6,7 @@
 import type { TFunction } from 'i18next';
 import { TEXT_MODES, type ColumnFilterSpec } from '../lib/columnFilter';
 import type { ConfigBackupRow } from '../types/api';
+import { AUTO_SAVE_FILTERS, autoSaveStanding } from './configAutoSave';
 
 /** The URL's word for "no model". No model Yagra offers is spelled this way. */
 export const NO_MODEL = '-';
@@ -39,6 +40,13 @@ export function configBackupFilters(
         { value: NO_MODEL, label: t('config.settings.noModel') },
       ],
       readValue: (r) => r.model ?? NO_MODEL,
+      allLabel: t('config.list.state.all'),
+      counts: 'client',
+    },
+    autoSave: {
+      kind: 'enum',
+      options: AUTO_SAVE_FILTERS.map((k) => ({ value: k, label: t(`config.autoSave.is.${k}`) })),
+      readValue: (r) => autoSaveStanding(r)?.kind,
       allLabel: t('config.list.state.all'),
       counts: 'client',
     },

@@ -56,6 +56,7 @@ use yagra_base::config_backup::{
 use yagra_base::config_save::SaveRecord;
 use yagra_common::NodeKind;
 
+use super::config_save::MaySaveDevices;
 use super::error::{ApiError, ApiResult};
 use super::extract::{
     Actor, Admin, Caller, RequireManageConfig, RequireManageCredentials, RequireView, Scoped,
@@ -186,6 +187,8 @@ pub(crate) struct ConfigBackupSummary {
     last_save: Option<SaveRecord>,
     /// Yagra saves this node on its own after a fetch finds it unsaved (ADR-222 Inc.11).
     auto_save: bool,
+    /// The one save that shows automatic save works is still to be made (Inc.13).
+    auto_save_testing: bool,
     /// Running and startup differ, from the last time the save script compared them (Inc.9);
     /// `null` ⇒ they agreed, or this model is not compared over the command line.
     unsaved: Option<UnsavedView>,
@@ -235,6 +238,7 @@ impl ConfigBackupSummary {
                 kept_startup: true,
             }),
             auto_save: true,
+            auto_save_testing: true,
             unsaved: Some(UnsavedView {
                 since: DateTime::<Utc>::UNIX_EPOCH,
                 checked_at: DateTime::<Utc>::UNIX_EPOCH,
@@ -276,6 +280,7 @@ pub(crate) async fn summary_of(
     let saves = admin.config_saves.recent(node).await.ok()?;
     let unsaved = admin.config_saves.unsaved_of(node).await.ok()?;
     let auto_save = admin.config_backup.auto_save_of(node).await.ok()?;
+    let auto_save_testing = admin.config_backup.save_test_waiting(node).await.ok()?;
     Some(ConfigBackupSummary {
         readiness,
         last_status: status.as_ref().map(|s| s.status.clone()),
@@ -284,6 +289,7 @@ pub(crate) async fn summary_of(
         last_outcome: last.first().map(|a| a.outcome),
         last_save: saves.into_iter().next(),
         auto_save,
+        auto_save_testing,
         unsaved: UnsavedView::of(unsaved),
     })
 }
@@ -372,6 +378,8 @@ pub(crate) struct ConfigBackupView {
     /// Yagra saves it on its own after a fetch finds it unsaved (ADR-222 Inc.11). Switched with
     /// `POST /api/v1/config-backups/auto-save`.
     auto_save: bool,
+    /// The one save that shows automatic save works is still to be made (Inc.13).
+    auto_save_testing: bool,
     /// The newest saves, newest first.
     saves: Vec<SaveRecord>,
     /// Running and startup differ, from the save script's last comparison (Inc.9); `null` ⇒ they
@@ -426,6 +434,10 @@ async fn get_config_backup(
         .map_err(|e| read_failed(&e))?;
     let auto_save = repo
         .auto_save_of(node_id)
+        .await
+        .map_err(|e| read_failed(&e))?;
+    let auto_save_testing = repo
+        .save_test_waiting(node_id)
         .await
         .map_err(|e| read_failed(&e))?;
     let (cfg, rot) = row.unwrap_or((
@@ -494,6 +506,7 @@ async fn get_config_backup(
         save_supported: oxidized::source::model_of(cfg_model_override.as_deref(), &platform)
             .is_some_and(|m| yagra_common::config_save::commands_for(&m).is_some()),
         auto_save,
+        auto_save_testing,
         saves,
         unsaved: UnsavedView::of(unsaved),
     }))
@@ -1158,6 +1171,8 @@ pub(crate) struct ConfigBackupRow {
     poller: PollerReach,
     /// Yagra saves it on its own after a fetch finds it unsaved (ADR-222 Inc.11).
     auto_save: bool,
+    /// The one save that shows automatic save works is still to be made (Inc.13).
+    auto_save_testing: bool,
     /// Yagra has a save command for its model, so automatic save can be switched on once it is
     /// backed up (Inc.11 decision 16).
     save_supported: bool,
@@ -1235,6 +1250,7 @@ pub(crate) async fn config_backup_rows(
                 last_success_at: r.last_success_at,
                 poller: PollerReach::from(&admin.config_relay.route(r.node_id)),
                 auto_save: r.auto_save,
+                auto_save_testing: r.auto_save_testing,
                 save_supported,
                 last_auto_save: last_auto.remove(&r.node_id),
             }
@@ -1334,6 +1350,8 @@ pub(crate) struct ConfigBackupPlan {
     not_devices: usize,
     /// The models a person may pick.
     models: Vec<String>,
+    /// The ones among them Yagra has a save command for, so automatic save can be switched on.
+    save_models: Vec<String>,
 }
 
 #[utoipa::path(
@@ -1400,6 +1418,10 @@ async fn plan_config_backups(
     Ok(Json(ConfigBackupPlan {
         not_devices: total - nodes.len(),
         nodes,
+        save_models: yagra_common::config_save::SAVE_COMMANDS
+            .iter()
+            .map(|c| c.model.to_owned())
+            .collect(),
         models: yagra_common::oxidized_model::MODELS
             .iter()
             .map(|m| (*m).to_owned())
@@ -1425,6 +1447,11 @@ pub(super) struct SwitchBody {
     /// known, and when switching off.
     #[serde(default)]
     models: HashMap<Uuid, String>,
+    /// Switch automatic save on too for the nodes this call switches on whose model has a save
+    /// command (ADR-222 Inc.13): each is saved once as soon as it is fetched. Needs
+    /// SaveDeviceConfig as well. Ignored when switching off.
+    #[serde(default)]
+    auto_save: bool,
 }
 
 /// What a switch did.
@@ -1437,6 +1464,10 @@ pub(crate) struct SwitchResult {
     /// Named but not switched for another reason: already in that state, or not a node the caller
     /// can see.
     unchanged: usize,
+    /// Automatic save switched on by this call. Empty unless `auto_save` was asked for.
+    auto_save: Vec<Uuid>,
+    /// The backups were switched on, but switching automatic save on failed for all of them.
+    auto_save_failed: bool,
 }
 
 #[utoipa::path(
@@ -1454,6 +1485,7 @@ async fn switch_config_backups(
     _perm: RequireManageConfig,
     // Optional: needed only to switch on, as for the PUT.
     hand_out: MayHandOutLogins,
+    save_devices: MaySaveDevices,
     Scoped(scope): Scoped,
     Actor(actor): Actor,
     admin: Admin,
@@ -1488,8 +1520,10 @@ async fn switch_config_backups(
         }
         check_login_order(&admin, order).await?;
     }
+    let auto_save = body.enabled && body.auto_save;
     if body.enabled {
         may_switch_on(&scope, &hand_out)?;
+        save_devices.check(auto_save)?;
     }
     let mut ids = body.node_ids;
     ids.sort_unstable();
@@ -1523,7 +1557,10 @@ async fn switch_config_backups(
             ),
         ));
     }
+    let auto = auto_save_too(&admin, actor.as_deref(), &out.switched, auto_save).await;
     Ok(Json(SwitchResult {
+        auto_save_failed: auto.is_none(),
+        auto_save: auto.unwrap_or_default(),
         unchanged: ids.len() - out.switched.len() - out.no_model.len(),
         switched: out.switched,
         no_model: out.no_model,
@@ -1577,6 +1614,27 @@ async fn switch_and_record(
     Ok(out)
 }
 
+/// Automatic save for the nodes whose backup was just switched on, when `asked`: the ones it was
+/// switched on for. The backups stand whatever happens here, so a failure is `None`, for the answer
+/// to say, and not an error that would read as nothing done.
+async fn auto_save_too(
+    admin: &super::AdminState,
+    actor: Option<&str>,
+    nodes: &[Uuid],
+    asked: bool,
+) -> Option<Vec<Uuid>> {
+    if !asked || nodes.is_empty() {
+        return Some(Vec::new());
+    }
+    match super::config_save::switch_auto_save_of(admin, actor, nodes, true).await {
+        Ok((switched, _)) => Some(switched),
+        Err(e) => {
+            tracing::error!(error = %e, "config save: automatic save could not be switched on with the backup");
+            None
+        }
+    }
+}
+
 /// Whether this caller may switch backups on at all.
 fn may_switch_on(
     scope: &super::scope::NodeScope,
@@ -1595,6 +1653,10 @@ pub(super) struct ImportBackup {
     /// Credentials & secrets.
     #[serde(default)]
     login_order: Option<Vec<Uuid>>,
+    /// Switch automatic save on too for the devices whose model has a save command (ADR-222
+    /// Inc.13): each is saved once in the first login that works. Needs SaveDeviceConfig as well.
+    #[serde(default)]
+    auto_save: bool,
 }
 
 /// What an import did about config backup.
@@ -1606,6 +1668,10 @@ pub(crate) struct ImportBackupResult {
     no_model: Vec<Uuid>,
     /// The nodes were created, but switching their backup on failed. Nothing was switched on.
     failed: bool,
+    /// Automatic save switched on. Empty unless `auto_save` was asked for.
+    auto_save: Vec<Uuid>,
+    /// Their backup was switched on, but switching automatic save on failed for all of them.
+    auto_save_failed: bool,
 }
 
 /// Everything that can refuse an import's config backup, asked before the import writes a node.
@@ -1613,11 +1679,13 @@ pub(super) async fn check_import_backup(
     admin: &super::AdminState,
     scope: &super::scope::NodeScope,
     hand_out: &MayHandOutLogins,
+    save_devices: MaySaveDevices,
     nodes: usize,
     ask: &ImportBackup,
 ) -> ApiResult<()> {
     let bad = |m: &str| ApiError::bad_request("invalid_config_backup", m.to_owned());
     may_switch_on(scope, hand_out)?;
+    save_devices.check(ask.auto_save)?;
     if nodes > MAX_SWITCH {
         return Err(ApiError::bad_request(
             "too_many_nodes",
@@ -1654,11 +1722,16 @@ pub(super) async fn switch_on_imported(
         models: &HashMap::new(),
     };
     match switch_and_record(admin, actor, scope, created, switch).await {
-        Ok(out) => ImportBackupResult {
-            switched: out.switched,
-            no_model: out.no_model,
-            failed: false,
-        },
+        Ok(out) => {
+            let auto = auto_save_too(admin, actor, &out.switched, ask.auto_save).await;
+            ImportBackupResult {
+                switched: out.switched,
+                no_model: out.no_model,
+                failed: false,
+                auto_save_failed: auto.is_none(),
+                auto_save: auto.unwrap_or_default(),
+            }
+        }
         Err(e) => {
             tracing::error!(error = %e, "config backup: imported nodes could not be switched on");
             ImportBackupResult {

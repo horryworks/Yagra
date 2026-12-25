@@ -16,6 +16,7 @@ const row = (over: Partial<ConfigBackupRow>): ConfigBackupRow => ({
   last_success_at: null,
   poller: 'ready',
   auto_save: false,
+  auto_save_testing: false,
   save_supported: true,
   last_auto_save: null,
   ...over,

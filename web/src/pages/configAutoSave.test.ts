@@ -1,7 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { describe, expect, it } from 'vitest';
 import type { ConfigBackupRow, SaveRecord } from '../types/api';
-import { autoSaveFailed, autoSaveResult, autoSaveTargets, canAutoSave, lastAutoSave } from './configAutoSave';
+import {
+  autoSaveFailed,
+  autoSaveResult,
+  autoSaveStanding,
+  autoSaveTargets,
+  canAutoSave,
+  lastAutoSave,
+  listRefreshMs,
+  saveTestTargets,
+} from './configAutoSave';
 
 function row(id: string, over: Partial<ConfigBackupRow>): ConfigBackupRow {
   return {
@@ -19,6 +28,7 @@ function row(id: string, over: Partial<ConfigBackupRow>): ConfigBackupRow {
     last_success_at: null,
     poller: 'ready',
     auto_save: false,
+    auto_save_testing: false,
     save_supported: true,
     last_auto_save: null,
     ...over,
@@ -68,6 +78,26 @@ describe('automatic save per node', () => {
     expect(autoSaveFailed(row('a', { auto_save: false, last_auto_save: failed }))).toBe(false);
     expect(autoSaveFailed(row('a', { auto_save: true, last_auto_save: save({}) }))).toBe(false);
     expect(autoSaveFailed(row('a', { auto_save: true }))).toBe(false);
+  });
+
+  it('tests only the rows switched on and not waiting already', () => {
+    const rows = [
+      row('on', { auto_save: true }),
+      row('waiting', { auto_save: true, auto_save_testing: true }),
+      row('off', {}),
+      row('stopped', { auto_save: true, enabled: false }),
+    ];
+    expect(saveTestTargets(rows)).toEqual(['on']);
+  });
+
+  it('shows a waiting test over the last result, and nothing where it is off', () => {
+    const failed = save({ state: 'failed', failure: 'denied' });
+    expect(autoSaveStanding(row('a', { last_auto_save: failed }))).toBeNull();
+    expect(autoSaveStanding(row('a', { auto_save: true, last_auto_save: failed }))?.kind).toBe('failed');
+    const waiting = row('a', { auto_save: true, auto_save_testing: true, last_auto_save: failed });
+    expect(autoSaveStanding(waiting)?.kind).toBe('testing');
+    expect(listRefreshMs([row('b', {}), waiting])).toBe(10_000);
+    expect(listRefreshMs([row('b', {})])).toBe(30_000);
   });
 
   it('says how the last automatic save went', () => {

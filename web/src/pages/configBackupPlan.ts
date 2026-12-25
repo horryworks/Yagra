@@ -27,6 +27,8 @@ export interface SwitchOn {
   fresh: number;
   /** How many nodes are switched on already. */
   already: number;
+  /** How many of `ids` have a model Yagra can save, so can take automatic save too. */
+  saveable: number;
 }
 
 export function switchOnOf(plan: ConfigBackupPlan, picks: ModelPicks): SwitchOn {
@@ -35,6 +37,7 @@ export function switchOnOf(plan: ConfigBackupPlan, picks: ModelPicks): SwitchOn 
   const take = off.filter((n) => n.model != null || !!picks[n.node_id]);
   const models: Record<string, string> = {};
   for (const n of unmodelled) if (picks[n.node_id]) models[n.node_id] = picks[n.node_id];
+  const canSave = new Set(plan.save_models);
   const keeping = take.filter((n) => n.configured).length;
   return {
     ids: take.map((n) => n.node_id),
@@ -43,6 +46,7 @@ export function switchOnOf(plan: ConfigBackupPlan, picks: ModelPicks): SwitchOn 
     keeping,
     fresh: take.length - keeping,
     already: plan.nodes.length - off.length,
+    saveable: take.filter((n) => canSave.has(n.model ?? picks[n.node_id])).length,
   };
 }
 

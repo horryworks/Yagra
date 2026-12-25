@@ -25,6 +25,7 @@
 //! there being two ways to create a node.
 
 use super::config_backup::{ImportBackup, ImportBackupResult, MayHandOutLogins};
+use super::config_save::MaySaveDevices;
 use super::error::{ApiError, ApiResult};
 use super::extract::{Actor, Admin, Leader, RequireManageConfig, RequireView, Scoped};
 use super::ApiState;
@@ -802,7 +803,7 @@ pub(super) struct ImportDiscovered {
         (status = 201, description = "Nodes created, in one transaction. Config backup is switched on after it: if only that fails, the nodes stand and `config_backup.failed` is true", body = ImportResult),
         (status = 400, description = "More nodes than one sweep can find, an unparseable address, an empty name, a binding id that is not a UUID, a group_id no folder has, or a `config_backup` with an unknown input, an empty `login_order`, or a login that is not a CLI login or is named twice (`invalid_config_backup`)", body = super::error::ErrorBody),
         (status = 401, description = "No valid bearer token", body = super::error::ErrorBody),
-        (status = 403, description = "Role lacks ManageConfig, or (`out_of_scope`) a folder-scoped caller left a row bound for the tree root, which it cannot see — name a folder; or `config_backup` was asked for by an account restricted to folders (`scope_unsupported`), by a role without ManageCredentials, or by an API token (`login_not_permitted`); nothing is written", body = super::error::ErrorBody),
+        (status = 403, description = "Role lacks ManageConfig, or (`out_of_scope`) a folder-scoped caller left a row bound for the tree root, which it cannot see — name a folder; or `config_backup` was asked for by an account restricted to folders (`scope_unsupported`), by a role without ManageCredentials (or without SaveDeviceConfig, when it asks for `auto_save`), or by an API token (`login_not_permitted`); nothing is written", body = super::error::ErrorBody),
         (status = 503, description = "Skeleton mode has no write side", body = super::error::ErrorBody),
     ),
 )]
@@ -810,6 +811,7 @@ async fn import_discovered(
     _guard: RequireManageConfig,
     // Optional: needed only when config backup is asked for.
     hand_out: MayHandOutLogins,
+    save_devices: MaySaveDevices,
     Scoped(scope): Scoped,
     Actor(actor): Actor,
     admin: Admin,
@@ -933,8 +935,15 @@ async fn import_discovered(
         ));
     }
     if let Some(ask) = &body.config_backup {
-        super::config_backup::check_import_backup(&admin, &scope, &hand_out, body.nodes.len(), ask)
-            .await?;
+        super::config_backup::check_import_backup(
+            &admin,
+            &scope,
+            &hand_out,
+            save_devices,
+            body.nodes.len(),
+            ask,
+        )
+        .await?;
     }
     let outcome = admin.repo.import_nodes(&prepared).await.map_err(|e| {
         ApiError::from_internal(
@@ -2544,6 +2553,71 @@ mod tests {
             .await
             .expect("count");
         assert_eq!(nodes, 0);
+    }
+
+    /// Automatic save asked for with the import (ADR-222 Inc.13): refused before a node is written
+    /// for a caller who may not save devices, and otherwise switched on, waiting for its test, for
+    /// the devices whose model has a save command and no other. The bulk switch takes it the same
+    /// way.
+    #[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn an_import_switches_automatic_save_on_only_for_who_may(pool: sqlx::PgPool) {
+        use crate::api::tests_support::{live_state, send, token};
+        let st = live_state(pool.clone()).await;
+        let ios = profile_named(&pool, "Cisco IOS/IOS-XE router").await;
+        let wlc = profile_named(&pool, "Cisco wireless controller").await;
+        let login = yagra_base::pgtest::credential(&pool, "ops", "cli_login").await;
+        let import = serde_json::json!({
+            "nodes": [
+                { "address": "10.7.0.2", "name": "rtr", "profile_id": ios },
+                { "address": "10.7.0.3", "name": "wlc", "profile_id": wlc,
+                  "sys_descr": "Cisco Controller" },
+            ],
+            "config_backup": { "input": "ssh", "login_order": [login], "auto_save": true },
+        });
+        let path = "/api/v1/discovery/import";
+        let operator = token(&st, yagra_common::Role::Operator);
+        let (status, body) = send(&st, "POST", path, &operator, Some(import.clone())).await;
+        assert_eq!(status, axum::http::StatusCode::FORBIDDEN, "{body}");
+        let nodes: i64 = sqlx::query_scalar("SELECT count(*) FROM nodes")
+            .fetch_one(&pool)
+            .await
+            .expect("count");
+        assert_eq!(nodes, 0);
+
+        let admin = token(&st, yagra_common::Role::Admin);
+        let (status, body) = send(&st, "POST", path, &admin, Some(import)).await;
+        assert_eq!(status, axum::http::StatusCode::CREATED, "{body}");
+        let id: Uuid = sqlx::query_scalar("SELECT id FROM nodes WHERE name = 'rtr'")
+            .fetch_one(&pool)
+            .await
+            .expect("rtr");
+        let backup = &body["config_backup"];
+        assert_eq!(backup["switched"].as_array().map(Vec::len), Some(2));
+        assert_eq!(backup["auto_save"], serde_json::json!([id]));
+        assert_eq!(backup["auto_save_failed"], false);
+        let waiting: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT node_id FROM node_config_backup \
+             WHERE auto_save AND auto_save_test_at IS NOT NULL",
+        )
+        .fetch_all(&pool)
+        .await
+        .expect("waiting");
+        assert_eq!(waiting, vec![id]);
+
+        // The bulk switch, for a device already in the tree.
+        let node = yagra_base::pgtest::node(&pool, "sw-01", 1, None).await;
+        let switch = serde_json::json!({
+            "node_ids": [node], "enabled": true, "input": "ssh", "login_order": [login],
+            "models": { node.to_string(): "vrp" }, "auto_save": true,
+        });
+        let path = "/api/v1/config-backups/switch";
+        let (status, body) = send(&st, "POST", path, &operator, Some(switch.clone())).await;
+        assert_eq!(status, axum::http::StatusCode::FORBIDDEN, "{body}");
+        let (status, body) = send(&st, "POST", path, &admin, Some(switch)).await;
+        assert_eq!(status, axum::http::StatusCode::OK, "{body}");
+        assert_eq!(body["switched"], serde_json::json!([node]));
+        assert_eq!(body["auto_save"], serde_json::json!([node]));
     }
 
     /// The profile of this exact name, added when the fixture database has none.

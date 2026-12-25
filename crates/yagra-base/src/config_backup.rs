@@ -249,6 +249,15 @@ pub struct BackupTarget {
     pub address_changed: bool,
     /// Yagra saves this node on its own after a fetch finds it unsaved (ADR-222 Inc.11).
     pub auto_save: bool,
+    /// The save that shows automatic save works is still to be made (Inc.13).
+    pub save_test: Option<SaveTest>,
+}
+
+/// A node waiting for the one save that shows automatic save works on it (ADR-222 Inc.13).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SaveTest {
+    /// When Yagra asked for the fetch in front of it; `None` until it has.
+    pub sent_at: Option<DateTime<Utc>>,
 }
 
 /// What oxidized last reported for a node.
@@ -319,6 +328,8 @@ pub struct BackupOverview {
     /// Yagra saves this node on its own after a fetch finds it unsaved (ADR-222 Inc.11); `false`
     /// for a node with no settings.
     pub auto_save: bool,
+    /// The save that shows it works is still to be made (Inc.13).
+    pub auto_save_testing: bool,
 }
 
 /// Where one node stands before it is switched on with others
@@ -346,6 +357,9 @@ pub const RELAY_PORT_LAST: u16 = 59998;
 /// How many ports are drawn for one node before giving up: every draw that lands on a port another
 /// node holds costs one, so this is only reached when the range is nearly full.
 const RELAY_PORT_DRAWS: usize = 64;
+
+/// A node whose automatic-save test is waiting. The mark means nothing once the node is off.
+const SAVE_TEST_WAITING: &str = "(b.enabled AND b.auto_save AND b.auto_save_test_at IS NOT NULL)";
 
 const ROTATION_COLUMNS: &str = "b.credential_id, b.login_confirmed, b.round_started_at, \
                                 b.requested_at, b.next_try_at, b.last_version_oid, b.try_input";
@@ -571,11 +585,13 @@ impl ConfigBackupRepo {
 
     /// Switch automatic save on or off for `nodes` (ADR-222 Inc.11). Only a node backed up now is
     /// switched on (decision 15); whether its model can be saved is the caller's to check, and it
-    /// hands only those. Returns the nodes this call changed, sorted.
+    /// hands only those. A node switched on is left waiting for its test (Inc.13 decision 30).
+    /// Returns the nodes this call changed, sorted.
     pub async fn set_auto_save(&self, nodes: &[Uuid], on: bool) -> anyhow::Result<Vec<Uuid>> {
         let mut tx = self.pool.begin().await?;
         let mut changed: Vec<Uuid> = sqlx::query_scalar(
-            "UPDATE node_config_backup SET auto_save = $2, updated_at = now() \
+            "UPDATE node_config_backup SET auto_save = $2, updated_at = now(), \
+               auto_save_test_at = CASE WHEN $2 THEN now() END, auto_save_test_sent_at = NULL \
              WHERE node_id = ANY($1) AND auto_save <> $2 AND (enabled OR NOT $2) \
              RETURNING node_id",
         )
@@ -587,6 +603,82 @@ impl ConfigBackupRepo {
         tx.commit().await?;
         changed.sort_unstable();
         Ok(changed)
+    }
+
+    /// Ask for the test of `nodes` again (ADR-222 Inc.13). Only a node automatic save is on for
+    /// takes one, and one already waiting is left as it is. Returns the nodes now waiting because of
+    /// this call, sorted.
+    pub async fn request_save_test(&self, nodes: &[Uuid]) -> anyhow::Result<Vec<Uuid>> {
+        let mut asked: Vec<Uuid> = sqlx::query_scalar(
+            "UPDATE node_config_backup SET auto_save_test_at = now(), \
+               auto_save_test_sent_at = NULL \
+             WHERE node_id = ANY($1) AND enabled AND auto_save AND auto_save_test_at IS NULL \
+             RETURNING node_id",
+        )
+        .bind(nodes)
+        .fetch_all(&self.pool)
+        .await?;
+        asked.sort_unstable();
+        Ok(asked)
+    }
+
+    /// Whether any node waits for its test: the cheap question the leader asks every tick.
+    pub async fn any_save_test(&self) -> anyhow::Result<bool> {
+        Ok(sqlx::query_scalar(&format!(
+            "SELECT EXISTS (SELECT 1 FROM node_config_backup b WHERE {SAVE_TEST_WAITING})"
+        ))
+        .fetch_one(&self.pool)
+        .await?)
+    }
+
+    /// Whether `node` waits for its test.
+    pub async fn save_test_waiting(&self, node: Uuid) -> anyhow::Result<bool> {
+        Ok(sqlx::query_scalar(&format!(
+            "SELECT EXISTS (SELECT 1 FROM node_config_backup b \
+             WHERE b.node_id = $1 AND {SAVE_TEST_WAITING})"
+        ))
+        .bind(node)
+        .fetch_one(&self.pool)
+        .await?)
+    }
+
+    /// Note that the fetch in front of `node`'s test was asked for at `at`.
+    pub async fn mark_save_test_sent(&self, node: Uuid, at: DateTime<Utc>) -> anyhow::Result<()> {
+        sqlx::query(
+            "UPDATE node_config_backup SET auto_save_test_sent_at = $2 \
+             WHERE node_id = $1 AND auto_save_test_at IS NOT NULL",
+        )
+        .bind(node)
+        .bind(at)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// The fetch in front of `node`'s test ended where the save could not be made (a maintenance
+    /// window, another save in the way): it waits for another, rather than being given up.
+    pub async fn hold_save_test(&self, node: Uuid) -> anyhow::Result<()> {
+        sqlx::query(
+            "UPDATE node_config_backup SET auto_save_test_sent_at = NULL WHERE node_id = $1",
+        )
+        .bind(node)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// The test is no longer waiting: its save was made, or it was given up. `false` when none was
+    /// waiting, so of two callers one records the outcome.
+    pub async fn end_save_test(&self, node: Uuid) -> anyhow::Result<bool> {
+        let done = sqlx::query(
+            "UPDATE node_config_backup SET auto_save_test_at = NULL, \
+               auto_save_test_sent_at = NULL \
+             WHERE node_id = $1 AND auto_save_test_at IS NOT NULL",
+        )
+        .bind(node)
+        .execute(&self.pool)
+        .await?;
+        Ok(done.rows_affected() > 0)
     }
 
     /// Every node switched on, with its address, profile name and rotation.
@@ -605,7 +697,7 @@ impl ConfigBackupRepo {
             "SELECT b.node_id, host(n.address) AS address, p.name AS profile_name, \
                     n.sys_descr, b.enabled, b.login_order, b.input, b.model_override, b.scan_mode, {ROTATION_COLUMNS}, \
                     (b.bound_address IS DISTINCT FROM n.address) AS address_changed, \
-                    b.auto_save \
+                    b.auto_save, {SAVE_TEST_WAITING} AS save_test, b.auto_save_test_sent_at \
              FROM node_config_backup b \
              JOIN nodes n ON n.id = b.node_id \
              LEFT JOIN profiles p ON p.id = n.profile_id \
@@ -627,6 +719,13 @@ impl ConfigBackupRepo {
                     rotation: rotation_of(r)?,
                     address_changed: r.try_get("address_changed")?,
                     auto_save: r.try_get("auto_save")?,
+                    save_test: if r.try_get("save_test")? {
+                        Some(SaveTest {
+                            sent_at: r.try_get("auto_save_test_sent_at")?,
+                        })
+                    } else {
+                        None
+                    },
                 })
             })
             .collect()
@@ -981,7 +1080,8 @@ impl ConfigBackupRepo {
                     b.try_input, \
                     a.credential_id AS a_credential_id, a.outcome AS a_outcome, \
                     a.new_version AS a_new_version, a.at AS a_at, a.input AS a_input, \
-                    s.at AS last_success_at, COALESCE(b.auto_save, false) AS auto_save \
+                    s.at AS last_success_at, COALESCE(b.auto_save, false) AS auto_save, \
+                    COALESCE({SAVE_TEST_WAITING}, false) AS auto_save_testing \
              FROM nodes n \
              LEFT JOIN node_config_backup b ON b.node_id = n.id \
              LEFT JOIN profiles p ON p.id = n.profile_id \
@@ -1037,6 +1137,7 @@ impl ConfigBackupRepo {
                     last,
                     last_success_at: r.try_get("last_success_at")?,
                     auto_save: r.try_get("auto_save")?,
+                    auto_save_testing: r.try_get("auto_save_testing")?,
                 })
             })
             .collect()
@@ -2244,6 +2345,67 @@ mod tests {
             vec![a]
         );
         assert!(!deployment_auto_save(&pool).await);
+    }
+
+    /// The test of automatic save (ADR-222 Inc.13): switching on leaves the node waiting, one end
+    /// takes it, it can be asked for again only while automatic save is on, asking twice does not
+    /// forget the fetch already sent, and switching off - automatic save or the backup - drops it.
+    #[sqlx::test(migrator = "crate::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn a_node_switched_on_waits_for_one_test_save(pool: PgPool) {
+        let repo = ConfigBackupRepo::new(pool.clone());
+        let a = crate::pgtest::node(&pool, "sw-01", 1, None).await;
+        let plain = crate::pgtest::node(&pool, "sw-02", 2, None).await;
+        let mut cfg = on(BackupInput::Ssh, Some("vrp"));
+        repo.put(a, &cfg, true).await.expect("put a");
+        repo.put(plain, &cfg, true).await.expect("put plain");
+        assert!(!repo.any_save_test().await.expect("any"));
+
+        repo.set_auto_save(&[a], true).await.expect("on");
+        assert!(repo.any_save_test().await.expect("any"));
+        assert!(repo.save_test_waiting(a).await.expect("a"));
+        assert!(!repo.save_test_waiting(plain).await.expect("plain"));
+        let test = |ts: Vec<BackupTarget>, id| {
+            ts.into_iter()
+                .find(|t| t.node_id == id)
+                .expect("target")
+                .save_test
+        };
+        let ts = repo.targets().await.expect("targets");
+        assert_eq!(test(ts.clone(), a), Some(SaveTest { sent_at: None }));
+        assert_eq!(test(ts, plain), None);
+        let listed = repo.overview(None, OverviewState::All).await.expect("list");
+        assert!(listed
+            .iter()
+            .all(|r| r.auto_save_testing == (r.node_id == a)));
+
+        repo.mark_save_test_sent(a, Utc::now()).await.expect("sent");
+        assert!(repo
+            .request_save_test(&[a, plain])
+            .await
+            .expect("again")
+            .is_empty());
+        let ts = repo.targets().await.expect("targets");
+        assert!(test(ts, a).expect("waiting").sent_at.is_some());
+        repo.hold_save_test(a).await.expect("hold");
+        let ts = repo.targets().await.expect("targets");
+        assert_eq!(test(ts, a), Some(SaveTest { sent_at: None }));
+
+        assert!(repo.end_save_test(a).await.expect("end"));
+        assert!(!repo.end_save_test(a).await.expect("already ended"));
+        assert_eq!(
+            repo.request_save_test(&[a, plain]).await.expect("ask"),
+            vec![a]
+        );
+        let ts = repo.targets().await.expect("targets");
+        assert_eq!(test(ts, a), Some(SaveTest { sent_at: None }));
+
+        repo.set_auto_save(&[a], false).await.expect("off");
+        assert!(!repo.any_save_test().await.expect("any"));
+        repo.set_auto_save(&[a], true).await.expect("on");
+        cfg.enabled = false;
+        repo.put(a, &cfg, false).await.expect("backup off");
+        assert!(!repo.any_save_test().await.expect("any"));
     }
 
     #[sqlx::test(migrator = "crate::repo::MIGRATIONS")]

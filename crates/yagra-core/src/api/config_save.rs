@@ -16,7 +16,10 @@
 //!   (Inc.11 decision 14): a node switched on is saved right after a fetch finds it unsaved
 //!   (decision 13). `SaveDeviceConfig` and a fleet-wide caller, as the button: it lets Yagra write
 //!   to those devices on its own. Only a node backed up now, whose model has a save command, is
-//!   switched on. Read back per node in the config backup list and the node's view.
+//!   switched on, and it is saved once to show that it works (Inc.13). Read back per node in the
+//!   config backup list and the node's view.
+//! - `POST /api/v1/config-backups/auto-save/test` — that one save again, for nodes already on.
+//!   Same callers.
 //! - `PUT /api/v1/config-mcp-settings` - whether `/mcp`'s `get_node_config` may hand a
 //!   configuration's text to an AI client (ADR-210 stage 10 decision 85). `ManageSystem`, a
 //!   signed-in person (`Caller`, never an API token: a token is what would read the text) and a
@@ -60,6 +63,7 @@ use crate::oxidized::{self, save::Action};
     get_startup,
     get_unsaved,
     switch_auto_save,
+    test_auto_save,
     put_mcp_config_text,
     save_job,
     save_report
@@ -79,6 +83,10 @@ pub(super) fn routes() -> Router<ApiState> {
             get(get_unsaved),
         )
         .route("/api/v1/config-backups/auto-save", post(switch_auto_save))
+        .route(
+            "/api/v1/config-backups/auto-save/test",
+            post(test_auto_save),
+        )
         .route(
             "/api/v1/config-mcp-settings",
             axum::routing::put(put_mcp_config_text),
@@ -283,7 +291,7 @@ pub(crate) struct AutoSaveSwitchResult {
     post, path = "/api/v1/config-backups/auto-save", tag = "nodes",
     request_body = AutoSaveSwitchBody,
     responses(
-        (status = 200, description = "Switched. A node switched on is saved in the same login right after a fetch finds its running configuration differs from its startup one, outside a maintenance window; a failed save is tried again after the next fetch. Only a node backed up now whose model has a save command is switched on; switching the backup off switches this off too", body = AutoSaveSwitchResult),
+        (status = 200, description = "Switched. A node switched on is fetched and saved once at the next free slot, whether or not anything is unsaved, to show that the save works; its outcome is the node's `last_auto_save`. After that it is saved in the same login right after a fetch finds its running configuration differs from its startup one, outside a maintenance window; a failed save is tried again after the next fetch. Only a node backed up now whose model has a save command is switched on; switching the backup off switches this off too", body = AutoSaveSwitchResult),
         (status = 400, description = "No node, or more than 5,000 (`invalid_auto_save`)", body = super::error::ErrorBody),
         (status = 401, description = "No valid bearer token", body = super::error::ErrorBody),
         (status = 403, description = "Role lacks SaveDeviceConfig, the caller is an API token (`token_not_permitted`), or the caller is restricted to folders (`scope_unsupported`)", body = super::error::ErrorBody),
@@ -297,27 +305,28 @@ async fn switch_auto_save(
     admin: Admin,
     Json(body): Json<AutoSaveSwitchBody>,
 ) -> ApiResult<Json<AutoSaveSwitchResult>> {
-    super::scope::require_fleet_wide(
-        &scope,
-        "automatic save writes to a device through the CLI login every folder shares, so an \
-         account restricted to folders cannot switch it",
-    )?;
-    let bad = |m: &str| ApiError::bad_request("invalid_auto_save", m.to_owned());
-    if body.node_ids.is_empty() {
-        return Err(bad("name at least one node"));
-    }
-    if body.node_ids.len() > MAX_AUTO_SAVE_SWITCH {
-        return Err(bad("too many nodes in one switch"));
-    }
-    let mut ids = body.node_ids;
-    ids.sort_unstable();
-    ids.dedup();
-    let (eligible, unsupported) = if body.enabled {
-        let targets = admin
-            .config_backup
-            .targets()
-            .await
-            .map_err(|e| failed(&e, "config auto-save targets"))?;
+    let ids = checked_auto_save_ids(&scope, body.node_ids)?;
+    let (switched, unsupported) = switch_auto_save_of(&admin, actor.as_deref(), &ids, body.enabled)
+        .await
+        .map_err(|e| failed(&e, "config auto-save switch"))?;
+    Ok(Json(AutoSaveSwitchResult {
+        unchanged: ids.len() - switched.len() - unsupported.len(),
+        switched,
+        unsupported,
+    }))
+}
+
+/// Switch automatic save for `ids` and record each node switched: the half the switch, the backup's
+/// own bulk switch and the Discovery import share. Answers the nodes switched, and the ones that
+/// cannot take it (not backed up now, or a model with no save command).
+pub(super) async fn switch_auto_save_of(
+    admin: &super::AdminState,
+    actor: Option<&str>,
+    ids: &[Uuid],
+    enabled: bool,
+) -> anyhow::Result<(Vec<Uuid>, Vec<Uuid>)> {
+    let (eligible, unsupported) = if enabled {
+        let targets = admin.config_backup.targets().await?;
         let saveable: std::collections::HashSet<Uuid> = targets
             .iter()
             .filter(|t| oxidized::save::can_save(t))
@@ -325,30 +334,131 @@ async fn switch_auto_save(
             .collect();
         ids.iter().partition(|id| saveable.contains(id))
     } else {
-        (ids.clone(), Vec::new())
+        (ids.to_vec(), Vec::new())
     };
     let switched = admin
         .config_backup
-        .set_auto_save(&eligible, body.enabled)
-        .await
-        .map_err(|e| failed(&e, "config auto-save switch"))?;
+        .set_auto_save(&eligible, enabled)
+        .await?;
     // One row per node, beside `audit_mw`'s row for the request, as the backup's switch writes
     // (ADR-224 decision 9): the path names no node, and switching one on lets Yagra write to it.
-    let who = actor.as_deref().unwrap_or("(unknown)");
-    for id in &switched {
-        super::util::audit_record(
-            &admin.audit,
-            who,
-            &format!("config_backup.auto_save node={id} enabled={}", body.enabled),
-            200,
-        )
-        .await;
+    audit_each(admin, actor, &switched, |id| {
+        format!("config_backup.auto_save node={id} enabled={enabled}")
+    })
+    .await;
+    Ok((switched, unsupported))
+}
+
+async fn audit_each(
+    admin: &super::AdminState,
+    actor: Option<&str>,
+    ids: &[Uuid],
+    line: impl Fn(&Uuid) -> String,
+) {
+    let who = actor.unwrap_or("(unknown)");
+    for id in ids {
+        super::util::audit_record(&admin.audit, who, &line(id), 200).await;
     }
-    Ok(Json(AutoSaveSwitchResult {
-        unchanged: ids.len() - switched.len() - unsupported.len(),
-        switched,
-        unsupported,
+}
+
+/// Whether the caller may switch automatic save on, for a request where that is optional: the same
+/// answer [`RequireSaveDeviceConfig`] gives, kept until the body says whether it is needed.
+pub(super) struct MaySaveDevices(Result<(), ApiError>);
+
+#[axum::async_trait]
+impl axum::extract::FromRequestParts<ApiState> for MaySaveDevices {
+    type Rejection = std::convert::Infallible;
+
+    async fn from_request_parts(
+        parts: &mut axum::http::request::Parts,
+        st: &ApiState,
+    ) -> Result<Self, Self::Rejection> {
+        let may = RequireSaveDeviceConfig::from_request_parts(parts, st).await;
+        Ok(Self(may.map(|_| ())))
+    }
+}
+
+impl MaySaveDevices {
+    /// Refuse a request that asks for automatic save from a caller who may not switch it on.
+    pub(super) fn check(self, asked: bool) -> Result<(), ApiError> {
+        if asked {
+            self.0
+        } else {
+            Ok(())
+        }
+    }
+}
+
+/// The nodes to test automatic save on (Inc.13 decision 37).
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub(super) struct AutoSaveTestBody {
+    node_ids: Vec<Uuid>,
+}
+
+/// What asking for a test did.
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+pub(crate) struct AutoSaveTestResult {
+    /// Now waiting for their test.
+    testing: Vec<Uuid>,
+    /// Named but not asked: automatic save is off for the node, or its test is already waiting.
+    unchanged: usize,
+}
+
+#[utoipa::path(
+    post, path = "/api/v1/config-backups/auto-save/test", tag = "nodes",
+    request_body = AutoSaveTestBody,
+    responses(
+        (status = 200, description = "Asked. Each node is fetched and its running configuration saved to startup once, whether or not the two differ, as switching automatic save on does. As many at a time as the backup schedule allows; a node in a maintenance window waits for it to end, and one with no working login waits for one to be found. The outcome is the node's `last_auto_save`", body = AutoSaveTestResult),
+        (status = 400, description = "No node, or more than 5,000 (`invalid_auto_save`)", body = super::error::ErrorBody),
+        (status = 401, description = "No valid bearer token", body = super::error::ErrorBody),
+        (status = 403, description = "Role lacks SaveDeviceConfig, the caller is an API token (`token_not_permitted`), or the caller is restricted to folders (`scope_unsupported`)", body = super::error::ErrorBody),
+        (status = 503, description = "This deployment has no write side (skeleton mode)", body = super::error::ErrorBody),
+    ),
+)]
+async fn test_auto_save(
+    _perm: RequireSaveDeviceConfig,
+    Scoped(scope): Scoped,
+    Actor(actor): Actor,
+    admin: Admin,
+    Json(body): Json<AutoSaveTestBody>,
+) -> ApiResult<Json<AutoSaveTestResult>> {
+    let ids = checked_auto_save_ids(&scope, body.node_ids)?;
+    let testing = admin
+        .config_backup
+        .request_save_test(&ids)
+        .await
+        .map_err(|e| failed(&e, "config auto-save test"))?;
+    audit_each(&admin, actor.as_deref(), &testing, |id| {
+        format!("config_backup.auto_save_test node={id}")
+    })
+    .await;
+    Ok(Json(AutoSaveTestResult {
+        unchanged: ids.len() - testing.len(),
+        testing,
     }))
+}
+
+/// The nodes a request about automatic save names, sorted and without repeats, from a caller who
+/// may ask about all of them.
+fn checked_auto_save_ids(
+    scope: &super::scope::NodeScope,
+    mut ids: Vec<Uuid>,
+) -> Result<Vec<Uuid>, ApiError> {
+    super::scope::require_fleet_wide(
+        scope,
+        "automatic save writes to a device through the CLI login every folder shares, so an \
+         account restricted to folders cannot switch it",
+    )?;
+    let bad = |m: &str| ApiError::bad_request("invalid_auto_save", m.to_owned());
+    if ids.is_empty() {
+        return Err(bad("name at least one node"));
+    }
+    if ids.len() > MAX_AUTO_SAVE_SWITCH {
+        return Err(bad("too many nodes in one request"));
+    }
+    ids.sort_unstable();
+    ids.dedup();
+    Ok(ids)
 }
 
 #[utoipa::path(
@@ -398,24 +508,46 @@ fn snmp_save_due(allowed: bool, unsaved_secs: Option<f64>) -> bool {
     allowed && unsaved_secs.is_some_and(|s| s > 0.0)
 }
 
+/// The part of a node's target an automatic save is decided from.
+struct AutoSaveTarget {
+    node: Uuid,
+    auto_save: bool,
+    save_test: Option<yagra_base::config_backup::SaveTest>,
+}
+
 /// Whether Yagra may save `node` on its own at this fetch. For a model that cannot compare in the
 /// CLI, an allowed save is asked for here, against the SNMP reading, and recorded in the audit log
 /// under Yagra's own name, because no request carried it.
 async fn auto_save(
     st: &ApiState,
     admin: &Admin,
-    node: Uuid,
-    switched_on: bool,
+    target: &AutoSaveTarget,
     can_compare: bool,
 ) -> anyhow::Result<bool> {
+    let node = target.node;
     let saves = &admin.config_saves;
-    if !switched_on {
+    if !target.auto_save {
         return Ok(false);
     }
     let in_maintenance = st
         .alerts
         .in_maintenance(node.into(), Utc::now().timestamp_millis());
-    let allowed = auto_save_allowed(switched_on, in_maintenance);
+    let allowed = auto_save_allowed(target.auto_save, in_maintenance);
+    if !allowed && target.save_test.is_some() {
+        admin.config_backup.hold_save_test(node).await?;
+    }
+    if allowed && target.save_test.is_some() {
+        // The test (Inc.13 decision 31): saved whether or not anything is unsaved. A person's save
+        // already waiting is run as theirs, and the test waits for the next fetch.
+        let (id, created) = saves.request(node, SaveOrigin::Auto, None).await?;
+        if created {
+            admin.config_backup.end_save_test(node).await?;
+            audit_auto_save(admin, node, id, 202).await;
+        } else {
+            admin.config_backup.hold_save_test(node).await?;
+        }
+        return Ok(true);
+    }
     if !allowed || can_compare {
         return Ok(allowed);
     }
@@ -511,7 +643,11 @@ async fn save_job(
     else {
         return nothing();
     };
-    let switched_on = target.auto_save;
+    let on = AutoSaveTarget {
+        node: q.node,
+        auto_save: target.auto_save,
+        save_test: target.save_test,
+    };
     // The login exactly as the source hands it to oxidized: through the node's relay port, and
     // only while it may be handed over at all. Read before an automatic save is asked for, so a
     // login that cannot be handed over never leaves Yagra a failed save of its own for a device it
@@ -532,18 +668,12 @@ async fn save_job(
             .next()
             .filter(|n| n.ip != oxidized::source::PARKED_IP);
     let auto = match (&login, commands_for(&model)) {
-        (Some(_), Some(commands)) => auto_save(
-            &st,
-            &admin,
-            q.node,
-            switched_on,
-            commands.compare.is_some(),
-        )
-        .await
-        .unwrap_or_else(|e| {
-            tracing::warn!(node = %q.node, error = %e, "config save: automatic save not asked");
-            false
-        }),
+        (Some(_), Some(commands)) => auto_save(&st, &admin, &on, commands.compare.is_some())
+            .await
+            .unwrap_or_else(|e| {
+                tracing::warn!(node = %q.node, error = %e, "config save: automatic save not asked");
+                false
+            }),
         _ => false,
     };
     let pending = admin
@@ -716,7 +846,10 @@ async fn save_report(
             admin.config_unsaved.mark_saved(r.node);
         }
     }
-    if r.action == "auto" && flag(&r.unsaved_before) == Some(true) {
+    // A run that found the device saved leaves no record. One that failed does, wherever it failed:
+    // an error before the comparison answered used to be dropped, so a login that stopped working
+    // between the fetch and the save read as nothing to save (Inc.13 decision 36).
+    if r.action == "auto" && (failure.is_some() || flag(&r.unsaved_before) == Some(true)) {
         let startup = Some(r.startup.as_str()).filter(|s| !s.is_empty());
         let id = saves
             .record_auto(r.node, failure, startup)
@@ -864,7 +997,9 @@ mod tests {
             pool,
             Arc::new(crate::api::config_backup::OxidizedHandle {
                 settings: oxidized::Settings {
-                    url: "http://127.0.0.1:9".to_owned(),
+                    // `::1`, so core's address beside it is not the one a parked node carries
+                    // (`source::PARKED_IP`), which would withhold every login.
+                    url: "http://[::1]:9".to_owned(),
                     home: home.to_path_buf(),
                 },
                 client: Arc::new(oxidized::client::OxidizedClient::new("http://127.0.0.1:9")),
@@ -1122,6 +1257,143 @@ mod tests {
         .await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
         assert_eq!(out["error"]["code"], "invalid_auto_save");
+        std::fs::remove_dir_all(&home).ok();
+    }
+
+    /// What the save script is told for `node`: the status, and the job when there is one.
+    async fn ask_job(st: &ApiState, token: &str, node: Uuid) -> (StatusCode, serde_json::Value) {
+        use axum::body::Body;
+        use tower::ServiceExt;
+        let req = axum::http::Request::builder()
+            .uri(format!("/internal/oxidized/save?node={node}"))
+            .header(oxidized::config::TOKEN_HEADER, token)
+            .body(Body::empty())
+            .expect("request");
+        let res = crate::api::router(st.clone())
+            .oneshot(req)
+            .await
+            .expect("send");
+        let status = res.status();
+        let bytes = axum::body::to_bytes(res.into_body(), 1 << 20)
+            .await
+            .expect("body");
+        (status, serde_json::from_slice(&bytes).unwrap_or_default())
+    }
+
+    /// The test of automatic save (Inc.13). Switching on leaves the node waiting; the next fetch
+    /// that works saves it although nothing is known to be unsaved, once, and the outcome is its
+    /// newest automatic save. The fetch after that only compares. The test can be asked for again,
+    /// by an Admin, and only where automatic save is on.
+    #[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn switching_automatic_save_on_saves_once_at_the_next_fetch(pool: sqlx::PgPool) {
+        use yagra_base::config_backup::{AttemptOutcome, Protocol};
+        let home = ox_state_home();
+        let ox_token = oxidized::config::ensure_token(&home).expect("token");
+        let st = with_oxidized(pool.clone(), &home).await;
+        let admin_state = st.admin.clone().expect("admin");
+        let repo = &admin_state.config_backup;
+        let saves = &admin_state.config_saves;
+        let login = admin_state
+            .creds
+            .create(
+                "ops",
+                yagra_base::secrets::KIND_CLI_LOGIN,
+                br#"{"username":"ops","password":"a-test-secret"}"#,
+            )
+            .await
+            .expect("login");
+        let node = yagra_base::pgtest::node(&pool, "sw-01", 1, None).await;
+        let other = yagra_base::pgtest::node(&pool, "sw-02", 2, None).await;
+        repo.put(node, &backed_up("vrp"), true).await.expect("put");
+        repo.put(other, &backed_up("vrp"), true).await.expect("put");
+        let now = Utc::now();
+        assert!(repo
+            .dispatch(node, login, Protocol::Ssh, now, now)
+            .await
+            .expect("dispatch"));
+        repo.record_result(node, AttemptOutcome::Success, None)
+            .await
+            .expect("result");
+
+        let admin = token(&st, yagra_common::Role::Admin);
+        let on = serde_json::json!({ "node_ids": [node], "enabled": true });
+        let (status, out) = send(
+            &st,
+            "POST",
+            "/api/v1/config-backups/auto-save",
+            &admin,
+            Some(on),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{out}");
+        let view_path = format!("/api/v1/nodes/{node}/config-backup");
+        let (_, view) = send(&st, "GET", &view_path, &admin, None).await;
+        assert_eq!(view["auto_save_testing"], true);
+
+        let (status, job) = ask_job(&st, &ox_token, node).await;
+        assert_eq!(status, StatusCode::OK, "{job}");
+        assert_eq!(job["action"], "save", "saved whether or not it is unsaved");
+        let id = job["save"].as_str().expect("save id").to_owned();
+        let (_, view) = send(&st, "GET", &view_path, &admin, None).await;
+        assert_eq!(view["auto_save_testing"], false);
+        let denied = format!("node={node}&action=save&save={id}&failure=denied");
+        assert_eq!(
+            post_report(&st, &ox_token, &denied).await,
+            StatusCode::NO_CONTENT
+        );
+        let (_, list) = send(&st, "GET", "/api/v1/config-backups", &admin, None).await;
+        let row = list
+            .as_array()
+            .expect("rows")
+            .iter()
+            .find(|r| r["node_id"] == node.to_string())
+            .expect("row");
+        assert_eq!(row["last_auto_save"]["state"], "failed", "{row}");
+        assert_eq!(row["last_auto_save"]["failure"], "denied");
+        assert_eq!(row["auto_save_testing"], false);
+
+        // The fetch after it is an ordinary one.
+        let (_, job) = ask_job(&st, &ox_token, node).await;
+        assert_eq!(job["action"], "auto");
+
+        // An ordinary run that failed before the comparison answered is on record too
+        // (decision 36).
+        let refused = format!("node={node}&action=auto&failure=auth");
+        assert_eq!(
+            post_report(&st, &ox_token, &refused).await,
+            StatusCode::NO_CONTENT
+        );
+        let recent = saves.recent(node).await.expect("recent");
+        assert_eq!(recent.len(), 2);
+        assert_eq!(recent[0].origin, SaveOrigin::Auto);
+        assert_eq!(recent[0].failure, Some(SaveFailure::Auth));
+
+        // Asked for again: an Admin's alone, and nothing for a node automatic save is off for.
+        let path = "/api/v1/config-backups/auto-save/test";
+        let body = serde_json::json!({ "node_ids": [node, other] });
+        let operator = token(&st, yagra_common::Role::Operator);
+        let (status, _) = send(&st, "POST", path, &operator, Some(body.clone())).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert!(!repo.any_save_test().await.expect("any"));
+        let (status, out) = send(&st, "POST", path, &admin, Some(body)).await;
+        assert_eq!(status, StatusCode::OK, "{out}");
+        assert_eq!(out["testing"], serde_json::json!([node]));
+        assert_eq!(out["unchanged"], 1);
+
+        // A person's save already waiting is run as theirs; the test waits for the next fetch.
+        saves
+            .request(node, SaveOrigin::Person, None)
+            .await
+            .expect("press");
+        repo.mark_save_test_sent(node, now).await.expect("sent");
+        let (_, job) = ask_job(&st, &ox_token, node).await;
+        assert_eq!(job["action"], "save");
+        let test = repo.target(node).await.expect("read").expect("target");
+        assert_eq!(
+            test.save_test,
+            Some(yagra_base::config_backup::SaveTest { sent_at: None })
+        );
         std::fs::remove_dir_all(&home).ok();
     }
 

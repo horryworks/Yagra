@@ -1356,8 +1356,10 @@ impl LeaderTasks {
                 oxidized::schedule::run_schedule_loop(
                     client,
                     self.config_backup.clone(),
+                    self.config_saves.clone(),
                     self.creds.clone(),
                     self.config_relay.clone(),
+                    self.alerts.clone(),
                 ),
             );
             // A node switched on and not fetched for two days (ADR-240). Only where oxidized runs:

@@ -26,11 +26,13 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::alerts::AlertManager;
 use chrono::{DateTime, TimeDelta, Utc};
 use uuid::Uuid;
 use yagra_base::config_backup::{
     BackupSchedule, BackupTarget, ConfigBackupRepo, Protocol, ScheduleNode,
 };
+use yagra_base::config_save::ConfigSaveRepo;
 use yagra_base::secrets::CredentialStore;
 use yagra_base::wall_clock;
 
@@ -39,11 +41,9 @@ use super::relay::Relay;
 use super::rotation::{candidates, cli_logins, in_flight, settled, REQUEST_TIMEOUT};
 use super::source::{readiness, Readiness};
 
-/// How often the loop looks while a run is going: a fetch ends in seconds, and the next one should
-/// not wait a minute for it.
-const RUN_TICK: Duration = Duration::from_secs(10);
-/// How often it looks otherwise: a run starts within a minute of its time.
-const IDLE_TICK: Duration = Duration::from_secs(60);
+/// How often the loop looks: a fetch ends in seconds, and the next one should not wait a minute for
+/// it. With no run going and no test waiting a look is two one-row reads.
+const TICK: Duration = Duration::from_secs(10);
 
 /// One node switched on, as a run sees it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -247,44 +247,89 @@ pub(crate) async fn read(
     Ok((schedule, cands, targets))
 }
 
-/// One look: act on [`plan`]. Answers whether a run is going, which sets how soon to look again.
+/// Ask for a fetch of each of `nodes` with its working login, over the protocol it works over
+/// (ADR-242). Returns the ones oxidized queued. The login is already in oxidized's list (a working
+/// one always is), so there is nothing to reload (decision 68).
+pub(super) async fn ask_fetches(
+    client: &OxidizedClient,
+    repo: &ConfigBackupRepo,
+    targets: &[BackupTarget],
+    nodes: &[Uuid],
+    now: DateTime<Utc>,
+) -> Vec<Uuid> {
+    let logins: HashMap<Uuid, (Uuid, Protocol)> = targets
+        .iter()
+        .filter_map(|t| {
+            let credential = t.rotation.credential_id?;
+            let protocol = t.config.input.protocol(t.rotation.try_input)?;
+            Some((t.node_id, (credential, protocol)))
+        })
+        .collect();
+    let mut asked = Vec::new();
+    for &node in nodes {
+        let Some(&(credential, protocol)) = logins.get(&node) else {
+            continue;
+        };
+        match repo
+            .dispatch(node, credential, protocol, now, now - REQUEST_TIMEOUT)
+            .await
+        {
+            Ok(true) => {
+                if let Err(e) = client.fetch_now(node).await {
+                    tracing::warn!(%node, error = %e, "config backup: oxidized did not queue a scheduled fetch");
+                    metrics::counter!("yagra_oxidized_errors_total", "op" => "next").increment(1);
+                    if let Err(e) = repo.clear_request(node).await {
+                        tracing::warn!(%node, error = %e, "config backup: could not withdraw a fetch request");
+                    }
+                } else {
+                    asked.push(node);
+                }
+            }
+            // A person's "fetch now" got there first.
+            Ok(false) => {}
+            Err(e) => {
+                tracing::warn!(%node, error = %e, "config backup: could not ask for a scheduled fetch");
+            }
+        }
+    }
+    asked
+}
+
+/// One look: act on [`plan`].
 async fn tick(
     client: &OxidizedClient,
     repo: &ConfigBackupRepo,
     creds: &CredentialStore,
     relay: &Relay,
-) -> bool {
+) {
     let now = Utc::now();
     // Most of the day no run is going and none is due: that is decided from the one schedule row,
     // so every node is read only when a run starts or is going.
     match repo.schedule().await {
-        Ok(s) if !running(&s) && latest_start(&s, now) <= gate(&s) => return false,
+        Ok(s) if !running(&s) && latest_start(&s, now) <= gate(&s) => return,
         Ok(_) => {}
         Err(e) => {
             tracing::warn!(error = %e, "config backup: the schedule could not read its state");
-            return false;
+            return;
         }
     }
     let (schedule, cands, targets) = match read(repo, creds, relay, now).await {
         Ok(read) => read,
         Err(e) => {
             tracing::warn!(error = %e, "config backup: the schedule could not read its state");
-            return false;
+            return;
         }
     };
     match plan(&schedule, &cands, now) {
-        Step::Idle { .. } => false,
-        Step::Start => {
-            match repo.start_run(now, schedule.run_started_at).await {
-                Ok(true) => {
-                    let total = cands.iter().filter(|c| c.eligible).count();
-                    tracing::info!(nodes = total, "config backup: a scheduled run started");
-                }
-                Ok(false) => {}
-                Err(e) => tracing::warn!(error = %e, "config backup: a run could not start"),
+        Step::Idle { .. } => {}
+        Step::Start => match repo.start_run(now, schedule.run_started_at).await {
+            Ok(true) => {
+                let total = cands.iter().filter(|c| c.eligible).count();
+                tracing::info!(nodes = total, "config backup: a scheduled run started");
             }
-            true
-        }
+            Ok(false) => {}
+            Err(e) => tracing::warn!(error = %e, "config backup: a run could not start"),
+        },
         Step::Finish => {
             if let Some(started) = schedule.run_started_at {
                 let p = progress(started, &cands);
@@ -295,64 +340,30 @@ async fn tick(
                     Err(e) => tracing::warn!(error = %e, "config backup: a run could not finish"),
                 }
             }
-            false
         }
         Step::Fetch(nodes) => {
-            // Each node's working login, over the protocol it works over (ADR-242).
-            let logins: HashMap<Uuid, (Uuid, Protocol)> = targets
-                .iter()
-                .filter_map(|t| {
-                    let credential = t.rotation.credential_id?;
-                    let protocol = t.config.input.protocol(t.rotation.try_input)?;
-                    Some((t.node_id, (credential, protocol)))
-                })
-                .collect();
-            for node in nodes {
-                let Some(&(credential, protocol)) = logins.get(&node) else {
-                    continue;
-                };
-                match repo
-                    .dispatch(node, credential, protocol, now, now - REQUEST_TIMEOUT)
-                    .await
-                {
-                    // The login is already in oxidized's list (a working one always is), so there
-                    // is nothing to reload: ask for the fetch (decision 68).
-                    Ok(true) => {
-                        if let Err(e) = client.fetch_now(node).await {
-                            tracing::warn!(%node, error = %e, "config backup: oxidized did not queue a scheduled fetch");
-                            metrics::counter!("yagra_oxidized_errors_total", "op" => "next")
-                                .increment(1);
-                            if let Err(e) = repo.clear_request(node).await {
-                                tracing::warn!(%node, error = %e, "config backup: could not withdraw a fetch request");
-                            }
-                        } else {
-                            metrics::counter!("yagra_config_backup_scheduled_fetches_total")
-                                .increment(1);
-                        }
-                    }
-                    // A person's "fetch now" got there first.
-                    Ok(false) => {}
-                    Err(e) => {
-                        tracing::warn!(%node, error = %e, "config backup: could not ask for a scheduled fetch");
-                    }
-                }
+            for _ in ask_fetches(client, repo, &targets, &nodes, now).await {
+                metrics::counter!("yagra_config_backup_scheduled_fetches_total").increment(1);
             }
-            true
         }
     }
 }
 
 /// Runs until cancelled. Leader-only, for the reason `rotation.rs` gives: two cores would each ask
-/// for the same node.
+/// for the same node. The tests of automatic save go first and take slots from the run
+/// (`save_test.rs`): there are only as many as a person switched on.
 pub(crate) async fn run_schedule_loop(
     client: Arc<OxidizedClient>,
     repo: Arc<ConfigBackupRepo>,
+    saves: Arc<ConfigSaveRepo>,
     creds: Arc<CredentialStore>,
     relay: Arc<Relay>,
+    alerts: Arc<AlertManager>,
 ) {
     loop {
-        let going = tick(&client, &repo, &creds, &relay).await;
-        tokio::time::sleep(if going { RUN_TICK } else { IDLE_TICK }).await;
+        super::save_test::tick(&client, &repo, &saves, &creds, &relay, &alerts).await;
+        tick(&client, &repo, &creds, &relay).await;
+        tokio::time::sleep(TICK).await;
     }
 }
 

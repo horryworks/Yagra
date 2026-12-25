@@ -121,6 +121,7 @@ import { ConfigBackupSwitchOnModal } from './ConfigBackupSwitchOnModal';
 import {
   backupReady,
   hasBackupModel,
+  hasSaveModel,
   importBackupOf,
   rememberedLogins,
   sysDescrToSend,
@@ -278,6 +279,9 @@ export function DiscoveryPage() {
   const canBackup = useScope() === 'All' && canConfig && canCreds;
   const [backupOn, setBackupOn] = useState(false);
   const [backupSshOnly, setBackupSshOnly] = useState(false);
+  // Automatic save with it (ADR-222 Inc.13). Off on every visit too: it writes to devices.
+  const canAutoSave = useCan('save_device_config') && canBackup;
+  const [autoSaveOn, setAutoSaveOn] = useState(false);
   const [backupPicked, setBackupPicked] = useState<string[] | null>(null);
   const rememberedBackupLogins = usePrefsStore((s) => s.discoveryBackupLogins);
   // The nodes just created that no model is known for, and whether their dialog is open.
@@ -836,6 +840,7 @@ export function DiscoveryPage() {
               backupSshOnly,
               backupLogins,
               cliLogins.map((c) => c.id),
+              autoSaving,
             )
           : undefined,
       )
@@ -845,6 +850,7 @@ export function DiscoveryPage() {
         }
         setUnmodelled(result.config_backup?.no_model ?? []);
         if (result.config_backup?.failed) setImportError(t('discovery.backup.failed'));
+        else if (result.config_backup?.auto_save_failed) setImportError(t('nodes:config.autoSave.err'));
         // The sentences come from `importFiling.ts` so the "how many were filed, how many fell
         // back, how many were contested" judgement is somewhere a test can reach it.
         setImportNote(
@@ -872,6 +878,11 @@ export function DiscoveryPage() {
   const withModel = selectedRows.filter((c) =>
     hasBackupModel({ profile_id: rowState[c.address].profile_id, sysdescr: c.sysdescr }, profilesById),
   ).length;
+
+  const withSave = selectedRows.filter((c) =>
+    hasSaveModel({ profile_id: rowState[c.address].profile_id, sysdescr: c.sysdescr }, profilesById),
+  ).length;
+  const autoSaving = canAutoSave && backingUp && autoSaveOn && withSave > 0;
 
   /** The chosen site's path, for the sentence that says where an import lands. */
   const siteLabel = siteOptions.find((o) => o.id === siteId)?.label ?? '';
@@ -1467,6 +1478,19 @@ export function DiscoveryPage() {
                     onChange={setBackupSshOnly}
                     label={t('nodes:config.input.ssh')}
                   />
+                  {canAutoSave && withSave > 0 && (
+                    <CheckField
+                      checked={autoSaveOn}
+                      disabled={importing}
+                      onChange={setAutoSaveOn}
+                      label={t('nodes:config.autoSave.too', { on: withSave, total: selectedCount })}
+                    />
+                  )}
+                  {autoSaving && (
+                    <Callout tone="warning">
+                      {t('nodes:config.autoSave.confirm', { count: withSave })}
+                    </Callout>
+                  )}
                 </>
               )}
             </Fields>

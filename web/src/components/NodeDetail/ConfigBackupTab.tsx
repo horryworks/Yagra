@@ -96,6 +96,7 @@ export function ConfigBackupTab({ node }: { node: NodeDetail }) {
   const canSave = useCan('save_device_config') && fleetWide;
   const [confirmSave, setConfirmSave] = useState(false);
   const [confirmAuto, setConfirmAuto] = useState(false);
+  const [confirmTest, setConfirmTest] = useState(false);
   const [poll, setPoll] = useState<number | undefined>(undefined);
   const view = useLoad(() => api.getConfigBackup(node.id), [node.id], {
     initial: null as ConfigBackupView | null,
@@ -427,7 +428,14 @@ export function ConfigBackupTab({ node }: { node: NodeDetail }) {
                           )
                     }
                   />
-                  <AutoSaveResultText result={autoSaveResult(lastAutoSave(v.saves))} />
+                  <AutoSaveResultText
+                    result={v.auto_save_testing ? { kind: 'testing' } : autoSaveResult(lastAutoSave(v.saves))}
+                  />
+                  {v.auto_save && !v.auto_save_testing && (
+                    <Button variant="ghost" onClick={() => setConfirmTest(true)} disabled={busy}>
+                      {t('config.autoSave.test')}
+                    </Button>
+                  )}
                 </div>
               )}
             </section>
@@ -642,7 +650,22 @@ export function ConfigBackupTab({ node }: { node: NodeDetail }) {
                 view.reload();
               }}
             >
-              {t('config.autoSave.confirm')}
+              {t('config.autoSave.confirm', { count: 1 })}
+            </ConfirmDeleteModal>
+          )}
+          {confirmTest && (
+            <ConfirmDeleteModal
+              title={t('config.autoSave.testTitle', { what: node.name })}
+              confirmLabel={t('config.autoSave.test')}
+              errorFallback={t('config.autoSave.testErr')}
+              onConfirm={() => api.testConfigAutoSave({ node_ids: [node.id] })}
+              onClose={() => setConfirmTest(false)}
+              onDone={() => {
+                setConfirmTest(false);
+                view.reload();
+              }}
+            >
+              {t('config.autoSave.testConfirm', { count: 1 })}
             </ConfirmDeleteModal>
           )}
         </Stack>
@@ -659,6 +682,8 @@ function AutoSaveResultText({ result }: { result: AutoSaveResult }) {
       return <span className="cfgb-tone-none">{t('config.autoSave.none')}</span>;
     case 'busy':
       return <span className="cfgb-tone-none">{t('config.saves.state.running')}</span>;
+    case 'testing':
+      return <span className="cfgb-tone-none">{t('config.autoSave.is.testing')}</span>;
     case 'saved':
       return (
         <span className="cfgb-tone-ok">

@@ -277,7 +277,7 @@ describe('importMessage and config backup (ADR-224 Inc.3)', () => {
   const result = (switched: string[], failed = false): ImportResult => ({
     created: 2,
     skipped_existing: 0,
-    config_backup: { switched, no_model: [], failed },
+    config_backup: { switched, no_model: [], failed, auto_save: [], auto_save_failed: false },
   });
 
   it('says how many were switched on, and nothing when none was', () => {

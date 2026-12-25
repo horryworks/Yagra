@@ -22,6 +22,13 @@ export function autoSaveTargets(rows: readonly ConfigBackupRow[], on: boolean): 
   return rows.filter((r) => canAutoSave(r) && r.auto_save !== on).map((r) => r.node_id);
 }
 
+/** The nodes a test would be asked for (Inc.13): switched on, and not waiting for one already. */
+export function saveTestTargets(rows: readonly ConfigBackupRow[]): string[] {
+  return rows
+    .filter((r) => canAutoSave(r) && r.auto_save && !r.auto_save_testing)
+    .map((r) => r.node_id);
+}
+
 /** The node's newest automatic save, from its saves listed newest first. */
 export function lastAutoSave(saves: readonly SaveRecord[]): SaveRecord | null {
   return saves.find((s) => s.origin === 'auto') ?? null;
@@ -38,7 +45,9 @@ export type AutoSaveResult =
   | { kind: 'none' }
   | { kind: 'saved'; at: string }
   | { kind: 'failed'; at: string; failure: NonNullable<SaveRecord['failure']> | 'other' }
-  | { kind: 'busy' };
+  | { kind: 'busy' }
+  /** Waiting for the one save that shows it works. */
+  | { kind: 'testing' };
 
 export function autoSaveResult(save: SaveRecord | null | undefined): AutoSaveResult {
   if (!save) return { kind: 'none' };
@@ -52,4 +61,19 @@ export function autoSaveResult(save: SaveRecord | null | undefined): AutoSaveRes
     case 'running':
       return { kind: 'busy' };
   }
+}
+
+/** How automatic save stands in the list, beside the switch and in the column's filter: `null`
+ *  where it is off or cannot be switched on. */
+export function autoSaveStanding(row: ConfigBackupRow): AutoSaveResult | null {
+  if (!canAutoSave(row) || !row.auto_save) return null;
+  return row.auto_save_testing ? { kind: 'testing' } : autoSaveResult(row.last_auto_save);
+}
+
+/** What the list's auto-save column narrows to. */
+export const AUTO_SAVE_FILTERS = ['failed', 'testing', 'saved'] as const;
+
+/** How often the list reads itself again: faster while a test is waiting. */
+export function listRefreshMs(rows: readonly ConfigBackupRow[]): number {
+  return rows.some((r) => autoSaveStanding(r)?.kind === 'testing') ? 10_000 : 30_000;
 }

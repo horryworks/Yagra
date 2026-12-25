@@ -1433,6 +1433,8 @@ export const api = {
     input?: BackupInput;
     login_order?: string[] | null;
     models?: Record<string, string>;
+    /** Switch automatic save on too, where the model can be saved (ADR-222 Inc.13). */
+    auto_save?: boolean;
   }): Promise<ConfigBackupSwitchResult> => apiPost('/api/v1/config-backups/switch', { body }),
 
   /** When config backups are fetched, and where the latest run stands (ADR-210 stage 6). */
@@ -1443,6 +1445,11 @@ export const api = {
    *  up now, whose model Yagra can save, is switched on. */
   switchConfigAutoSave: (body: { node_ids: string[]; enabled: boolean }): Promise<ConfigAutoSaveSwitchResult> =>
     apiPost('/api/v1/config-backups/auto-save', { body }),
+
+  /** Save each of these once at its next fetch, to show that automatic save works (ADR-222
+   *  Inc.13). Only nodes it is on for. */
+  testConfigAutoSave: (body: { node_ids: string[] }) =>
+    apiPost('/api/v1/config-backups/auto-save/test', { body }),
 
   /** Whether MCP's get_node_config may hand configuration text to AI clients (ADR-210 stage 10). */
   putConfigMcpText: (body: { enabled: boolean }) =>
@@ -2249,7 +2256,7 @@ export const api = {
     groupId?: string,
     fileByPrefix?: boolean,
     /** Switch config backup on for the nodes created (ADR-224 Inc.3). */
-    configBackup?: { input: 'ssh' | 'ssh_then_telnet'; login_order: string[] | null },
+    configBackup?: { input: 'ssh' | 'ssh_then_telnet'; login_order: string[] | null; auto_save?: boolean },
   ): Promise<ImportResult> =>
     apiPost('/api/v1/discovery/import', {
       body: {

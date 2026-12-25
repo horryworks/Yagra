@@ -277,6 +277,7 @@ export function stateLine(view: ConfigBackupView): Line {
 export function refreshMs(view: ConfigBackupView | null): number | undefined {
   if (!view?.enabled) return undefined;
   if (view.pending || view.saves.some(saveOpen)) return 3_000;
+  if (view.auto_save_testing) return 10_000;
   if (!view.login_confirmed && !view.exhausted) return 30_000;
   return undefined;
 }

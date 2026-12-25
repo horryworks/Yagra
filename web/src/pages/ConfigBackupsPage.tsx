@@ -8,13 +8,13 @@
 // or off one row at a time or many at once; the rules are `configBackupList.ts`. Since ADR-222
 // Inc.11 automatic save is a second switch beside the backup's, per node (`configAutoSave.ts`).
 
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { api, errMsg } from '../services/api';
 import { useCan, useScope } from '../store';
 import type { ConfigBackupRow } from '../types/api';
-import { Page, Stack } from '../components/ui/Page';
+import { Inline, Page, Stack } from '../components/ui/Page';
 import { PageHeader } from '../components/ui/PageHeader';
 import { ListToolbar } from '../components/ui/ListToolbar';
 import { DataTable, type Column } from '../components/ui/DataTable';
@@ -52,18 +52,26 @@ import { scheduleLine } from './configBackupSchedule';
 import { ConfigBackupScheduleModal } from './ConfigBackupScheduleModal';
 import { ConfigSwitchModal } from './ConfigSwitchModal';
 import { ConfirmDeleteModal } from '../components/ui/ConfirmDeleteModal';
-import { autoSaveFailed, autoSaveTargets, canAutoSave } from './configAutoSave';
+import {
+  autoSaveStanding,
+  autoSaveTargets,
+  canAutoSave,
+  listRefreshMs,
+  saveTestTargets,
+} from './configAutoSave';
 import './ConfigBackupsPage.css';
 
 export function ConfigBackupsPage() {
   const { t } = useTranslation('nodes');
   const canCreds = useCan('manage_credentials');
   const { nodeName, groups } = useEntityNames();
+  const [poll, setPoll] = useState(() => listRefreshMs([]));
   const list = useLoad(() => api.listConfigBackups('all'), [], {
     initial: [] as ConfigBackupRow[],
-    intervalMs: 30_000,
+    intervalMs: poll,
     errorFallback: t('config.err.list'),
   });
+  useEffect(() => setPoll(listRefreshMs(list.data)), [list.data]);
   const creds = useLoad(() => api.listCredentials(), [], { initial: [], enabled: canCreds });
   // Where the backups go (ADR-210 stage 4). Said only once a destination is set: with none, the
   // backups simply stay on the box, which is not a fault.
@@ -81,6 +89,8 @@ export function ConfigBackupsPage() {
   const [mcpTextOpen, setMcpTextOpen] = useState(false);
   // Turning automatic save on is said at the moment it is chosen (ADR-222 Inc.11 decision 19).
   const [autoAsk, setAutoAsk] = useState<string[] | null>(null);
+  // The nodes a test save is about to be asked for (ADR-222 Inc.13).
+  const [testAsk, setTestAsk] = useState<string[] | null>(null);
   const [editing, setEditing] = useState(false);
   const schedule = useLoad(() => api.getConfigBackupSchedule(), [], {
     initial: null,
@@ -224,17 +234,38 @@ export function ConfigBackupsPage() {
       {
         key: 'autoSave',
         header: t('config.autoSave.label'),
-        width: '96px',
+        // The switch and the longest reason on one line: a row has no room for a second.
+        width: '280px',
         render: (r) => {
           if (!canAutoSave(r)) return '—';
-          if (!canSave) return t(r.auto_save ? 'config.switch.on' : 'config.switch.off');
+          const result = autoSaveStanding(r);
           return (
-            <Switch
-              checked={r.auto_save}
-              disabled={switching}
-              ariaLabel={t('config.autoSave.switchOne', { name: nodeName(r.node_id) })}
-              onChange={(next) => onAutoSave([r.node_id], next)}
-            />
+            <Inline gap={8}>
+              {canSave ? (
+                <Switch
+                  checked={r.auto_save}
+                  disabled={switching}
+                  ariaLabel={t('config.autoSave.switchOne', { name: nodeName(r.node_id) })}
+                  onChange={(next) => onAutoSave([r.node_id], next)}
+                />
+              ) : (
+                <span>{t(r.auto_save ? 'config.switch.on' : 'config.switch.off')}</span>
+              )}
+              {result?.kind === 'testing' && (
+                <span className="cfgbl-mark cfgbl-mark-busy">{t('config.autoSave.is.testing')}</span>
+              )}
+              {result?.kind === 'busy' && (
+                <span className="cfgbl-mark cfgbl-mark-busy">{t('config.saves.state.running')}</span>
+              )}
+              {result?.kind === 'saved' && (
+                <span className="cfgbl-mark cfgbl-mark-ok">✓ {t('config.autoSave.is.saved')}</span>
+              )}
+              {result?.kind === 'failed' && (
+                <span className="cfgbl-mark cfgbl-mark-trouble">
+                  ✕ {t(`config.saves.failure.${result.failure}`)}
+                </span>
+              )}
+            </Inline>
           );
         },
       },
@@ -259,15 +290,6 @@ export function ConfigBackupsPage() {
         header: t('config.list.cols.last'),
         width: '1.4fr',
         render: (r) => {
-          if (autoSaveFailed(r) && r.last_auto_save) {
-            return (
-              <span className="cfgbl-mark cfgbl-mark-trouble">
-                {t('config.autoSave.failedLine', {
-                  why: t(`config.saves.failure.${r.last_auto_save.failure ?? 'other'}`),
-                })}
-              </span>
-            );
-          }
           if (!r.last) return '—';
           const line = attemptLine(r.last);
           return t(line.key, { login: login(line.login) });
@@ -311,6 +333,9 @@ export function ConfigBackupsPage() {
   const offPlan = planSwitch(picked, false);
   const autoOn = autoSaveTargets(picked, true);
   const autoOff = autoSaveTargets(picked, false);
+  const toTest = saveTestTargets(picked);
+  const whatOf = (ids: readonly string[]) =>
+    ids.length === 1 ? nodeName(ids[0]) : t('config.autoSave.devices', { count: ids.length });
 
   return (
     <Page layout="list">
@@ -408,6 +433,17 @@ export function ConfigBackupsPage() {
                   {t('config.autoSave.onN', { count: autoOn.length })}
                 </Button>
               )}
+              {canSave && toTest.length > 0 && (
+                <Button
+                  disabled={switching}
+                  onClick={() => {
+                    setFilter((p) => p ?? filter);
+                    setTestAsk(toTest);
+                  }}
+                >
+                  {t('config.autoSave.testN', { count: toTest.length })}
+                </Button>
+              )}
               {canSave && autoOff.length > 0 && (
                 <Button disabled={switching} onClick={() => onAutoSave(autoOff, false)}>
                   {t('config.autoSave.offN', { count: autoOff.length })}
@@ -447,12 +483,7 @@ export function ConfigBackupsPage() {
       </LoadGate>
       {autoAsk && (
         <ConfirmDeleteModal
-          title={t('config.autoSave.confirmTitle', {
-            what:
-              autoAsk.length === 1
-                ? nodeName(autoAsk[0])
-                : t('config.autoSave.devices', { count: autoAsk.length }),
-          })}
+          title={t('config.autoSave.confirmTitle', { what: whatOf(autoAsk) })}
           confirmLabel={t('config.autoSave.confirmLabel')}
           errorFallback={t('config.autoSave.err')}
           onConfirm={() =>
@@ -469,7 +500,22 @@ export function ConfigBackupsPage() {
             reload();
           }}
         >
-          {t('config.autoSave.confirm')}
+          {t('config.autoSave.confirm', { count: autoAsk.length })}
+        </ConfirmDeleteModal>
+      )}
+      {testAsk && (
+        <ConfirmDeleteModal
+          title={t('config.autoSave.testTitle', { what: whatOf(testAsk) })}
+          confirmLabel={t('config.autoSave.test')}
+          errorFallback={t('config.autoSave.testErr')}
+          onConfirm={() => api.testConfigAutoSave({ node_ids: testAsk })}
+          onClose={() => setTestAsk(null)}
+          onDone={() => {
+            setTestAsk(null);
+            reload();
+          }}
+        >
+          {t('config.autoSave.testConfirm', { count: testAsk.length })}
         </ConfirmDeleteModal>
       )}
       {mcpTextOpen && schedule.data && (

@@ -117,6 +117,7 @@ mod tests {
             rotation: yagra_base::config_backup::Rotation::default(),
             address_changed: false,
             auto_save,
+            save_test: None,
         }
     }
 

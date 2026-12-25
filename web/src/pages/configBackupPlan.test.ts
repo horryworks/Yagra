@@ -21,6 +21,7 @@ const plan = {
   ],
   not_devices: 1,
   models: ['ios', 'vrp'],
+  save_models: ['vrp'],
 };
 
 describe('what the dialog switches on', () => {
@@ -33,6 +34,11 @@ describe('what the dialog switches on', () => {
     const picked = switchOnOf(plan, { bare: 'vrp', 'bare-stopped': '' });
     expect(picked.ids).toEqual(['stopped', 'fresh', 'bare']);
     expect(picked).toMatchObject({ models: { bare: 'vrp' }, keeping: 1, fresh: 2 });
+  });
+
+  it('counts the ones a save command is known for, a picked model included', () => {
+    expect(switchOnOf(plan, {}).saveable).toBe(0);
+    expect(switchOnOf(plan, { bare: 'vrp', 'bare-stopped': 'ios' }).saveable).toBe(1);
   });
 
   it('sends no model for a node whose model is known', () => {

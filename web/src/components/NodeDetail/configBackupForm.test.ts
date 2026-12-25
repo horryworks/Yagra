@@ -50,6 +50,7 @@ const view = (over: Partial<ConfigBackupView> = {}): ConfigBackupView => ({
   models: ['ios', 'nxos'],
   save_supported: true,
   auto_save: false,
+  auto_save_testing: false,
   saves: [],
   ...over,
 });
