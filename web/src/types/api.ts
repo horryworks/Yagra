@@ -520,6 +520,7 @@ export type ConfigBackupListState = components['schemas']['ListState'];
 /** What switching a set of nodes on would meet (ADR-224 decision 11). */
 export type ConfigBackupPlan = components['schemas']['ConfigBackupPlan'];
 export type ConfigBackupPlanNode = components['schemas']['PlanNode'];
+export type ConfigBackupFetchResult = components['schemas']['FetchResult'];
 export type ConfigBackupSwitchResult = components['schemas']['SwitchResult'];
 export type ConfigAutoSaveSwitchResult = components['schemas']['AutoSaveSwitchResult'];
 export type ConfigBackupScheduleView = components['schemas']['ConfigBackupScheduleView'];

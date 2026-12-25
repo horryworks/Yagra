@@ -3774,13 +3774,17 @@ pub(crate) struct PollNowResult {
     /// The pool the jobs were published to — the node's *effective* pool, which may be inherited
     /// from its folder rather than set on the node.
     pub pool: String,
+    /// The node was last seen with an unsaved configuration over the command line, so a fetch of
+    /// its configuration was asked for as well, which compares it again. It takes a minute or two.
+    /// Never for a node automatic save is on for.
+    pub config_check: bool,
 }
 
 /// Dispatch one node's full configured poll set (ICMP liveness + SNMP scalar/table, per its
 /// bindings) to the bus immediately, bypassing the scheduler's interval and jitter.
 ///
-/// Shared by the REST handler and the MCP `poll_now` tool. Routing to the node's *effective* pool
-/// is the part worth sharing: resolving it on only one of the two surfaces would poke a
+/// Shared by [`poll_on_request`] and the polls Yagra makes on its own. Routing to the node's
+/// *effective* pool is the part worth sharing: resolving it on only one of them would poke a
 /// folder-inherited node on the default pool's subject, where no poller for it is listening.
 pub(crate) async fn poll_now(
     admin: &super::AdminState,
@@ -3799,6 +3803,20 @@ pub(crate) async fn poll_now(
     // dispatched (ADR-158 B4).
     let resolver = super::util::pool_resolver_or_error(admin).await?;
     Ok(poll_now_with(admin, &resolver, &node).await)
+}
+
+/// "Poll now", for the REST handler and the MCP tool: the poll, and for a node whose configuration
+/// was last read as unsaved, the fetch that reads it again (ADR-222 Inc.14 decision 38). A poll
+/// alone cannot: over the command line that is only read when the configuration is fetched.
+///
+/// ⚠️ Not in [`poll_now`], which Yagra also calls itself right after such a reading.
+pub(crate) async fn poll_on_request(
+    admin: &super::AdminState,
+    node_id: Uuid,
+) -> Result<PollNowResult, ApiError> {
+    let mut result = poll_now(admin, node_id).await?;
+    result.config_check = super::config_backup::check_unsaved(admin, &[node_id]).await > 0;
+    Ok(result)
 }
 
 /// Dispatch one node's poll set against a resolver the caller already built.
@@ -3821,6 +3839,7 @@ pub(crate) async fn poll_now_with(
         dispatched,
         node_id,
         pool,
+        config_check: false,
     }
 }
 
@@ -3858,7 +3877,7 @@ pub(super) struct BulkPollResult {
     post, path = "/api/v1/nodes/poll", tag = "nodes",
     request_body = BulkPoll,
     responses(
-        (status = 202, description = "How many of the named nodes were dispatched", body = BulkPollResult),
+        (status = 202, description = "How many of the named nodes were dispatched. Those whose configuration was last seen unsaved over the command line are also fetched, a few at a time, to compare it again", body = BulkPollResult),
         (status = 400, description = "More ids than one request may carry", body = super::error::ErrorBody),
         (status = 401, description = "No valid bearer token", body = super::error::ErrorBody),
         (status = 403, description = "Role lacks ManageConfig", body = super::error::ErrorBody),
@@ -3902,12 +3921,16 @@ async fn poll_nodes_now(
     for node in &nodes {
         jobs += poll_now_with(&admin, &resolver, node).await.dispatched;
     }
+    // The ids the caller may see, not the ones the request named.
+    let polled: Vec<Uuid> = nodes.iter().map(|n| n.id.0).collect();
+    let config_checks = super::config_backup::check_unsaved(&admin, &polled).await;
     // The audit middleware records method and path only, so without this the log says that someone
     // polled something and never how much (every bulk route here does the same).
     tracing::info!(
         requested = ids.len(),
         dispatched = nodes.len(),
         jobs,
+        config_checks,
         "bulk manual poll"
     );
     Ok((
@@ -3926,7 +3949,7 @@ async fn poll_nodes_now(
     post, path = "/api/v1/nodes/{node_id}/poll", tag = "nodes",
     params(("node_id" = Uuid, Path, description = "Node id")),
     responses(
-        (status = 202, description = "Jobs dispatched to the node's effective pool", body = PollNowResult),
+        (status = 202, description = "Jobs dispatched to the node's effective pool. A node whose configuration was last seen unsaved over the command line is also fetched, to compare it again (`config_check`)", body = PollNowResult),
         (status = 401, description = "No valid bearer token", body = super::error::ErrorBody),
         (status = 403, description = "Role lacks ManageConfig", body = super::error::ErrorBody),
         (status = 404, description = "No such node", body = super::error::ErrorBody),
@@ -3943,7 +3966,10 @@ async fn poll_node_now(
     admin: Admin,
     Path(node_id): Path<Uuid>,
 ) -> ApiResult<(StatusCode, Json<PollNowResult>)> {
-    Ok((StatusCode::ACCEPTED, Json(poll_now(&admin, node_id).await?)))
+    Ok((
+        StatusCode::ACCEPTED,
+        Json(poll_on_request(&admin, node_id).await?),
+    ))
 }
 
 #[cfg(test)]
@@ -4211,6 +4237,7 @@ mod tests {
             dispatched: 3,
             node_id: Uuid::nil(),
             pool: "site-osaka".to_owned(),
+            config_check: false,
         })
         .unwrap();
         assert_eq!(json["dispatched"], 3);

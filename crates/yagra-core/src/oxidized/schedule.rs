@@ -42,7 +42,7 @@ use super::rotation::{candidates, cli_logins, in_flight, settled, REQUEST_TIMEOU
 use super::source::{readiness, Readiness};
 
 /// How often the loop looks: a fetch ends in seconds, and the next one should not wait a minute for
-/// it. With no run going and no test waiting a look is two one-row reads.
+/// it. With no run going and nothing waiting a look is three one-row reads.
 const TICK: Duration = Duration::from_secs(10);
 
 /// One node switched on, as a run sees it.
@@ -351,7 +351,8 @@ async fn tick(
 
 /// Runs until cancelled. Leader-only, for the reason `rotation.rs` gives: two cores would each ask
 /// for the same node. The tests of automatic save go first and take slots from the run
-/// (`save_test.rs`): there are only as many as a person switched on.
+/// (`save_test.rs`): there are only as many as a person switched on. The fetches people asked for
+/// (`asked.rs`) go next, for the same reason.
 pub(crate) async fn run_schedule_loop(
     client: Arc<OxidizedClient>,
     repo: Arc<ConfigBackupRepo>,
@@ -362,6 +363,7 @@ pub(crate) async fn run_schedule_loop(
 ) {
     loop {
         super::save_test::tick(&client, &repo, &saves, &creds, &relay, &alerts).await;
+        super::asked::tick(&client, &repo, &creds, &relay).await;
         tick(&client, &repo, &creds, &relay).await;
         tokio::time::sleep(TICK).await;
     }

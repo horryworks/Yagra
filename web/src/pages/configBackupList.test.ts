@@ -4,7 +4,7 @@ import type { ConfigBackupRow } from '../types/api';
 import { specColumns } from '../lib/columnFilter';
 import { applyFilters } from '../lib/filterPredicate';
 import { configBackupFilters, modelsIn, NO_MODEL } from './configBackupFilters';
-import { countsOf, defaultFilter, planSwitch, rowsIn, stateOf } from './configBackupList';
+import { countsOf, defaultFilter, fetchTargets, planSwitch, rowsIn, stateOf } from './configBackupList';
 
 function row(id: string, over: Partial<ConfigBackupRow>): ConfigBackupRow {
   return {
@@ -25,6 +25,7 @@ function row(id: string, over: Partial<ConfigBackupRow>): ConfigBackupRow {
     poller: 'ready',
     auto_save: false,
     auto_save_testing: false,
+    fetch_waiting: false,
     save_supported: true,
     last_auto_save: null,
     ...over,
@@ -79,5 +80,20 @@ describe('the view the list opens on', () => {
     expect(defaultFilter({ on: 2, off: 1, never: 5, all: 8 })).toBe('on');
     expect(defaultFilter({ on: 0, off: 1, never: 5, all: 6 })).toBe('all');
     expect(defaultFilter({ on: 0, off: 0, never: 0, all: 0 })).toBe('on');
+  });
+});
+
+describe('back up now', () => {
+  it('takes only a node backed up now, with a working login and nothing under way', () => {
+    const on = { enabled: true, configured: true, login_confirmed: true };
+    const rows = [
+      row('ready', on),
+      row('off', { ...on, enabled: false }),
+      row('searching', { ...on, login_confirmed: false }),
+      row('out', { ...on, pending: true }),
+      row('waiting', { ...on, fetch_waiting: true }),
+      row('unreached', { ...on, poller: 'no_poller' }),
+    ];
+    expect(fetchTargets(rows)).toEqual(['ready']);
   });
 });

@@ -14,6 +14,8 @@
 
 - **Config backup can be turned on while importing from Discovery.** Tick "Back up configs" under the discovered devices, pick the CLI logins to try, and the devices you import are backed up from the next scheduled run. The count shows how many of the selected devices have a known model; the others are imported too, and a button lets you pick their model. The switch starts off every time, because it sends logins to devices. Over the API, `POST /api/v1/discovery/import` takes an optional `config_backup`, and `GET /api/v1/profiles` lists each profile's `config_models`.
 - **Turn on and test Auto save for many devices at once.** Tick "Turn on auto save too" when you import from Discovery, or when you turn on config backup for several devices. Under Nodes ▸ Config backups, select rows and press "Auto save on" or "Test auto save". The Auto save column shows how each device's last save went, with the reason when it failed, and can be narrowed to failed, waiting or saved. A device's Config tab has a Test button too. Admins with access to every folder only.
+- **Back up selected devices now from the list.** Under Nodes ▸ Config backups, select rows and press "Back up … now". Only devices whose login is known to work are fetched, a few at a time, as many as the backup schedule allows. Before, this meant opening each device's Config tab.
+- **API: `POST /api/v1/config-backups/fetch`** fetches the nodes you name, up to 5,000, and answers which were asked for and which are not ready. `GET /api/v1/config-backups` carries `fetch_waiting`, and `POST /api/v1/nodes/{node_id}/poll` answers `config_check`.
 - **API: `POST /api/v1/config-backups/auto-save/test`** saves the nodes you name once each, up to 5,000. `POST /api/v1/config-backups/switch` and the `config_backup` of `POST /api/v1/discovery/import` take an optional `auto_save`. `GET /api/v1/config-backups` and a node's config backup carry `auto_save_testing`.
 
 ### Improvements
@@ -22,6 +24,8 @@
 
 ### Bug Fixes
 
+- **"Poll now" clears an "Unsaved configuration" alert once you have saved the device.** For devices Yagra compares over the command line (Huawei VRP, Cisco NX-OS), whether the configuration is saved is read only when it is backed up, so polling again never cleared the alert. "Poll now" now backs up a device last seen as unsaved and compares it again, which takes a minute or two. Where Auto save is on it does not, because that backup would save the device; use "Fetch now" there.
+- **An "Unsaved configuration" alert closes soon after a backup finds the device saved.** Before, it stayed open for two more polling intervals.
 - **A device whose login was refused reads "In progress" while Yagra still has another login to try.** Nodes ▸ Config backups and the mark in the inventory tree used to say "Needs attention" after the first refusal. They now say so once every login has failed, or when the device does not answer. `GET /api/v1/config-backups` carries `logins_left`.
 - **An automatic save that could not log in is recorded as failed.** Before, a login or connection failure ahead of the comparison left no record, so the device looked as if nothing had needed saving.
 

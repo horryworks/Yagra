@@ -75,7 +75,7 @@ const PROSE_CEILING: Record<string, [number, number]> = {
   metrics: [127, 65],
   monitoring: [11387, 6815], // Discovery's folded scan settings say what they will use (ADR-244, 2026-11-07)
   nav: [2765, 1269], // + the Flows tab, its one item and its description: a new screen (ADR-282, 2026-12-15)
-  nodes: [17550, 10154], // + what switching automatic save on, and testing it, does to the devices, said before each is pressed (ADR-222 Inc.13, 2026-12-25); + the same item naming its one device while a selection is held (ADR-224 Inc.2, 2026-12-24); + the tree's "Turn on config backup for N selected" menu item (ADR-224 Inc.2, 2026-12-24); + the Yagra Census folder's "no longer in Census" mark, in the tree and on the folder (ADR-286 Inc.1, 2026-12-21); + the Flows screen: its view and column names and its scoped-account state line (ADR-282, 2026-12-15)
+  nodes: [17648, 10236], // + the button that backs up the selected devices now, and which it could not (ADR-222 Inc.14, 2026-12-25); + what switching automatic save on, and testing it, does to the devices, said before each is pressed (ADR-222 Inc.13, 2026-12-25); + the same item naming its one device while a selection is held (ADR-224 Inc.2, 2026-12-24); + the tree's "Turn on config backup for N selected" menu item (ADR-224 Inc.2, 2026-12-24); + the Yagra Census folder's "no longer in Census" mark, in the tree and on the folder (ADR-286 Inc.1, 2026-12-21); + the Flows screen: its view and column names and its scoped-account state line (ADR-282, 2026-12-15)
   rca: [1022, 528],
   reports: [792, 500], // + a schedule's send state lines: no channels yet, no WebUI address so no link, choose a day, and the send failure (ADR-279, 2026-12-03)
   settings: [217, 101],

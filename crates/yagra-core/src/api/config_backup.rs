@@ -24,6 +24,8 @@
 //! `state`, also the nodes switched off and those that could be (ADR-224).
 //! `POST /api/v1/config-backups/switch` switches many at once, under the PUT's permissions, and
 //! `POST /api/v1/config-backups/plan` says beforehand where the nodes named, or a folder's, stand.
+//! `POST /api/v1/config-backups/fetch` asks for many nodes' fetch (ADR-222 Inc.14): `ManageConfig`,
+//! only those whose login is known to work, a few at a time (`oxidized/asked.rs`).
 //!
 //! And two routes for oxidized itself, outside `/api/v1`, both behind the source token the
 //! one-shot `oxidized-config` wrote (compared in constant time). nginx forwards only `/api/` and
@@ -85,6 +87,7 @@ use crate::oxidized::{
         list_config_backups,
         plan_config_backups,
         switch_config_backups,
+        fetch_config_backups,
         get_schedule,
         put_schedule,
         oxidized_source,
@@ -125,6 +128,7 @@ pub(super) fn routes() -> Router<ApiState> {
         .route("/api/v1/config-backups", get(list_config_backups))
         .route("/api/v1/config-backups/plan", post(plan_config_backups))
         .route("/api/v1/config-backups/switch", post(switch_config_backups))
+        .route("/api/v1/config-backups/fetch", post(fetch_config_backups))
         .route(
             "/api/v1/config-backup-schedule",
             get(get_schedule).put(put_schedule),
@@ -1178,6 +1182,8 @@ pub(crate) struct ConfigBackupRow {
     auto_save: bool,
     /// The one save that shows automatic save works is still to be made (Inc.13).
     auto_save_testing: bool,
+    /// A fetch someone asked for waits for its turn (Inc.14).
+    fetch_waiting: bool,
     /// Yagra has a save command for its model, so automatic save can be switched on once it is
     /// backed up (Inc.11 decision 16).
     save_supported: bool,
@@ -1271,6 +1277,7 @@ pub(crate) async fn config_backup_rows(
                 poller: PollerReach::from(&admin.config_relay.route(r.node_id)),
                 auto_save: r.auto_save,
                 auto_save_testing: r.auto_save_testing,
+                fetch_waiting: r.fetch_waiting,
                 save_supported,
                 last_auto_save: last_auto.remove(&r.node_id),
             }
@@ -1330,6 +1337,101 @@ async fn list_config_backups(
     Ok(Json(
         config_backup_rows(&admin, &scope, q.state.into()).await?,
     ))
+}
+
+/// The nodes to fetch now (ADR-222 Inc.14 decision 42).
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub(super) struct FetchBody {
+    node_ids: Vec<Uuid>,
+}
+
+/// What asking for many fetches did.
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+pub(crate) struct FetchResult {
+    /// Now waiting for their fetch.
+    asked: Vec<Uuid>,
+    /// Named and visible to the caller, but not fetched: not backed up, no login known to work yet,
+    /// or no poller to carry it.
+    not_ready: Vec<Uuid>,
+}
+
+#[utoipa::path(
+    post, path = "/api/v1/config-backups/fetch", tag = "nodes",
+    request_body = FetchBody,
+    responses(
+        (status = 202, description = "Asked. As many at a time as the backup schedule allows, before the scheduled run's own. Only a node whose login is known to work is fetched: trying many unknown logins at once could lock an account they share. `POST /api/v1/nodes/{node_id}/config-backup/fetch` tries one node's next login", body = FetchResult),
+        (status = 400, description = "No node, or more than 5,000 (`invalid_config_backup`)", body = super::error::ErrorBody),
+        (status = 401, description = "No valid bearer token", body = super::error::ErrorBody),
+        (status = 403, description = "Role lacks ManageConfig", body = super::error::ErrorBody),
+        (status = 503, description = "This deployment has no config backup (`config_backup_unavailable`)", body = super::error::ErrorBody),
+    ),
+)]
+async fn fetch_config_backups(
+    _perm: RequireManageConfig,
+    Scoped(scope): Scoped,
+    admin: Admin,
+    Json(body): Json<FetchBody>,
+) -> ApiResult<(StatusCode, Json<FetchResult>)> {
+    let bad = |m: &str| ApiError::bad_request("invalid_config_backup", m.to_owned());
+    if body.node_ids.is_empty() {
+        return Err(bad("name at least one node"));
+    }
+    if body.node_ids.len() > MAX_SWITCH {
+        return Err(bad("too many nodes in one request"));
+    }
+    oxidized_of(&admin)?;
+    let mut ids: Vec<Uuid> = admin
+        .repo
+        .nodes_by_ids(&body.node_ids, scope.group_filter())
+        .await
+        .map_err(|e| read_failed(&e))?
+        .iter()
+        .map(|n| n.id.0)
+        .collect();
+    ids.sort_unstable();
+    let (_, cands, _) = oxidized::schedule::read(
+        &admin.config_backup,
+        &admin.creds,
+        &admin.config_relay,
+        Utc::now(),
+    )
+    .await
+    .map_err(|e| read_failed(&e))?;
+    let ready: HashSet<Uuid> = cands
+        .iter()
+        .filter(|c| c.eligible)
+        .map(|c| c.node_id)
+        .collect();
+    let (asked, not_ready): (Vec<Uuid>, Vec<Uuid>) =
+        ids.into_iter().partition(|id| ready.contains(id));
+    admin
+        .config_backup
+        .request_fetch(&asked)
+        .await
+        .map_err(|e| read_failed(&e))?;
+    // The audit middleware records method and path only, so this line is what says how many.
+    tracing::info!(
+        asked = asked.len(),
+        not_ready = not_ready.len(),
+        "config backup: fetches asked for"
+    );
+    Ok((StatusCode::ACCEPTED, Json(FetchResult { asked, not_ready })))
+}
+
+/// Ask for a fetch of those of `nodes` last read as unsaved, so the comparison is made again; how
+/// many were (ADR-222 Inc.14 decision 38). Part of a poll that has already gone out, so a failure is
+/// logged and the poll stands.
+pub(super) async fn check_unsaved(admin: &super::AdminState, nodes: &[Uuid]) -> usize {
+    if admin.oxidized.is_none() {
+        return 0;
+    }
+    match admin.config_backup.request_unsaved_check(nodes).await {
+        Ok(asked) => asked.len(),
+        Err(e) => {
+            tracing::warn!(error = %e, "config backup: could not ask for a check of unsaved nodes");
+            0
+        }
+    }
 }
 
 /// The most nodes one switch may name.
@@ -2427,6 +2529,109 @@ mod tests {
         let body = get(&st, &path, &operator).await;
         assert_eq!(body["stale"], false, "{body}");
         assert!(body["last_success_at"].is_null(), "{body}");
+    }
+
+    /// Fetches of many nodes are asked for together (ADR-222 Inc.14): a node whose login works waits
+    /// for its turn and says so in the list, one still looking for its login is answered as not
+    /// ready, and "Poll now" asks for the fetch of a node last read as unsaved.
+    #[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn fetches_are_asked_for_together_and_by_poll_now(pool: sqlx::PgPool) {
+        use crate::api::tests_support::{live_state, live_state_with_oxidized, send, token};
+        let path = "/api/v1/config-backups/fetch";
+        let st = live_state_with_oxidized(
+            pool.clone(),
+            Arc::new(OxidizedHandle {
+                settings: oxidized::Settings {
+                    url: "http://[::1]:9".to_owned(),
+                    home: std::env::temp_dir(),
+                },
+                client: Arc::new(OxidizedClient::new("http://127.0.0.1:9")),
+            }),
+        )
+        .await;
+        let admin = st.admin.clone().expect("admin");
+        let login = admin
+            .creds
+            .create(
+                "ops",
+                yagra_base::secrets::KIND_CLI_LOGIN,
+                br#"{"username":"ops","password":"a-test-secret"}"#,
+            )
+            .await
+            .expect("login");
+        let ready = yagra_base::pgtest::node(&pool, "sw-01", 1, None).await;
+        let searching = yagra_base::pgtest::node(&pool, "sw-02", 2, None).await;
+        let plain = yagra_base::pgtest::node(&pool, "sw-03", 3, None).await;
+        let repo = &admin.config_backup;
+        let cfg = NodeConfigBackup {
+            enabled: true,
+            login_order: None,
+            input: BackupInput::Ssh,
+            model_override: Some("vrp".to_owned()),
+            scan_mode: ScanMode::Normal,
+        };
+        for node in [ready, searching] {
+            repo.put(node, &cfg, true).await.expect("put");
+        }
+        let now = Utc::now();
+        assert!(repo
+            .dispatch(ready, login, Protocol::Ssh, now, now)
+            .await
+            .expect("dispatch"));
+        repo.record_result(ready, AttemptOutcome::Success, None)
+            .await
+            .expect("result");
+
+        let body = serde_json::json!({ "node_ids": [ready, searching, plain] });
+        let viewer = token(&st, yagra_common::Role::Viewer);
+        let (status, _) = send(&st, "POST", path, &viewer, Some(body.clone())).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert!(!repo.any_fetch_waiting().await.expect("any"));
+
+        let operator = token(&st, yagra_common::Role::Operator);
+        let (status, out) = send(&st, "POST", path, &operator, Some(body.clone())).await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{out}");
+        assert_eq!(out["asked"], serde_json::json!([ready]));
+        assert_eq!(out["not_ready"].as_array().map(Vec::len), Some(2), "{out}");
+        let (_, list) = send(&st, "GET", "/api/v1/config-backups", &operator, None).await;
+        for row in list.as_array().expect("rows") {
+            let want = row["node_id"] == ready.to_string();
+            assert_eq!(row["fetch_waiting"], want, "{row}");
+        }
+        repo.end_fetch_wait(&[ready]).await.expect("end");
+
+        let empty = serde_json::json!({ "node_ids": [] });
+        let (status, _) = send(&st, "POST", path, &operator, Some(empty)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+
+        // "Poll now" asks only for the node last read as unsaved, from either form.
+        let single = format!("/api/v1/nodes/{ready}/poll");
+        let (status, out) = send(&st, "POST", &single, &operator, None).await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{out}");
+        assert_eq!(out["config_check"], false, "{out}");
+        admin
+            .config_saves
+            .record_unsaved(ready, true, None)
+            .await
+            .expect("unsaved");
+        let (_, out) = send(&st, "POST", &single, &operator, None).await;
+        assert_eq!(out["config_check"], true, "{out}");
+        assert!(repo.any_fetch_waiting().await.expect("any"));
+        repo.end_fetch_wait(&[ready]).await.expect("end");
+        let both = serde_json::json!({ "node_ids": [ready, plain] });
+        let (status, out) = send(&st, "POST", "/api/v1/nodes/poll", &operator, Some(both)).await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{out}");
+        assert!(repo.any_fetch_waiting().await.expect("any"));
+
+        // Without the bundled oxidized there is nothing to ask, and the poll goes out all the same.
+        let bare = live_state(pool.clone()).await;
+        let operator = token(&bare, yagra_common::Role::Operator);
+        let (status, _) = send(&bare, "POST", path, &operator, Some(body)).await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        let (status, out) = send(&bare, "POST", &single, &operator, None).await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{out}");
+        assert_eq!(out["config_check"], false, "{out}");
     }
 
     /// Many nodes are switched off and on at once and the list answers each state; a Viewer cannot

@@ -251,6 +251,8 @@ pub struct BackupTarget {
     pub auto_save: bool,
     /// The save that shows automatic save works is still to be made (Inc.13).
     pub save_test: Option<SaveTest>,
+    /// When a fetch someone asked for began to wait for its turn (Inc.14); `None` when none waits.
+    pub fetch_asked_at: Option<DateTime<Utc>>,
 }
 
 /// A node waiting for the one save that shows automatic save works on it (ADR-222 Inc.13).
@@ -330,6 +332,8 @@ pub struct BackupOverview {
     pub auto_save: bool,
     /// The save that shows it works is still to be made (Inc.13).
     pub auto_save_testing: bool,
+    /// A fetch someone asked for waits for its turn (Inc.14).
+    pub fetch_waiting: bool,
     /// The node's address no longer matches the one its settings were saved for, so its login is
     /// withheld; `false` for a node with no settings.
     pub address_changed: bool,
@@ -365,6 +369,10 @@ const RELAY_PORT_DRAWS: usize = 64;
 
 /// A node whose automatic-save test is waiting. The mark means nothing once the node is off.
 const SAVE_TEST_WAITING: &str = "(b.enabled AND b.auto_save AND b.auto_save_test_at IS NOT NULL)";
+
+/// A node a fetch was asked for that has not been handed to oxidized yet. The mark means nothing
+/// once the node is off.
+const FETCH_WAITING: &str = "(b.enabled AND b.fetch_asked_at IS NOT NULL)";
 
 const ROTATION_COLUMNS: &str = "b.credential_id, b.login_confirmed, b.round_started_at, \
                                 b.requested_at, b.next_try_at, b.last_version_oid, b.try_input";
@@ -552,6 +560,8 @@ impl ConfigBackupRepo {
              SELECT id, $2, $3, $4, $5, address, now(), $7 FROM nodes WHERE id = $1 \
              ON CONFLICT (node_id) DO UPDATE SET enabled = EXCLUDED.enabled, \
                auto_save = node_config_backup.auto_save AND EXCLUDED.enabled, \
+               fetch_asked_at = CASE WHEN EXCLUDED.enabled \
+                                THEN node_config_backup.fetch_asked_at END, \
                login_order = EXCLUDED.login_order, input = EXCLUDED.input, \
                model_override = EXCLUDED.model_override, scan_mode = EXCLUDED.scan_mode, \
                bound_address = EXCLUDED.bound_address, updated_at = now(), \
@@ -686,6 +696,54 @@ impl ConfigBackupRepo {
         Ok(done.rows_affected() > 0)
     }
 
+    /// Leave a fetch of each of `nodes` waiting for its turn (ADR-222 Inc.14). Only a node backed
+    /// up now takes one, and one already waiting keeps its place. Returns how many are waiting.
+    pub async fn request_fetch(&self, nodes: &[Uuid]) -> anyhow::Result<usize> {
+        let done = sqlx::query(
+            "UPDATE node_config_backup SET fetch_asked_at = COALESCE(fetch_asked_at, now()) \
+             WHERE node_id = ANY($1) AND enabled",
+        )
+        .bind(nodes)
+        .execute(&self.pool)
+        .await?;
+        Ok(usize::try_from(done.rows_affected()).unwrap_or(usize::MAX))
+    }
+
+    /// The same for those of `nodes` the save script last read as unsaved, so that it compares them
+    /// again (Inc.14 decision 38). A node with no working login is left to the rotation, and one
+    /// automatic save is on for is left out: its fetch may write to the device (decision 39).
+    /// Returns the nodes now waiting.
+    pub async fn request_unsaved_check(&self, nodes: &[Uuid]) -> anyhow::Result<Vec<Uuid>> {
+        Ok(sqlx::query_scalar(
+            "UPDATE node_config_backup b SET fetch_asked_at = COALESCE(b.fetch_asked_at, now()) \
+             FROM config_unsaved u \
+             WHERE b.node_id = ANY($1) AND u.node_id = b.node_id AND u.since IS NOT NULL \
+               AND b.enabled AND b.login_confirmed AND NOT b.auto_save \
+             RETURNING b.node_id",
+        )
+        .bind(nodes)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
+    /// Whether any node waits for a fetch: the cheap question the leader asks every tick.
+    pub async fn any_fetch_waiting(&self) -> anyhow::Result<bool> {
+        Ok(sqlx::query_scalar(&format!(
+            "SELECT EXISTS (SELECT 1 FROM node_config_backup b WHERE {FETCH_WAITING})"
+        ))
+        .fetch_one(&self.pool)
+        .await?)
+    }
+
+    /// `nodes` no longer wait: their fetch was handed to oxidized, or cannot be.
+    pub async fn end_fetch_wait(&self, nodes: &[Uuid]) -> anyhow::Result<()> {
+        sqlx::query("UPDATE node_config_backup SET fetch_asked_at = NULL WHERE node_id = ANY($1)")
+            .bind(nodes)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
     /// Every node switched on, with its address, profile name and rotation.
     pub async fn targets(&self) -> anyhow::Result<Vec<BackupTarget>> {
         self.targets_where(None).await
@@ -702,7 +760,8 @@ impl ConfigBackupRepo {
             "SELECT b.node_id, host(n.address) AS address, p.name AS profile_name, \
                     n.sys_descr, b.enabled, b.login_order, b.input, b.model_override, b.scan_mode, {ROTATION_COLUMNS}, \
                     (b.bound_address IS DISTINCT FROM n.address) AS address_changed, \
-                    b.auto_save, {SAVE_TEST_WAITING} AS save_test, b.auto_save_test_sent_at \
+                    b.auto_save, {SAVE_TEST_WAITING} AS save_test, b.auto_save_test_sent_at, \
+                    b.fetch_asked_at \
              FROM node_config_backup b \
              JOIN nodes n ON n.id = b.node_id \
              LEFT JOIN profiles p ON p.id = n.profile_id \
@@ -731,6 +790,7 @@ impl ConfigBackupRepo {
                     } else {
                         None
                     },
+                    fetch_asked_at: r.try_get("fetch_asked_at")?,
                 })
             })
             .collect()
@@ -1094,6 +1154,7 @@ impl ConfigBackupRepo {
                     a.new_version AS a_new_version, a.at AS a_at, a.input AS a_input, \
                     s.at AS last_success_at, COALESCE(b.auto_save, false) AS auto_save, \
                     COALESCE({SAVE_TEST_WAITING}, false) AS auto_save_testing, \
+                    COALESCE({FETCH_WAITING}, false) AS fetch_waiting, \
                     (b.node_id IS NOT NULL AND b.bound_address IS DISTINCT FROM n.address) \
                       AS address_changed, \
                     ARRAY(SELECT DISTINCT t.credential_id FROM config_backup_attempts t \
@@ -1158,6 +1219,7 @@ impl ConfigBackupRepo {
                     last_success_at: r.try_get("last_success_at")?,
                     auto_save: r.try_get("auto_save")?,
                     auto_save_testing: r.try_get("auto_save_testing")?,
+                    fetch_waiting: r.try_get("fetch_waiting")?,
                     address_changed: r.try_get("address_changed")?,
                     failed_logins: r.try_get("failed_logins")?,
                 })
@@ -1226,6 +1288,7 @@ impl ConfigBackupRepo {
         if !enabled {
             out.switched = sqlx::query_scalar(&format!(
                 "UPDATE node_config_backup b SET enabled = false, auto_save = false, \
+                   fetch_asked_at = NULL, \
                    updated_at = now() \
                  FROM nodes n WHERE b.node_id = n.id AND n.id = ANY($1) AND {scope} AND b.enabled \
                  RETURNING b.node_id"
@@ -2367,6 +2430,69 @@ mod tests {
             vec![a]
         );
         assert!(!deployment_auto_save(&pool).await);
+    }
+
+    /// A fetch asked for (ADR-222 Inc.14) waits on a node backed up now until it is handed over,
+    /// keeps its place when asked for again, and is dropped with the backup. The check behind "Poll
+    /// now" takes only a node last read as unsaved, whose login works, without automatic save.
+    #[sqlx::test(migrator = "crate::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn a_fetch_asked_for_waits_until_it_is_handed_over(pool: PgPool) {
+        let repo = ConfigBackupRepo::new(pool.clone());
+        let saves = crate::config_save::ConfigSaveRepo::new(pool.clone());
+        let mut nodes = Vec::new();
+        let mut cfg = on(BackupInput::Ssh, Some("vrp"));
+        for n in 1..=5_u8 {
+            let id = crate::pgtest::node(&pool, &format!("sw-0{n}"), n, None).await;
+            repo.put(id, &cfg, true).await.expect("put");
+            nodes.push(id);
+        }
+        let [unsaved, saved, unchecked, auto, searching] = nodes[..] else {
+            panic!("five nodes");
+        };
+        sqlx::query("UPDATE node_config_backup SET login_confirmed = true WHERE node_id = ANY($1)")
+            .bind(vec![unsaved, saved, unchecked, auto])
+            .execute(&pool)
+            .await
+            .expect("confirm");
+        repo.set_auto_save(&[auto], true).await.expect("auto");
+        for (id, differs) in [
+            (unsaved, true),
+            (saved, false),
+            (auto, true),
+            (searching, true),
+        ] {
+            saves
+                .record_unsaved(id, differs, None)
+                .await
+                .expect("record");
+        }
+        assert!(!repo.any_fetch_waiting().await.expect("any"));
+        assert_eq!(
+            repo.request_unsaved_check(&nodes).await.expect("check"),
+            vec![unsaved]
+        );
+        assert!(repo.any_fetch_waiting().await.expect("any"));
+        let asked = |t: Option<BackupTarget>| t.expect("target").fetch_asked_at;
+        let first = asked(repo.target(unsaved).await.expect("read"));
+        assert!(first.is_some());
+
+        assert_eq!(repo.request_fetch(&[unsaved, saved]).await.expect("ask"), 2);
+        assert_eq!(asked(repo.target(unsaved).await.expect("read")), first);
+        let listed = repo.overview(None, OverviewState::All).await.expect("list");
+        assert!(listed
+            .iter()
+            .all(|r| r.fetch_waiting == [unsaved, saved].contains(&r.node_id)));
+
+        repo.end_fetch_wait(&[unsaved]).await.expect("end");
+        assert_eq!(asked(repo.target(unsaved).await.expect("read")), None);
+        cfg.enabled = false;
+        repo.put(saved, &cfg, false).await.expect("off");
+        assert!(!repo.any_fetch_waiting().await.expect("any"));
+        assert_eq!(repo.request_fetch(&[saved]).await.expect("ask"), 0);
+        cfg.enabled = true;
+        repo.put(saved, &cfg, false).await.expect("on");
+        assert!(!repo.any_fetch_waiting().await.expect("still none"));
     }
 
     /// The test of automatic save (ADR-222 Inc.13): switching on leaves the node waiting, one end

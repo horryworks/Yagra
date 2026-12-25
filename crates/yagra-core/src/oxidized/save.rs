@@ -118,6 +118,7 @@ mod tests {
             address_changed: false,
             auto_save,
             save_test: None,
+            fetch_asked_at: None,
         }
     }
 

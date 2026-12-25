@@ -30,6 +30,7 @@ function row(id: string, over: Partial<ConfigBackupRow>): ConfigBackupRow {
     poller: 'ready',
     auto_save: false,
     auto_save_testing: false,
+    fetch_waiting: false,
     save_supported: true,
     last_auto_save: null,
     ...over,
@@ -99,6 +100,7 @@ describe('automatic save per node', () => {
     expect(autoSaveStanding(waiting)?.kind).toBe('testing');
     expect(listRefreshMs([row('b', {}), waiting])).toBe(10_000);
     expect(listRefreshMs([row('b', {})])).toBe(30_000);
+    expect(listRefreshMs([row('b', { fetch_waiting: true })])).toBe(10_000);
   });
 
   it('says how the last automatic save went', () => {

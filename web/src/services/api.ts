@@ -45,6 +45,7 @@ import type {
   ConfigBackupListState,
   ConfigBackupPlan,
   ConfigBackupRow,
+  ConfigBackupFetchResult,
   ConfigBackupSwitchResult,
   ConfigAutoSaveSwitchResult,
   ConfigBackupScheduleBody,
@@ -1436,6 +1437,11 @@ export const api = {
     /** Switch automatic save on too, where the model can be saved (ADR-222 Inc.13). */
     auto_save?: boolean;
   }): Promise<ConfigBackupSwitchResult> => apiPost('/api/v1/config-backups/switch', { body }),
+
+  /** Fetch many nodes' configuration now, a few at a time (ADR-222 Inc.14). `not_ready` names those
+   *  with no login known to work, or no poller. */
+  fetchConfigBackups: (body: { node_ids: string[] }): Promise<ConfigBackupFetchResult> =>
+    apiPost('/api/v1/config-backups/fetch', { body }),
 
   /** When config backups are fetched, and where the latest run stands (ADR-210 stage 6). */
   getConfigBackupSchedule: (): Promise<ConfigBackupScheduleView> =>

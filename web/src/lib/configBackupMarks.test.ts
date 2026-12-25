@@ -18,6 +18,7 @@ const row = (over: Partial<ConfigBackupRow>): ConfigBackupRow => ({
   poller: 'ready',
   auto_save: false,
   auto_save_testing: false,
+  fetch_waiting: false,
   save_supported: true,
   last_auto_save: null,
   ...over,
@@ -57,6 +58,7 @@ describe('config backup marks', () => {
 
   it('a fetch that is out, or a node not tried yet, is in progress', () => {
     expect(markOf(row({ pending: true }))).toBe('busy');
+    expect(markOf(row({ login_confirmed: true, fetch_waiting: true, last: { at, credential_id: 'c1', outcome: 'success', new_version: false } }))).toBe('busy');
     expect(markOf(row({}))).toBe('busy');
   });
 

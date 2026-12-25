@@ -41,6 +41,7 @@ import {
   canSwitchOn,
   countsOf,
   defaultFilter,
+  fetchTargets,
   planSwitch,
   rowsIn,
   stateOf,
@@ -162,6 +163,32 @@ export function ConfigBackupsPage() {
     },
     [filter, nodeName, reload, t],
   );
+
+  /** Fetch these now, a few at a time (ADR-222 Inc.14). */
+  const onFetch = (ids: string[]) => {
+    setFilter((p) => p ?? filter);
+    setSwitching(true);
+    setSwitchError(null);
+    api
+      .fetchConfigBackups({ node_ids: ids })
+      .then((res) => {
+        setSelected(new Set());
+        // Their login or poller went away after the list was read.
+        if (res.not_ready.length > 0) {
+          setSwitchError(
+            t('config.list.fetchSkipped', {
+              count: res.not_ready.length,
+              names: res.not_ready.map(nodeName).join(', '),
+            }),
+          );
+        }
+      })
+      .catch((e: unknown) => setSwitchError(errMsg(e, t('config.err.fetch'))))
+      .finally(() => {
+        setSwitching(false);
+        reload();
+      });
+  };
 
   /** Switch automatic save for `ids`: off at once, on after the confirm. */
   const onAutoSave = useCallback(
@@ -333,6 +360,7 @@ export function ConfigBackupsPage() {
   const offPlan = planSwitch(picked, false);
   const autoOn = autoSaveTargets(picked, true);
   const autoOff = autoSaveTargets(picked, false);
+  const toFetch = fetchTargets(picked);
   const toTest = saveTestTargets(picked);
   const whatOf = (ids: readonly string[]) =>
     ids.length === 1 ? nodeName(ids[0]) : t('config.autoSave.devices', { count: ids.length });
@@ -418,6 +446,11 @@ export function ConfigBackupsPage() {
           {picked.length > 0 && (
             <div className="cfgbl-bulk">
               <span>{t('config.list.picked', { count: picked.length })}</span>
+              {canConfig && toFetch.length > 0 && (
+                <Button disabled={switching} onClick={() => onFetch(toFetch)}>
+                  {t('config.list.fetchN', { count: toFetch.length })}
+                </Button>
+              )}
               {canOn && onPlan.ids.length > 0 && (
                 <Button disabled={switching} onClick={() => onSwitch(picked, true)}>
                   {t('config.list.switchOnN', { count: onPlan.ids.length })}

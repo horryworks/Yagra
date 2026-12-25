@@ -73,7 +73,7 @@ export function autoSaveStanding(row: ConfigBackupRow): AutoSaveResult | null {
 /** What the list's auto-save column narrows to. */
 export const AUTO_SAVE_FILTERS = ['failed', 'testing', 'saved'] as const;
 
-/** How often the list reads itself again: faster while a test is waiting. */
+/** How often the list reads itself again: faster while a test or a fetch is waiting. */
 export function listRefreshMs(rows: readonly ConfigBackupRow[]): number {
-  return rows.some((r) => autoSaveStanding(r)?.kind === 'testing') ? 10_000 : 30_000;
+  return rows.some((r) => r.fetch_waiting || autoSaveStanding(r)?.kind === 'testing') ? 10_000 : 30_000;
 }

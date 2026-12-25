@@ -945,6 +945,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/config-backups/fetch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["fetch_config_backups"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/config-backups/plan": {
         parameters: {
             query?: never;
@@ -8095,6 +8111,8 @@ export interface components {
             credential_id?: string | null;
             /** @description Whether it is fetched. */
             enabled: boolean;
+            /** @description A fetch someone asked for waits for its turn (Inc.14). */
+            fetch_waiting: boolean;
             /**
              * Format: uuid
              * @description The folder the node is filed in; `null` at the top level.
@@ -9880,6 +9898,20 @@ export interface components {
             kind: "range";
             /** Format: int32 */
             lo: number;
+        };
+        /** @description The nodes to fetch now (ADR-222 Inc.14 decision 42). */
+        FetchBody: {
+            node_ids: string[];
+        };
+        /** @description What asking for many fetches did. */
+        FetchResult: {
+            /** @description Now waiting for their fetch. */
+            asked: string[];
+            /**
+             * @description Named and visible to the caller, but not fetched: not backed up, no login known to work yet,
+             *     or no poller to carry it.
+             */
+            not_ready: string[];
         };
         /**
          * @description Why a device would be filed where it would be. Serialized as the snake_case token; never stored.
@@ -14333,6 +14365,12 @@ export interface components {
         };
         /** @description What an out-of-schedule poll dispatched. */
         PollNowResult: {
+            /**
+             * @description The node was last seen with an unsaved configuration over the command line, so a fetch of
+             *     its configuration was asked for as well, which compares it again. It takes a minute or two.
+             *     Never for a node automatic save is on for.
+             */
+            config_check: boolean;
             /**
              * @description How many poll jobs went to the bus. Results arrive asynchronously on the normal result
              *     path, so this confirms dispatch, not completion.
@@ -22192,6 +22230,66 @@ export interface operations {
                 };
             };
             /** @description This deployment has no write side (skeleton mode) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    fetch_config_backups: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FetchBody"];
+            };
+        };
+        responses: {
+            /** @description Asked. As many at a time as the backup schedule allows, before the scheduled run's own. Only a node whose login is known to work is fetched: trying many unknown logins at once could lock an account they share. `POST /api/v1/nodes/{node_id}/config-backup/fetch` tries one node's next login */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FetchResult"];
+                };
+            };
+            /** @description No node, or more than 5,000 (`invalid_config_backup`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description No valid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Role lacks ManageConfig */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description This deployment has no config backup (`config_backup_unavailable`) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -30513,7 +30611,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description How many of the named nodes were dispatched */
+            /** @description How many of the named nodes were dispatched. Those whose configuration was last seen unsaved over the command line are also fetched, a few at a time, to compare it again */
             202: {
                 headers: {
                     [name: string]: unknown;
@@ -33693,7 +33791,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Jobs dispatched to the node's effective pool */
+            /** @description Jobs dispatched to the node's effective pool. A node whose configuration was last seen unsaved over the command line is also fetched, to compare it again (`config_check`) */
             202: {
                 headers: {
                     [name: string]: unknown;

@@ -51,3 +51,11 @@ export function planSwitch(rows: readonly ConfigBackupRow[], enabled: boolean): 
     ask: enabled && take.some((r) => !r.configured || r.model == null),
   };
 }
+
+/** The nodes a fetch can be asked for together (ADR-222 Inc.14): backed up now with a login that
+ *  works and a poller to carry it, and none under way. The server says the same of the rest. */
+export function fetchTargets(rows: readonly ConfigBackupRow[]): string[] {
+  return rows
+    .filter((r) => r.enabled && r.login_confirmed && r.poller === 'ready' && !r.pending && !r.fetch_waiting)
+    .map((r) => r.node_id);
+}

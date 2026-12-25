@@ -1120,7 +1120,10 @@ impl YagraMcp {
         description = "Trigger an immediate, out-of-schedule poll of one node. Requires manage-config \
                        permission. Returns how many poll jobs were dispatched. The poll also reads \
                        what is otherwise read only once an hour: the device's identity (sysDescr, \
-                       OS version, serial number) and the names of its vendor-table rows. Results \
+                       OS version, serial number) and the names of its vendor-table rows. For a node \
+                       whose configuration was last seen unsaved over the command line it also asks \
+                       for a configuration backup, which compares it again within a few minutes \
+                       (`config_check` true); it never saves the configuration. Results \
                        arrive asynchronously. Requires live mode."
     )]
     async fn poll_now(
@@ -1148,7 +1151,7 @@ impl YagraMcp {
         // Same dispatch as `POST /api/v1/nodes/:id/poll`, including resolving the node's effective
         // pool (own > folder > default) — a manual poll published to the wrong pool's subject has
         // no poller listening for it, and that is not a mistake worth being able to make twice.
-        let result = match crate::api::nodes::poll_now(admin, p.node_id).await {
+        let result = match crate::api::nodes::poll_on_request(admin, p.node_id).await {
             Ok(r) => r,
             Err(e) => return tool_api_error(TOOL, &e),
         };

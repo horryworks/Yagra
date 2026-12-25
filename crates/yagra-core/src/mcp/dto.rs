@@ -1778,6 +1778,7 @@ mod tests {
             dispatched: 3,
             node_id: node.id.0,
             pool: "tokyo".to_owned(),
+            config_check: true,
         };
         let poll_json = serde_json::to_value(&poll).unwrap();
         assert_no_forbidden_keys(&poll_json, "PollNowResult");

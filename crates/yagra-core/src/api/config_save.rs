@@ -836,7 +836,10 @@ async fn save_report(
     } else {
         flag(&r.unsaved_before)
     };
+    let mut now_saved = false;
     if let Some(unsaved) = unsaved {
+        // Read before the row is written over.
+        now_saved = !unsaved && read_as_unsaved(saves, r.node).await;
         let compare = Some(blank_compare(&r.compare)).filter(|s| !s.is_empty());
         saves
             .record_unsaved(r.node, unsaved, compare.as_deref())
@@ -883,7 +886,7 @@ async fn save_report(
             }
         }
     }
-    if saved_just_now(&r, failure) {
+    if now_saved || saved_just_now(&r, failure) {
         recheck_after_save(admin.0.clone(), r.node);
     }
     Ok(StatusCode::NO_CONTENT)
@@ -899,8 +902,18 @@ fn saved_just_now(r: &SaveReport, failure: Option<SaveFailure>) -> bool {
 /// How far apart the two polls after a save are, so they arrive as two readings in order.
 const RECHECK_GAP: std::time::Duration = std::time::Duration::from_secs(5);
 
-/// Poll `node` twice, right after a save, rather than leave the Unsaved configuration alert open
-/// until the schedule polls it twice more (its dwell is 2, so up to two intervals). Each poll is a
+/// Whether `node`'s last comparison found it unsaved. A failed read answers no, which only leaves the
+/// alert to the schedule's own polls.
+async fn read_as_unsaved(saves: &yagra_base::config_save::ConfigSaveRepo, node: Uuid) -> bool {
+    saves
+        .unsaved_of(node)
+        .await
+        .is_ok_and(|s| s.is_some_and(|s| s.since.is_some()))
+}
+
+/// Poll `node` twice, right after a save or after a comparison that found a device last read as
+/// unsaved to be saved now (someone saved it on the device itself, Inc.14 decision 40), rather than
+/// leave the Unsaved configuration alert open until the schedule polls it twice more (its dwell is 2, so up to two intervals). Each poll is a
 /// real reading: SNMP reads the device's own history again, and the CLI reading was written into
 /// the cache above. A poll that cannot be sent costs only that wait, so it never fails the report.
 fn recheck_after_save(admin: std::sync::Arc<super::AdminState>, node: Uuid) {
@@ -910,7 +923,7 @@ fn recheck_after_save(admin: std::sync::Arc<super::AdminState>, node: Uuid) {
                 tokio::time::sleep(RECHECK_GAP).await;
             }
             if let Err(e) = super::nodes::poll_now(&admin, node).await {
-                tracing::warn!(node = %node, error = ?e, "could not poll the node after its save");
+                tracing::warn!(node = %node, error = ?e, "could not poll the node after it was read as saved");
                 return;
             }
         }
@@ -973,7 +986,7 @@ mod tests {
     }
 
     /// Only a save the device took asks for the polls that close the alert at once: a check, an
-    /// automatic run that found nothing to save, and a failed save leave the schedule to it.
+    /// automatic run that found nothing to save, and a failed save do not count as one.
     #[test]
     fn only_a_save_that_worked_rechecks_at_once() {
         assert!(saved_just_now(&report("save", ""), None));
@@ -1278,6 +1291,23 @@ mod tests {
             .await
             .expect("body");
         (status, serde_json::from_slice(&bytes).unwrap_or_default())
+    }
+
+    /// Only a node whose last comparison found it unsaved is polled again when the next one finds it
+    /// saved (Inc.14 decision 40): not one never compared, nor one already saved.
+    #[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn a_node_read_as_saved_after_unsaved_is_told_apart(pool: sqlx::PgPool) {
+        let node = yagra_base::pgtest::node(&pool, "sw-01", 1, None).await;
+        let saves = yagra_base::config_save::ConfigSaveRepo::new(pool.clone());
+        assert!(!read_as_unsaved(&saves, node).await);
+        for unsaved in [true, false] {
+            saves
+                .record_unsaved(node, unsaved, None)
+                .await
+                .expect("record");
+            assert_eq!(read_as_unsaved(&saves, node).await, unsaved);
+        }
     }
 
     /// The test of automatic save (Inc.13). Switching on leaves the node waiting; the next fetch

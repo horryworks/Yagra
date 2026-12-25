@@ -25,12 +25,14 @@
 //!
 //! - [`push`] is the leader loop that opens and closes the alert saying config backups are not
 //!   reaching their Git destination (stage 4). The pushes are the push script's, inside oxidized.
+//! - [`asked`] asks oxidized for the fetches people asked for, a few at a time (ADR-222 Inc.14).
 //! - [`stale`] is the leader loop that opens and closes a node's alert saying it has not been
 //!   fetched for two days (ADR-240).
 //!
 //! ⚠️ oxidized's REST API has no authentication. It is reachable only on the compose network,
 //! which holds nothing but this deployment's own containers; that is the whole protection.
 
+pub(crate) mod asked;
 pub(crate) mod client;
 pub(crate) mod config;
 pub(crate) mod push;

@@ -34,6 +34,7 @@ const row = (node_id: string, configured: boolean, over: Partial<Schemas['Config
     poller: 'ready',
     auto_save: false,
     auto_save_testing: false,
+    fetch_waiting: false,
     save_supported: true,
     ...over,
   }) satisfies Schemas['ConfigBackupRow'];
@@ -117,6 +118,32 @@ test('automatic save is off until ticked, and then goes with the switch', async 
   const sent = bodyOf(page, '/api/v1/config-backups/switch');
   await dialog.getByRole('button', { name: 'Turn on 2' }).click();
   expect((await sent).postDataJSON()).toMatchObject({ auto_save: true });
+});
+
+// ADR-222 Inc.14: only the rows whose login works are fetched, and one the server declines is named.
+test.describe('back up now', () => {
+  test.use({
+    mockConfig: {
+      overrides: {
+        ...BOOTSTRAP_OVERRIDES,
+        '/api/v1/config-backups': [
+          row(FRESH, true, { enabled: true, login_confirmed: true }),
+          row(STOPPED, true, { enabled: true }),
+        ] as unknown as Json,
+        '/api/v1/config-backups/fetch': { asked: [], not_ready: [FRESH] },
+      },
+    },
+  });
+
+  test('the selected devices with a working login are fetched', async ({ page, errors }) => {
+    await page.goto('/nodes/config-backups');
+    await page.locator('.dt-head').getByRole('checkbox', { name: 'Select all' }).click();
+    const sent = bodyOf(page, '/api/v1/config-backups/fetch');
+    await page.getByRole('button', { name: 'Back up 1 now' }).click();
+    expect((await sent).postDataJSON()).toEqual({ node_ids: [FRESH] });
+    await expect(page.locator('.form-error')).toContainText('No working login or poller (1)');
+    expect(errors.uncaught).toEqual([]);
+  });
 });
 
 test.describe('automatic save in the list', () => {

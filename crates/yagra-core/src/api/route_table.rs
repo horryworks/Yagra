@@ -1728,6 +1728,12 @@ pub(crate) const ROUTES: &[(&str, &str, Scoping, Mcp)] = &[
         NO_MCP_WRITE,
     ),
     (
+        "POST",
+        "/api/v1/config-backups/fetch",
+        GroupFiltered,
+        NO_MCP_WRITE,
+    ),
+    (
         "GET",
         "/api/v1/config-backup-schedule",
         Global(

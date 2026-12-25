@@ -4562,6 +4562,76 @@
         }
       }
     },
+    "/api/v1/config-backups/fetch": {
+      "post": {
+        "tags": [
+          "nodes"
+        ],
+        "operationId": "fetch_config_backups",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FetchBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Asked. As many at a time as the backup schedule allows, before the scheduled run's own. Only a node whose login is known to work is fetched: trying many unknown logins at once could lock an account they share. `POST /api/v1/nodes/{node_id}/config-backup/fetch` tries one node's next login",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FetchResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No node, or more than 5,000 (`invalid_config_backup`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role lacks ManageConfig",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "This deployment has no config backup (`config_backup_unavailable`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/config-backups/plan": {
       "post": {
         "tags": [
@@ -15134,7 +15204,7 @@
         },
         "responses": {
           "202": {
-            "description": "How many of the named nodes were dispatched",
+            "description": "How many of the named nodes were dispatched. Those whose configuration was last seen unsaved over the command line are also fetched, a few at a time, to compare it again",
             "content": {
               "application/json": {
                 "schema": {
@@ -19508,7 +19578,7 @@
         ],
         "responses": {
           "202": {
-            "description": "Jobs dispatched to the node's effective pool",
+            "description": "Jobs dispatched to the node's effective pool. A node whose configuration was last seen unsaved over the command line is also fetched, to compare it again (`config_check`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -34303,6 +34373,7 @@
           "poller",
           "auto_save",
           "auto_save_testing",
+          "fetch_waiting",
           "save_supported"
         ],
         "properties": {
@@ -34329,6 +34400,10 @@
           "enabled": {
             "type": "boolean",
             "description": "Whether it is fetched."
+          },
+          "fetch_waiting": {
+            "type": "boolean",
+            "description": "A fetch someone asked for waits for its turn (Inc.14)."
           },
           "group_id": {
             "type": [
@@ -38519,6 +38594,48 @@
           }
         ],
         "description": "Which HTTP status codes count as \"up\". Serialized as a tagged object (the `expected_status`\nJSONB column), e.g. `{\"kind\":\"two_xx\"}` / `{\"kind\":\"exact\",\"codes\":[200,204]}`."
+      },
+      "FetchBody": {
+        "type": "object",
+        "description": "The nodes to fetch now (ADR-222 Inc.14 decision 42).",
+        "required": [
+          "node_ids"
+        ],
+        "properties": {
+          "node_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        }
+      },
+      "FetchResult": {
+        "type": "object",
+        "description": "What asking for many fetches did.",
+        "required": [
+          "asked",
+          "not_ready"
+        ],
+        "properties": {
+          "asked": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Now waiting for their fetch."
+          },
+          "not_ready": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Named and visible to the caller, but not fetched: not backed up, no login known to work yet,\nor no poller to carry it."
+          }
+        }
       },
       "FilingReason": {
         "type": "string",
@@ -47204,9 +47321,14 @@
         "required": [
           "dispatched",
           "node_id",
-          "pool"
+          "pool",
+          "config_check"
         ],
         "properties": {
+          "config_check": {
+            "type": "boolean",
+            "description": "The node was last seen with an unsaved configuration over the command line, so a fetch of\nits configuration was asked for as well, which compares it again. It takes a minute or two.\nNever for a node automatic save is on for."
+          },
           "dispatched": {
             "type": "integer",
             "description": "How many poll jobs went to the bus. Results arrive asynchronously on the normal result\npath, so this confirms dispatch, not completion.",
