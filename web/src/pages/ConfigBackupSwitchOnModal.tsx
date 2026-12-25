@@ -24,6 +24,7 @@ import { isCliCredentialKind } from '../lib/credentialKinds';
 import type { ConfigBackupPlan } from '../types/api';
 import { loginsEmptyText, orderToSend } from '../components/NodeDetail/configBackupForm';
 import {
+  autoSaveOwed,
   MODEL_ROWS_MAX,
   sharedPick,
   switchOnOf,
@@ -52,6 +53,9 @@ export function ConfigBackupSwitchOnModal({ target, onClose, onSaved }: Props) {
   const fleetWide = useScope() === 'All';
   const canSave = useCan('save_device_config') && fleetWide;
   const [autoSave, setAutoSave] = useState(false);
+  // The backups are on and only automatic save failed: the nodes it is still to be switched on
+  // for. From then on the dialog asks for that alone.
+  const [owed, setOwed] = useState<string[]>([]);
   const form = useSubmit({ errorFallback: t('config.err.save'), onDone: onSaved });
   // Read once, when the dialog opens: the target does not change while it is up.
   const plan = useLoad(
@@ -82,10 +86,18 @@ export function ConfigBackupSwitchOnModal({ target, onClose, onSaved }: Props) {
         ...(Object.keys(on.models).length > 0 && { models: on.models }),
         ...(saving && { auto_save: true }),
       });
-      // The backups are on; only automatic save is not.
-      if (res.auto_save_failed) return { kind: 'keepOpen', message: t('config.autoSave.err'), refresh: false };
-      return done();
+      const left = res.auto_save_failed ? autoSaveOwed(known, picks, res.switched) : [];
+      if (left.length === 0) return done();
+      setOwed(left);
+      return { kind: 'keepOpen', message: t('config.autoSave.err'), refresh: false };
     });
+  }
+
+  function saveOwed() {
+    form.submit(async () => {
+      await api.switchConfigAutoSave({ node_ids: owed, enabled: true });
+      return done();
+    }, t('config.autoSave.err'));
   }
 
   const modelOptions = (
@@ -98,6 +110,31 @@ export function ConfigBackupSwitchOnModal({ target, onClose, onSaved }: Props) {
       ))}
     </>
   );
+
+  if (owed.length > 0) {
+    // Closing is `onSaved`: the backups did change, so the list behind is read again either way.
+    return (
+      <Modal
+        title={t('config.autoSave.confirmTitle', {
+          what: t('config.autoSave.devices', { count: owed.length }),
+        })}
+        onClose={onSaved}
+        footer={
+          <FormFooter
+            form={form}
+            onClose={onSaved}
+            onSubmit={saveOwed}
+            submitLabel={t('config.autoSave.confirmLabel')}
+          />
+        }
+      >
+        <Fields>
+          <Callout tone="warning">{t('config.autoSave.confirm', { count: owed.length })}</Callout>
+          <FormError form={form} />
+        </Fields>
+      </Modal>
+    );
+  }
 
   return (
     <Modal

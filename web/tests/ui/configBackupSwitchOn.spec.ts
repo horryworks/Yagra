@@ -120,6 +120,50 @@ test('automatic save is off until ticked, and then goes with the switch', async 
   expect((await sent).postDataJSON()).toMatchObject({ auto_save: true });
 });
 
+// The backups are on by then, so sending the switch again would answer success with automatic save
+// still off. What is left is asked for by itself, for the nodes the switch took.
+test.describe('automatic save that failed beside the switch', () => {
+  test.use({
+    mockConfig: {
+      overrides: {
+        ...BOOTSTRAP_OVERRIDES,
+        '/api/v1/config-backups': [row(FRESH, false), row(STOPPED, true)] as unknown as Json,
+        '/api/v1/config-backups/plan': plan([
+          planned(FRESH),
+          planned(STOPPED, { configured: true, model: 'vrp' }),
+        ]),
+        '/api/v1/credentials': credentials,
+        '/api/v1/config-backups/switch': {
+          switched: [FRESH, STOPPED],
+          no_model: [],
+          unchanged: 0,
+          auto_save: [],
+          auto_save_failed: true,
+        },
+        '/api/v1/config-backups/auto-save': { switched: [FRESH], unsupported: [], unchanged: 0 },
+      },
+    },
+  });
+
+  test('the retry asks for automatic save alone', async ({ page, errors }) => {
+    await page.goto('/nodes/config-backups');
+    await page.locator('.dt-head').getByRole('checkbox', { name: 'Select all' }).click();
+    await page.getByRole('button', { name: 'Turn on 2' }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.locator('.cred-picker').getByRole('checkbox', { name: /ymock-ops-login/ }).check();
+    await dialog.getByRole('checkbox', { name: 'Turn on auto save too: 1/2' }).check();
+    await dialog.getByRole('button', { name: 'Turn on 2' }).click();
+
+    await expect(dialog).toContainText('Turn on automatic save for 1 device?');
+    await expect(dialog.getByRole('alert')).toHaveText('Could not switch automatic save');
+    const sent = bodyOf(page, '/api/v1/config-backups/auto-save');
+    await dialog.getByRole('button', { name: 'Turn on', exact: true }).click();
+    expect((await sent).postDataJSON()).toEqual({ node_ids: [FRESH], enabled: true });
+    await expect(dialog).toHaveCount(0);
+    expect(errors.uncaught).toEqual([]);
+  });
+});
+
 // ADR-222 Inc.14: only the rows whose login works are fetched, and one the server declines is named.
 test.describe('back up now', () => {
   test.use({

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { describe, expect, it } from 'vitest';
 import type { ConfigBackupPlanNode } from '../types/api';
-import { sharedPick, switchOnOf } from './configBackupPlan';
+import { autoSaveOwed, sharedPick, switchOnOf } from './configBackupPlan';
 
 const node = (id: string, over: Partial<ConfigBackupPlanNode> = {}): ConfigBackupPlanNode => ({
   node_id: id,
@@ -43,6 +43,13 @@ describe('what the dialog switches on', () => {
 
   it('sends no model for a node whose model is known', () => {
     expect(switchOnOf(plan, { fresh: 'vrp' }).models).toEqual({});
+  });
+
+  it('owes automatic save to the nodes that were switched on and can be saved', () => {
+    const picks = { bare: 'vrp', 'bare-stopped': 'ios' };
+    expect(autoSaveOwed(plan, picks, ['fresh', 'bare', 'bare-stopped'])).toEqual(['bare']);
+    // Not one the server left alone, however the dialog had it.
+    expect(autoSaveOwed(plan, picks, ['fresh'])).toEqual([]);
   });
 
   it('says which pick the rows share, and that they differ', () => {

@@ -22382,7 +22382,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Switched in one transaction. A node with settings keeps them; one with none gets `input`, `login_order` (every CLI login when it is left out) and the normal pace. Nothing is fetched at once: the logins are tried by the rotation within the lockout limits, and the configuration is fetched in the next scheduled run. The bundled oxidized is asked to re-read its node list */
+            /** @description Switched in one transaction. A node with settings keeps them; one with none gets `input`, `login_order` (every CLI login when it is left out) and the normal pace. A node whose login is already confirmed is fetched in the next scheduled run, or at once when `auto_save` is asked for. For any other, Yagra starts trying the logins within about a minute, inside the lockout limits, and the first one that works fetches the configuration at once. The bundled oxidized is asked to re-read its node list */
             200: {
                 headers: {
                     [name: string]: unknown;

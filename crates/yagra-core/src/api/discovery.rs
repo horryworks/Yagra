@@ -790,8 +790,9 @@ pub(super) struct ImportDiscovered {
     #[serde(default)]
     file_by_prefix: bool,
     /// Switch config backup on for the nodes this import creates (ADR-224 Inc.3). A row skipped
-    /// because its address is already a node keeps the backup settings it has. Nothing is fetched
-    /// at once: the next scheduled run does it.
+    /// because its address is already a node keeps the backup settings it has. Yagra starts
+    /// trying the logins within about a minute, inside the lockout limits, and the first one that
+    /// works fetches the configuration at once; the schedule fetches it from then on.
     #[serde(default)]
     config_backup: Option<ImportBackup>,
 }

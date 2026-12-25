@@ -4730,7 +4730,7 @@
         },
         "responses": {
           "200": {
-            "description": "Switched in one transaction. A node with settings keeps them; one with none gets `input`, `login_order` (every CLI login when it is left out) and the normal pace. Nothing is fetched at once: the logins are tried by the rotation within the lockout limits, and the configuration is fetched in the next scheduled run. The bundled oxidized is asked to re-read its node list",
+            "description": "Switched in one transaction. A node with settings keeps them; one with none gets `input`, `login_order` (every CLI login when it is left out) and the normal pace. A node whose login is already confirmed is fetched in the next scheduled run, or at once when `auto_save` is asked for. For any other, Yagra starts trying the logins within about a minute, inside the lockout limits, and the first one that works fetches the configuration at once. The bundled oxidized is asked to re-read its node list",
             "content": {
               "application/json": {
                 "schema": {
@@ -40618,7 +40618,7 @@
               },
               {
                 "$ref": "#/components/schemas/ImportBackup",
-                "description": "Switch config backup on for the nodes this import creates (ADR-224 Inc.3). A row skipped\nbecause its address is already a node keeps the backup settings it has. Nothing is fetched\nat once: the next scheduled run does it."
+                "description": "Switch config backup on for the nodes this import creates (ADR-224 Inc.3). A row skipped\nbecause its address is already a node keeps the backup settings it has. Yagra starts\ntrying the logins within about a minute, inside the lockout limits, and the first one that\nworks fetches the configuration at once; the schedule fetches it from then on."
               }
             ]
           },

@@ -50,6 +50,21 @@ export function switchOnOf(plan: ConfigBackupPlan, picks: ModelPicks): SwitchOn 
   };
 }
 
+/**
+ * The nodes still owed automatic save when the switch turned their backups on and only that part
+ * failed. `switched` is the server's answer. Sending the switch again cannot ask for it: those
+ * nodes are on by then, so the server switches none and reaches automatic save for none.
+ */
+export function autoSaveOwed(
+  plan: ConfigBackupPlan,
+  picks: ModelPicks,
+  switched: readonly string[],
+): string[] {
+  const canSave = new Set(plan.save_models);
+  const models = new Map(plan.nodes.map((n) => [n.node_id, n.model ?? picks[n.node_id]]));
+  return switched.filter((id) => canSave.has(models.get(id) ?? ''));
+}
+
 /** The one pick every node in `nodes` shares, or `null` when they differ. `''` is "leave off". */
 export function sharedPick(nodes: readonly ConfigBackupPlanNode[], picks: ModelPicks): string | null {
   const values = new Set(nodes.map((n) => picks[n.node_id] ?? ''));
