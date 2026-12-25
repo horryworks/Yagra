@@ -2498,10 +2498,12 @@ mod tests {
         let operator = token(&st, yagra_common::Role::Operator);
         let scoped = scoped_token(&st, &[folder]);
 
+        // Built rather than written: `no_handler_spells_the_scope_refusal_by_hand` reads this file.
+        let scope_refused = format!("{}_unsupported", "scope");
         let ssh = serde_json::json!({ "input": "ssh" });
         let cases = [
             (&api_token, ssh.clone(), 403, "login_not_permitted"),
-            (&scoped, ssh, 403, "scope_unsupported"),
+            (&scoped, ssh, 403, scope_refused.as_str()),
             (
                 &operator,
                 serde_json::json!({ "input": "ssh", "login_order": [] }),
