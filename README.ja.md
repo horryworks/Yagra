@@ -11,7 +11,7 @@ Yagra は、ネットワークデバイスやサーバを **ICMP / SNMP / API �
 > あることを前提に、既存の監視を置き換えるのではなく、まずは併用する形でお試しください。
 >
 > **[GitHub Issue](https://github.com/horryworks/Yagra/issues) でのバグ報告は歓迎します。** また
-> Issue が**このプロジェクトの唯一の連絡窓口**です（質問や商用ライセンスの相談も含みます）。問い合わせ用の
+> Issue が**このプロジェクトの唯一の連絡窓口**です（質問も含みます）。問い合わせ用の
 > メールアドレスはありません。脆弱性については公開 Issue ではなく
 > [非公開の脆弱性報告](https://github.com/horryworks/Yagra/security/advisories/new)をお使いください。
 > **現時点では Pull Request は受け付けていません** — [CONTRIBUTING.md](CONTRIBUTING.md) を参照して
@@ -404,8 +404,3 @@ Source）を利用者へ提示する義務があります。
 - **もう一つの契機は再配布で、これは GPL と同じです。** Yagra のバイナリやイメージを第三者に渡す場合は、
   改変の有無にかかわらず通常の §6 のソース提供義務がかかります。これは GPL-3.0 でも同一で、AGPL 固有の
   条項ではありません。
-
-AGPL 以外の条件での利用（プロプライエタリ製品への組み込み、ソース開示義務なしでの改変版
-運用など）については、別途**商用ライセンス**を提供できる場合があります —
-[Issue](https://github.com/horryworks/Yagra/issues/new/choose) からお問い合わせください。
-連絡はすべて GitHub Issues で受け付けており、問い合わせ用のメールアドレスはありません。

@@ -13,8 +13,8 @@ polling**. Users access it through the WebUI.
 > place of it.
 >
 > **Bug reports on [GitHub Issues](https://github.com/horryworks/Yagra/issues) are very welcome** —
-> and Issues are the **only contact channel** for this project, questions and commercial-licensing
-> inquiries included. There is no contact e-mail address. A security vulnerability goes through
+> and Issues are the **only contact channel** for this project, questions included. There is no
+> contact e-mail address. A security vulnerability goes through
 > [private vulnerability reporting](https://github.com/horryworks/Yagra/security/advisories/new)
 > instead of a public issue. **Pull requests are not being accepted at this time** — see
 > [CONTRIBUTING.md](CONTRIBUTING.md).
@@ -423,8 +423,3 @@ following is a summary, not legal advice:
 - **Redistribution is the other trigger, and it is GPL-standard.** Passing Yagra's binaries or
   images to a third party carries the usual §6 source obligation whether or not you modified it.
   That is identical under GPL-3.0 and is not an AGPL-specific term.
-
-For use under terms other than the AGPL (e.g. embedding Yagra in a proprietary product,
-or operating a modified version without the source-disclosure obligation), a separate
-**commercial license** may be available — [open an issue](https://github.com/horryworks/Yagra/issues/new/choose)
-to ask. All contact goes through GitHub Issues; there is no contact e-mail address.

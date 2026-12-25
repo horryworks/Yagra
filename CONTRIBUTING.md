@@ -31,7 +31,7 @@ restricts what the licence grants you; it only says what this repository will me
   expected, and what happened. Logs from `yagra-core` / `yagra-poller` help enormously.
 - **Feature requests and design discussion.** Open an issue. Being told which parts of an NMS are
   actually painful in the field is more valuable than code.
-- **Questions, and commercial-licensing inquiries.** Open an issue. **Issues are the only contact
+- **Questions.** Open an issue. **Issues are the only contact
   channel for this project — there is no contact e-mail address**, so please do not go looking for
   one.
 - **Security reports.** Do **not** use the issue tracker — see [SECURITY.md](SECURITY.md) for the
@@ -39,13 +39,8 @@ restricts what the licence grants you; it only says what this repository will me
 
 ## Licensing of contributions
 
-Yagra is licensed under **AGPL-3.0-only**. A separate commercial licence may be offered to
-operators who cannot accept the AGPL's terms (see the README's License section), which means the
-maintainer must hold the rights necessary to relicense the whole work.
-
-Practically: if PRs are opened in future, accepting one will require a contributor licence
-agreement or an equivalent grant. This is stated up front so nobody writes code under a
-misunderstanding about where it can end up.
+Yagra is licensed under **AGPL-3.0-only**, and no other licence is offered. If pull requests are
+accepted in future, the terms for contributing will be written here before the first one is.
 
 ## If you are working in a fork
 
