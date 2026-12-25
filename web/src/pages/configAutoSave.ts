@@ -22,10 +22,16 @@ export function autoSaveTargets(rows: readonly ConfigBackupRow[], on: boolean): 
   return rows.filter((r) => canAutoSave(r) && r.auto_save !== on).map((r) => r.node_id);
 }
 
-/** The nodes a test would be asked for (Inc.13): switched on, and not waiting for one already. */
-export function saveTestTargets(rows: readonly ConfigBackupRow[]): string[] {
+/** Whether a save is waiting for its turn or being made. */
+export function saveOpen(save: SaveRecord | null | undefined): boolean {
+  return save?.state === 'pending' || save?.state === 'running';
+}
+
+/** The nodes that can be saved now (Inc.15 decision 43): a model Yagra can save, a login that works
+ *  and a poller to carry it, and no save under way. The server says the same of the rest. */
+export function saveTargets(rows: readonly ConfigBackupRow[]): string[] {
   return rows
-    .filter((r) => canAutoSave(r) && r.auto_save && !r.auto_save_testing)
+    .filter((r) => canAutoSave(r) && r.login_confirmed && r.poller === 'ready' && !saveOpen(r.last_save))
     .map((r) => r.node_id);
 }
 
@@ -40,11 +46,13 @@ export function autoSaveFailed(row: { auto_save: boolean; last_auto_save?: SaveR
   return row.auto_save && row.last_auto_save?.state === 'failed';
 }
 
-/** How the last automatic save reads beside the switch. `at` is when it ended, or was asked for. */
+/** How a save reads: the newest one in the list, the last automatic one beside the node's switch. `at` is when it ended, or was asked for. */
 export type AutoSaveResult =
   | { kind: 'none' }
   | { kind: 'saved'; at: string }
   | { kind: 'failed'; at: string; failure: NonNullable<SaveRecord['failure']> | 'other' }
+  /** Asked for; its fetch comes first. */
+  | { kind: 'queued' }
   | { kind: 'busy' }
   /** Waiting for the one save that shows it works. */
   | { kind: 'testing' }
@@ -60,6 +68,7 @@ export function autoSaveResult(save: SaveRecord | null | undefined): AutoSaveRes
     case 'failed':
       return { kind: 'failed', at, failure: save.failure ?? 'other' };
     case 'pending':
+      return { kind: 'queued' };
     case 'running':
       return { kind: 'busy' };
   }
@@ -70,15 +79,18 @@ export function waitingFor(node: { login_confirmed: boolean }): AutoSaveResult {
   return { kind: node.login_confirmed ? 'testing' : 'login' };
 }
 
-/** How automatic save stands, in its own column of the list (ADR-224 Inc.4): `null` where it is
- *  off or cannot be switched on. */
-export function autoSaveStanding(row: ConfigBackupRow): AutoSaveResult | null {
-  if (!canAutoSave(row) || !row.auto_save) return null;
-  return row.auto_save_testing ? waitingFor(row) : autoSaveResult(row.last_auto_save);
+/** How saving the node stands, in the list's Save state column: its newest save, whoever asked for
+ *  it (ADR-222 Inc.15 decision 47). `null` where there is nothing to say: Yagra cannot save it now,
+ *  or it was never saved and automatic save is off. */
+export function saveStanding(row: ConfigBackupRow): AutoSaveResult | null {
+  if (!canAutoSave(row)) return null;
+  if (saveOpen(row.last_save)) return autoSaveResult(row.last_save);
+  if (row.auto_save && row.auto_save_testing) return waitingFor(row);
+  return row.last_save || row.auto_save ? autoSaveResult(row.last_save) : null;
 }
 
-/** What the Auto save state column narrows to and, in this order, sorts by: worst first. */
-export const AUTO_SAVE_FILTERS = ['failed', 'login', 'testing', 'busy', 'none', 'saved'] as const satisfies readonly AutoSaveResult['kind'][];
+/** What the Save state column narrows to and, in this order, sorts by: worst first. */
+export const SAVE_FILTERS = ['failed', 'login', 'testing', 'queued', 'busy', 'none', 'saved'] as const satisfies readonly AutoSaveResult['kind'][];
 
 /** What the confirm says about when the save goes out (ADR-224 Inc.4 decision 29). */
 export interface SavePlan {
@@ -108,7 +120,7 @@ export function savePlan(
   };
 }
 
-/** How often the list reads itself again: faster while a test or a fetch is waiting. */
+/** How often the list reads itself again: faster while a save, a test or a fetch is waiting. */
 export function listRefreshMs(rows: readonly ConfigBackupRow[]): number {
-  return rows.some((r) => r.fetch_waiting || r.auto_save_testing) ? 10_000 : 30_000;
+  return rows.some((r) => r.fetch_waiting || r.auto_save_testing || saveOpen(r.last_save)) ? 10_000 : 30_000;
 }

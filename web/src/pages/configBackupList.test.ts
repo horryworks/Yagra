@@ -31,6 +31,7 @@ function row(id: string, over: Partial<ConfigBackupRow>): ConfigBackupRow {
     fetch_waiting: false,
     save_supported: true,
     last_auto_save: null,
+    last_save: null,
     ...over,
   };
 }
@@ -87,7 +88,7 @@ describe('narrowing the list', () => {
     expect(pick({ backup: 'off' })).toEqual(['off']);
     expect(pick({ autoSave: 'on' })).toEqual(['on']);
     expect(pick({ autoSave: 'off' })).toEqual([]);
-    expect(pick({ autoSaveState: 'login' })).toEqual(['on']);
+    expect(pick({ saveState: 'login' })).toEqual(['on']);
     // A node switched off has no backup state to match.
     expect(pick({ state: 'trouble,next_login' })).not.toContain('off');
   });

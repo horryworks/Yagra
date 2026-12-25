@@ -1452,6 +1452,10 @@ export const api = {
   switchConfigAutoSave: (body: { node_ids: string[]; enabled: boolean }): Promise<ConfigAutoSaveSwitchResult> =>
     apiPost('/api/v1/config-backups/auto-save', { body }),
 
+  /** Save these devices' running configuration to startup, each behind its own fetch (ADR-222
+   *  Inc.15). */
+  saveConfigBackups: (body: { node_ids: string[] }) => apiPost('/api/v1/config-backups/save', { body }),
+
   /** Save each of these once at its next fetch, to show that automatic save works (ADR-222
    *  Inc.13). Only nodes it is on for. */
   testConfigAutoSave: (body: { node_ids: string[] }) =>

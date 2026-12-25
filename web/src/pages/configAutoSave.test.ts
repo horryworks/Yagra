@@ -4,13 +4,13 @@ import type { ConfigBackupRow, SaveRecord } from '../types/api';
 import {
   autoSaveFailed,
   autoSaveResult,
-  autoSaveStanding,
   autoSaveTargets,
   canAutoSave,
   lastAutoSave,
   listRefreshMs,
   savePlan,
-  saveTestTargets,
+  saveStanding,
+  saveTargets,
 } from './configAutoSave';
 
 function row(id: string, over: Partial<ConfigBackupRow>): ConfigBackupRow {
@@ -37,6 +37,7 @@ function row(id: string, over: Partial<ConfigBackupRow>): ConfigBackupRow {
     fetch_waiting: false,
     save_supported: true,
     last_auto_save: null,
+    last_save: null,
     ...over,
   };
 }
@@ -86,25 +87,37 @@ describe('automatic save per node', () => {
     expect(autoSaveFailed(row('a', { auto_save: true }))).toBe(false);
   });
 
-  it('tests only the rows switched on and not waiting already', () => {
+  it('saves only the rows a save can reach, and not one being saved already', () => {
+    const works = { login_confirmed: true, poller: 'ready' as const };
     const rows = [
-      row('on', { auto_save: true }),
-      row('waiting', { auto_save: true, auto_save_testing: true }),
-      row('off', {}),
-      row('stopped', { auto_save: true, enabled: false }),
+      row('ready', works),
+      row('auto', { ...works, auto_save: true, auto_save_testing: true }),
+      row('no-login', { ...works, login_confirmed: false }),
+      row('no-poller', { ...works, poller: 'no_poller' }),
+      row('stopped', { ...works, enabled: false }),
+      row('no-command', { ...works, save_supported: false }),
+      row('queued', { ...works, last_save: save({ state: 'pending' }) }),
+      row('running', { ...works, last_save: save({ state: 'running' }) }),
+      row('failed', { ...works, last_save: save({ state: 'failed' }) }),
     ];
-    expect(saveTestTargets(rows)).toEqual(['on']);
+    expect(saveTargets(rows)).toEqual(['ready', 'auto', 'failed']);
   });
 
-  it('shows a waiting test over the last result, and nothing where it is off', () => {
+  it('shows the newest save whoever asked, a waiting test over it, and nothing where there is none', () => {
     const failed = save({ state: 'failed', failure: 'denied' });
-    expect(autoSaveStanding(row('a', { last_auto_save: failed }))).toBeNull();
-    expect(autoSaveStanding(row('a', { auto_save: true, last_auto_save: failed }))?.kind).toBe('failed');
-    const waiting = row('a', { auto_save: true, auto_save_testing: true, last_auto_save: failed });
-    expect(autoSaveStanding(waiting)?.kind).toBe('testing');
+    expect(saveStanding(row('a', {}))).toBeNull();
+    expect(saveStanding(row('a', { last_save: failed, enabled: false }))).toBeNull();
+    expect(saveStanding(row('a', { last_save: { ...failed, origin: 'person' } }))?.kind).toBe('failed');
+    expect(saveStanding(row('a', { auto_save: true }))?.kind).toBe('none');
+    const waiting = row('a', { auto_save: true, auto_save_testing: true, login_confirmed: true, last_save: failed });
+    expect(saveStanding(waiting)?.kind).toBe('testing');
+    // A save already asked for is what happens next, so it is said before the test.
+    const queued = row('a', { ...waiting, last_save: save({ state: 'pending' }) });
+    expect(saveStanding(queued)?.kind).toBe('queued');
     expect(listRefreshMs([row('b', {}), waiting])).toBe(10_000);
     expect(listRefreshMs([row('b', {})])).toBe(30_000);
     expect(listRefreshMs([row('b', { fetch_waiting: true })])).toBe(10_000);
+    expect(listRefreshMs([row('b', { last_save: save({ state: 'running' }) })])).toBe(10_000);
   });
 
   it('says how the last automatic save went', () => {
@@ -123,7 +136,7 @@ describe('automatic save per node', () => {
 describe('when the save goes out', () => {
   it('waits for a login rather than its turn where none works yet', () => {
     const waiting = row('a', { auto_save: true, auto_save_testing: true, login_confirmed: false });
-    expect(autoSaveStanding(waiting)?.kind).toBe('login');
+    expect(saveStanding(waiting)?.kind).toBe('login');
     expect(listRefreshMs([waiting])).toBe(10_000);
   });
 

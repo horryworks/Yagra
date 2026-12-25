@@ -7,7 +7,7 @@ import type { TFunction } from 'i18next';
 import { TEXT_MODES, type ColumnFilterSpec } from '../lib/columnFilter';
 import type { ConfigBackupRow } from '../types/api';
 import { BACKUP_STANDINGS, backupStanding } from '../lib/configBackupMarks';
-import { AUTO_SAVE_FILTERS, autoSaveStanding, canAutoSave } from './configAutoSave';
+import { SAVE_FILTERS, canAutoSave, saveStanding } from './configAutoSave';
 import { stateOf } from './configBackupList';
 
 /** The URL's word for "no model". No model Yagra offers is spelled this way. */
@@ -69,10 +69,10 @@ export function configBackupFilters(
       allLabel: t('config.list.state.all'),
       counts: 'client',
     },
-    autoSaveState: {
+    saveState: {
       kind: 'enum',
-      options: AUTO_SAVE_FILTERS.map((k) => ({ value: k, label: t(`config.autoSave.is.${k}`) })),
-      readValue: (r) => autoSaveStanding(r)?.kind,
+      options: SAVE_FILTERS.map((k) => ({ value: k, label: t(`config.autoSave.is.${k}`) })),
+      readValue: (r) => saveStanding(r)?.kind,
       allLabel: t('config.list.state.all'),
       counts: 'client',
     },

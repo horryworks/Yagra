@@ -6,6 +6,8 @@
 //!   as the backup does. It records a pending save and asks for a fetch; the save itself runs after
 //!   that fetch succeeds, so what is saved is already backed up (decision 7). Audited by
 //!   `audit_mw` like every write.
+//! - `POST /api/v1/config-backups/save` — the button for many nodes at once (Inc.15). Same callers.
+//!   Each waits for its turn behind a fetch, as many at a time as the backup schedule allows.
 //! - `GET …/config-backup/saves/{save_id}/startup` — the startup configuration a save replaced.
 //!   `ManageConfig`, and off MCP: ADR-210 stage 10 opened a version's text to `get_node_config`
 //!   and left this one off (decision 82).
@@ -60,6 +62,7 @@ use crate::oxidized::{self, save::Action};
 #[derive(utoipa::OpenApi)]
 #[openapi(paths(
     save_now,
+    save_many,
     get_startup,
     get_unsaved,
     switch_auto_save,
@@ -82,6 +85,7 @@ pub(super) fn routes() -> Router<ApiState> {
             "/api/v1/nodes/:node_id/config-backup/unsaved",
             get(get_unsaved),
         )
+        .route("/api/v1/config-backups/save", post(save_many))
         .route("/api/v1/config-backups/auto-save", post(switch_auto_save))
         .route(
             "/api/v1/config-backups/auto-save/test",
@@ -172,6 +176,75 @@ async fn save_now(
         }
     }
     Ok((StatusCode::ACCEPTED, Json(SaveAccepted { id })))
+}
+
+/// The nodes to save now (Inc.15 decision 43).
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub(super) struct SaveManyBody {
+    node_ids: Vec<Uuid>,
+}
+
+/// What asking for many saves did.
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+pub(crate) struct SaveManyResult {
+    /// Now waiting for their save, or already were.
+    asked: Vec<Uuid>,
+    /// Named but not saved: not backed up, no save command for the model, no login known to work
+    /// yet, or no poller to carry it.
+    not_ready: Vec<Uuid>,
+}
+
+#[utoipa::path(
+    post, path = "/api/v1/config-backups/save", tag = "nodes",
+    request_body = SaveManyBody,
+    responses(
+        (status = 202, description = "Asked. Each node is fetched, and right after that fetch succeeds its running configuration is saved as its startup configuration, whether or not the two differ. The startup configuration it replaces is kept first. As many at a time as the backup schedule allows. Only a node whose login is known to work is saved. The outcome is the node's `last_save` in `GET /api/v1/config-backups`", body = SaveManyResult),
+        (status = 400, description = "No node, or more than 5,000 (`invalid_config_save`)", body = super::error::ErrorBody),
+        (status = 401, description = "No valid bearer token", body = super::error::ErrorBody),
+        (status = 403, description = "Role lacks SaveDeviceConfig, the caller is an API token (`token_not_permitted`), or the caller is restricted to folders (`scope_unsupported`)", body = super::error::ErrorBody),
+        (status = 503, description = "This deployment has no config backup (`config_backup_unavailable`)", body = super::error::ErrorBody),
+    ),
+)]
+async fn save_many(
+    _perm: RequireSaveDeviceConfig,
+    Scoped(scope): Scoped,
+    Actor(actor): Actor,
+    Caller(caller): Caller,
+    admin: Admin,
+    Json(body): Json<SaveManyBody>,
+) -> ApiResult<(StatusCode, Json<SaveManyResult>)> {
+    let ids = checked_ids(&scope, body.node_ids, "invalid_config_save")?;
+    oxidized_of(&admin)?;
+    let (_, cands, targets) = oxidized::schedule::read(
+        &admin.config_backup,
+        &admin.creds,
+        &admin.config_relay,
+        Utc::now(),
+    )
+    .await
+    .map_err(|e| failed(&e, "config save targets"))?;
+    // `schedule::read` answers one candidate per target, in the same order.
+    let ready: std::collections::HashSet<Uuid> = targets
+        .iter()
+        .zip(&cands)
+        .filter(|(t, c)| c.eligible && oxidized::save::can_save(t))
+        .map(|(t, _)| t.node_id)
+        .collect();
+    let (asked, not_ready): (Vec<Uuid>, Vec<Uuid>) =
+        ids.into_iter().partition(|id| ready.contains(id));
+    admin
+        .config_saves
+        .request_many(&asked, Some(caller.user_id))
+        .await
+        .map_err(|e| failed(&e, "config save request"))?;
+    audit_each(&admin, actor.as_deref(), &asked, |id| {
+        format!("config_backup.save node={id}")
+    })
+    .await;
+    Ok((
+        StatusCode::ACCEPTED,
+        Json(SaveManyResult { asked, not_ready }),
+    ))
 }
 
 /// The startup configuration a save replaced.
@@ -305,7 +378,7 @@ async fn switch_auto_save(
     admin: Admin,
     Json(body): Json<AutoSaveSwitchBody>,
 ) -> ApiResult<Json<AutoSaveSwitchResult>> {
-    let ids = checked_auto_save_ids(&scope, body.node_ids)?;
+    let ids = checked_ids(&scope, body.node_ids, "invalid_auto_save")?;
     let (switched, unsupported) = switch_auto_save_of(&admin, actor.as_deref(), &ids, body.enabled)
         .await
         .map_err(|e| failed(&e, "config auto-save switch"))?;
@@ -422,7 +495,7 @@ async fn test_auto_save(
     admin: Admin,
     Json(body): Json<AutoSaveTestBody>,
 ) -> ApiResult<Json<AutoSaveTestResult>> {
-    let ids = checked_auto_save_ids(&scope, body.node_ids)?;
+    let ids = checked_ids(&scope, body.node_ids, "invalid_auto_save")?;
     let testing = admin
         .config_backup
         .request_save_test(&ids)
@@ -438,18 +511,19 @@ async fn test_auto_save(
     }))
 }
 
-/// The nodes a request about automatic save names, sorted and without repeats, from a caller who
+/// The nodes a request about saving names, sorted and without repeats, from a caller who
 /// may ask about all of them.
-fn checked_auto_save_ids(
+fn checked_ids(
     scope: &super::scope::NodeScope,
     mut ids: Vec<Uuid>,
+    code: &'static str,
 ) -> Result<Vec<Uuid>, ApiError> {
     super::scope::require_fleet_wide(
         scope,
-        "automatic save writes to a device through the CLI login every folder shares, so an \
-         account restricted to folders cannot switch it",
+        "a save goes through the CLI login every folder shares, so an account restricted to \
+         folders cannot ask for one or switch automatic save",
     )?;
-    let bad = |m: &str| ApiError::bad_request("invalid_auto_save", m.to_owned());
+    let bad = |m: &str| ApiError::bad_request(code, m.to_owned());
     if ids.is_empty() {
         return Err(bad("name at least one node"));
     }
@@ -1192,6 +1266,72 @@ mod tests {
             model_override: Some(model.to_owned()),
             scan_mode: yagra_base::config_backup::ScanMode::Normal,
         }
+    }
+
+    /// Many nodes are saved at once by an Admin (Inc.15): only the ones whose login works, each
+    /// waiting behind its fetch, and the list says how the newest save stands.
+    #[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn many_nodes_are_saved_behind_their_fetch(pool: sqlx::PgPool) {
+        use yagra_base::config_backup::{AttemptOutcome, Protocol};
+        let home = ox_state_home();
+        let st = with_oxidized(pool.clone(), &home).await;
+        let admin_state = st.admin.clone().expect("admin");
+        let repo = &admin_state.config_backup;
+        let login = admin_state
+            .creds
+            .create(
+                "ops",
+                yagra_base::secrets::KIND_CLI_LOGIN,
+                br#"{"username":"ops","password":"a-test-secret"}"#,
+            )
+            .await
+            .expect("login");
+        let ready = yagra_base::pgtest::node(&pool, "sw-01", 1, None).await;
+        let searching = yagra_base::pgtest::node(&pool, "sw-02", 2, None).await;
+        let no_command = yagra_base::pgtest::node(&pool, "sw-03", 3, None).await;
+        let now = Utc::now();
+        for (node, model, works) in [
+            (ready, "vrp", true),
+            (searching, "vrp", false),
+            (no_command, "acos", true),
+        ] {
+            repo.put(node, &backed_up(model), true).await.expect("put");
+            if works {
+                assert!(repo
+                    .dispatch(node, login, Protocol::Ssh, now, now)
+                    .await
+                    .expect("dispatch"));
+                repo.record_result(node, AttemptOutcome::Success, None)
+                    .await
+                    .expect("result");
+            }
+        }
+        let path = "/api/v1/config-backups/save";
+        let body = serde_json::json!({ "node_ids": [ready, searching, no_command] });
+        let operator = token(&st, yagra_common::Role::Operator);
+        let (status, _) = send(&st, "POST", path, &operator, Some(body.clone())).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert!(!repo.any_fetch_waiting().await.expect("any"));
+
+        let admin = token(&st, yagra_common::Role::Admin);
+        let none = serde_json::json!({ "node_ids": [] });
+        let (status, out) = send(&st, "POST", path, &admin, Some(none)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(out["error"]["code"], "invalid_config_save");
+        let (status, out) = send(&st, "POST", path, &admin, Some(body)).await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{out}");
+        assert_eq!(out["asked"], serde_json::json!([ready]));
+        assert_eq!(out["not_ready"].as_array().map(Vec::len), Some(2));
+
+        let (_, list) = send(&st, "GET", "/api/v1/config-backups", &admin, None).await;
+        for row in list.as_array().expect("rows") {
+            let asked = row["node_id"] == ready.to_string();
+            assert_eq!(row["fetch_waiting"], asked, "{row}");
+            assert_eq!(row["last_save"]["state"] == "pending", asked, "{row}");
+            assert!(row["last_auto_save"].is_null(), "{row}");
+        }
+        std::fs::remove_dir_all(&home).ok();
     }
 
     /// Automatic save is switched per node by an Admin (Inc.11): only a node backed up with a model

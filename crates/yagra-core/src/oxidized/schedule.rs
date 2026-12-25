@@ -371,7 +371,7 @@ pub(crate) async fn run_schedule_loop(
     tokio::time::sleep(SETTLE).await;
     loop {
         super::save_test::tick(&client, &repo, &saves, &creds, &relay, &alerts).await;
-        super::asked::tick(&client, &repo, &creds, &relay).await;
+        super::asked::tick(&client, &repo, &saves, &creds, &relay).await;
         tick(&client, &repo, &creds, &relay).await;
         tokio::time::sleep(TICK).await;
     }

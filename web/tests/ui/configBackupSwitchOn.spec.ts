@@ -81,7 +81,7 @@ test.use({
 test('the dialog offers the CLI logins unticked and sends the ones picked', async ({ page, errors }) => {
   await page.goto('/nodes/config-backups');
   await page.locator('.dt-head').getByRole('checkbox', { name: 'Select all' }).click();
-  await page.getByRole('button', { name: 'Turn on 2' }).click();
+  await page.getByRole('button', { name: 'Backup on 2' }).click();
 
   const dialog = page.getByRole('dialog');
   const picker = dialog.locator('.cred-picker');
@@ -111,7 +111,7 @@ test('the dialog offers the CLI logins unticked and sends the ones picked', asyn
 test('automatic save is off until ticked, and then goes with the switch', async ({ page }) => {
   await page.goto('/nodes/config-backups');
   await page.locator('.dt-head').getByRole('checkbox', { name: 'Select all' }).click();
-  await page.getByRole('button', { name: 'Turn on 2' }).click();
+  await page.getByRole('button', { name: 'Backup on 2' }).click();
   const dialog = page.getByRole('dialog');
   await dialog.locator('.cred-picker').getByRole('checkbox', { name: /ymock-ops-login/ }).check();
   const auto = dialog.getByRole('checkbox', { name: 'Turn on auto save too: 2/2' });
@@ -151,7 +151,7 @@ test.describe('automatic save that failed beside the switch', () => {
   test('the retry asks for automatic save alone', async ({ page, errors }) => {
     await page.goto('/nodes/config-backups');
     await page.locator('.dt-head').getByRole('checkbox', { name: 'Select all' }).click();
-    await page.getByRole('button', { name: 'Turn on 2' }).click();
+    await page.getByRole('button', { name: 'Backup on 2' }).click();
     const dialog = page.getByRole('dialog');
     await dialog.locator('.cred-picker').getByRole('checkbox', { name: /ymock-ops-login/ }).check();
     await dialog.getByRole('checkbox', { name: 'Turn on auto save too: 1/2' }).check();
@@ -172,7 +172,7 @@ test.describe('automatic save that failed beside the switch', () => {
     );
     await page.goto('/nodes/config-backups');
     await page.locator('.dt-head').getByRole('checkbox', { name: 'Select all' }).click();
-    await page.getByRole('button', { name: 'Turn on 2' }).click();
+    await page.getByRole('button', { name: 'Backup on 2' }).click();
     const dialog = page.getByRole('dialog');
     await dialog.locator('.cred-picker').getByRole('checkbox', { name: /ymock-ops-login/ }).check();
     await dialog.getByRole('checkbox', { name: 'Turn on auto save too: 1/2' }).check();
@@ -232,15 +232,15 @@ test.describe('automatic save in the list', () => {
       overrides: {
         ...BOOTSTRAP_OVERRIDES,
         '/api/v1/config-backups': [
-          row(FRESH, true, { ...on, login_confirmed: true, last_auto_save: outcome('failed', 'no_answer') }),
-          row(SAVED, true, { ...on, last_auto_save: outcome('saved') }),
+          row(FRESH, true, { ...on, login_confirmed: true, last_save: outcome('failed', 'no_answer') }),
+          row(SAVED, true, { ...on, last_save: outcome('saved') }),
           row(WAITING, true, { ...on, login_confirmed: true, auto_save_testing: true }),
         ] as unknown as Json,
       },
     },
   });
 
-  test('each row says how its save went, and the failed ones are tested again together', async ({
+  test('each row says how its save went, and the failed ones are saved again together', async ({
     page,
     errors,
   }) => {
@@ -255,14 +255,14 @@ test.describe('automatic save in the list', () => {
     const [a, b] = [await reason.boundingBox(), await beside.boundingBox()];
     expect(Math.abs((a?.y ?? 0) + (a?.height ?? 0) / 2 - ((b?.y ?? 99) + (b?.height ?? 0) / 2))).toBeLessThan(6);
 
-    await page.goto('/nodes/config-backups?autoSaveState=failed');
+    await page.goto('/nodes/config-backups?saveState=failed');
     await expect(rows).toHaveCount(1);
     await page.locator('.dt-head').getByRole('checkbox', { name: 'Select all' }).click();
-    await page.getByRole('button', { name: 'Test auto save 1' }).click();
+    await page.getByRole('button', { name: 'Save 1 now' }).click();
     const dialog = page.getByRole('dialog');
     await expect(dialog).toContainText('Saves now (devices: 1)');
-    const sent = bodyOf(page, '/api/v1/config-backups/auto-save/test');
-    await dialog.getByRole('button', { name: 'Test', exact: true }).click();
+    const sent = bodyOf(page, '/api/v1/config-backups/save');
+    await dialog.getByRole('button', { name: 'Save now', exact: true }).click();
     expect((await sent).postDataJSON()).toEqual({ node_ids: [FRESH] });
     await expect(dialog).toHaveCount(0);
     expect(errors.uncaught).toEqual([]);
@@ -274,7 +274,7 @@ test.describe('automatic save in the list', () => {
 test("the dialog's select-all row sends every CLI login as null", async ({ page }) => {
   await page.goto('/nodes/config-backups');
   await page.locator('.dt-head').getByRole('checkbox', { name: 'Select all' }).click();
-  await page.getByRole('button', { name: 'Turn on 2' }).click();
+  await page.getByRole('button', { name: 'Backup on 2' }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByRole('button', { name: 'Select all' })).toHaveCount(0);
   await dialog.locator('.cred-picker-head').getByRole('checkbox').click();
@@ -313,7 +313,7 @@ test.describe('a list with folders and a device of no known model', () => {
     await expect(page.locator('.dt-row').first()).toContainText(CHILD_NAME);
     await page.locator('.dt-head').getByRole('checkbox', { name: 'Select all' }).click();
     const planAsked = bodyOf(page, '/api/v1/config-backups/plan');
-    await page.getByRole('button', { name: 'Turn on 2' }).click();
+    await page.getByRole('button', { name: 'Backup on 2' }).click();
     expect((await planAsked).postDataJSON()).toEqual({ node_ids: [FRESH, BARE] });
 
     const dialog = page.getByRole('dialog');
@@ -498,6 +498,7 @@ test.describe('the two state columns', () => {
             last: last('success'),
             auto_save: true,
             last_auto_save: failedSave,
+            last_save: failedSave,
           }),
           row(REFUSED, true, {
             enabled: true,
@@ -549,7 +550,28 @@ test.describe('the two state columns', () => {
     await expect(dialog).toContainText('No working login yet. Saves once one works.');
     await dialog.getByRole('button', { name: 'Cancel' }).click();
     await page.locator('.dt-row', { hasText: 'ymock-d1' }).getByRole('checkbox').click();
-    await page.getByRole('button', { name: 'Test auto save 1' }).click();
+    await page.getByRole('button', { name: 'Save 1 now' }).click();
     await expect(dialog).toContainText('Saves now with the backup login: ymock-ops-login');
+  });
+
+  // Settings first, then what acts at once, and only the fetch filled (ADR-222 Inc.15 decision 48).
+  test('the bulk buttons say what they switch, in one order', async ({ page }) => {
+    await page.goto('/nodes/config-backups');
+    await page.getByRole('radio', { name: /^All/ }).or(page.getByRole('button', { name: /^All$/ })).first().click();
+    await expect(page.locator('.dt-row')).toHaveCount(4);
+    await page.locator('.dt-head').getByRole('checkbox', { name: 'Select all' }).click();
+    const buttons = page.locator('.cfgbl-bulk').getByRole('button');
+    await expect(buttons).toHaveText([
+      'Backup on 1',
+      'Backup off 3',
+      'Auto save on 2',
+      'Auto save off 1',
+      'Save 1 now',
+      'Back up 1 now',
+    ]);
+    const colour = (name: string) =>
+      page.getByRole('button', { name }).evaluate((e) => getComputedStyle(e).backgroundColor);
+    expect(await colour('Back up 1 now')).not.toBe(await colour('Save 1 now'));
+    expect(await colour('Save 1 now')).toBe(await colour('Backup off 3'));
   });
 });

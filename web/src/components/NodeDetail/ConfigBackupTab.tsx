@@ -691,6 +691,8 @@ function AutoSaveResultText({ result }: { result: AutoSaveResult }) {
   switch (result.kind) {
     case 'none':
       return <span className="cfgb-tone-none">{t('config.autoSave.none')}</span>;
+    case 'queued':
+      return <span className="cfgb-tone-none">{t('config.saves.state.pending')}</span>;
     case 'busy':
       return <span className="cfgb-tone-none">{t('config.saves.state.running')}</span>;
     case 'testing':

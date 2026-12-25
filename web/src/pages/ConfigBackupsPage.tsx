@@ -56,12 +56,12 @@ import { ConfigBackupScheduleModal } from './ConfigBackupScheduleModal';
 import { ConfigSwitchModal } from './ConfigSwitchModal';
 import { ConfirmDeleteModal } from '../components/ui/ConfirmDeleteModal';
 import {
-  autoSaveStanding,
   autoSaveTargets,
   canAutoSave,
   listRefreshMs,
   savePlan,
-  saveTestTargets,
+  saveStanding,
+  saveTargets,
 } from './configAutoSave';
 import { AutoSaveWhen } from './AutoSaveWhen';
 import './ConfigBackupsPage.css';
@@ -94,8 +94,8 @@ export function ConfigBackupsPage() {
   const [mcpTextOpen, setMcpTextOpen] = useState(false);
   // Turning automatic save on is said at the moment it is chosen (ADR-222 Inc.11 decision 19).
   const [autoAsk, setAutoAsk] = useState<string[] | null>(null);
-  // The nodes a test save is about to be asked for (ADR-222 Inc.13).
-  const [testAsk, setTestAsk] = useState<string[] | null>(null);
+  // The nodes about to be saved now (ADR-222 Inc.15).
+  const [saveAsk, setSaveAsk] = useState<string[] | null>(null);
   const [editing, setEditing] = useState(false);
   const schedule = useLoad(() => api.getConfigBackupSchedule(), [], {
     initial: null,
@@ -300,18 +300,18 @@ export function ConfigBackupsPage() {
         },
       },
       {
-        key: 'autoSaveState',
-        header: t('config.list.cols.autoSaveState'),
+        key: 'saveState',
+        header: t('config.list.cols.saveState'),
         width: '230px',
         render: (r) => {
-          const result = autoSaveStanding(r);
+          const result = saveStanding(r);
           if (!result) return '—';
           return (
             <>
               {result.kind === 'testing' && (
                 <span className="cfgbl-mark cfgbl-mark-busy">{t('config.autoSave.is.testing')}</span>
               )}
-              {(result.kind === 'login' || result.kind === 'none') && (
+              {(result.kind === 'login' || result.kind === 'none' || result.kind === 'queued') && (
                 <span className="cfgbl-mark cfgbl-mark-busy">{t(`config.autoSave.is.${result.kind}`)}</span>
               )}
               {result.kind === 'busy' && (
@@ -393,7 +393,7 @@ export function ConfigBackupsPage() {
   const autoOn = autoSaveTargets(picked, true);
   const autoOff = autoSaveTargets(picked, false);
   const toFetch = fetchTargets(picked);
-  const toTest = saveTestTargets(picked);
+  const toSave = saveTargets(picked);
   const planOf = (ids: readonly string[]) =>
     savePlan(
       list.data
@@ -484,11 +484,6 @@ export function ConfigBackupsPage() {
           {picked.length > 0 && (
             <div className="cfgbl-bulk">
               <span>{t('config.list.picked', { count: picked.length })}</span>
-              {canConfig && toFetch.length > 0 && (
-                <Button disabled={switching} onClick={() => onFetch(toFetch)}>
-                  {t('config.list.fetchN', { count: toFetch.length })}
-                </Button>
-              )}
               {canOn && onPlan.ids.length > 0 && (
                 <Button disabled={switching} onClick={() => onSwitch(picked, true)}>
                   {t('config.list.switchOnN', { count: onPlan.ids.length })}
@@ -504,20 +499,26 @@ export function ConfigBackupsPage() {
                   {t('config.autoSave.onN', { count: autoOn.length })}
                 </Button>
               )}
-              {canSave && toTest.length > 0 && (
+              {canSave && autoOff.length > 0 && (
+                <Button disabled={switching} onClick={() => onAutoSave(autoOff, false)}>
+                  {t('config.autoSave.offN', { count: autoOff.length })}
+                </Button>
+              )}
+              {canSave && toSave.length > 0 && (
                 <Button
                   disabled={switching}
                   onClick={() => {
                     setFilter((p) => p ?? filter);
-                    setTestAsk(toTest);
+                    setSaveAsk(toSave);
                   }}
                 >
-                  {t('config.autoSave.testN', { count: toTest.length })}
+                  {t('config.list.saveN', { count: toSave.length })}
                 </Button>
               )}
-              {canSave && autoOff.length > 0 && (
-                <Button disabled={switching} onClick={() => onAutoSave(autoOff, false)}>
-                  {t('config.autoSave.offN', { count: autoOff.length })}
+              {/* The one that acts on a device without changing it, and the usual reason to pick rows. */}
+              {canConfig && toFetch.length > 0 && (
+                <Button variant="primary" disabled={switching} onClick={() => onFetch(toFetch)}>
+                  {t('config.list.fetchN', { count: toFetch.length })}
                 </Button>
               )}
             </div>
@@ -577,19 +578,32 @@ export function ConfigBackupsPage() {
           {t('config.autoSave.after')}
         </ConfirmDeleteModal>
       )}
-      {testAsk && (
+      {saveAsk && (
         <ConfirmDeleteModal
-          title={t('config.autoSave.testTitle', { what: whatOf(testAsk) })}
-          confirmLabel={t('config.autoSave.test')}
-          errorFallback={t('config.autoSave.testErr')}
-          onConfirm={() => api.testConfigAutoSave({ node_ids: testAsk })}
-          onClose={() => setTestAsk(null)}
+          title={t('config.list.saveTitle', { what: whatOf(saveAsk) })}
+          confirmLabel={t('config.list.saveSubmit')}
+          errorFallback={t('config.err.saveNow')}
+          onConfirm={() =>
+            api.saveConfigBackups({ node_ids: saveAsk }).then((r) => {
+              // Their login or poller went away after the list was read.
+              setSwitchError(
+                r.not_ready.length > 0
+                  ? t('config.list.fetchSkipped', {
+                      count: r.not_ready.length,
+                      names: r.not_ready.map(nodeName).join(', '),
+                    })
+                  : null,
+              );
+            })
+          }
+          onClose={() => setSaveAsk(null)}
           onDone={() => {
-            setTestAsk(null);
+            setSaveAsk(null);
+            setSelected(new Set());
             reload();
           }}
         >
-          <AutoSaveWhen plan={planOf(testAsk)} names={names} />
+          <AutoSaveWhen plan={planOf(saveAsk)} names={names} />
           {t('config.autoSave.testAfter')}
         </ConfirmDeleteModal>
       )}

@@ -7,12 +7,16 @@
 //! node whose login is known to work is asked for: trying unknown logins is the rotation's, under its
 //! lockout limits.
 //!
+//! A save asked for with the fetch (Inc.15) has waited as long; its deadline starts here, and it ends
+//! here when the fetch cannot be made.
+//!
 //! Run by the schedule's loop, for the reason `save_test.rs` gives: every hand-out counts the same
 //! `concurrency` slots.
 
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
 use yagra_base::config_backup::ConfigBackupRepo;
+use yagra_base::config_save::ConfigSaveRepo;
 use yagra_base::secrets::CredentialStore;
 
 use super::client::OxidizedClient;
@@ -50,6 +54,7 @@ fn plan(waiting: &[(DateTime<Utc>, &Candidate)], out: usize, slots: usize) -> Pl
 pub(super) async fn tick(
     client: &OxidizedClient,
     repo: &ConfigBackupRepo,
+    saves: &ConfigSaveRepo,
     creds: &CredentialStore,
     relay: &Relay,
 ) {
@@ -76,6 +81,15 @@ pub(super) async fn tick(
     let plan = plan(&waiting, out, usize::from(sched.concurrency));
     for node in &plan.drop {
         tracing::info!(%node, "config backup: a fetch asked for cannot be made; it no longer waits");
+    }
+    // Before the fetch goes out: the script asks for the save as soon as it succeeds. A failure here
+    // leaves the nodes waiting, for the next look.
+    let settled = async {
+        saves.start_deadline(&plan.fetch).await?;
+        saves.abandon_waiting(&plan.drop).await
+    };
+    if let Err(e) = settled.await {
+        return unread(e);
     }
     // One oxidized did not queue goes on waiting and is asked for again.
     let mut done = schedule::ask_fetches(client, repo, &targets, &plan.fetch, now).await;

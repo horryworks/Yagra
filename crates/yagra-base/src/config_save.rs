@@ -152,6 +152,17 @@ pub const SAVE_DEADLINE_SECS: i64 = 15 * 60;
 /// of kilobytes; anything past this is cut, never refused, so a save is never lost to its record.
 pub const STARTUP_KEPT_BYTES: usize = 1024 * 1024;
 
+/// A save (`s`) that may still be made: inside its deadline, or its node's fetch still waits for its
+/// turn, which is not held against it (Inc.15 decision 45). Takes the deadline as `$2`.
+const IN_TIME: &str =
+    "(s.requested_at > now() - make_interval(secs => $2) OR (s.state = 'pending' \
+     AND EXISTS (SELECT 1 FROM node_config_backup b WHERE b.node_id = s.node_id \
+                 AND b.enabled AND b.fetch_asked_at IS NOT NULL)))";
+
+/// How many nodes [`ConfigSaveRepo::request_many`] takes per transaction, which holds one advisory
+/// lock for each.
+const REQUEST_CHUNK: usize = 200;
+
 #[derive(Clone)]
 pub struct ConfigSaveRepo {
     pool: PgPool,
@@ -178,10 +189,10 @@ impl ConfigSaveRepo {
             .bind(node)
             .execute(&mut *tx)
             .await?;
-        if let Some(r) = sqlx::query(
-            "SELECT id FROM config_saves WHERE node_id = $1 AND state IN ('pending', 'running') \
-             AND requested_at > now() - make_interval(secs => $2) LIMIT 1",
-        )
+        if let Some(r) = sqlx::query(&format!(
+            "SELECT s.id FROM config_saves s WHERE s.node_id = $1 \
+             AND s.state IN ('pending', 'running') AND {IN_TIME} LIMIT 1",
+        ))
         .bind(node)
         .bind(SAVE_DEADLINE_SECS as f64)
         .fetch_optional(&mut *tx)
@@ -214,16 +225,88 @@ impl ConfigSaveRepo {
         Ok((id, true))
     }
 
+    /// Ask for a save of each of `nodes`, each behind a fetch that waits for its turn (Inc.15
+    /// decision 44): the two are left together, so no save is ever without the fetch that leads to
+    /// it. A node already holding a save that is pending or running keeps that one. `nodes` is
+    /// sorted, so two presses take the locks in the same order.
+    pub async fn request_many(&self, nodes: &[Uuid], by: Option<Uuid>) -> anyhow::Result<()> {
+        for chunk in nodes.chunks(REQUEST_CHUNK) {
+            let mut tx = self.pool.begin().await?;
+            for node in chunk {
+                sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::text, 222))")
+                    .bind(node)
+                    .execute(&mut *tx)
+                    .await?;
+            }
+            sqlx::query(&format!(
+                "INSERT INTO config_saves (id, node_id, origin, requested_by, state) \
+                 SELECT gen_random_uuid(), n, $3, $4, 'pending' FROM unnest($1::uuid[]) n \
+                 WHERE NOT EXISTS (SELECT 1 FROM config_saves s WHERE s.node_id = n \
+                                   AND s.state IN ('pending', 'running') AND {IN_TIME})",
+            ))
+            .bind(chunk)
+            .bind(SAVE_DEADLINE_SECS as f64)
+            .bind(SaveOrigin::Person.as_str())
+            .bind(by)
+            .execute(&mut *tx)
+            .await?;
+            sqlx::query(
+                "UPDATE node_config_backup SET fetch_asked_at = COALESCE(fetch_asked_at, now()) \
+                 WHERE node_id = ANY($1) AND enabled",
+            )
+            .bind(chunk)
+            .execute(&mut *tx)
+            .await?;
+            sqlx::query(
+                "DELETE FROM config_saves WHERE id IN (SELECT id FROM ( \
+                     SELECT id, state, row_number() OVER (PARTITION BY node_id \
+                                                          ORDER BY requested_at DESC) AS n \
+                     FROM config_saves WHERE node_id = ANY($1)) k \
+                 WHERE k.n > $2 AND k.state IN ('saved', 'failed'))",
+            )
+            .bind(chunk)
+            .bind(SAVES_KEPT)
+            .execute(&mut *tx)
+            .await?;
+            tx.commit().await?;
+        }
+        Ok(())
+    }
+
+    /// Their fetch is about to be asked for: a save waiting behind it has its whole deadline from
+    /// now (Inc.15 decision 45).
+    pub async fn start_deadline(&self, nodes: &[Uuid]) -> anyhow::Result<()> {
+        sqlx::query(
+            "UPDATE config_saves SET requested_at = now() \
+             WHERE node_id = ANY($1) AND state = 'pending'",
+        )
+        .bind(nodes)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// Give up the saves waiting behind a fetch that cannot be asked for.
+    pub async fn abandon_waiting(&self, nodes: &[Uuid]) -> anyhow::Result<()> {
+        sqlx::query(
+            "UPDATE config_saves SET state = 'failed', failure = 'not_fetched', finished_at = now() \
+             WHERE node_id = ANY($1) AND state = 'pending'",
+        )
+        .bind(nodes)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
     /// Claim the node's pending save for the script that is about to run it. `None` when there is
     /// none, or another script claimed it first.
     pub async fn claim(&self, node: Uuid) -> anyhow::Result<Option<(Uuid, SaveOrigin)>> {
-        let row = sqlx::query(
+        let row = sqlx::query(&format!(
             "UPDATE config_saves SET state = 'running' WHERE id = ( \
-                 SELECT id FROM config_saves WHERE node_id = $1 AND state = 'pending' \
-                 AND requested_at > now() - make_interval(secs => $2) \
-                 ORDER BY requested_at LIMIT 1 FOR UPDATE SKIP LOCKED) \
+                 SELECT s.id FROM config_saves s WHERE s.node_id = $1 AND s.state = 'pending' \
+                 AND {IN_TIME} ORDER BY s.requested_at LIMIT 1 FOR UPDATE SKIP LOCKED) \
              RETURNING id, origin",
-        )
+        ))
         .bind(node)
         .bind(SAVE_DEADLINE_SECS as f64)
         .fetch_optional(&self.pool)
@@ -311,11 +394,11 @@ impl ConfigSaveRepo {
 
     /// Give up every save that has waited or run past [`SAVE_DEADLINE_SECS`]. Returns how many.
     pub async fn expire(&self) -> anyhow::Result<u64> {
-        let done = sqlx::query(
-            "UPDATE config_saves SET state = 'failed', failure = 'not_fetched', finished_at = now() \
-             WHERE state IN ('pending', 'running') \
-             AND requested_at <= now() - make_interval(secs => $1)",
-        )
+        let done = sqlx::query(&format!(
+            "UPDATE config_saves s SET state = 'failed', failure = $1, finished_at = now() \
+             WHERE s.state IN ('pending', 'running') AND NOT {IN_TIME}",
+        ))
+        .bind(SaveFailure::NotFetched.as_str())
         .bind(SAVE_DEADLINE_SECS as f64)
         .execute(&self.pool)
         .await?;
@@ -334,6 +417,20 @@ impl ConfigSaveRepo {
         .fetch_all(&self.pool)
         .await?;
         rows.iter().map(record_of).collect()
+    }
+
+    /// Every node's newest save, whoever asked for it (Inc.15 decision 47).
+    pub async fn last_saves(&self) -> anyhow::Result<HashMap<Uuid, SaveRecord>> {
+        let rows = sqlx::query(
+            "SELECT DISTINCT ON (node_id) node_id, id, origin, state, failure, requested_at, \
+                    finished_at, startup_before IS NOT NULL AS kept_startup \
+             FROM config_saves ORDER BY node_id, requested_at DESC",
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        rows.iter()
+            .map(|r| Ok((r.try_get("node_id")?, record_of(r)?)))
+            .collect()
     }
 
     /// Every node's newest automatic save, for the fleet-wide list (ADR-222 Inc.11 decision 20). A
@@ -553,6 +650,65 @@ mod tests {
             Some("startup")
         );
         assert!(repo.last_auto_saves().await.unwrap().is_empty());
+    }
+
+    /// Saves asked for together wait behind their fetch however long its turn takes, have their whole
+    /// deadline once it is asked for, and end when it cannot be (Inc.15 decisions 44 and 45).
+    #[sqlx::test(migrator = "crate::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn saves_asked_for_together_outlast_their_queue(pool: PgPool) {
+        use crate::config_backup::{BackupInput, ConfigBackupRepo, NodeConfigBackup, ScanMode};
+        let a = crate::pgtest::node(&pool, "sw-01", 1, None).await;
+        let b = crate::pgtest::node(&pool, "sw-02", 2, None).await;
+        let backups = ConfigBackupRepo::new(pool.clone());
+        let cfg = NodeConfigBackup {
+            enabled: true,
+            login_order: None,
+            input: BackupInput::Ssh,
+            model_override: Some("vrp".to_owned()),
+            scan_mode: ScanMode::Normal,
+        };
+        for node in [a, b] {
+            backups.put(node, &cfg, true).await.unwrap();
+        }
+        let repo = ConfigSaveRepo::new(pool.clone());
+        let mut both = vec![a, b];
+        both.sort_unstable();
+        repo.request_many(&both, None).await.unwrap();
+        let asked = |t: Option<crate::config_backup::BackupTarget>| t.unwrap().fetch_asked_at;
+        assert!(asked(backups.target(a).await.unwrap()).is_some());
+
+        // Half an hour in the queue: neither given up nor asked for a second time.
+        let age = || {
+            sqlx::query("UPDATE config_saves SET requested_at = now() - interval '30 minutes'")
+                .execute(&pool)
+        };
+        age().await.unwrap();
+        assert_eq!(repo.expire().await.unwrap(), 0);
+        repo.request_many(&both, None).await.unwrap();
+        assert_eq!(repo.recent(a).await.unwrap().len(), 1);
+        let held = repo.recent(a).await.unwrap()[0].id;
+        assert_eq!(
+            repo.request(a, SaveOrigin::Person, None).await.unwrap(),
+            (held, false)
+        );
+
+        // Its fetch goes out: the clock starts now, and runs out as any other's does.
+        repo.start_deadline(&[a]).await.unwrap();
+        backups.end_fetch_wait(&[a]).await.unwrap();
+        assert_eq!(repo.expire().await.unwrap(), 0);
+        age().await.unwrap();
+        assert_eq!(repo.expire().await.unwrap(), 1);
+        let last = repo.last_saves().await.unwrap();
+        assert_eq!(last[&a].failure, Some(SaveFailure::NotFetched));
+        assert_eq!(last[&b].state, SaveState::Pending);
+
+        // The other's cannot be asked for at all.
+        repo.abandon_waiting(&[b]).await.unwrap();
+        assert_eq!(
+            repo.last_saves().await.unwrap()[&b].state,
+            SaveState::Failed
+        );
     }
 
     /// An automatic save is recorded finished, and the list reads each node's newest one - a

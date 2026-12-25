@@ -1200,6 +1200,9 @@ pub(crate) struct ConfigBackupRow {
     /// nothing to save leaves no record (decision 13), so this is the last time it actually saved
     /// or failed to.
     last_auto_save: Option<SaveRecord>,
+    /// The newest save, whoever asked for it, waiting and running ones included (Inc.15); `null`
+    /// when there has been none.
+    last_save: Option<SaveRecord>,
 }
 
 /// Whether a node's config-backup login has a poller to go through (ADR-210 stage 5).
@@ -1240,6 +1243,11 @@ pub(crate) async fn config_backup_rows(
         .await
         .map_err(|e| read_failed(&e))?;
     let logins = rotation::cli_logins(&admin.creds)
+        .await
+        .map_err(|e| read_failed(&e))?;
+    let mut last_save = admin
+        .config_saves
+        .last_saves()
         .await
         .map_err(|e| read_failed(&e))?;
     let mut last_auto = admin
@@ -1293,6 +1301,7 @@ pub(crate) async fn config_backup_rows(
                 fetch_waiting: r.fetch_waiting,
                 save_supported,
                 last_auto_save: last_auto.remove(&r.node_id),
+                last_save: last_save.remove(&r.node_id),
             }
         })
         .collect())

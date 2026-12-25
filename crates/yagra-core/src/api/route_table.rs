@@ -1664,6 +1664,15 @@ pub(crate) const ROUTES: &[(&str, &str, Scoping, Mcp)] = &[
     ),
     (
         "POST",
+        "/api/v1/config-backups/save",
+        Global(
+            "a save writes to devices through the CLI login every folder shares, so it is refused \
+             to a caller restricted to folders",
+        ),
+        NO_MCP_WRITE,
+    ),
+    (
+        "POST",
         "/api/v1/config-backups/auto-save/test",
         Global(
             "a test saves devices through the CLI login every folder shares, so it is refused to a \

@@ -24,6 +24,7 @@ const row = (over: Partial<ConfigBackupRow>): ConfigBackupRow => ({
   fetch_waiting: false,
   save_supported: true,
   last_auto_save: null,
+  last_save: null,
   ...over,
 });
 

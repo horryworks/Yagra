@@ -977,6 +977,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/config-backups/save": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["save_many"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/config-backups/switch": {
         parameters: {
             query?: never;
@@ -8121,6 +8137,7 @@ export interface components {
             input?: null | components["schemas"]["BackupInput"];
             last?: null | components["schemas"]["AttemptView"];
             last_auto_save?: null | components["schemas"]["SaveRecord"];
+            last_save?: null | components["schemas"]["SaveRecord"];
             /**
              * Format: date-time
              * @description When a fetch last succeeded.
@@ -16415,6 +16432,20 @@ export interface components {
             telnet_port?: number | null;
             username: string;
         };
+        /** @description The nodes to save now (Inc.15 decision 43). */
+        SaveManyBody: {
+            node_ids: string[];
+        };
+        /** @description What asking for many saves did. */
+        SaveManyResult: {
+            /** @description Now waiting for their save, or already were. */
+            asked: string[];
+            /**
+             * @description Named but not saved: not backed up, no save command for the model, no login known to work
+             *     yet, or no poller to carry it.
+             */
+            not_ready: string[];
+        };
         /**
          * @description Who asked for a save.
          * @enum {string}
@@ -22372,6 +22403,66 @@ export interface operations {
                 };
             };
             /** @description This deployment has no write side (skeleton mode) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    save_many: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveManyBody"];
+            };
+        };
+        responses: {
+            /** @description Asked. Each node is fetched, and right after that fetch succeeds its running configuration is saved as its startup configuration, whether or not the two differ. The startup configuration it replaces is kept first. As many at a time as the backup schedule allows. Only a node whose login is known to work is saved. The outcome is the node's `last_save` in `GET /api/v1/config-backups` */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SaveManyResult"];
+                };
+            };
+            /** @description No node, or more than 5,000 (`invalid_config_save`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description No valid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Role lacks SaveDeviceConfig, the caller is an API token (`token_not_permitted`), or the caller is restricted to folders (`scope_unsupported`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description This deployment has no config backup (`config_backup_unavailable`) */
             503: {
                 headers: {
                     [name: string]: unknown;
