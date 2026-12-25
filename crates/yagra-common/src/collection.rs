@@ -685,6 +685,8 @@ const T_NETSNMP: &str = "Linux Net-SNMP (UCD)";
 const T_HPE_PROVISION: &str = "HPE ProVision health";
 /// The clock alone, for a Cisco profile that carries no IOS health template (ADR-280 decision 7).
 const T_CISCO_CLOCK: &str = "Cisco device clock";
+/// How long the SNMP engine has been up, in seconds (ADR-048 Inc.2 decision I).
+const T_ENGINE_UPTIME: &str = "SNMP engine uptime";
 
 // Role-KPI (functional).
 const T_ASA_SESSIONS: &str = "Cisco ASA sessions";
@@ -1226,6 +1228,20 @@ pub fn builtin_templates() -> Vec<BuiltinTemplate> {
                 crate::device_clock::CISCO_NTP_SYS_CLOCK,
             )],
         },
+        // ADR-048 Inc.2 decision I (2026-12-25). Appended at the end: seed ids are array positions.
+        //
+        // Attached only to the profiles whose devices were measured to report the same uptime here
+        // as in `sysUpTime`. Not to NX-OS, where this wraps together with it, nor to A10, where it
+        // is far shorter; and not in the standard set, which every SNMP device is asked.
+        BuiltinTemplate {
+            name: T_ENGINE_UPTIME,
+            description: "Seconds since the SNMP engine started (SNMP-FRAMEWORK-MIB \
+                 snmpEngineTime), which does not run out after 497 days as sysUpTime does.",
+            items: vec![vendor_scalar(
+                crate::device_restart::ENGINE_TIME,
+                crate::device_restart::ENGINE_TIME_OID,
+            )],
+        },
     ]
 }
 
@@ -1473,6 +1489,7 @@ pub fn builtin_profiles() -> Vec<BuiltinProfile> {
                 T_BGP,
                 T_OPTICAL_CISCO,
                 T_CISCO_ENV_STATE,
+                T_ENGINE_UPTIME,
             ],
         ),
         prof(
@@ -1560,6 +1577,7 @@ pub fn builtin_profiles() -> Vec<BuiltinProfile> {
                 // The only profile that gets PoE: of 1,984 public walks, the one carrying
                 // POWER-ETHERNET-MIB is a Catalyst 2960X (ADR-070 decision 6).
                 T_POE,
+                T_ENGINE_UPTIME,
             ],
         ),
         prof(
@@ -1607,6 +1625,7 @@ pub fn builtin_profiles() -> Vec<BuiltinProfile> {
                 T_HUAWEI,
                 T_ENTITY_SENSORS,
                 T_OPTICAL_HUAWEI,
+                T_ENGINE_UPTIME,
             ],
         ),
         prof(
@@ -1754,6 +1773,7 @@ pub fn builtin_profiles() -> Vec<BuiltinProfile> {
                 T_HUAWEI_USG_SESSIONS,
                 T_ENTITY_SENSORS,
                 T_OPTICAL_HUAWEI,
+                T_ENGINE_UPTIME,
             ],
         ),
         prof(
@@ -1776,6 +1796,7 @@ pub fn builtin_profiles() -> Vec<BuiltinProfile> {
                 WlanFlavor::CiscoAirespace.ssid_template_name(),
                 WlanFlavor::CiscoAirespace.radio_template_name(),
                 T_CISCO_CLOCK,
+                T_ENGINE_UPTIME,
             ],
         ),
         prof(
@@ -2428,6 +2449,8 @@ mod tests {
             T_HPE_PROVISION,
             // ── ADR-280 decision 7 appended from here ──
             T_CISCO_CLOCK,
+            // ── ADR-048 Inc.2 appended from here ──
+            T_ENGINE_UPTIME,
         ];
         let actual: Vec<&str> = builtin_templates().iter().map(|t| t.name).collect();
         assert_eq!(
@@ -2741,6 +2764,7 @@ mod tests {
                 WlanFlavor::CiscoAirespace.ssid_template_name(),
                 WlanFlavor::CiscoAirespace.radio_template_name(),
                 T_CISCO_CLOCK,
+                T_ENGINE_UPTIME,
             ]
         );
 

@@ -17,6 +17,13 @@ pub const HOST_UPTIME: &str = "hr_system_uptime_ticks";
 /// The OID of [`HOST_UPTIME`] (HOST-RESOURCES-MIB).
 pub const HOST_UPTIME_OID: &str = "1.3.6.1.2.1.25.1.1.0";
 
+/// `snmpEngineTime.0` — seconds since the SNMP engine last started. A 31-bit count of seconds, so it
+/// runs for 68 years where [`TICKS_WRAP`] ends `sysUpTime` at 497 days. For showing how long a
+/// device has been up and never for deciding a restart: it also starts again when only the agent does.
+pub const ENGINE_TIME: &str = "snmp_engine_time_seconds";
+/// The OID of [`ENGINE_TIME`] (SNMP-FRAMEWORK-MIB).
+pub const ENGINE_TIME_OID: &str = "1.3.6.1.6.3.10.2.1.3.0";
+
 /// The built-in event rule on the `coldStart` trap (migration 0047), which reports the same restart
 /// from the other side. Whichever of the two alerts opens first keeps the other quiet.
 pub const COLD_START_RULE: uuid::Uuid =
@@ -34,6 +41,10 @@ const TOLERANCE_TICKS: f64 = 12_000.0;
 
 /// `TimeTicks` is a 32-bit counter of hundredths of a second; it wraps after about 497 days.
 const TICKS_WRAP: f64 = 4_294_967_296.0;
+
+/// The highest value `TimeTicks` can hold. Some agents stop here instead of wrapping: a Cisco
+/// AireOS controller up 1,047 days still answered it.
+const TICKS_MAX: f64 = TICKS_WRAP - 1.0;
 
 /// One uptime reading and when it was taken.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -56,8 +67,10 @@ pub fn restarted(prev: Reading, now: Reading) -> bool {
     }
     #[allow(clippy::cast_precision_loss)]
     let elapsed = (now.at_unix_ms - prev.at_unix_ms) as f64 / 10.0;
-    // The 497-day wrap. No lab device gets there, so only the test below exercises this line.
-    if (now.ticks + TICKS_WRAP - prev.ticks - elapsed).abs() <= TOLERANCE_TICKS {
+    // The 497-day wrap. No lab device gets there, so only the test below exercises this line. A
+    // reading of exactly the ceiling is a device that stops there, and that one never wraps.
+    let wraps = prev.ticks < TICKS_MAX;
+    if wraps && (now.ticks + TICKS_WRAP - prev.ticks - elapsed).abs() <= TOLERANCE_TICKS {
         return false;
     }
     now.ticks <= elapsed + TOLERANCE_TICKS && now.ticks <= RECENT_TICKS
@@ -101,6 +114,26 @@ mod tests {
         assert!(!restarted(at(0, TICKS_WRAP - 3_000.0), at(60, 3_000.0)));
         // The same small reading, on a device nowhere near the ceiling.
         assert!(restarted(at(0, TICKS_WRAP / 2.0), at(60, 3_000.0)));
+    }
+
+    #[test]
+    fn a_wrap_found_after_a_gap_is_not_either() {
+        for secs in [60_i64, 300, 3_600, 3 * 86_400] {
+            #[allow(clippy::cast_precision_loss)]
+            let half = secs as f64 * 50.0;
+            assert!(
+                !restarted(at(0, TICKS_WRAP - half), at(secs, half)),
+                "{secs} s"
+            );
+        }
+    }
+
+    #[test]
+    fn a_device_stopped_at_the_ceiling_restarts_like_any_other() {
+        // Stuck there, poll after poll.
+        assert!(!restarted(at(0, TICKS_MAX), at(60, TICKS_MAX)));
+        // Back up 30 seconds after the last reading, read a minute later.
+        assert!(restarted(at(0, TICKS_MAX), at(90, 6_000.0)));
     }
 
     #[test]

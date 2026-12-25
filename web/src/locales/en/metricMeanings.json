@@ -105,6 +105,7 @@
   "prt_alert_severity": "Severity of a printer alert. 1 = other, 3 = critical, 4 = warning, 5 = warning (binary change). One row per outstanding alert.",
   "prt_marker_life_count": "Pages the print engine has produced over its life (prtMarkerLifeCount). Useful for consumable planning, not for spotting a fault.",
   "snmp_arp_entry_count": "How many ARP entries the last walk found.",
+  "snmp_engine_time_seconds": "Time since the SNMP engine last started, in seconds (snmpEngineTime). It counts for 68 years, where snmp_sys_uptime_ticks runs out after about 497 days. It starts again when only the SNMP agent restarts, so it does not raise the restart alert.",
   "snmp_l3_address_count": "How many L3 addresses the last walk found.",
   "snmp_neighbor_count": "How many CDP/LLDP neighbours the last walk found.",
   "snmp_routing_adjacency_count": "How many OSPF/BGP adjacencies the last walk found.",

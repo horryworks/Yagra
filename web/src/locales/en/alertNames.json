@@ -110,6 +110,7 @@
   "prt_alert_severity": "Printer alert severity",
   "prt_marker_life_count": "Pages printed (lifetime)",
   "snmp_arp_entry_count": "ARP entries",
+  "snmp_engine_time_seconds": "SNMP engine uptime",
   "snmp_l3_address_count": "L3 addresses",
   "snmp_neighbor_count": "CDP/LLDP neighbours",
   "snmp_routing_adjacency_count": "OSPF/BGP adjacencies",

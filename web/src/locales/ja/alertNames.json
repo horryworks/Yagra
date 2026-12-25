@@ -110,6 +110,7 @@
   "prt_alert_severity": "プリンタ警告の重大度",
   "prt_marker_life_count": "累計印刷枚数",
   "snmp_arp_entry_count": "ARP エントリ数",
+  "snmp_engine_time_seconds": "SNMP エンジンの稼働時間",
   "snmp_l3_address_count": "L3 アドレス数",
   "snmp_neighbor_count": "CDP/LLDP 隣接数",
   "snmp_routing_adjacency_count": "OSPF/BGP 隣接数",

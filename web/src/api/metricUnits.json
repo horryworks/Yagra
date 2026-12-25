@@ -22,6 +22,7 @@
     "panos_sessions_active": "sessions",
     "prt_marker_life_count": "pages",
     "snmp_arp_entry_count": "entries",
+    "snmp_engine_time_seconds": "seconds",
     "snmp_l3_address_count": "addresses",
     "snmp_neighbor_count": "neighbours",
     "snmp_routing_adjacency_count": "adjacencies",

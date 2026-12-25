@@ -36,6 +36,7 @@ import {
   formatRtt,
   formatSi,
   formatTimestamp,
+  deviceUptimeTicks,
   formatUptimeTicks,
   formatUtil,
   httpStatusLabel,
@@ -1080,16 +1081,22 @@ function useFacts(
     };
   }, [node.profile_id, node.credential_id, wantsCredential]);
 
-  // Uptime from the SNMP sysUpTime scalar (TimeTicks). Only asked for when the row is shown — the
+  // Uptime from the SNMP sysUpTime scalar (TimeTicks), and from the engine time where the device's
+  // profile collects it: sysUpTime runs out after 497 days (ADR-048 Inc.2). Only asked for when the row is shown — the
   // monitor kinds and a device with no SNMP binding are never SNMP-walked, so this could only ever
   // 404 for them.
   useEffect(() => {
     let cancelled = false;
     setUptime(null);
     if (!wantsUptime) return;
-    api
-      .getNodeMetric(node.id, 'snmp_sys_uptime_ticks')
-      .then((r) => !cancelled && setUptime(formatUptimeTicks(r.value)))
+    Promise.all([
+      api.getNodeMetric(node.id, 'snmp_sys_uptime_ticks'),
+      api.getNodeMetric(node.id, 'snmp_engine_time_seconds').catch(() => null),
+    ])
+      .then(([sys, engine]) => {
+        if (cancelled) return;
+        setUptime(formatUptimeTicks(deviceUptimeTicks(sys.value, engine?.value ?? null)));
+      })
       .catch(() => undefined);
     return () => {
       cancelled = true;

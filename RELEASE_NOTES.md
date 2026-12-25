@@ -24,6 +24,11 @@
 - **Save state** shows a device's newest save, whether a person or Yagra asked for it.
 - **API: `GET /api/v1/config-backups`** carries `logins_total`, `logins_failed`, `logins_all_refused` and `last_save`.
 
+### Bug Fixes
+
+- **A device up longer than 497 days shows its real uptime** where its profile reads the SNMP engine's own clock: Cisco IOS/IOS-XE routers, Catalyst switches and wireless controllers, and Huawei CloudEngine switches and USG firewalls. Some of them, such as a Cisco 2504 controller, stopped at 497 days before. A Nexus still counts from zero again after 497 days, because it reports nothing better. The value is collected as `snmp_engine_time_seconds`, in the new metric set **SNMP engine uptime**.
+- **A restart is no longer missed on a device whose uptime had stopped at 497 days.** If it came back within two minutes of the last poll, Yagra took the restart for the counter starting over.
+
 ## v0.3.107 — Turn on config backup while importing from Discovery, turn on and test Auto save for many devices at once, back up selected devices now, and a daily backup that carries on after a restart
 
 ### New Features

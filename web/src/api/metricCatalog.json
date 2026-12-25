@@ -749,6 +749,13 @@
     "source": "check"
   },
   {
+    "family": "SNMP engine uptime",
+    "metric_kind": "gauge",
+    "metric_name": "snmp_engine_time_seconds",
+    "per_interface": false,
+    "source": "collected"
+  },
+  {
     "family": "snmp",
     "metric_kind": "gauge",
     "metric_name": "snmp_l3_address_count",

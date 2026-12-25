@@ -423,7 +423,7 @@ pub fn metrics_named_like(term: &str) -> Vec<String> {
 /// already pins this table to the collection catalogue in **both** directions, so a new metric now
 /// fails to compile until someone decides its unit. That guarantee is bought, not built — there is
 /// no separate check for units and there should not be one.
-pub const METRIC_MEANINGS: [(&str, &str, MetricUnit, AlertName); 165] = [
+pub const METRIC_MEANINGS: [(&str, &str, MetricUnit, AlertName); 166] = [
     ("__liveness__", "Did the node answer its checks at all. Carries no bounds — a node either responded or it did not — so only the breach count applies. It is the only rule covering a monitor Yagra never pings (a URL, a DNS name, a Meraki device), and the only one whose alerts roll up under a failed parent instead of paging once per affected node.", MetricUnit::None, AlertName::Flag("Node not responding")),
     ("asa_current_connections", "Connections currently held by the ASA, one row per connection statistic the firewall reports (CISCO-FIREWALL-MIB).", MetricUnit::Counted("connections"), AlertName::Value("Firewall connections")),
     ("bgp_peer_admin_status", "Whether the BGP session is administratively started. 1 = stop, 2 = start. A peer down while this reads 2 is an unplanned outage.", MetricUnit::None, AlertName::Value("BGP session admin state")),
@@ -530,6 +530,7 @@ pub const METRIC_MEANINGS: [(&str, &str, MetricUnit, AlertName); 165] = [
     ("prt_alert_severity", "Severity of a printer alert. 1 = other, 3 = critical, 4 = warning, 5 = warning (binary change). One row per outstanding alert.", MetricUnit::None, AlertName::Value("Printer alert severity")),
     ("prt_marker_life_count", "Pages the print engine has produced over its life (prtMarkerLifeCount). Useful for consumable planning, not for spotting a fault.", MetricUnit::Counted("pages"), AlertName::Value("Pages printed (lifetime)")),
     ("snmp_arp_entry_count", "How many ARP entries the last walk found.", MetricUnit::Counted("entries"), AlertName::Value("ARP entries")),
+    ("snmp_engine_time_seconds", "Time since the SNMP engine last started, in seconds (snmpEngineTime). It counts for 68 years, where snmp_sys_uptime_ticks runs out after about 497 days. It starts again when only the SNMP agent restarts, so it does not raise the restart alert.", MetricUnit::Counted("seconds"), AlertName::Value("SNMP engine uptime")),
     ("snmp_l3_address_count", "How many L3 addresses the last walk found.", MetricUnit::Counted("addresses"), AlertName::Value("L3 addresses")),
     ("snmp_neighbor_count", "How many CDP/LLDP neighbours the last walk found.", MetricUnit::Counted("neighbours"), AlertName::Value("CDP/LLDP neighbours")),
     ("snmp_routing_adjacency_count", "How many OSPF/BGP adjacencies the last walk found.", MetricUnit::Counted("adjacencies"), AlertName::Value("OSPF/BGP adjacencies")),

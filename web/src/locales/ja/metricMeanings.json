@@ -103,6 +103,7 @@
   "prt_alert_severity": "プリンタのアラートの重大度。1 = その他、3 = 重大、4 = 警告、5 = 警告（状態変化）。未解決のアラートごとに 1 行です。",
   "prt_marker_life_count": "印刷エンジンが生涯に出力したページ数（prtMarkerLifeCount）。消耗品の計画に使う値で、障害の検知には向きません。",
   "snmp_arp_entry_count": "直近のウォークで見つかった ARP エントリの数。",
+  "snmp_engine_time_seconds": "SNMP エンジンが起動してからの経過時間（秒、snmpEngineTime）。約 497 日で終わる snmp_sys_uptime_ticks と違い、68 年まで数えます。SNMP エージェントだけの再起動でも 0 に戻るので、再起動アラートには使いません。",
   "snmp_l3_address_count": "直近のウォークで見つかった L3 アドレスの数。",
   "snmp_neighbor_count": "直近のウォークで見つかった CDP/LLDP 隣接の数。",
   "snmp_routing_adjacency_count": "直近のウォークで見つかった OSPF/BGP 隣接の数。",

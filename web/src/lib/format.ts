@@ -498,6 +498,29 @@ export function formatUptimeTicks(ticks: number): string {
   return parts.length ? `${parts.join(' ')} ${hm}` : hm;
 }
 
+/** The ceiling of SNMP TimeTicks, a 32-bit count of hundredths of a second: about 497 days. */
+const TICKS_WRAP = 2 ** 32;
+
+/** How far apart the two readings may be once whole wraps are taken out: one hour, in ticks. They
+ *  are read together, but a device can start its SNMP engine minutes after its clock. */
+const UPTIME_AGREES_WITHIN = 360_000;
+
+/** How long a device has been up, in TimeTicks, from `sysUpTime` and — where the device reports it —
+ *  `snmpEngineTime` in seconds (ADR-048 Inc.2 decision J).
+ *
+ *  `sysUpTime` runs out after 497 days: most devices start again from zero, some stop at the ceiling.
+ *  The engine time does not, but some agents report one that has nothing to do with the uptime, so
+ *  it is used only when it says the same thing: `sysUpTime` plus a whole number of wraps, or
+ *  anything past the ceiling when `sysUpTime` is stopped there. */
+export function deviceUptimeTicks(sysUpTime: number, engineSeconds: number | null): number {
+  if (engineSeconds == null || !Number.isFinite(engineSeconds)) return sysUpTime;
+  const engine = engineSeconds * 100;
+  if (engine <= sysUpTime) return sysUpTime;
+  if (sysUpTime >= TICKS_WRAP - 1) return engine;
+  const over = (engine - sysUpTime) % TICKS_WRAP;
+  return Math.min(over, TICKS_WRAP - over) <= UPTIME_AGREES_WITHIN ? engine : sysUpTime;
+}
+
 /** Metric names that have a friendly display label under `format:scalar.*`. Kept as a registry
  *  (the labels themselves are localized) — an unknown metric falls back to its raw name.
  *

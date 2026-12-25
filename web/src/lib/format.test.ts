@@ -28,6 +28,7 @@ import {
   formatMetricValue,
   formatPps,
   formatSi,
+  deviceUptimeTicks,
   formatUptimeTicks,
   formatUtil,
   httpStatusLabel,
@@ -644,6 +645,24 @@ describe('format', () => {
     expect(up(90_000)).toBe('1d 1h');
     // A process up for weeks is read for "is this the restart I just did"; minutes are noise.
     expect(up(1_000_000)).toBe('11d 13h');
+  });
+
+  it('deviceUptimeTicks reads past the 497-day ceiling, and only when the two readings agree', () => {
+    const DAY = 8_640_000;
+    const days = (ticks: number, engine: number | null) =>
+      Math.floor(deviceUptimeTicks(ticks, engine) / DAY);
+    // Stopped at the ceiling: a Cisco AireOS controller.
+    expect(days(4_294_967_295, 90_472_440)).toBe(1047);
+    // Wrapped twice.
+    expect(days(3_513_586_236, 121_035_207)).toBe(1400);
+    // An agent whose engine started long after the device, and one whose engine time is unrelated.
+    expect(days(3_069_172_508, 3_966_955)).toBe(355);
+    expect(days(100 * DAY, 300 * 86_400)).toBe(100);
+    // Not wrapped, and not reported at all.
+    expect(days(4_190_182_580, 41_902_087)).toBe(484);
+    expect(days(4_294_967_295, null)).toBe(497);
+    // Read seconds apart, `sysUpTime` first and just before it wraps.
+    expect(deviceUptimeTicks(100 * DAY, 100 * 86_400 + 5)).toBe(100 * DAY + 500);
   });
 
   it('formatDuration speaks the interface language', async () => {
