@@ -10,6 +10,8 @@
 
 ## Unreleased
 
+## v0.3.107 — Turn on config backup while importing from Discovery, turn on and test Auto save for many devices at once, back up selected devices now, and a daily backup that carries on after a restart
+
 ### New Features
 
 - **Config backup can be turned on while importing from Discovery.** Tick "Back up configs" under the discovered devices, pick the CLI logins to try, and Yagra starts trying them within about a minute; the first login that works backs the device up. The count shows how many of the selected devices have a known model; the others are imported too, and a button lets you pick their model. The switch starts off every time, because it sends logins to devices. Over the API, `POST /api/v1/discovery/import` takes an optional `config_backup`, and `GET /api/v1/profiles` lists each profile's `config_models`.
@@ -21,6 +23,7 @@
 ### Improvements
 
 - **⚠️ Turning Auto save on now sends the save command to the device right away.** Yagra fetches the device and saves its running configuration to startup once, even when nothing is unsaved, so you learn at once whether the save works. Changes you had left unsaved on purpose go into startup too. Before, nothing was sent until a fetch found unsaved changes. The devices are done a few at a time, as many as the backup schedule allows. A device in a maintenance window waits for it to end, and one whose login is still being looked for waits until it is found. A device that already had Auto save on is not tested by the upgrade: select it and press "Test auto save".
+- **Yagra is offered under AGPL-3.0-only.** The note that a separate commercial license may be available is gone from the README, `CONTRIBUTING.md` and `NOTICE`.
 
 ### Bug Fixes
 
