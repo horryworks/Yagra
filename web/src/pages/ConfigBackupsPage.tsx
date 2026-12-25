@@ -14,7 +14,7 @@ import { useTranslation } from 'react-i18next';
 import { api, errMsg } from '../services/api';
 import { useCan, useScope } from '../store';
 import type { ConfigBackupRow } from '../types/api';
-import { Inline, Page, Stack } from '../components/ui/Page';
+import { Page, Stack } from '../components/ui/Page';
 import { PageHeader } from '../components/ui/PageHeader';
 import { ListToolbar } from '../components/ui/ListToolbar';
 import { DataTable, type Column } from '../components/ui/DataTable';
@@ -27,9 +27,11 @@ import { LoadGate } from '../components/ui/LoadGate';
 import { nodeHref } from '../lib/entityHref';
 import { columnLabels } from '../lib/listToolbar';
 import { folderPaths } from '../lib/nodeTree';
+import type { FilterState } from '../lib/columnFilter';
 import { useClientFilters } from '../lib/useClientFilters';
 import { isCliCredentialKind } from '../lib/credentialKinds';
-import { markOf, stateKeyOf } from '../lib/configBackupMarks';
+import { useClientSort } from '../lib/useClientSort';
+import { backupStanding, standingLine, standingMark } from '../lib/configBackupMarks';
 import { attemptLine, loginLabel } from '../components/NodeDetail/configBackupForm';
 import { GIT_REMOTE_PATH, pushLine } from './integrations/gitRemote';
 import { formatTimestamp } from '../lib/format';
@@ -58,8 +60,10 @@ import {
   autoSaveTargets,
   canAutoSave,
   listRefreshMs,
+  savePlan,
   saveTestTargets,
 } from './configAutoSave';
+import { AutoSaveWhen } from './AutoSaveWhen';
 import './ConfigBackupsPage.css';
 
 export function ConfigBackupsPage() {
@@ -259,47 +263,9 @@ export function ConfigBackupsPage() {
         },
       },
       {
-        key: 'autoSave',
-        header: t('config.autoSave.label'),
-        // The switch and the longest reason on one line: a row has no room for a second.
-        width: '280px',
-        render: (r) => {
-          if (!canAutoSave(r)) return '—';
-          const result = autoSaveStanding(r);
-          return (
-            <Inline gap={8}>
-              {canSave ? (
-                <Switch
-                  checked={r.auto_save}
-                  disabled={switching}
-                  ariaLabel={t('config.autoSave.switchOne', { name: nodeName(r.node_id) })}
-                  onChange={(next) => onAutoSave([r.node_id], next)}
-                />
-              ) : (
-                <span>{t(r.auto_save ? 'config.switch.on' : 'config.switch.off')}</span>
-              )}
-              {result?.kind === 'testing' && (
-                <span className="cfgbl-mark cfgbl-mark-busy">{t('config.autoSave.is.testing')}</span>
-              )}
-              {result?.kind === 'busy' && (
-                <span className="cfgbl-mark cfgbl-mark-busy">{t('config.saves.state.running')}</span>
-              )}
-              {result?.kind === 'saved' && (
-                <span className="cfgbl-mark cfgbl-mark-ok">✓ {t('config.autoSave.is.saved')}</span>
-              )}
-              {result?.kind === 'failed' && (
-                <span className="cfgbl-mark cfgbl-mark-trouble">
-                  ✕ {t(`config.saves.failure.${result.failure}`)}
-                </span>
-              )}
-            </Inline>
-          );
-        },
-      },
-      {
         key: 'state',
         header: t('config.list.cols.state'),
-        width: '150px',
+        width: '210px',
         render: (r) => {
           const state = stateOf(r);
           if (state !== 'on') {
@@ -308,14 +274,70 @@ export function ConfigBackupsPage() {
             }
             return <span className="cfgbl-mark cfgbl-mark-busy">{t(`config.list.state.${state}`)}</span>;
           }
-          const mark = markOf(r);
-          return <span className={`cfgbl-mark cfgbl-mark-${mark}`}>{t(stateKeyOf(r))}</span>;
+          const line = standingLine(r);
+          return (
+            <span className={`cfgbl-mark cfgbl-mark-${standingMark(backupStanding(r))}`}>
+              {t(line.key, line.params)}
+            </span>
+          );
+        },
+      },
+      {
+        key: 'autoSave',
+        header: t('config.autoSave.label'),
+        width: '110px',
+        render: (r) => {
+          if (!canAutoSave(r)) return '—';
+          if (!canSave) return t(r.auto_save ? 'config.switch.on' : 'config.switch.off');
+          return (
+            <Switch
+              checked={r.auto_save}
+              disabled={switching}
+              ariaLabel={t('config.autoSave.switchOne', { name: nodeName(r.node_id) })}
+              onChange={(next) => onAutoSave([r.node_id], next)}
+            />
+          );
+        },
+      },
+      {
+        key: 'autoSaveState',
+        header: t('config.list.cols.autoSaveState'),
+        width: '230px',
+        render: (r) => {
+          const result = autoSaveStanding(r);
+          if (!result) return '—';
+          return (
+            <>
+              {result.kind === 'testing' && (
+                <span className="cfgbl-mark cfgbl-mark-busy">{t('config.autoSave.is.testing')}</span>
+              )}
+              {(result.kind === 'login' || result.kind === 'none') && (
+                <span className="cfgbl-mark cfgbl-mark-busy">{t(`config.autoSave.is.${result.kind}`)}</span>
+              )}
+              {result.kind === 'busy' && (
+                <span className="cfgbl-mark cfgbl-mark-busy">{t('config.saves.state.running')}</span>
+              )}
+              {result.kind === 'saved' && (
+                <span className="cfgbl-mark cfgbl-mark-ok">✓ {t('config.autoSave.is.saved')}</span>
+              )}
+              {result.kind === 'failed' && (
+                <span className="cfgbl-mark cfgbl-mark-trouble">
+                  ✕ {t(`config.saves.failure.${result.failure}`)}
+                </span>
+              )}
+            </>
+          );
         },
       },
       {
         key: 'last',
         header: t('config.list.cols.last'),
         width: '1.4fr',
+        sortValue: (r) => {
+          if (!r.last) return null;
+          const line = attemptLine(r.last);
+          return t(line.key, { login: login(line.login) });
+        },
         render: (r) => {
           if (!r.last) return '—';
           const line = attemptLine(r.last);
@@ -328,6 +350,7 @@ export function ConfigBackupsPage() {
               key: 'login',
               header: t('config.list.cols.login'),
               width: '160px',
+              sortValue: (r: ConfigBackupRow) => (r.credential_id ? names.get(r.credential_id) : null),
               render: (r: ConfigBackupRow) => login(r.credential_id),
             },
           ]
@@ -336,12 +359,14 @@ export function ConfigBackupsPage() {
         key: 'success',
         header: t('config.list.cols.success'),
         width: '200px',
+        sortValue: (r) => r.last_success_at,
         render: (r) => (r.last_success_at ? <TimeCell iso={r.last_success_at} /> : '—'),
       },
       {
         key: 'next',
         header: t('config.list.cols.next'),
         width: '200px',
+        sortValue: (r) => r.try_after,
         render: (r) => (r.try_after ? <TimeCell iso={r.try_after} /> : '—'),
       },
     ];
@@ -352,7 +377,14 @@ export function ConfigBackupsPage() {
   const filtering = useClientFilters(columns, list.data);
   // The states count what the column filters leave, so "Not set up 12" is what pressing it shows.
   const counts = useMemo(() => countsOf(filtering.shown), [filtering.shown]);
-  const shown = useMemo(() => rowsIn(filtering.shown, filter), [filtering.shown, filter]);
+  const inView = useMemo(() => rowsIn(filtering.shown, filter), [filtering.shown, filter]);
+  const sorting = useClientSort(columns, inView);
+  const shown = sorting.rows;
+  /** Narrowing by the Backup switch shows every state: under "Backed up", Off would match nothing. */
+  const onFilters = (next: FilterState) => {
+    if (next.backup !== filtering.filters.backup) setFilter('all');
+    filtering.setFilters(next);
+  };
   // Only rows still on screen count as picked: a filter change or a reload drops the rest.
   const picked = useMemo(() => shown.filter((r) => selected.has(r.node_id)), [shown, selected]);
 
@@ -362,6 +394,12 @@ export function ConfigBackupsPage() {
   const autoOff = autoSaveTargets(picked, false);
   const toFetch = fetchTargets(picked);
   const toTest = saveTestTargets(picked);
+  const planOf = (ids: readonly string[]) =>
+    savePlan(
+      list.data
+        .filter((r) => ids.includes(r.node_id))
+        .map((r) => ({ ...r, reachable: r.poller === 'ready' })),
+    );
   const whatOf = (ids: readonly string[]) =>
     ids.length === 1 ? nodeName(ids[0]) : t('config.autoSave.devices', { count: ids.length });
 
@@ -427,7 +465,7 @@ export function ConfigBackupsPage() {
           of them (LoadGate), not above them. */}
       <LoadGate load={list}>
         <ListToolbar
-          list={filtering}
+          list={{ ...filtering, setFilters: onFilters }}
           labels={columnLabels(columns)}
           leading={
           <div className="cfgbl-filter">
@@ -489,9 +527,11 @@ export function ConfigBackupsPage() {
         <DataTable
           tableId="nodes.configBackups"
           rows={shown}
-          columns={columns}
+          columns={sorting.columns}
+          sort={sorting.sort}
+          onSortChange={sorting.setSort}
           filters={filtering.filters}
-          onFiltersChange={filtering.setFilters}
+          onFiltersChange={onFilters}
           filterCounts={filtering.counts}
           rowKey={(r) => r.node_id}
           selection={
@@ -533,7 +573,8 @@ export function ConfigBackupsPage() {
             reload();
           }}
         >
-          {t('config.autoSave.confirm', { count: autoAsk.length })}
+          <AutoSaveWhen plan={planOf(autoAsk)} names={names} />
+          {t('config.autoSave.after')}
         </ConfirmDeleteModal>
       )}
       {testAsk && (
@@ -548,7 +589,8 @@ export function ConfigBackupsPage() {
             reload();
           }}
         >
-          {t('config.autoSave.testConfirm', { count: testAsk.length })}
+          <AutoSaveWhen plan={planOf(testAsk)} names={names} />
+          {t('config.autoSave.testAfter')}
         </ConfirmDeleteModal>
       )}
       {mcpTextOpen && schedule.data && (

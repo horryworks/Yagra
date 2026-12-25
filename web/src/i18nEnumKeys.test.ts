@@ -93,7 +93,7 @@ import {
   PUSH_FAILURES,
   REMOTE_TEST_RESULTS,
 } from './types/api';
-import { BACKUP_MARKS } from './lib/configBackupMarks';
+import { BACKUP_MARKS, BACKUP_STANDINGS } from './lib/configBackupMarks';
 import { NODE_KIND_SPEC } from './lib/nodeKind';
 import {
   NODE_EDIT_KIND_SPEC,
@@ -423,7 +423,7 @@ describe('i18n coverage for enum-driven dynamic keys', () => {
     // ADR-240 Inc.2: the same outcomes as the short mark beside each picked login.
     expectKeys('config backup login mark', locales, 'config.loginMark.', ATTEMPT_OUTCOMES);
     expectKeys('config backup mark', locales, 'tree.backupMark.', BACKUP_MARKS);
-    expectKeys('config backup list state', locales, 'config.list.mark.', BACKUP_MARKS);
+    expectKeys('config backup list state', locales, 'config.list.standing.', BACKUP_STANDINGS);
     expectKeys('config backup scan mode', locales, 'config.scanModes.', SCAN_MODES);
     expectKeys('config save failure', locales, 'config.saves.failure.', SAVE_FAILURES);
     expectKeys('config save origin', locales, 'config.saves.origin.', SAVE_ORIGINS);

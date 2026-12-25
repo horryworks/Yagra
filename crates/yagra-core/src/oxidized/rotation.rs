@@ -248,6 +248,32 @@ pub(crate) fn logins_left(rotation: &Rotation, candidates: &[Uuid], failed: &[Uu
     !settled(rotation, candidates) && first_untried(candidates, |c| failed.contains(c)).is_some()
 }
 
+/// How far a node's search for its login has got in the current pass.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct LoginTally {
+    /// The logins it tries.
+    pub total: usize,
+    /// Those that have failed.
+    pub failed: usize,
+    /// Every one was tried and the device refused each. `false` when one of them failed another
+    /// way, because that one may be right.
+    pub all_refused: bool,
+}
+
+/// `failed` is the logins that failed in the pass, `otherwise` those of them that were not simply
+/// refused. A login no longer among the candidates counts for nothing.
+#[must_use]
+pub(crate) fn tally(candidates: &[Uuid], failed: &[Uuid], otherwise: &[Uuid]) -> LoginTally {
+    let count = candidates.iter().filter(|c| failed.contains(c)).count();
+    LoginTally {
+        total: candidates.len(),
+        failed: count,
+        all_refused: count > 0
+            && count == candidates.len()
+            && !candidates.iter().any(|c| otherwise.contains(c)),
+    }
+}
+
 /// Which login a node tries next, over which protocol, and when.
 ///
 /// - `node`: its candidates (from [`candidates`]), its row, its own attempts, and its setting.

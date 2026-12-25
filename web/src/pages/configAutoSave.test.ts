@@ -9,6 +9,7 @@ import {
   canAutoSave,
   lastAutoSave,
   listRefreshMs,
+  savePlan,
   saveTestTargets,
 } from './configAutoSave';
 
@@ -24,6 +25,9 @@ function row(id: string, over: Partial<ConfigBackupRow>): ConfigBackupRow {
     login_confirmed: true,
     pending: false,
     logins_left: false,
+    logins_total: 1,
+    logins_failed: 0,
+    logins_all_refused: false,
     try_after: null,
     last: null,
     last_success_at: null,
@@ -113,5 +117,23 @@ describe('automatic save per node', () => {
     });
     expect(autoSaveResult(save({ state: 'failed' }))).toMatchObject({ failure: 'other' });
     expect(autoSaveResult(save({ state: 'running' }))).toEqual({ kind: 'busy' });
+  });
+});
+
+describe('when the save goes out', () => {
+  it('waits for a login rather than its turn where none works yet', () => {
+    const waiting = row('a', { auto_save: true, auto_save_testing: true, login_confirmed: false });
+    expect(autoSaveStanding(waiting)?.kind).toBe('login');
+    expect(listRefreshMs([waiting])).toBe(10_000);
+  });
+
+  it('names the login each node saves with, and counts the ones that wait', () => {
+    const plan = savePlan([
+      { login_confirmed: true, credential_id: 'x', reachable: true },
+      { login_confirmed: true, credential_id: 'x', reachable: true },
+      { login_confirmed: true, credential_id: 'y', reachable: false },
+      { login_confirmed: false, credential_id: 'x', reachable: true },
+    ]);
+    expect(plan).toEqual({ now: [{ credential_id: 'x', count: 2 }], noLogin: 1, noPoller: 1 });
   });
 });

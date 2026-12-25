@@ -6,7 +6,9 @@
 import type { TFunction } from 'i18next';
 import { TEXT_MODES, type ColumnFilterSpec } from '../lib/columnFilter';
 import type { ConfigBackupRow } from '../types/api';
-import { AUTO_SAVE_FILTERS, autoSaveStanding } from './configAutoSave';
+import { BACKUP_STANDINGS, backupStanding } from '../lib/configBackupMarks';
+import { AUTO_SAVE_FILTERS, autoSaveStanding, canAutoSave } from './configAutoSave';
+import { stateOf } from './configBackupList';
 
 /** The URL's word for "no model". No model Yagra offers is spelled this way. */
 export const NO_MODEL = '-';
@@ -16,6 +18,8 @@ export function configBackupFilters(
   models: readonly string[],
   folderOf: (row: ConfigBackupRow) => string,
 ): Record<string, ColumnFilterSpec<ConfigBackupRow>> {
+  // The two switch columns narrow by the switch; how each went is its state column's (decision 30).
+  const onOff = ['on', 'off'].map((k) => ({ value: k, label: t(`config.switch.${k}`) }));
   return {
     node: {
       kind: 'text',
@@ -43,7 +47,29 @@ export function configBackupFilters(
       allLabel: t('config.list.state.all'),
       counts: 'client',
     },
+    backup: {
+      kind: 'enum',
+      options: onOff,
+      readValue: (r) => (r.enabled ? 'on' : 'off'),
+      allLabel: t('config.list.state.all'),
+      counts: 'client',
+    },
+    state: {
+      kind: 'enum',
+      options: BACKUP_STANDINGS.map((k) => ({ value: k, label: t(`config.list.standing.${k}`) })),
+      // A node not backed up is none of these: it sorts after them all.
+      readValue: (r) => (r.enabled ? backupStanding(r) : stateOf(r)),
+      allLabel: t('config.list.state.all'),
+      counts: 'client',
+    },
     autoSave: {
+      kind: 'enum',
+      options: onOff,
+      readValue: (r) => (canAutoSave(r) ? (r.auto_save ? 'on' : 'off') : undefined),
+      allLabel: t('config.list.state.all'),
+      counts: 'client',
+    },
+    autoSaveState: {
       kind: 'enum',
       options: AUTO_SAVE_FILTERS.map((k) => ({ value: k, label: t(`config.autoSave.is.${k}`) })),
       readValue: (r) => autoSaveStanding(r)?.kind,

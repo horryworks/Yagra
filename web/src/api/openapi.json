@@ -34370,6 +34370,9 @@
           "login_confirmed",
           "pending",
           "logins_left",
+          "logins_total",
+          "logins_failed",
+          "logins_all_refused",
           "poller",
           "auto_save",
           "auto_save_testing",
@@ -34457,9 +34460,23 @@
           "login_confirmed": {
             "type": "boolean"
           },
+          "logins_all_refused": {
+            "type": "boolean",
+            "description": "Every login was tried and the device refused each one. `false` when any of them failed\nanother way (a timeout after login, a fetch that did not report back), since that login may\nbe right. Over telnet a refusal cannot be told from another failure, so it reads `false`."
+          },
+          "logins_failed": {
+            "type": "integer",
+            "description": "How many of them have failed in the current search. Read it while `login_confirmed` is\n`false`; once a login works, it still counts the ones that failed before it.",
+            "minimum": 0
+          },
           "logins_left": {
             "type": "boolean",
             "description": "It is still looking for its login and has at least one it has not tried in this pass, so a\nrefused login is not the end of the search. `false` once every login has failed, when its\nlogin works, and when it is not fetched whatever its poller does (switched off, no model,\nits address changed)."
+          },
+          "logins_total": {
+            "type": "integer",
+            "description": "How many logins it tries, in order, until one works.",
+            "minimum": 0
           },
           "model": {
             "type": [

@@ -6,35 +6,99 @@
 import type { ConfigBackupRow } from '../types/api';
 import { autoSaveFailed } from '../pages/configAutoSave';
 
-/** `ok`: a login works and the last fetch succeeded. `busy`: a fetch is out or waits for its turn, nothing has been
- *  tried yet, or a login was refused and another is left to try. `trouble`: the device did not
- *  answer, every login failed, a working login's fetch failed, no poller can carry the login (ADR-210 stage 5), or the node's last automatic save failed (ADR-222 Inc.11). */
+/** The three colours a backup is drawn in: going well, still moving, or needing a person. Which
+ *  standing takes which is `standingMark`. */
 export const BACKUP_MARKS = ['ok', 'busy', 'trouble'] as const;
 export type BackupMark = (typeof BACKUP_MARKS)[number];
 
-export function markOf(row: ConfigBackupRow): BackupMark {
-  if (row.poller !== 'ready') return 'trouble';
-  if (autoSaveFailed(row)) return 'trouble';
-  if (row.pending || row.fetch_waiting) return 'busy';
-  if (!row.last) return 'busy';
-  // A cancelled fetch is a person's choice, not trouble: the node stands where it stood before.
-  if (row.last.outcome === 'cancelled') return row.login_confirmed ? 'ok' : 'busy';
-  if (row.login_confirmed && row.last.outcome === 'success') return 'ok';
-  // Still looking for the login: a refusal is one step of the search. A silent device is not.
-  if (row.logins_left && row.last.outcome !== 'unreachable') return 'busy';
-  return 'trouble';
+/** Where a node's backup stands, worst first: the order the Backup state column sorts in, and what
+ *  its filter offers (ADR-224 Inc.4). Each says what is happening; `trouble` is what is left when
+ *  nothing more exact fits. */
+export const BACKUP_STANDINGS = [
+  'refused',
+  'none_worked',
+  'unreachable',
+  'lost',
+  'no_poller',
+  'poller_too_old',
+  'relay_refused',
+  'no_login',
+  'trouble',
+  'next_login',
+  'trying',
+  'queued',
+  'fetching',
+  'ok',
+] as const;
+export type BackupStanding = (typeof BACKUP_STANDINGS)[number];
+
+/** The backup alone: automatic save has a column of its own and does not change this. */
+export function backupStanding(row: ConfigBackupRow): BackupStanding {
+  if (row.poller !== 'ready') return row.poller;
+  if (row.pending) return row.login_confirmed ? 'fetching' : 'trying';
+  if (row.fetch_waiting) return 'queued';
+  const outcome = row.last?.outcome;
+  // A silent device is said even while a login is left: it is the device that needs looking at.
+  if (outcome === 'unreachable') return 'unreachable';
+  if (row.login_confirmed) {
+    // A refusal makes the server forget the login, so a node that still has one was fetched, was
+    // cancelled by a person (it stands where it stood), or did not report back.
+    if (outcome === 'lost') return 'lost';
+    return outcome === 'auth_failed' || outcome === 'other' || outcome === 'unknown' ? 'trouble' : 'ok';
+  }
+  if (row.logins_total === 0) return 'no_login';
+  if (row.logins_left) return 'next_login';
+  if (row.logins_all_refused) return 'refused';
+  return row.logins_failed >= row.logins_total ? 'none_worked' : 'trouble';
 }
 
-/** The words the list's state column shows: the mark, or why no poller can carry the login — the
- *  one case where "needs attention" alone would send someone to the wrong screen. */
-export function stateKeyOf(row: ConfigBackupRow): string {
-  switch (row.poller) {
-    case 'ready':
-      return `config.list.mark.${markOf(row)}`;
+/** The colour a standing is drawn in. */
+export function standingMark(standing: BackupStanding): BackupMark {
+  switch (standing) {
+    case 'ok':
+      return 'ok';
+    case 'next_login':
+    case 'trying':
+    case 'queued':
+    case 'fetching':
+      return 'busy';
+    case 'refused':
+    case 'none_worked':
+    case 'unreachable':
+    case 'lost':
     case 'no_poller':
     case 'poller_too_old':
     case 'relay_refused':
-      return `config.readiness.${row.poller}`;
+    case 'no_login':
+    case 'trouble':
+      return 'trouble';
+  }
+}
+
+/** The one mark the tree has room for: the backup's, or trouble when automatic save failed. */
+export function markOf(row: ConfigBackupRow): BackupMark {
+  return autoSaveFailed(row) ? 'trouble' : standingMark(backupStanding(row));
+}
+
+/** The Backup state column's words, as an i18n key under `nodes:` and its parameters. */
+export function standingLine(row: ConfigBackupRow): { key: string; params?: Record<string, number> } {
+  const standing = backupStanding(row);
+  switch (standing) {
+    case 'no_poller':
+    case 'poller_too_old':
+    case 'relay_refused':
+      return { key: `config.readiness.${standing}` };
+    case 'refused':
+    case 'none_worked':
+      return { key: `config.list.stands.${standing}`, params: { count: row.logins_total } };
+    case 'next_login':
+    case 'trying':
+      return {
+        key: `config.list.stands.${standing}`,
+        params: { n: Math.min(row.logins_failed + 1, row.logins_total), total: row.logins_total },
+      };
+    default:
+      return { key: `config.list.standing.${standing}` };
   }
 }
 

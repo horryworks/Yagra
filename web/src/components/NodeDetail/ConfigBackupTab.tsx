@@ -31,8 +31,11 @@ import { ScreenLink } from '../ui/ScreenLink';
 import { CredentialPicker } from '../ui/CredentialPicker';
 import { ConfirmDeleteModal } from '../ui/ConfirmDeleteModal';
 import { Switch } from '../ui/Switch';
+import { AutoSaveWhen } from '../../pages/AutoSaveWhen';
 import {
   autoSaveResult,
+  savePlan,
+  waitingFor,
   canAutoSave,
   lastAutoSave,
   type AutoSaveResult,
@@ -435,7 +438,7 @@ export function ConfigBackupTab({ node }: { node: NodeDetail }) {
                     }
                   />
                   <AutoSaveResultText
-                    result={v.auto_save_testing ? { kind: 'testing' } : autoSaveResult(lastAutoSave(v.saves))}
+                    result={v.auto_save_testing ? waitingFor(v) : autoSaveResult(lastAutoSave(v.saves))}
                   />
                   {v.auto_save && !v.auto_save_testing && (
                     <Button variant="ghost" onClick={() => setConfirmTest(true)} disabled={busy}>
@@ -656,7 +659,8 @@ export function ConfigBackupTab({ node }: { node: NodeDetail }) {
                 view.reload();
               }}
             >
-              {t('config.autoSave.confirm', { count: 1 })}
+              <AutoSaveWhen plan={savePlan([{ ...v, reachable: v.readiness === 'ready' }])} names={names} />
+              {t('config.autoSave.after')}
             </ConfirmDeleteModal>
           )}
           {confirmTest && (
@@ -671,7 +675,8 @@ export function ConfigBackupTab({ node }: { node: NodeDetail }) {
                 view.reload();
               }}
             >
-              {t('config.autoSave.testConfirm', { count: 1 })}
+              <AutoSaveWhen plan={savePlan([{ ...v, reachable: v.readiness === 'ready' }])} names={names} />
+              {t('config.autoSave.testAfter')}
             </ConfirmDeleteModal>
           )}
         </Stack>
@@ -689,7 +694,8 @@ function AutoSaveResultText({ result }: { result: AutoSaveResult }) {
     case 'busy':
       return <span className="cfgb-tone-none">{t('config.saves.state.running')}</span>;
     case 'testing':
-      return <span className="cfgb-tone-none">{t('config.autoSave.is.testing')}</span>;
+    case 'login':
+      return <span className="cfgb-tone-none">{t(`config.autoSave.is.${result.kind}`)}</span>;
     case 'saved':
       return (
         <span className="cfgb-tone-ok">

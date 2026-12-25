@@ -47,7 +47,9 @@ export type AutoSaveResult =
   | { kind: 'failed'; at: string; failure: NonNullable<SaveRecord['failure']> | 'other' }
   | { kind: 'busy' }
   /** Waiting for the one save that shows it works. */
-  | { kind: 'testing' };
+  | { kind: 'testing' }
+  /** The same, on a node no login works for yet: nothing is sent until one does. */
+  | { kind: 'login' };
 
 export function autoSaveResult(save: SaveRecord | null | undefined): AutoSaveResult {
   if (!save) return { kind: 'none' };
@@ -63,17 +65,50 @@ export function autoSaveResult(save: SaveRecord | null | undefined): AutoSaveRes
   }
 }
 
-/** How automatic save stands in the list, beside the switch and in the column's filter: `null`
- *  where it is off or cannot be switched on. */
-export function autoSaveStanding(row: ConfigBackupRow): AutoSaveResult | null {
-  if (!canAutoSave(row) || !row.auto_save) return null;
-  return row.auto_save_testing ? { kind: 'testing' } : autoSaveResult(row.last_auto_save);
+/** What a save test still to be made waits for. */
+export function waitingFor(node: { login_confirmed: boolean }): AutoSaveResult {
+  return { kind: node.login_confirmed ? 'testing' : 'login' };
 }
 
-/** What the list's auto-save column narrows to. */
-export const AUTO_SAVE_FILTERS = ['failed', 'testing', 'saved'] as const;
+/** How automatic save stands, in its own column of the list (ADR-224 Inc.4): `null` where it is
+ *  off or cannot be switched on. */
+export function autoSaveStanding(row: ConfigBackupRow): AutoSaveResult | null {
+  if (!canAutoSave(row) || !row.auto_save) return null;
+  return row.auto_save_testing ? waitingFor(row) : autoSaveResult(row.last_auto_save);
+}
+
+/** What the Auto save state column narrows to and, in this order, sorts by: worst first. */
+export const AUTO_SAVE_FILTERS = ['failed', 'login', 'testing', 'busy', 'none', 'saved'] as const satisfies readonly AutoSaveResult['kind'][];
+
+/** What the confirm says about when the save goes out (ADR-224 Inc.4 decision 29). */
+export interface SavePlan {
+  /** Saved at once, by the login each node's backup works with. */
+  now: { credential_id: string | null; count: number }[];
+  /** Saved once a login works. */
+  noLogin: number;
+  /** Has a login, but no poller to carry it. */
+  noPoller: number;
+}
+
+export function savePlan(
+  nodes: readonly { login_confirmed: boolean; credential_id?: string | null; reachable: boolean }[],
+): SavePlan {
+  const now = new Map<string | null, number>();
+  let noLogin = 0;
+  let noPoller = 0;
+  for (const n of nodes) {
+    if (!n.login_confirmed) noLogin += 1;
+    else if (!n.reachable) noPoller += 1;
+    else now.set(n.credential_id ?? null, (now.get(n.credential_id ?? null) ?? 0) + 1);
+  }
+  return {
+    now: [...now].map(([credential_id, count]) => ({ credential_id, count })),
+    noLogin,
+    noPoller,
+  };
+}
 
 /** How often the list reads itself again: faster while a test or a fetch is waiting. */
 export function listRefreshMs(rows: readonly ConfigBackupRow[]): number {
-  return rows.some((r) => r.fetch_waiting || autoSaveStanding(r)?.kind === 'testing') ? 10_000 : 30_000;
+  return rows.some((r) => r.fetch_waiting || r.auto_save_testing) ? 10_000 : 30_000;
 }

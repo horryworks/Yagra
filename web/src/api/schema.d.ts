@@ -8128,12 +8128,25 @@ export interface components {
             last_success_at?: string | null;
             login_confirmed: boolean;
             /**
+             * @description Every login was tried and the device refused each one. `false` when any of them failed
+             *     another way (a timeout after login, a fetch that did not report back), since that login may
+             *     be right. Over telnet a refusal cannot be told from another failure, so it reads `false`.
+             */
+            logins_all_refused: boolean;
+            /**
+             * @description How many of them have failed in the current search. Read it while `login_confirmed` is
+             *     `false`; once a login works, it still counts the ones that failed before it.
+             */
+            logins_failed: number;
+            /**
              * @description It is still looking for its login and has at least one it has not tried in this pass, so a
              *     refused login is not the end of the search. `false` once every login has failed, when its
              *     login works, and when it is not fetched whatever its poller does (switched off, no model,
              *     its address changed).
              */
             logins_left: boolean;
+            /** @description How many logins it tries, in order, until one works. */
+            logins_total: number;
             /**
              * @description The model it is fetched with: the one picked, else its profile's; `null` when neither names
              *     one, and then it cannot be switched on from the list.

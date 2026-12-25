@@ -140,7 +140,7 @@ test('automatic save is offered for the devices it can save, and sent once ticke
   await expect(auto).not.toBeChecked();
   await expect(box).not.toContainText('save command');
   await auto.check();
-  await expect(box).toContainText('Sends the save command now (devices: 1)');
+  await expect(box).toContainText('Sends the save command as soon as each device is backed up (devices: 1)');
 
   const sent = page.waitForRequest((r) => new URL(r.url()).pathname === IMPORT);
   await page.getByRole('button', { name: 'Import 3 selected' }).click();

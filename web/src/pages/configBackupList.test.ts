@@ -19,6 +19,9 @@ function row(id: string, over: Partial<ConfigBackupRow>): ConfigBackupRow {
     login_confirmed: false,
     pending: false,
     logins_left: false,
+    logins_total: 1,
+    logins_failed: 0,
+    logins_all_refused: false,
     try_after: null,
     last: null,
     last_success_at: null,
@@ -72,6 +75,21 @@ describe('narrowing the list', () => {
     expect(ids({ node: 'sw' })).toEqual(['a', 'b']);
     expect(ids({ model: NO_MODEL })).toEqual(['c']);
     expect(modelsIn(rows)).toEqual(['ios', 'vrp']);
+  });
+
+  it('narrows the switches by on and off, and the results by their own columns', () => {
+    const all = [
+      row('on', { enabled: true, configured: true, auto_save: true, auto_save_testing: true }),
+      row('off', { configured: true }),
+      row('nosave', { enabled: true, configured: true, save_supported: false }),
+    ];
+    const pick = (f: Record<string, string>) => applyFilters(all, cols, f, 0).map((r) => r.node_id);
+    expect(pick({ backup: 'off' })).toEqual(['off']);
+    expect(pick({ autoSave: 'on' })).toEqual(['on']);
+    expect(pick({ autoSave: 'off' })).toEqual([]);
+    expect(pick({ autoSaveState: 'login' })).toEqual(['on']);
+    // A node switched off has no backup state to match.
+    expect(pick({ state: 'trouble,next_login' })).not.toContain('off');
   });
 });
 

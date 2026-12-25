@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { describe, expect, it } from 'vitest';
 import type { ConfigBackupRow } from '../types/api';
-import { markOf, marksOf, stateKeyOf } from './configBackupMarks';
+import { BACKUP_STANDINGS, backupStanding, markOf, marksOf, standingLine } from './configBackupMarks';
 
 const row = (over: Partial<ConfigBackupRow>): ConfigBackupRow => ({
   node_id: 'n1',
@@ -12,6 +12,9 @@ const row = (over: Partial<ConfigBackupRow>): ConfigBackupRow => ({
   login_confirmed: false,
   pending: false,
   logins_left: false,
+  logins_total: 1,
+  logins_failed: 0,
+  logins_all_refused: false,
   try_after: null,
   last: null,
   last_success_at: null,
@@ -26,68 +29,78 @@ const row = (over: Partial<ConfigBackupRow>): ConfigBackupRow => ({
 
 const at = '2026-10-22T10:00:00Z';
 
-describe('config backup marks', () => {
-  it('a node no poller can carry needs attention and says why, whatever else is true', () => {
-    const fine = {
-      login_confirmed: true,
-      last: { at: '2026-10-22T10:00:00Z', credential_id: 'c1', outcome: 'success' as const, new_version: false },
-    };
-    expect(markOf(row({ ...fine, poller: 'no_poller' }))).toBe('trouble');
-    expect(stateKeyOf(row({ ...fine, poller: 'no_poller' }))).toBe('config.readiness.no_poller');
-    expect(stateKeyOf(row({ pending: true, poller: 'poller_too_old' }))).toBe('config.readiness.poller_too_old');
-    expect(stateKeyOf(row({ ...fine, poller: 'relay_refused' }))).toBe('config.readiness.relay_refused');
-    expect(stateKeyOf(row(fine))).toBe('config.list.mark.ok');
+type Outcome = NonNullable<ConfigBackupRow['last']>['outcome'];
+const last = (outcome: Outcome) => ({ last: { at, credential_id: 'c1', outcome, new_version: null } });
+const stands = (over: Partial<ConfigBackupRow>) => backupStanding(row({ logins_total: 5, ...over }));
+
+describe('where a backup stands', () => {
+  it('says why no poller can carry it, whatever else is true', () => {
+    expect(stands({ login_confirmed: true, ...last('success'), poller: 'no_poller' })).toBe('no_poller');
+    expect(stands({ pending: true, poller: 'poller_too_old' })).toBe('poller_too_old');
+    expect(standingLine(row({ poller: 'relay_refused' })).key).toBe('config.readiness.relay_refused');
   });
 
-  it('a node that is fetched with a working login is ok', () => {
-    expect(
-      markOf(
-        row({
-          login_confirmed: true,
-          last: { at, credential_id: 'c1', outcome: 'success', new_version: false },
-        }),
-      ),
-    ).toBe('ok');
+  it('tells a search still going from one that ended', () => {
+    const left = { logins_left: true };
+    expect(stands(left)).toBe('next_login');
+    expect(stands({ ...left, pending: true })).toBe('trying');
+    expect(stands({ ...left, ...last('auth_failed'), logins_failed: 2 })).toBe('next_login');
+    expect(stands({ ...left, ...last('cancelled') })).toBe('next_login');
+    expect(stands({ ...last('auth_failed'), logins_failed: 5, logins_all_refused: true })).toBe('refused');
+    expect(stands({ ...last('other'), logins_failed: 5 })).toBe('none_worked');
+    // The last of them is being tried: not over yet.
+    expect(stands({ ...last('auth_failed'), logins_failed: 4, pending: true })).toBe('trying');
   });
 
-  it('a cancelled fetch is not trouble', () => {
-    const cancelled = { at, credential_id: 'c1', outcome: 'cancelled' as const, new_version: null };
-    expect(markOf(row({ login_confirmed: true, last: cancelled }))).toBe('ok');
-    expect(markOf(row({ last: cancelled }))).toBe('busy');
-  });
-
-  it('a fetch that is out, or a node not tried yet, is in progress', () => {
-    expect(markOf(row({ pending: true }))).toBe('busy');
-    expect(markOf(row({ login_confirmed: true, fetch_waiting: true, last: { at, credential_id: 'c1', outcome: 'success', new_version: false } }))).toBe('busy');
-    expect(markOf(row({}))).toBe('busy');
-  });
-
-  it('a failed attempt, or a login still not found, needs attention', () => {
-    expect(
-      markOf(
-        row({
-          login_confirmed: true,
-          last: { at, credential_id: 'c1', outcome: 'auth_failed', new_version: null },
-        }),
-      ),
-    ).toBe('trouble');
-    expect(
-      markOf(row({ last: { at, credential_id: 'c1', outcome: 'unreachable', new_version: null } })),
-    ).toBe('trouble');
-  });
-
-  it('a refused login is in progress while another is left to try, and a silent device is not', () => {
-    const last = (outcome: 'auth_failed' | 'other' | 'unreachable') => ({
-      last: { at, credential_id: 'c1', outcome, new_version: null },
+  it('counts the login being tried or tried next, never past the last', () => {
+    const line = (over: Partial<ConfigBackupRow>) => standingLine(row({ logins_total: 5, ...over }));
+    expect(line({ logins_left: true })).toEqual({ key: 'config.list.stands.next_login', params: { n: 1, total: 5 } });
+    expect(line({ pending: true, logins_failed: 2 })).toEqual({ key: 'config.list.stands.trying', params: { n: 3, total: 5 } });
+    expect(line({ pending: true, logins_failed: 5 }).params).toEqual({ n: 5, total: 5 });
+    expect(line({ ...last('auth_failed'), logins_failed: 5, logins_all_refused: true })).toEqual({
+      key: 'config.list.stands.refused',
+      params: { count: 5 },
     });
-    expect(markOf(row({ ...last('auth_failed'), logins_left: true }))).toBe('busy');
-    expect(markOf(row({ ...last('other'), logins_left: true }))).toBe('busy');
-    expect(markOf(row({ ...last('auth_failed'), logins_left: false }))).toBe('trouble');
-    expect(markOf(row({ ...last('unreachable'), logins_left: true }))).toBe('trouble');
   });
 
-  it('marks are keyed by node', () => {
-    const marks = marksOf([row({ node_id: 'a' }), row({ node_id: 'b', pending: true })]);
-    expect([...marks.keys()]).toEqual(['a', 'b']);
+  it('with a login that works, says what the fetch is doing or how it ended', () => {
+    const works = { login_confirmed: true };
+    expect(stands({ ...works, ...last('success') })).toBe('ok');
+    expect(stands({ ...works, ...last('cancelled') })).toBe('ok');
+    expect(stands({ ...works, ...last('success'), pending: true })).toBe('fetching');
+    expect(stands({ ...works, ...last('success'), fetch_waiting: true })).toBe('queued');
+    expect(stands({ ...works, ...last('lost') })).toBe('lost');
+  });
+
+  it('a silent device is said even with logins left, and so is having none to try', () => {
+    expect(stands({ ...last('unreachable'), logins_left: true })).toBe('unreachable');
+    expect(stands({ logins_total: 0 })).toBe('no_login');
+    // Neither moving nor finished: its address changed, say.
+    expect(stands({ ...last('auth_failed'), logins_failed: 1 })).toBe('trouble');
+  });
+
+  it('sorts what needs a person before what is moving, and that before what is fine', () => {
+    expect(BACKUP_STANDINGS[0]).toBe('refused');
+    expect(BACKUP_STANDINGS.at(-1)).toBe('ok');
+  });
+});
+
+describe('the tree mark', () => {
+  it('takes the backup, or trouble when the automatic save failed beside a good backup', () => {
+    const fine = { login_confirmed: true, ...last('success') };
+    expect(markOf(row(fine))).toBe('ok');
+    expect(markOf(row({ logins_left: true }))).toBe('busy');
+    expect(markOf(row({ ...last('auth_failed'), logins_failed: 1, logins_all_refused: true }))).toBe('trouble');
+    const failed = row({
+      ...fine,
+      auto_save: true,
+      last_auto_save: { id: 's', origin: 'auto', state: 'failed', failure: 'no_answer', requested_at: at, kept_startup: true },
+    });
+    expect(markOf(failed)).toBe('trouble');
+    expect(backupStanding(failed)).toBe('ok');
+  });
+
+  it('is keyed by node', () => {
+    expect([...marksOf([row({ node_id: 'a' }), row({ node_id: 'b', pending: true })]).keys()]).toEqual(['a', 'b']);
   });
 });

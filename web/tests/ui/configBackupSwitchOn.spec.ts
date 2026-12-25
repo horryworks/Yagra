@@ -30,6 +30,9 @@ const row = (node_id: string, configured: boolean, over: Partial<Schemas['Config
     login_confirmed: false,
     pending: false,
     logins_left: false,
+    logins_total: 1,
+    logins_failed: 0,
+    logins_all_refused: false,
     model: 'ios',
     poller: 'ready',
     auto_save: false,
@@ -114,7 +117,7 @@ test('automatic save is off until ticked, and then goes with the switch', async 
   const auto = dialog.getByRole('checkbox', { name: 'Turn on auto save too: 2/2' });
   await expect(auto).not.toBeChecked();
   await auto.check();
-  await expect(dialog).toContainText('Sends the save command now (devices: 2)');
+  await expect(dialog).toContainText('Sends the save command as soon as each device is backed up (devices: 2)');
   const sent = bodyOf(page, '/api/v1/config-backups/switch');
   await dialog.getByRole('button', { name: 'Turn on 2' }).click();
   expect((await sent).postDataJSON()).toMatchObject({ auto_save: true });
@@ -229,9 +232,9 @@ test.describe('automatic save in the list', () => {
       overrides: {
         ...BOOTSTRAP_OVERRIDES,
         '/api/v1/config-backups': [
-          row(FRESH, true, { ...on, last_auto_save: outcome('failed', 'no_answer') }),
+          row(FRESH, true, { ...on, login_confirmed: true, last_auto_save: outcome('failed', 'no_answer') }),
           row(SAVED, true, { ...on, last_auto_save: outcome('saved') }),
-          row(WAITING, true, { ...on, auto_save_testing: true }),
+          row(WAITING, true, { ...on, login_confirmed: true, auto_save_testing: true }),
         ] as unknown as Json,
       },
     },
@@ -246,18 +249,18 @@ test.describe('automatic save in the list', () => {
     await expect(rows).toHaveCount(3);
     await expect(rows.filter({ hasText: 'ymock-e4' })).toContainText('✓ Saved');
     await expect(rows.filter({ hasText: 'ymock-e5' })).toContainText('Waiting for test');
-    // The longest reason stays on the switch's line, uncut.
+    // The longest reason stays on the row's one line, uncut.
     const reason = rows.filter({ hasText: 'ymock-e1' }).getByText('✕ No confirmation from the device');
     const beside = rows.filter({ hasText: 'ymock-e1' }).getByRole('switch').last();
     const [a, b] = [await reason.boundingBox(), await beside.boundingBox()];
     expect(Math.abs((a?.y ?? 0) + (a?.height ?? 0) / 2 - ((b?.y ?? 99) + (b?.height ?? 0) / 2))).toBeLessThan(6);
 
-    await page.goto('/nodes/config-backups?autoSave=failed');
+    await page.goto('/nodes/config-backups?autoSaveState=failed');
     await expect(rows).toHaveCount(1);
     await page.locator('.dt-head').getByRole('checkbox', { name: 'Select all' }).click();
     await page.getByRole('button', { name: 'Test auto save 1' }).click();
     const dialog = page.getByRole('dialog');
-    await expect(dialog).toContainText('Sends the save command now (devices: 1)');
+    await expect(dialog).toContainText('Saves now (devices: 1)');
     const sent = bodyOf(page, '/api/v1/config-backups/auto-save/test');
     await dialog.getByRole('button', { name: 'Test', exact: true }).click();
     expect((await sent).postDataJSON()).toEqual({ node_ids: [FRESH] });
@@ -460,5 +463,93 @@ test.describe('an account limited to some folders', () => {
     const menu = page.getByRole('menu');
     await expect(menu.getByRole('button', { name: 'Edit / move…' })).toBeVisible();
     await expect(menu.getByRole('button', { name: /config backup/ })).toHaveCount(0);
+  });
+});
+
+// ADR-224 Inc.4: the backup and automatic save have a state column each, and every column sorts.
+test.describe('the two state columns', () => {
+  const GOOD = '00000000-0000-4000-8000-0000000000d1';
+  const REFUSED = '00000000-0000-4000-8000-0000000000d2';
+  const SEARCHING = '00000000-0000-4000-8000-0000000000d3';
+  const OFF = '00000000-0000-4000-8000-0000000000d4';
+  const last = (outcome: 'success' | 'auth_failed') => ({
+    at: '2026-12-25T01:00:00Z',
+    credential_id: LOGIN,
+    outcome,
+    new_version: null,
+  });
+  const failedSave = {
+    id: GOOD,
+    origin: 'auto' as const,
+    state: 'failed' as const,
+    failure: 'no_answer' as const,
+    requested_at: '2026-12-25T01:00:00Z',
+    kept_startup: true,
+  };
+  test.use({
+    mockConfig: {
+      overrides: {
+        ...BOOTSTRAP_OVERRIDES,
+        '/api/v1/config-backups': [
+          row(GOOD, true, {
+            enabled: true,
+            login_confirmed: true,
+            credential_id: LOGIN,
+            last: last('success'),
+            auto_save: true,
+            last_auto_save: failedSave,
+          }),
+          row(REFUSED, true, {
+            enabled: true,
+            last: last('auth_failed'),
+            logins_total: 5,
+            logins_failed: 5,
+            logins_all_refused: true,
+          }),
+          row(SEARCHING, true, { enabled: true, logins_left: true, logins_total: 5, logins_failed: 1 }),
+          row(OFF, true),
+        ] as unknown as Json,
+        '/api/v1/credentials': credentials,
+      },
+    },
+  });
+
+  test('a failed save leaves the backup reading well, and a finished search says so', async ({ page, errors }) => {
+    await page.goto('/nodes/config-backups');
+    const rows = page.locator('.dt-row');
+    await expect(rows).toHaveCount(3);
+    await expect(rows.filter({ hasText: 'ymock-d1' })).toContainText('Backed up');
+    await expect(rows.filter({ hasText: 'ymock-d1' })).toContainText('✕ No confirmation from the device');
+    await expect(rows.filter({ hasText: 'ymock-d2' })).toContainText('All 5 logins refused');
+    await expect(rows.filter({ hasText: 'ymock-d3' })).toContainText('Waiting to try login 2 of 5');
+
+    // Every column sorts; the worst comes first.
+    await expect(page.locator('.dt-head .dt-h-sort')).toHaveCount(11);
+    const state = page.locator('.dt-head .dt-h-sort', { hasText: 'Backup state' });
+    await state.click();
+    await expect(rows.first()).toContainText('ymock-d2');
+    await state.click();
+    await expect(rows.first()).toContainText('ymock-d1');
+    expect(errors.uncaught).toEqual([]);
+  });
+
+  test('narrowing Backup to Off shows the ones that are off', async ({ page }) => {
+    await page.goto('/nodes/config-backups');
+    await expect(page.locator('.dt-row')).toHaveCount(3);
+    await page.locator('.dt-head').getByRole('button', { name: 'Filter by Backup', exact: true }).click();
+    await page.getByRole('dialog').getByText('Off', { exact: true }).click();
+    await expect(page.locator('.dt-row')).toHaveCount(1);
+    await expect(page.locator('.dt-row')).toContainText('ymock-d4');
+  });
+
+  test('the confirm names the login it saves with, or says none works yet', async ({ page }) => {
+    await page.goto('/nodes/config-backups');
+    const dialog = page.getByRole('dialog');
+    await page.locator('.dt-row', { hasText: 'ymock-d2' }).locator('.ysw-track').last().click();
+    await expect(dialog).toContainText('No working login yet. Saves once one works.');
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await page.locator('.dt-row', { hasText: 'ymock-d1' }).getByRole('checkbox').click();
+    await page.getByRole('button', { name: 'Test auto save 1' }).click();
+    await expect(dialog).toContainText('Saves now with the backup login: ymock-ops-login');
   });
 });

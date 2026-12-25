@@ -1170,6 +1170,15 @@ pub(crate) struct ConfigBackupRow {
     /// login works, and when it is not fetched whatever its poller does (switched off, no model,
     /// its address changed).
     logins_left: bool,
+    /// How many logins it tries, in order, until one works.
+    logins_total: usize,
+    /// How many of them have failed in the current search. Read it while `login_confirmed` is
+    /// `false`; once a login works, it still counts the ones that failed before it.
+    logins_failed: usize,
+    /// Every login was tried and the device refused each one. `false` when any of them failed
+    /// another way (a timeout after login, a fetch that did not report back), since that login may
+    /// be right. Over telnet a refusal cannot be told from another failure, so it reads `false`.
+    logins_all_refused: bool,
     /// When the lockout limits next allow a try, as the leader last worked it out.
     try_after: Option<DateTime<Utc>>,
     /// The newest attempt; `null` when none has been made.
@@ -1248,16 +1257,17 @@ pub(crate) async fn config_backup_rows(
             let save_supported = model
                 .as_deref()
                 .is_some_and(|m| yagra_common::config_save::commands_for(m).is_some());
+            let cands = rotation::candidates(
+                r.config.as_ref().and_then(|c| c.login_order.as_deref()),
+                &logins,
+            );
+            let tally = rotation::tally(&cands, &r.failed_logins, &r.failed_otherwise);
             let logins_left = r.config.as_ref().is_some_and(|c| {
                 c.enabled
                     && !r.address_changed
                     && c.input != BackupInput::Unknown
                     && model.is_some()
-                    && rotation::logins_left(
-                        &r.rotation,
-                        &rotation::candidates(c.login_order.as_deref(), &logins),
-                        &r.failed_logins,
-                    )
+                    && rotation::logins_left(&r.rotation, &cands, &r.failed_logins)
             });
             ConfigBackupRow {
                 node_id: r.node_id,
@@ -1271,6 +1281,9 @@ pub(crate) async fn config_backup_rows(
                 login_confirmed: r.rotation.login_confirmed,
                 pending: rotation::in_flight(r.rotation.requested_at, now),
                 logins_left,
+                logins_total: tally.total,
+                logins_failed: tally.failed,
+                logins_all_refused: tally.all_refused,
                 try_after: r.rotation.next_try_at.filter(|t| *t > now),
                 last: r.last.map(AttemptView::from),
                 last_success_at: r.last_success_at,
@@ -2409,11 +2422,13 @@ mod tests {
         };
         repo.put(node, &settings, true).await.expect("put");
         let viewer = token(&st, yagra_common::Role::Viewer);
-        for (login, outcome, left) in [
-            (first, AttemptOutcome::Unreachable, true),
-            (first, AttemptOutcome::AuthFailed, true),
-            (second, AttemptOutcome::AuthFailed, false),
-            (second, AttemptOutcome::Success, false),
+        for (login, outcome, left, failed, all_refused) in [
+            (first, AttemptOutcome::Unreachable, true, 0, false),
+            (first, AttemptOutcome::AuthFailed, true, 1, false),
+            (second, AttemptOutcome::AuthFailed, false, 2, true),
+            // Tried again and failed another way: it may be right, so not every one was refused.
+            (second, AttemptOutcome::Other, false, 2, false),
+            (second, AttemptOutcome::Success, false, 2, false),
         ] {
             let now = Utc::now();
             assert!(repo
@@ -2434,6 +2449,9 @@ mod tests {
             assert_eq!(status, StatusCode::OK, "{body}");
             assert_eq!(body[0]["last"]["outcome"], outcome.as_str(), "{body}");
             assert_eq!(body[0]["logins_left"], left, "{body}");
+            assert_eq!(body[0]["logins_total"], 2, "{body}");
+            assert_eq!(body[0]["logins_failed"], failed, "{body}");
+            assert_eq!(body[0]["logins_all_refused"], all_refused, "{body}");
         }
     }
 

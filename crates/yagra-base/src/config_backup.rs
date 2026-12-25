@@ -339,6 +339,8 @@ pub struct BackupOverview {
     pub address_changed: bool,
     /// The logins that have failed in the current pass, in no particular order.
     pub failed_logins: Vec<Uuid>,
+    /// Those among them that failed other than by being refused: the login may be right.
+    pub failed_otherwise: Vec<Uuid>,
 }
 
 /// Where one node stands before it is switched on with others
@@ -1161,7 +1163,12 @@ impl ConfigBackupRepo {
                           WHERE t.node_id = b.node_id AND t.credential_id IS NOT NULL \
                             AND t.outcome <> ALL($8) \
                             AND (b.round_started_at IS NULL OR t.at >= b.round_started_at)) \
-                      AS failed_logins \
+                      AS failed_logins, \
+                    ARRAY(SELECT DISTINCT t.credential_id FROM config_backup_attempts t \
+                          WHERE t.node_id = b.node_id AND t.credential_id IS NOT NULL \
+                            AND t.outcome <> ALL($8) AND t.outcome <> 'auth_failed' \
+                            AND (b.round_started_at IS NULL OR t.at >= b.round_started_at)) \
+                      AS failed_otherwise \
              FROM nodes n \
              LEFT JOIN node_config_backup b ON b.node_id = n.id \
              LEFT JOIN profiles p ON p.id = n.profile_id \
@@ -1222,6 +1229,7 @@ impl ConfigBackupRepo {
                     fetch_waiting: r.try_get("fetch_waiting")?,
                     address_changed: r.try_get("address_changed")?,
                     failed_logins: r.try_get("failed_logins")?,
+                    failed_otherwise: r.try_get("failed_otherwise")?,
                 })
             })
             .collect()

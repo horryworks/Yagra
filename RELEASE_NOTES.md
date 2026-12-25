@@ -10,6 +10,14 @@
 
 ## Unreleased
 
+### Improvements
+
+- **Config backups shows the backup and Auto save in a state column each.** A failed automatic save no longer makes a good backup read "Needs attention". **Backup state** says what happened or what is going on: "All 5 logins refused", "No login worked (5 tried)", "Trying login 2 of 5", "Waiting to try login 2 of 5", "Fetching", "Waiting for its turn" or "Device did not answer". "In progress" is gone. A login refused over Telnet counts under "No login worked", because Yagra cannot tell it from another failure there.
+- **Config backups sorts by any column.** Press a header for ascending, again for descending, and again for the list's own order. The two state columns put the worst first.
+- **The Backup and Auto save columns narrow to On or Off**, and each state column narrows to its results. A saved link with `?autoSave=failed` no longer narrows the list; use `?autoSaveState=failed`.
+- **Turning Auto save on says which login it saves with, and when.** Auto save uses the login the backup works with. For a device with no working login yet, the dialog says it saves once one works, and the list shows "Waiting for a working login". Before, both read as if the save was about to go out.
+- **API: `GET /api/v1/config-backups`** carries `logins_total`, `logins_failed` and `logins_all_refused`.
+
 ## v0.3.107 — Turn on config backup while importing from Discovery, turn on and test Auto save for many devices at once, back up selected devices now, and a daily backup that carries on after a restart
 
 ### New Features
