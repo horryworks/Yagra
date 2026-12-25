@@ -478,3 +478,24 @@ test.describe('a node read as unsaved (ADR-222 Inc.9)', () => {
     await posted;
   });
 });
+
+// While a test of automatic save waits, the tab reads itself again every 10 seconds.
+test.describe('an edit in progress', () => {
+  test.use({
+    mockConfig: { overrides: overrides({ ...working, auto_save: true, auto_save_testing: true }) },
+  });
+
+  test('is kept when the tab reads itself again', async ({ page }) => {
+    await page.clock.install();
+    await page.goto(`/nodes/${NODE_ID}?tab=config`);
+    const settings = page.locator('.cfgb-settings');
+    await settings.locator('summary').click();
+    const sshOnly = settings.getByRole('checkbox', { name: 'SSH only' });
+    await sshOnly.check();
+    const again = page.waitForResponse((r) => new URL(r.url()).pathname.endsWith('/config-backup'));
+    await page.clock.runFor(11_000);
+    await again;
+    await page.clock.runFor(100);
+    await expect(sshOnly).toBeChecked();
+  });
+});

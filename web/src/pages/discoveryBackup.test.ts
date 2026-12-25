@@ -6,6 +6,7 @@ import {
   hasBackupModel,
   hasSaveModel,
   importBackupOf,
+  mayTryLogins,
   rememberedLogins,
   sysDescrToSend,
 } from './discoveryBackup';
@@ -36,6 +37,14 @@ describe('which devices have a model', () => {
     expect(hasBackupModel({ profile_id: 'wlc' }, profiles)).toBe(false);
     expect(hasBackupModel({ profile_id: 'linux' }, profiles)).toBe(false);
     expect(hasBackupModel({ profile_id: '' }, profiles)).toBe(false);
+  });
+
+  it('counts a profile it could not read as one that may try logins', () => {
+    expect(mayTryLogins({ profile_id: 'ios' }, profiles)).toBe(true);
+    expect(mayTryLogins({ profile_id: 'linux' }, profiles)).toBe(false);
+    expect(mayTryLogins({ profile_id: '' }, new Map())).toBe(false);
+    // The profile list did not load: the server still knows this one has a model.
+    expect(mayTryLogins({ profile_id: 'ios' }, new Map())).toBe(true);
   });
 
   it('counts for automatic save only a model with a save command', () => {

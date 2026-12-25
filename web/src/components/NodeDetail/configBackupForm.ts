@@ -125,6 +125,13 @@ export function openingFormOf(view: ConfigBackupView): ConfigBackupForm {
   return !view.enabled && form.order === null ? { ...form, order: [] } : form;
 }
 
+/** What the form was opened from. The tab reads itself again while something is pending; only when
+ *  this differs is there a stored setting to open the form on again, and an edit in progress is
+ *  otherwise kept. */
+export function openedFrom(nodeId: string, view: ConfigBackupView): string {
+  return JSON.stringify([nodeId, view.enabled, openingFormOf(view)]);
+}
+
 /** The line the login picker shows while it lists nothing: still reading, the read failed, or there
  *  really is no CLI login. Without it a failed or slow read looked like an empty store, and the
  *  Start or Switch on button it disables gave no reason. */

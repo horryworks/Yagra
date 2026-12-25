@@ -225,6 +225,7 @@ import enCommon from './locales/en/common.json';
 import jaCommon from './locales/ja/common.json';
 import enFormat from './locales/en/format.json';
 import jaFormat from './locales/ja/format.json';
+import { AUTO_SAVE_FILTERS } from './pages/configAutoSave';
 import { LIST_FILTERS } from './pages/configBackupList';
 import enNodes from './locales/en/nodes.json';
 import jaNodes from './locales/ja/nodes.json';
@@ -290,6 +291,7 @@ describe('i18n coverage for enum-driven dynamic keys', () => {
     expectKeys('config backup state', { en: enNodes, ja: jaNodes }, 'config.list.state.', LIST_FILTERS);
     expectKeys('config backup empty', { en: enNodes, ja: jaNodes }, 'config.list.emptyOf.', LIST_FILTERS);
     expect(states.length).toBe(3);
+    expectKeys('config auto-save filter', { en: enNodes, ja: jaNodes }, 'config.autoSave.is.', AUTO_SAVE_FILTERS);
   });
   it('every Yagra Census folder depth has a label (system:census.depth.*)', () => {
     expectKeys('census depth', { en: enSystem, ja: jaSystem }, 'census.depth.', CENSUS_FOLDER_DEPTHS);

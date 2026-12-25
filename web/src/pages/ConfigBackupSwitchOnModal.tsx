@@ -95,7 +95,9 @@ export function ConfigBackupSwitchOnModal({ target, onClose, onSaved }: Props) {
 
   function saveOwed() {
     form.submit(async () => {
-      await api.switchConfigAutoSave({ node_ids: owed, enabled: true });
+      const res = await api.switchConfigAutoSave({ node_ids: owed, enabled: true });
+      // Declined by core (a backup or a model changed since the first try): not a success.
+      if (res.unsupported.length > 0) throw new Error('not switched');
       return done();
     }, t('config.autoSave.err'));
   }

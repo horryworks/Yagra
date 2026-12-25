@@ -152,6 +152,30 @@ test('automatic save is offered for the devices it can save, and sent once ticke
   await expect(page.locator('.disco-import-err')).toHaveText('Could not switch automatic save');
 });
 
+// "None picked" is sent as every CLI login, so it may only go out when the screen knows that nothing
+// would try one.
+test('a profile list that did not load still asks for a login before importing', async ({ page }) => {
+  await page.route('**/api/v1/profiles', (route) => route.fulfill({ status: 500, json: {} }));
+  await page.goto('/nodes/discovery');
+  await tickAll(page);
+  const box = page.locator('.disco-backup');
+  const go = page.getByRole('button', { name: 'Import 3 selected' });
+  await expect(go).toBeEnabled();
+  await box.getByRole('checkbox', { name: 'Back up configs: 0/3' }).check();
+  await expect(go).toBeDisabled();
+  await box.getByRole('checkbox', { name: /ymock-ops-login/ }).check();
+  await expect(go).toBeEnabled();
+});
+
+test('logins that could not be read are not called missing', async ({ page }) => {
+  await page.route('**/api/v1/credentials', (route) => route.fulfill({ status: 500, json: {} }));
+  await page.goto('/nodes/discovery');
+  await tickAll(page);
+  const box = page.locator('.disco-backup');
+  await box.getByRole('checkbox', { name: 'Back up configs: 2/3' }).check();
+  await expect(box).toContainText('Logins could not load');
+});
+
 test('the count follows a row whose profile is changed', async ({ page }) => {
   await page.goto('/nodes/discovery');
   await tickAll(page);

@@ -3,8 +3,8 @@
 #   https://standards-oui.ieee.org/oui/oui.csv
 #   https://standards-oui.ieee.org/oui28/mam.csv
 #   https://standards-oui.ieee.org/oui36/oui36.csv
-# fetched: 2026-12-24
-# counts: MA-L=40671 MA-L-repeats-dropped=3 MA-M=6678 MA-S=7337 withheld=3
+# fetched: 2026-12-25
+# counts: MA-L=40679 MA-L-repeats-dropped=3 MA-M=6681 MA-S=7338 withheld=3
 000000	XEROX CORPORATION
 000001	XEROX CORPORATION
 000002	XEROX CORPORATION
@@ -15738,6 +15738,7 @@
 141BA0	Apple, Inc.
 141BBD	Volex Inc.
 141BF0	Intellimedia Systems Ltd
+141D51	OLANIX Inc.
 141F78	Samsung Electronics Co.,Ltd
 141FBA	IEEE Registration Authority
 141FBA0	Shenzhen Mining Technology Co.,Ltd.
@@ -16326,6 +16327,7 @@
 1861C7	lemonbeat GmbH
 18622C	Sagemcom Broadband SAS
 1862E4	Texas Instruments
+186352	Arista Networks
 186472	Hewlett Packard Enterprise
 186571	Top Victory Electronics (Taiwan) Co., Ltd.
 186590	Apple, Inc.
@@ -18387,6 +18389,7 @@
 28221E	HUAWEI TECHNOLOGIES CO.,LTD
 282246	Beijing Sinoix Communication Co., LTD
 282373	Digita
+282399	Zyxel Communications Corporation
 2823E2	Feitian Technologies Co., Ltd
 2823F5	China Mobile (Hangzhou) Information Technology Co., Ltd.
 2824C9	Amazon Technologies Inc.
@@ -24758,6 +24761,7 @@
 549359	SHENZHEN TWOWING TECHNOLOGIES CO.,LTD.
 549478	Silvershore Technology Partners
 5496CB	AMPAK Technology Inc.
+549729	MOZ-SOURCE,SA
 549963	Apple, Inc.
 549A11	IEEE Registration Authority
 549A110	Shenzhen Excera Technology Co.,Ltd.
@@ -32919,6 +32923,9 @@
 745327	COMMSEN CO., LIMITED
 7453A8	ACL Airshop BV
 745427	SHENZHEN FAST TECHNOLOGIES CO.,LTD
+74546A	IEEE Registration Authority
+74546A5	Logic S.r.l.
+74546AC	Bonsai Enterprises Private Limited
 74546B	hangzhou zhiyi communication co., ltd
 74547D	Cisco SPVTG
 745612	Commscope
@@ -35821,6 +35828,7 @@
 887033	Hangzhou Silan Microelectronic Inc
 88708C	Lenovo Mobile Communication Technology Ltd.
 8870EF	SC Professional Trading Co., Ltd.
+887170	Arista Networks
 8871B1	Commscope
 8871E5	Amazon Technologies Inc.
 887384	Toshiba
@@ -37055,6 +37063,7 @@
 8C1F64466	Intamsys Technology Co.Ltd
 8C1F6446A	Pharsighted LLC
 8C1F6446B	PERSOL EXCEL HR PARTNERS CO., LTD.
+8C1F6446C	Motsumi IOT
 8C1F6446D	MB connect line GmbH
 8C1F6446E	Optima Engineering INC.
 8C1F6446F	inomatic GmbH
@@ -42946,6 +42955,7 @@ A4C74B	Huawei Device Co., Ltd.
 A4C788	Xiaomi Communications Co Ltd
 A4C7DE	Cambridge Industries(Group) Co.,Ltd.
 A4C7F6	Extreme Networks, Inc.
+A4C892	GD Midea Air-Conditioning Equipment Co.,Ltd.
 A4C939	GUANGDONG OPPO MOBILE TELECOMMUNICATIONS CORP.,LTD
 A4CAA0	HUAWEI TECHNOLOGIES CO.,LTD
 A4CB8F	Espressif Inc.
@@ -45636,6 +45646,7 @@ BC26C7	Cisco Systems, Inc
 BC277A	Samsung Electronics Co.,Ltd
 BC282C	e-Smart Systems Pvt. Ltd
 BC2846	NextBIT Computing Pvt. Ltd.
+BC289B	Vehere Technologies
 BC28D6	Rowley Associates Limited
 BC2978	Prama Hikvision India Private Limited
 BC2A33	Quectel Wireless Solutions Co.,Ltd.
@@ -50104,6 +50115,7 @@ DC3918A	Versa Controls Measurement Technologies Private Limited
 DC3918B	SHENZHEN CHUANGWEI ELECTRONIC APPLIANCE TECH CO., LTD.
 DC3918C	Yancheng Ruisuan Electronic Technology Co.,Ltd.
 DC3918D	IOSS GmbH
+DC3918E	Shanghai Quality Intelligence Technology Co., Ltd.
 DC396F	AVM Audiovisuelles Marketing und Computersysteme GmbH
 DC3979	Cisco Systems, Inc
 DC39FD	Extreme Networks, Inc.

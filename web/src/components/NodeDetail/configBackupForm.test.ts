@@ -20,6 +20,7 @@ import {
   loginLabel,
   loginMark,
   loginsEmptyText,
+  openedFrom,
   openingFormOf,
   pickedLogins,
   previousOf,
@@ -213,6 +214,16 @@ describe('starting from picked logins (ADR-240 Inc.2)', () => {
   it('keeps an order chosen before, and a node that is on opens as stored', () => {
     expect(openingFormOf(view({ login_order: ['c', 'a'] })).order).toEqual(['c', 'a']);
     expect(openingFormOf(view({ enabled: true })).order).toBeNull();
+  });
+
+  it('opens again only when what is stored changed, not on every re-read', () => {
+    const waiting = view({ enabled: true, auto_save_testing: true, login_order: ['a'] });
+    const from = openedFrom('n1', waiting);
+    expect(openedFrom('n1', { ...waiting, auto_save_testing: false, pending: true })).toBe(from);
+    expect(openedFrom('n1', { ...waiting, model_override: 'nxos' })).not.toBe(from);
+    expect(openedFrom('n1', { ...waiting, login_order: ['b'] })).not.toBe(from);
+    expect(openedFrom('n1', { ...waiting, enabled: false })).not.toBe(from);
+    expect(openedFrom('n2', waiting)).not.toBe(from);
   });
 
   it('marks each picked login: tried, waiting its turn, or how it last ended', () => {

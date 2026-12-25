@@ -13,7 +13,7 @@
 // "Save to startup" (ADR-222) is the one control here that writes to the device: it takes
 // `save_device_config` (Admin), confirms, and sits on the line that says the device is unsaved.
 
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { api, ApiError, errMsg } from '../../services/api';
@@ -58,6 +58,7 @@ import {
   historyRows,
   loginMark,
   loginsEmptyText,
+  openedFrom,
   openingFormOf,
   sshOnly,
   withSshOnly,
@@ -135,9 +136,14 @@ export function ConfigBackupTab({ node }: { node: NodeDetail }) {
   const tryOrder = useMemo(() => logins.map((c) => c.id), [logins]);
 
   const [form, setForm] = useState<ConfigBackupForm | null>(null);
+  const openedAs = useRef<string | null>(null);
   useEffect(() => {
-    if (view.data) setForm(openingFormOf(view.data));
-  }, [view.data]);
+    if (!view.data) return;
+    const from = openedFrom(node.id, view.data);
+    if (from === openedAs.current) return;
+    openedAs.current = from;
+    setForm(openingFormOf(view.data));
+  }, [node.id, view.data]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [shown, setShown] = useState<Shown | null>(null);

@@ -26,6 +26,8 @@
 //! - [`push`] is the leader loop that opens and closes the alert saying config backups are not
 //!   reaching their Git destination (stage 4). The pushes are the push script's, inside oxidized.
 //! - [`asked`] asks oxidized for the fetches people asked for, a few at a time (ADR-222 Inc.14).
+//! - [`save_test`] asks for the fetch in front of the one save that shows automatic save works on a
+//!   device, and gives up on it (ADR-222 Inc.13).
 //! - [`stale`] is the leader loop that opens and closes a node's alert saying it has not been
 //!   fetched for two days (ADR-240).
 //!

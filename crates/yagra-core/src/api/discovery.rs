@@ -802,7 +802,7 @@ pub(super) struct ImportDiscovered {
     request_body = ImportDiscovered,
     responses(
         (status = 201, description = "Nodes created, in one transaction. Config backup is switched on after it: if only that fails, the nodes stand and `config_backup.failed` is true", body = ImportResult),
-        (status = 400, description = "More nodes than one sweep can find, an unparseable address, an empty name, a binding id that is not a UUID, a group_id no folder has, or a `config_backup` with an unknown input, an empty `login_order`, or a login that is not a CLI login or is named twice (`invalid_config_backup`)", body = super::error::ErrorBody),
+        (status = 400, description = "More nodes than one sweep can find, an unparseable address, an empty name, a binding id that is not a UUID, a group_id no folder has, or a `config_backup` with an unknown input, an empty `login_order`, or a login that is not a CLI login or is named twice (`invalid_config_backup`), or one asked for with more than 5,000 nodes (`too_many_nodes`)", body = super::error::ErrorBody),
         (status = 401, description = "No valid bearer token", body = super::error::ErrorBody),
         (status = 403, description = "Role lacks ManageConfig, or (`out_of_scope`) a folder-scoped caller left a row bound for the tree root, which it cannot see — name a folder; or `config_backup` was asked for by an account restricted to folders (`scope_unsupported`), by a role without ManageCredentials (or without SaveDeviceConfig, when it asks for `auto_save`), or by an API token (`login_not_permitted`); nothing is written", body = super::error::ErrorBody),
         (status = 503, description = "Skeleton mode has no write side", body = super::error::ErrorBody),

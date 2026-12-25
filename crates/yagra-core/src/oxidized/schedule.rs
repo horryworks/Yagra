@@ -45,6 +45,13 @@ use super::source::{readiness, Readiness};
 /// it. With no run going and nothing waiting a look is three one-row reads.
 const TICK: Duration = Duration::from_secs(10);
 
+/// How long the loop waits before its first look. Right after core starts, or takes over as leader,
+/// no node has a poller until the pollers' heartbeats arrive and the working sets are handed out
+/// (`relay.rs`, `ROUTE_WAIT`), so every node reads as one that cannot be fetched: the first look
+/// would finish a run part way through (decision 66) and forget every fetch asked for (ADR-222
+/// decision 41).
+const SETTLE: Duration = Duration::from_secs(90);
+
 /// One node switched on, as a run sees it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Candidate {
@@ -276,7 +283,7 @@ pub(super) async fn ask_fetches(
         {
             Ok(true) => {
                 if let Err(e) = client.fetch_now(node).await {
-                    tracing::warn!(%node, error = %e, "config backup: oxidized did not queue a scheduled fetch");
+                    tracing::warn!(%node, error = %e, "config backup: oxidized did not queue a fetch");
                     metrics::counter!("yagra_oxidized_errors_total", "op" => "next").increment(1);
                     if let Err(e) = repo.clear_request(node).await {
                         tracing::warn!(%node, error = %e, "config backup: could not withdraw a fetch request");
@@ -288,7 +295,7 @@ pub(super) async fn ask_fetches(
             // A person's "fetch now" got there first.
             Ok(false) => {}
             Err(e) => {
-                tracing::warn!(%node, error = %e, "config backup: could not ask for a scheduled fetch");
+                tracing::warn!(%node, error = %e, "config backup: could not ask for a fetch");
             }
         }
     }
@@ -361,6 +368,7 @@ pub(crate) async fn run_schedule_loop(
     relay: Arc<Relay>,
     alerts: Arc<AlertManager>,
 ) {
+    tokio::time::sleep(SETTLE).await;
     loop {
         super::save_test::tick(&client, &repo, &saves, &creds, &relay, &alerts).await;
         super::asked::tick(&client, &repo, &creds, &relay).await;
@@ -407,6 +415,29 @@ mod tests {
 
     fn ids(v: &[u128]) -> Vec<Uuid> {
         v.iter().map(|n| Uuid::from_u128(*n)).collect()
+    }
+
+    /// The first look comes after every live poller has had time to be heard and handed its nodes;
+    /// what it would do without that wait is finish the run.
+    #[test]
+    fn the_first_look_waits_for_the_pollers() {
+        let s = running_since(1, "2026-10-30T02:00:00Z");
+        let unrouted = Candidate {
+            eligible: false,
+            ..node(1, None)
+        };
+        assert_eq!(
+            plan(&s, &[unrouted], at("2026-10-30T02:05:00Z")),
+            Step::Finish
+        );
+        assert!(SETTLE.as_secs() >= 2 * yagra_bus::OFFLINE_AFTER_SECS);
+        let own = crate::module_source::code("src/oxidized", "schedule");
+        let body = own
+            .split("async fn run_schedule_loop")
+            .nth(1)
+            .expect("the loop is in this file");
+        let wait = body.find("sleep(SETTLE)").expect("the loop waits first");
+        assert!(wait < body.find("loop {").expect("the loop"));
     }
 
     #[test]

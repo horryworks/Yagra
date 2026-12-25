@@ -162,6 +162,27 @@ test.describe('automatic save that failed beside the switch', () => {
     await expect(dialog).toHaveCount(0);
     expect(errors.uncaught).toEqual([]);
   });
+
+  test('a retry the server declines keeps the dialog open and says so', async ({ page }) => {
+    await page.route('**/api/v1/config-backups/auto-save', (route) =>
+      route.fulfill({ json: { switched: [], unsupported: [FRESH], unchanged: 0 } }),
+    );
+    await page.goto('/nodes/config-backups');
+    await page.locator('.dt-head').getByRole('checkbox', { name: 'Select all' }).click();
+    await page.getByRole('button', { name: 'Turn on 2' }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.locator('.cred-picker').getByRole('checkbox', { name: /ymock-ops-login/ }).check();
+    await dialog.getByRole('checkbox', { name: 'Turn on auto save too: 1/2' }).check();
+    await dialog.getByRole('button', { name: 'Turn on 2' }).click();
+    await expect(dialog).toContainText('Turn on automatic save for 1 device?');
+
+    const answered = page.waitForResponse('**/api/v1/config-backups/auto-save');
+    const submit = dialog.getByRole('button', { name: 'Turn on', exact: true });
+    await submit.click();
+    await answered;
+    await expect(submit).toBeEnabled();
+    await expect(dialog.getByRole('alert')).toHaveText('Could not switch automatic save');
+  });
 });
 
 // ADR-222 Inc.14: only the rows whose login works are fetched, and one the server declines is named.

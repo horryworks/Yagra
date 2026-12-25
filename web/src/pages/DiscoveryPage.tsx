@@ -118,11 +118,13 @@ import { facetCounts } from '../lib/filterCounts';
 import { buildPredicate } from '../lib/filterPredicate';
 import { isCliCredentialKind, isSnmpCredentialKind } from '../lib/credentialKinds';
 import { ConfigBackupSwitchOnModal } from './ConfigBackupSwitchOnModal';
+import { loginsEmptyText } from '../components/NodeDetail/configBackupForm';
 import {
   backupReady,
   hasBackupModel,
   hasSaveModel,
   importBackupOf,
+  mayTryLogins,
   rememberedLogins,
   sysDescrToSend,
 } from './discoveryBackup';
@@ -282,6 +284,7 @@ export function DiscoveryPage() {
   // Automatic save with it (ADR-222 Inc.13). Off on every visit too: it writes to devices.
   const canAutoSave = useCan('save_device_config') && canBackup;
   const [autoSaveOn, setAutoSaveOn] = useState(false);
+  const [credsRead, setCredsRead] = useState<'loading' | 'done' | 'failed'>('loading');
   const [backupPicked, setBackupPicked] = useState<string[] | null>(null);
   const rememberedBackupLogins = usePrefsStore((s) => s.discoveryBackupLogins);
   // The nodes just created that no model is known for, and whether their dialog is open.
@@ -365,8 +368,9 @@ export function DiscoveryPage() {
         // every SNMP credential, which is both the long-standing default and the only safe answer
         // when the memory has been emptied by deletions (`initialCredentialIds` says why).
         setSelectedCredIds(initialCredentialIds(memory.current, list));
+        setCredsRead('done');
       })
-      .catch(() => undefined);
+      .catch(() => setCredsRead('failed'));
     // Which site sweeps from here. A read failure degrades to "no sites offered", never to a
     // blocked page — the sweep still works, it just goes wherever it used to go.
     api
@@ -877,6 +881,10 @@ export function DiscoveryPage() {
   const selectedCount = selectedRows.length;
   const withModel = selectedRows.filter((c) =>
     hasBackupModel({ profile_id: rowState[c.address].profile_id, sysdescr: c.sysdescr }, profilesById),
+  ).length;
+
+  const mayTry = selectedRows.filter((c) =>
+    mayTryLogins({ profile_id: rowState[c.address].profile_id, sysdescr: c.sysdescr }, profilesById),
   ).length;
 
   const withSave = selectedRows.filter((c) =>
@@ -1469,7 +1477,13 @@ export function DiscoveryPage() {
                       selected={backupLogins}
                       onChange={setBackupPicked}
                       disabled={importing}
-                      emptyText={t('nodes:config.noLogins')}
+                      emptyText={loginsEmptyText(
+                        {
+                          loading: credsRead === 'loading',
+                          error: credsRead === 'failed' ? t('nodes:config.err.logins') : null,
+                        },
+                        (key) => t(key, { ns: 'nodes' }),
+                      )}
                     />
                   </FieldGroup>
                   <CheckField
@@ -1510,7 +1524,7 @@ export function DiscoveryPage() {
                 disabled={
                   selectedCount === 0 ||
                   importing ||
-                  !backupReady(backingUp, withModel, backupLogins)
+                  !backupReady(backingUp, mayTry, backupLogins)
                 }
               >
                 {/* Say it is working, not only that it cannot be pressed (ADR-131 Inc.2 decision 14):

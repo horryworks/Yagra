@@ -26,6 +26,12 @@ export function hasBackupModel(row: BackupRow, profiles: Profiles): boolean {
   return modelRule(row, profiles) !== undefined;
 }
 
+/** Whether the server may try logins on the row's device once the backup is on: it has a model, or
+ *  its profile is not one this screen could read, so only the server knows. */
+export function mayTryLogins(row: BackupRow, profiles: Profiles): boolean {
+  return hasBackupModel(row, profiles) || (row.profile_id !== '' && !profiles.has(row.profile_id));
+}
+
 /** Whether automatic save could be switched on for it too (ADR-222 Inc.13): the model it would get,
  *  the first whose word matches as the server reads it, has a save command. */
 export function hasSaveModel(row: BackupRow, profiles: Profiles): boolean {
@@ -48,9 +54,10 @@ export function rememberedLogins(
   return remembered.filter((id) => known.has(id));
 }
 
-/** Whether the import may be sent: with the backup on, a device that would try logins needs one. */
-export function backupReady(on: boolean, withModel: number, picked: readonly string[]): boolean {
-  return !on || withModel === 0 || picked.length > 0;
+/** Whether the import may be sent: with the backup on, a device that may try logins
+ *  (`mayTryLogins`) needs one picked. */
+export function backupReady(on: boolean, mayTry: number, picked: readonly string[]): boolean {
+  return !on || mayTry === 0 || picked.length > 0;
 }
 
 /** The import's `config_backup`. `tryOrder` is every CLI login in the try order. */
@@ -62,7 +69,7 @@ export function importBackupOf(
 ): { input: 'ssh' | 'ssh_then_telnet'; login_order: string[] | null; auto_save?: true } {
   return {
     input: sshOnly ? 'ssh' : 'ssh_then_telnet',
-    // None picked is only sent when no device has a model, so nothing would try them.
+    // None picked is only sent when no device may try a login (`backupReady`).
     login_order: picked.length > 0 ? orderToSend([...picked], tryOrder) : null,
     ...(autoSave && { auto_save: true }),
   };

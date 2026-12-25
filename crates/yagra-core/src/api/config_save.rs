@@ -495,7 +495,8 @@ async fn put_mcp_config_text(
 /// stop the next one (decision 21, which replaces decision 9): it is tried again after the next
 /// fetch, in the login that fetch just used.
 ///
-/// It saves only what Yagra itself reads as unsaved, never on the Unsaved configuration alert:
+/// Apart from the one save that tests it (Inc.13 decision 31, made whether or not anything is
+/// unsaved), it saves only what Yagra itself reads as unsaved, never on the Unsaved configuration alert:
 /// threshold rules are `ManageConfig`, an Operator's, and a write to a device is Admin's. A model
 /// that can compare does so in the same login before saving; one read over SNMP needs
 /// `unsaved_secs > 0` here.
@@ -515,8 +516,9 @@ struct AutoSaveTarget {
     save_test: Option<yagra_base::config_backup::SaveTest>,
 }
 
-/// Whether Yagra may save `node` on its own at this fetch. For a model that cannot compare in the
-/// CLI, an allowed save is asked for here, against the SNMP reading, and recorded in the audit log
+/// Whether Yagra may save `node` on its own at this fetch. A waiting test (Inc.13 decision 31) is
+/// asked for here whatever the model. Otherwise, for a model that cannot compare in the CLI, an
+/// allowed save is asked for here, against the SNMP reading, and recorded in the audit log
 /// under Yagra's own name, because no request carried it.
 async fn auto_save(
     st: &ApiState,
