@@ -28,7 +28,7 @@ polling**. Users access it through the WebUI.
 > smaller the deployment the worse it is, so a first installation is hit hardest. v0.2.6 fixed it;
 > see [RELEASE_NOTES.md](RELEASE_NOTES.md) for the full explanation.
 
-> Status: **v0.3.107 — Turn on config backup while importing from Discovery, turn on and test Auto save for many devices at once, back up selected devices now, and a daily backup that carries on after a restart**
+> Status: **v0.3.108 — Save many devices at once, a state column each for the backup and the save, sort config backups by any column, and the real uptime of devices up longer than 497 days**
 > A functional stack (ICMP / SNMP v2c+v3 / URL monitoring / DNS monitoring / Cisco Meraki via
 > the read-only Dashboard API, a folder tree pulled read-only from NetBox or Yagra Census, passive event
 > monitoring, discovery & classification, alerting, dashboards, and reports) over PostgreSQL,

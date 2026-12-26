@@ -10,6 +10,8 @@
 
 ## Unreleased
 
+## v0.3.108 — Save many devices at once, a state column each for the backup and the save, sort config backups by any column, and the real uptime of devices up longer than 497 days
+
 ### New Features
 
 - **Save many devices at once.** Under **Nodes ▸ Config backups**, tick devices and press **Save N now**. Yagra fetches each one, then saves its running configuration to startup, as many at a time as the backup schedule allows. Only a device whose login is known to work is saved. The confirm says how many and with which login. It takes the same permission as saving one device. Also `POST /api/v1/config-backups/save`.
