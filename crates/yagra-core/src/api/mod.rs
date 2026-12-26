@@ -815,9 +815,10 @@ fn changes_monitoring_config(path: &str) -> bool {
         // Asking the bundled oxidized to fetch a node now (ADR-210 stage 2). It writes nothing a
         // rebuild reads. Same blind spot as the previews: ManageConfig.
         || (path.starts_with("/api/v1/nodes/") && path.ends_with("/config-backup/fetch"))
-        // The same for many nodes (ADR-222 Inc.14), and the test save of automatic save (Inc.13):
-        // each leaves a mark only the schedule's loop reads.
+        // The same for many nodes (ADR-222 Inc.14), the save of many (Inc.15), and the test save of
+        // automatic save (Inc.13): each leaves a mark only the schedule's loop reads.
         || path == "/api/v1/config-backups/fetch"
+        || path == "/api/v1/config-backups/save"
         || path == "/api/v1/config-backups/auto-save/test"
         // Cutting that fetch (ADR-210 stage 5 decision 54): it records an attempt and closes a relay
         // connection, neither of which a rebuild reads.
@@ -2236,11 +2237,12 @@ mod tests {
                 "{path} changes what an open Config tab shows"
             );
         }
-        // The look before the switch writes nothing, and a fetch or a test save asked for is no
+        // The look before the switch writes nothing, and a fetch, a save or a test asked for is no
         // setting, so nobody hears about them.
         for path in [
             "/api/v1/config-backups/plan",
             "/api/v1/config-backups/fetch",
+            "/api/v1/config-backups/save",
             "/api/v1/config-backups/auto-save/test",
         ] {
             assert!(!changes_monitoring_config(path) && !changes_what_the_tree_draws(path));

@@ -28,6 +28,12 @@ export function defaultFilter(counts: Record<ListFilter, number>): ListFilter {
   return counts.on > 0 || counts.all === 0 ? 'on' : 'all';
 }
 
+/** The view picked before anyone presses one: everything when the address already narrows the Backup
+ *  switch, because a view of its own would hide what `?backup=off` asks for; else none. */
+export function openingFilter(params: URLSearchParams): ListFilter | null {
+  return params.get('backup') ? 'all' : null;
+}
+
 export function rowsIn(rows: readonly ConfigBackupRow[], filter: ListFilter): ConfigBackupRow[] {
   return filter === 'all' ? [...rows] : rows.filter((r) => stateOf(r) === filter);
 }

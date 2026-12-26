@@ -4,7 +4,7 @@ import type { ConfigBackupRow } from '../types/api';
 import { specColumns } from '../lib/columnFilter';
 import { applyFilters } from '../lib/filterPredicate';
 import { configBackupFilters, modelsIn, NO_MODEL } from './configBackupFilters';
-import { countsOf, defaultFilter, fetchTargets, planSwitch, rowsIn, stateOf } from './configBackupList';
+import { countsOf, defaultFilter, fetchTargets, openingFilter, planSwitch, rowsIn, stateOf } from './configBackupList';
 
 function row(id: string, over: Partial<ConfigBackupRow>): ConfigBackupRow {
   return {
@@ -99,6 +99,15 @@ describe('the view the list opens on', () => {
     expect(defaultFilter({ on: 2, off: 1, never: 5, all: 8 })).toBe('on');
     expect(defaultFilter({ on: 0, off: 1, never: 5, all: 6 })).toBe('all');
     expect(defaultFilter({ on: 0, off: 0, never: 0, all: 0 })).toBe('on');
+  });
+});
+
+describe('the view a link opens on', () => {
+  it('is everything when the link narrows the Backup switch, and nobody has picked otherwise', () => {
+    expect(openingFilter(new URLSearchParams('backup=off'))).toBe('all');
+    expect(openingFilter(new URLSearchParams('backup=on&saveState=failed'))).toBe('all');
+    expect(openingFilter(new URLSearchParams('saveState=failed'))).toBeNull();
+    expect(openingFilter(new URLSearchParams('backup='))).toBeNull();
   });
 });
 

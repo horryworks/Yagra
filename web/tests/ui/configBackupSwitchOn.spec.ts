@@ -541,6 +541,10 @@ test.describe('the two state columns', () => {
     await page.getByRole('dialog').getByText('Off', { exact: true }).click();
     await expect(page.locator('.dt-row')).toHaveCount(1);
     await expect(page.locator('.dt-row')).toContainText('ymock-d4');
+    // The address carries it, so a reload shows the same rows.
+    await page.reload();
+    await expect(page.locator('.dt-row')).toHaveCount(1);
+    await expect(page.locator('.dt-row')).toContainText('ymock-d4');
   });
 
   test('the confirm names the login it saves with, or says none works yet', async ({ page }) => {

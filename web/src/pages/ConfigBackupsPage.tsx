@@ -9,7 +9,7 @@
 // Inc.11 automatic save is a second switch beside the backup's, per node (`configAutoSave.ts`).
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { api, errMsg } from '../services/api';
 import { useCan, useScope } from '../store';
@@ -44,6 +44,7 @@ import {
   countsOf,
   defaultFilter,
   fetchTargets,
+  openingFilter,
   planSwitch,
   rowsIn,
   stateOf,
@@ -113,8 +114,10 @@ export function ConfigBackupsPage() {
   const canOff = canConfig;
   const canOn = canConfig && canCreds;
   // `null` until a person picks one: then the list opens on what is backed up, or on everything
-  // while nothing is yet — an empty first view would hide the nodes there are to switch on.
-  const [picking, setFilter] = useState<ListFilter | null>(null);
+  // while nothing is yet — an empty first view would hide the nodes there are to switch on. A link
+  // that narrows the Backup switch picks everything (`openingFilter`).
+  const [params] = useSearchParams();
+  const [picking, setFilter] = useState<ListFilter | null>(() => openingFilter(params));
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [switching, setSwitching] = useState(false);
   const [switchError, setSwitchError] = useState<string | null>(null);

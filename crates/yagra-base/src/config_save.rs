@@ -299,10 +299,12 @@ impl ConfigSaveRepo {
     }
 
     /// Claim the node's pending save for the script that is about to run it. `None` when there is
-    /// none, or another script claimed it first.
+    /// none, or another script claimed it first. Its deadline starts over here: a save that waited long
+    /// for its turn may be reached by a fetch nobody in the queue asked for, and would otherwise be
+    /// given up while the script is still making it (Inc.15 decision 45).
     pub async fn claim(&self, node: Uuid) -> anyhow::Result<Option<(Uuid, SaveOrigin)>> {
         let row = sqlx::query(&format!(
-            "UPDATE config_saves SET state = 'running' WHERE id = ( \
+            "UPDATE config_saves SET state = 'running', requested_at = now() WHERE id = ( \
                  SELECT s.id FROM config_saves s WHERE s.node_id = $1 AND s.state = 'pending' \
                  AND {IN_TIME} ORDER BY s.requested_at LIMIT 1 FOR UPDATE SKIP LOCKED) \
              RETURNING id, origin",
@@ -708,6 +710,45 @@ mod tests {
         assert_eq!(
             repo.last_saves().await.unwrap()[&b].state,
             SaveState::Failed
+        );
+    }
+
+    /// A save still in the queue may be claimed after a fetch the queue did not ask for - the daily
+    /// run's, or a person's. However long it had waited, it then has its whole deadline to run in, and
+    /// how it ended is kept.
+    #[sqlx::test(migrator = "crate::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn a_save_claimed_after_a_long_wait_is_not_given_up_while_it_runs(pool: PgPool) {
+        use crate::config_backup::{BackupInput, ConfigBackupRepo, NodeConfigBackup, ScanMode};
+        let node = crate::pgtest::node(&pool, "sw-01", 1, None).await;
+        let cfg = NodeConfigBackup {
+            enabled: true,
+            login_order: None,
+            input: BackupInput::Ssh,
+            model_override: Some("vrp".to_owned()),
+            scan_mode: ScanMode::Normal,
+        };
+        ConfigBackupRepo::new(pool.clone())
+            .put(node, &cfg, true)
+            .await
+            .unwrap();
+        let repo = ConfigSaveRepo::new(pool.clone());
+        repo.request_many(&[node], None).await.unwrap();
+        sqlx::query("UPDATE config_saves SET requested_at = now() - interval '30 minutes'")
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let (id, _) = repo.claim(node).await.unwrap().expect("still waiting");
+        assert_eq!(repo.expire().await.unwrap(), 0);
+        assert_eq!(
+            repo.request(node, SaveOrigin::Person, None).await.unwrap(),
+            (id, false)
+        );
+        assert!(repo.finish(id, None, Some("startup")).await.unwrap());
+        assert_eq!(
+            repo.last_saves().await.unwrap()[&node].state,
+            SaveState::Saved
         );
     }
 
