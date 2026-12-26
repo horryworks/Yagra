@@ -1026,6 +1026,21 @@ services:
         # come from `docker image ls`, never from this file. So the worst a tampered history can
         # do is preserve an image, never delete one. It is still validated line by line, because
         # a keep list of garbage would preserve nothing.
+        #
+        # The parts Yagra runs on (oxidized, the Docker CLI, the metrics and log stores) go too
+        # (ADR-050 decisions 32-34). Which ones is read out of the release image being removed,
+        # never from a file core can write. A part stays when any kept composition names it, and
+        # Docker refuses one a container uses, because nothing here forces a removal.
+        compose_of() {
+          C=$$(docker create "$$1" true 2>/dev/null) || return 1
+          docker cp "$$C:/usr/share/yagra/docker-compose.deploy.yml" "$$2" >/dev/null 2>&1; R=$$?
+          docker rm "$$C" >/dev/null 2>&1 || true
+          return $$R
+        }
+        # Fixed names only: a line holding a variable is one of Yagra's own three images.
+        part_refs() {
+          sed -n 's/^[[:space:]]*image:[[:space:]]*\([a-z0-9][a-zA-Z0-9._/-]*:[a-zA-Z0-9._-]*\)[[:space:]]*$$/\1/p' "$$1" | sort -u
+        }
         cleanup() {
           KEEP=$${YAGRA_UPGRADE_KEEP_RELEASES:-1}
           case "$$KEEP" in ''|*[!0-9]*) KEEP=1 ;; esac
@@ -1040,8 +1055,26 @@ services:
           # Only this repository's three images, only release-shaped tags. Never
           # `docker image prune -a`: a verification box or a test host runs other stacks, and
           # this is not the place to decide anything about them. `latest` is left alone for the
-          # same reason — it is the composition's own default tag, and it costs nothing anyway
-          # (it names an image some release tag already keeps).
+          # same reason — it is the composition's own default tag.
+          #
+          # Parts first: the release image is where their names are read from. One kept release
+          # whose composition cannot be read means no part is removed at all.
+          SURE=1
+          cp /tmp/target-compose.yml /tmp/kept-compose || SURE=0
+          if [ -f "$$WORKDIR/docker-compose.local.yml" ]; then
+            cat "$$WORKDIR/docker-compose.local.yml" >> /tmp/kept-compose || SURE=0
+          fi
+          for t in $$KEEPLIST; do
+            docker image inspect "$$REPO/yagra-core:$$t" >/dev/null 2>&1 || continue
+            { compose_of "$$REPO/yagra-core:$$t" /tmp/one-compose && cat /tmp/one-compose >> /tmp/kept-compose; } || SURE=0
+          done
+          [ "$$SURE" = 1 ] && docker image ls --format '{{.Tag}}' "$$REPO/yagra-core" 2>/dev/null | grep -E "$$REL" | while read -r t; do
+            echo "$$KEEPLIST" | grep -qx "$$t" && continue
+            compose_of "$$REPO/yagra-core:$$t" /tmp/gone-compose || continue
+            part_refs /tmp/gone-compose | while read -r ref; do
+              grep -qF "$$ref" /tmp/kept-compose || docker rmi "$$ref" >/dev/null 2>&1 || true
+            done
+          done
           for i in core poller web; do
             docker image ls --format '{{.Tag}}' "$$REPO/yagra-$$i" 2>/dev/null | grep -E "$$REL" | while read -r t; do
               echo "$$KEEPLIST" | grep -qx "$$t" || docker rmi "$$REPO/yagra-$$i:$$t" >/dev/null 2>&1 || true

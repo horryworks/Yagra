@@ -4276,6 +4276,133 @@ pub mod tests {
         );
     }
 
+    /// The body of the tidy-up in `script`, and the position of `needle` in a body.
+    fn tidy_up(script: &str) -> &str {
+        let body = &script[script.find("        cleanup() {").expect("the tidy-up")..];
+        &body[..body.find("\n        }").expect("the tidy-up is terminated")]
+    }
+
+    fn position(body: &str, needle: &str) -> usize {
+        body.find(needle)
+            .unwrap_or_else(|| panic!("the tidy-up no longer contains {needle:?}:\n{body}"))
+    }
+
+    /// The old parts go before the release image that names them, and only when every kept
+    /// composition could be read (ADR-050 decisions 32-34).
+    #[test]
+    fn the_tidy_up_reads_old_parts_out_of_the_release_it_removes() {
+        let compose = std::fs::read_to_string("../../docker-compose.deploy.yml")
+            .expect("the deploy composition holds the updater's script");
+        let apply = apply_procedure(&compose);
+        let body = tidy_up(&apply);
+        let named = position(
+            body,
+            "compose_of \"$$REPO/yagra-core:$$t\" /tmp/gone-compose || continue",
+        );
+        let part = position(
+            body,
+            "grep -qF \"$$ref\" /tmp/kept-compose || docker rmi \"$$ref\"",
+        );
+        assert!(named < part, "a part is removed before its name is read");
+        assert!(
+            part < position(body, "docker rmi \"$$REPO/yagra-$$i:$$t\""),
+            "the release image goes first, and with it the only record of its parts"
+        );
+        assert!(
+            position(body, "[ \"$$SURE\" = 1 ] &&") < named,
+            "parts are removed although a kept release could not be read"
+        );
+        assert!(
+            !body.contains("rmi -f") && !body.contains("rmi --force"),
+            "a forced removal takes an image out from under a container"
+        );
+    }
+
+    /// A remote site keeps the release it came from, and tidies only after the new poller has
+    /// stayed up (ADR-051 decisions 36-38).
+    #[test]
+    fn a_remote_site_tidies_up_after_the_new_poller_stayed_up() {
+        let compose = without_comments(
+            &std::fs::read_to_string("../../docker-compose.poller.yml")
+                .expect("the poller composition holds the site updater's script"),
+        );
+        let body = tidy_up(&compose);
+        let first_removal = position(body, "docker rmi");
+        for guard in [
+            "grep -Eq \"$$REL\" || return 0",
+            "[ \"$$OLDTAG\" != \"$$NEWTAG\" ] || return 0",
+            "= \"true 0 $$REPO/yagra-poller:$$NEWTAG\" ] || return 0",
+            "/tmp/new-compose || return 0",
+            "/tmp/old-compose || return 0",
+            "[ \"$$t\" = \"$$OLDTAG\" ]; } && continue",
+            "grep -qF \"$$ref\" /tmp/kept-compose && continue",
+        ] {
+            assert!(
+                position(body, guard) < first_removal,
+                "{guard} comes after a removal"
+            );
+        }
+        assert!(
+            position(body, "docker rmi \"$$ref\"")
+                < position(body, "docker rmi \"$$REPO/yagra-poller:$$t\""),
+            "the release image goes first, and with it the only record of its parts"
+        );
+        for banned in ["rmi -f", "rmi --force", "prune"] {
+            assert!(
+                !body.contains(banned),
+                "{banned} can remove an image this site still uses or never installed"
+            );
+        }
+
+        let handle = &compose[compose.find("        handle() {").expect("the handler")..];
+        let prev = position(handle, "PREV=$$(docker inspect");
+        let up = position(handle, "up -d poller");
+        let said = position(handle, "succeeded verify");
+        // `|| true` because the updater runs under `set -e`: a failed tidy-up would end it.
+        let call = position(handle, "cleanup \"$$TAG\" \"$$PREV\" || true");
+        assert!(
+            prev < up && up < said && said < call,
+            "the previous release is read before the recreate, and the tidy-up runs last"
+        );
+    }
+
+    /// Every fixed image in both compositions is spelled the way the tidy-ups read it.
+    ///
+    /// A quoted or digest-pinned line would match nothing, and its old versions would pile up
+    /// with no error anywhere.
+    #[test]
+    fn every_fixed_image_is_one_the_tidy_up_can_read() {
+        let mut read = 0;
+        for path in [
+            "../../docker-compose.deploy.yml",
+            "../../docker-compose.poller.yml",
+        ] {
+            let text = std::fs::read_to_string(path).expect("a shipped composition");
+            assert!(
+                text.contains("[a-z0-9][a-zA-Z0-9._/-]*:[a-zA-Z0-9._-]*"),
+                "{path} reads part names with another pattern than the one checked here"
+            );
+            for line in text.lines() {
+                let Some(image) = line.trim_start().strip_prefix("image:") else {
+                    continue;
+                };
+                let image = image.trim();
+                if image.starts_with("${") {
+                    continue;
+                }
+                assert!(
+                    image
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || "._/-:".contains(c))
+                        && image.matches(':').count() == 1,
+                    "{path}: the tidy-up cannot read {image:?}, so its old versions would stay"
+                );
+                read += 1;
+            }
+        }
+        assert!(read >= 10, "only {read} image lines were read");
+    }
+
     /// A value the sidecar is configured with reaches the container that acts on it.
     ///
     /// The throwaway apply container inherits **nothing** — this is the same trap `REPO` was

@@ -268,6 +268,50 @@ services:
           mv "$$D/current.json.tmp" "$$D/current.json"
         }
         field() { sed -n "s/^$$1=//p" "$$D/request" | head -1; }
+        # Remove the releases this site no longer needs (ADR-051 decisions 36-38). Arguments: the
+        # tag just installed and the one that ran before it; both stay. Without a previous
+        # release to keep, nothing is removed. Never a blanket prune: other stacks may share this
+        # host. Nothing is forced, so Docker refuses an image a container uses.
+        REL='^v[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}(-[0-9a-zA-Z]{1,16})?$$'
+        compose_of() {
+          C=$$(docker create "$$1" true 2>/dev/null) || return 1
+          docker cp "$$C:/usr/share/yagra/docker-compose.poller.yml" "$$2" >/dev/null 2>&1; R=$$?
+          docker rm "$$C" >/dev/null 2>&1 || true
+          return $$R
+        }
+        # Fixed names only: a line holding a variable is Yagra's own image.
+        part_refs() {
+          sed -n 's/^[[:space:]]*image:[[:space:]]*\([a-z0-9][a-zA-Z0-9._/-]*:[a-zA-Z0-9._-]*\)[[:space:]]*$$/\1/p' "$$1" | sort -u
+        }
+        running_poller() {
+          docker ps -q -f "label=com.docker.compose.project=$$PROJ" -f "label=com.docker.compose.service=poller" | head -1
+        }
+        cleanup() {
+          NEWTAG=$$1; OLDTAG=$$2
+          echo "$$OLDTAG" | grep -Eq "$$REL" || return 0
+          [ "$$OLDTAG" != "$$NEWTAG" ] || return 0
+          # Long enough for a poller that cannot start to have been restarted at least once.
+          sleep 30
+          [ "$$(docker inspect -f '{{.State.Running}} {{.RestartCount}} {{.Config.Image}}' "$$(running_poller)" 2>/dev/null)" = "true 0 $$REPO/yagra-poller:$$NEWTAG" ] || return 0
+          compose_of "$$REPO/yagra-poller:$$NEWTAG" /tmp/new-compose || return 0
+          compose_of "$$REPO/yagra-poller:$$OLDTAG" /tmp/old-compose || return 0
+          cat /tmp/new-compose /tmp/old-compose > /tmp/kept-compose || return 0
+          docker image ls --format '{{.Tag}}' "$$REPO/yagra-poller" 2>/dev/null | grep -E "$$REL" | while read -r t; do
+            { [ "$$t" = "$$NEWTAG" ] || [ "$$t" = "$$OLDTAG" ]; } && continue
+            # The parts first, by the names the old release itself gives. This container's own
+            # Docker CLI is refused until someone recreates it here, and then the release image
+            # stays as well: it is the only record of what is left to remove.
+            echo no > /tmp/left
+            if compose_of "$$REPO/yagra-poller:$$t" /tmp/gone-compose; then
+              part_refs /tmp/gone-compose | while read -r ref; do
+                grep -qF "$$ref" /tmp/kept-compose && continue
+                docker image inspect "$$ref" >/dev/null 2>&1 || continue
+                docker rmi "$$ref" >/dev/null 2>&1 || echo yes > /tmp/left
+              done
+            fi
+            [ "$$(cat /tmp/left)" = yes ] || docker rmi "$$REPO/yagra-poller:$$t" >/dev/null 2>&1 || true
+          done
+        }
         handle() {
           SCHEMA=$$(field schema); ID=$$(field id); CMD=$$(field command)
           TAG=$$(field tag); BY=$$(field requested_by)
@@ -334,6 +378,9 @@ services:
                   fi
                   ;;
               esac
+              # Read before the recreate: afterwards the container that says it is gone.
+              PREV=$$(docker inspect -f '{{.Config.Image}}' "$$(running_poller)" 2>/dev/null || true)
+              PREV=$${PREV##*:}
               # Run from the HOST's own spelling of this directory, never from a mount point —
               # see the volume comment above. `poller` is NAMED, and that is not tidiness
               # either: a bare `up -d` includes THIS service, so the container running this
@@ -344,6 +391,9 @@ services:
               # name, forks a second empty stack and orphans `pollerbuf`.
               if ( cd "$$WORKDIR" && YAGRA_IMAGE_TAG="$$TAG" docker compose -p "$$PROJ" -f docker-compose.poller.yml up -d poller ); then
                 say "$$ID" apply "$$TAG" succeeded verify "now running $$TAG" "$$NOW" "$$(date +%s)"
+                # After the result is written, and never able to change it.
+                heartbeat
+                cleanup "$$TAG" "$$PREV" || true
               else
                 say "$$ID" apply "$$TAG" failed compose "could not recreate the poller" "$$NOW" "$$(date +%s)"
               fi
