@@ -4347,6 +4347,14 @@ pub mod tests {
                 < position(body, "docker rmi \"$$REPO/yagra-poller:$$t\""),
             "the release image goes first, and with it the only record of its parts"
         );
+        // The poller drops the site's upgrade capability after 60 s without a beat.
+        let waited = position(body, "sleep 30");
+        let each = position(body, "while read -r t; do");
+        assert!(
+            body[waited..each].contains("\n          heartbeat\n")
+                && body[each..first_removal].contains("\n            heartbeat\n"),
+            "a long tidy-up reads as an updater that is gone"
+        );
         for banned in ["rmi -f", "rmi --force", "prune"] {
             assert!(
                 !body.contains(banned),

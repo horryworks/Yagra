@@ -292,12 +292,16 @@ services:
           [ "$$OLDTAG" != "$$NEWTAG" ] || return 0
           # Long enough for a poller that cannot start to have been restarted at least once.
           sleep 30
+          # The poller calls this updater gone after 60 seconds without a beat, and a site that
+          # never tidied up has many releases to go through.
+          heartbeat
           [ "$$(docker inspect -f '{{.State.Running}} {{.RestartCount}} {{.Config.Image}}' "$$(running_poller)" 2>/dev/null)" = "true 0 $$REPO/yagra-poller:$$NEWTAG" ] || return 0
           compose_of "$$REPO/yagra-poller:$$NEWTAG" /tmp/new-compose || return 0
           compose_of "$$REPO/yagra-poller:$$OLDTAG" /tmp/old-compose || return 0
           cat /tmp/new-compose /tmp/old-compose > /tmp/kept-compose || return 0
           docker image ls --format '{{.Tag}}' "$$REPO/yagra-poller" 2>/dev/null | grep -E "$$REL" | while read -r t; do
             { [ "$$t" = "$$NEWTAG" ] || [ "$$t" = "$$OLDTAG" ]; } && continue
+            heartbeat
             # The parts first, by the names the old release itself gives. This container's own
             # Docker CLI is refused until someone recreates it here, and then the release image
             # stays as well: it is the only record of what is left to remove.
