@@ -43,7 +43,8 @@ use std::time::Duration;
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
 use yagra_base::config_backup::{
-    Attempt, AttemptOutcome, BackupInput, ConfigBackupRepo, Protocol, Rotation, ScanMode,
+    Attempt, AttemptOutcome, BackupInput, BackupTarget, ConfigBackupRepo, Protocol, Rotation,
+    ScanMode,
 };
 use yagra_base::secrets::{CredentialStore, KIND_CLI_LOGIN};
 
@@ -630,10 +631,7 @@ pub(crate) async fn step_of(
 }
 
 /// Every configured node's candidates and scan mode, for [`login_caps`].
-fn candidate_sets(
-    targets: &[yagra_base::config_backup::BackupTarget],
-    logins: &[Uuid],
-) -> Vec<(Vec<Uuid>, ScanMode)> {
+fn candidate_sets(targets: &[BackupTarget], logins: &[Uuid]) -> Vec<(Vec<Uuid>, ScanMode)> {
     targets
         .iter()
         .map(|t| {
@@ -669,6 +667,16 @@ pub(crate) async fn may_reload(
 /// holds. More than a day of the fastest mode's ten failures an hour.
 const ATTEMPTS_PER_NODE: i64 = 300;
 
+/// Put the nodes a person sent on last, the one longest without a try first, so that those due a
+/// second try do not keep taking the batch from one still waiting for its first. The rest keep their
+/// order: they are held by the cap, which a node sent on spends too.
+fn sent_on_by_last_try(targets: &mut [BackupTarget], last: &HashMap<Uuid, DateTime<Utc>>) {
+    targets.sort_by_key(|t| {
+        let lifted = t.rotation.limit_lifted_at.is_some();
+        (lifted, lifted.then(|| last.get(&t.node_id).copied()))
+    });
+}
+
 /// One tick of the leader loop: count outstanding fetches nobody answered, then start the next
 /// login of every node whose turn it is.
 async fn tick(
@@ -678,7 +686,7 @@ async fn tick(
     relay: &Relay,
 ) {
     let now = Utc::now();
-    let (targets, logins, mut fleet) =
+    let (mut targets, logins, mut fleet) =
         match tokio::try_join!(repo.targets(), cli_logins(creds), fleet_recent(repo, now)) {
             Ok(read) => read,
             Err(e) => {
@@ -693,6 +701,20 @@ async fn tick(
         .iter()
         .any(|t| in_flight(t.rotation.requested_at, now));
     let caps = login_caps(&candidate_sets(&targets, &logins));
+    if targets.iter().any(|t| t.rotation.limit_lifted_at.is_some()) {
+        match repo.schedule_nodes().await {
+            Ok(nodes) => {
+                let last = nodes
+                    .iter()
+                    .filter_map(|n| Some((n.node_id, n.last_attempt_at?)))
+                    .collect();
+                sent_on_by_last_try(&mut targets, &last);
+            }
+            Err(e) => {
+                tracing::warn!(error = %e, "config backup: could not read when each node was last tried");
+            }
+        }
+    }
     let mut lifted_left = LIFTED_BATCH;
     let mut started = Vec::new();
     for t in targets {
@@ -1043,6 +1065,47 @@ mod tests {
         assert!(waits_its_turn(&sent, &[A, B], None, now));
         assert!(!waits_its_turn(&sent, &[A, B], refused.first(), now));
         assert!(!waits_its_turn(&fresh(t0()), &[A, B], None, now));
+    }
+
+    /// Of the nodes sent on, one not tried yet goes before one due its second try, whatever their ids;
+    /// the nodes nobody sent on keep their place ahead of both.
+    #[test]
+    fn nodes_sent_on_take_turns_by_their_last_try() {
+        let target = |id: u128, lifted: bool| BackupTarget {
+            node_id: Uuid::from_u128(id),
+            address: "192.0.2.10".parse().expect("address"),
+            platform: yagra_base::config_backup::Platform::default(),
+            config: yagra_base::config_backup::NodeConfigBackup {
+                enabled: true,
+                login_order: None,
+                input: BackupInput::Ssh,
+                model_override: None,
+                scan_mode: ScanMode::Normal,
+            },
+            rotation: Rotation {
+                limit_lifted_at: lifted.then(t0),
+                ..fresh(t0())
+            },
+            address_changed: false,
+            auto_save: false,
+            save_test: None,
+            fetch_asked_at: None,
+        };
+        let mut targets = vec![
+            target(1, true),
+            target(2, true),
+            target(3, false),
+            target(4, true),
+            target(5, false),
+        ];
+        let last = HashMap::from([
+            (Uuid::from_u128(1), t0() + minutes(2)),
+            (Uuid::from_u128(2), t0() + minutes(1)),
+            (Uuid::from_u128(5), t0()),
+        ]);
+        sent_on_by_last_try(&mut targets, &last);
+        let order: Vec<u128> = targets.iter().map(|t| t.node_id.as_u128()).collect();
+        assert_eq!(order, [3, 5, 4, 2, 1]);
     }
 
     /// A device given up on as silent is dialled again when a person presses.

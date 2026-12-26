@@ -362,6 +362,22 @@ test.describe('a node whose login works', () => {
     await expect.poll(() => sent).toEqual(['POST rescan', 'POST fetch']);
   });
 
+  test('a search started while another device is being fetched is not an error', async ({ page }) => {
+    await page.route('**/config-backup/fetch', (r) =>
+      r.fulfill({ status: 409, json: { error: { code: 'config_backup_busy', message: 'another fetch is out' } } }),
+    );
+    await page.goto(`/nodes/${NODE_ID}?tab=config`);
+    await page.locator('.cfgb-settings summary').click();
+    const refused = page.waitForResponse((r) => r.url().endsWith('/config-backup/fetch'));
+    await page.getByRole('button', { name: 'Search logins again' }).click();
+    await refused;
+    await expect(page.getByRole('button', { name: 'Search logins again' })).toBeEnabled();
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    // A fetch asked for on its own still says why it could not start.
+    await page.getByRole('button', { name: 'Fetch now' }).click();
+    await expect(page.getByText('another fetch is out')).toBeVisible();
+  });
+
   test('Search logins again saves the logins as picked, then tries them now', async ({ page }) => {
     await page.goto(`/nodes/${NODE_ID}?tab=config`);
     await page.locator('.cfgb-settings summary').click();
@@ -452,6 +468,13 @@ test.describe('a node no login gets into', () => {
       'href',
       '/nodes/credentials?tab=cli',
     );
+    // It saves the logins as picked, so with none picked it cannot be pressed.
+    const again = card.getByRole('button', { name: 'Try again' });
+    const all = page.locator('.cred-picker').getByRole('checkbox', { name: 'Select all' });
+    if (!(await all.isVisible())) await page.locator('.cfgb-settings summary').click();
+    await all.uncheck();
+    await expect(again).toBeDisabled();
+    await all.check();
     const rescan = page.waitForRequest(isPost('/config-backup/rescan'));
     await card.getByRole('button', { name: 'Try again' }).click();
     await rescan;

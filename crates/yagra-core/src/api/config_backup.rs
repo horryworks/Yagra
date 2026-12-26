@@ -487,11 +487,14 @@ async fn get_config_backup(
     } else {
         None
     };
-    let next = match step {
+    // Once a login works nothing is being looked for, so the limits hold nothing back: the scheduled
+    // run and a person's fetch wait for neither.
+    let search = step.filter(|_| !rotation::settled(&rot, &candidates));
+    let due_credential_id = match search {
         Some(Step::Fetch(c, _) | Step::Wait { credential: c, .. }) => Some(c),
         Some(Step::Exhausted | Step::NoCandidate) | None => None,
     };
-    let wait_reason = match step {
+    let wait_reason = match search {
         Some(Step::Wait {
             credential, until, ..
         }) => {
@@ -509,7 +512,6 @@ async fn get_config_backup(
         _ => None,
     };
     let login_failures = held_failures(wait_reason);
-    let due_credential_id = next.filter(|_| !rotation::settled(&rot, &candidates));
     Ok(Json(ConfigBackupView {
         enabled: cfg.enabled,
         login_order: cfg.login_order,
@@ -517,7 +519,7 @@ async fn get_config_backup(
         credential_id: rot.credential_id,
         login_confirmed: rot.login_confirmed,
         pending,
-        try_after: match step {
+        try_after: match search {
             Some(Step::Wait { until, .. }) => Some(until),
             _ => None,
         },
@@ -2901,6 +2903,19 @@ mod tests {
         assert_eq!(view["wait_reason"], "login_limit", "{view}");
         assert_eq!(view["login_failures"], 5, "{view}");
         assert_eq!(view["due_credential_id"], login.to_string(), "{view}");
+        // A node whose login works waits for nothing, though the same login is held for the rest.
+        let (_, view) = send(
+            &st,
+            "GET",
+            &format!("/api/v1/nodes/{works}/config-backup"),
+            &operator,
+            None,
+        )
+        .await;
+        for field in ["try_after", "wait_reason", "login_failures"] {
+            assert!(view[field].is_null(), "{field}: {view}");
+        }
+        let (_, view) = send(&st, "GET", &one, &operator, None).await;
         // The leader's loop notes the moment the list reads.
         let until: DateTime<Utc> =
             serde_json::from_value(view["try_after"].clone()).expect("a time");

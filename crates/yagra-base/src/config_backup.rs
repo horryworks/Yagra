@@ -737,11 +737,13 @@ impl ConfigBackupRepo {
 
     /// Send each of `nodes` on past the limits (ADR-240 decision 18): the rotation tries its next
     /// login on its next look, and the fleet-wide cap on one login leaves it alone until its search
-    /// ends. Only a node switched on with no working login takes it.
+    /// ends. Only a node switched on with no working login takes it; one whose working login was
+    /// deleted has none.
     pub async fn lift_limit(&self, nodes: &[Uuid]) -> anyhow::Result<()> {
         sqlx::query(
             "UPDATE node_config_backup SET limit_lifted_at = now(), next_try_at = NULL \
-             WHERE node_id = ANY($1) AND enabled AND NOT login_confirmed",
+             WHERE node_id = ANY($1) AND enabled \
+               AND NOT (login_confirmed AND credential_id IS NOT NULL)",
         )
         .bind(nodes)
         .execute(&self.pool)
@@ -1578,10 +1580,20 @@ impl ConfigBackupRepo {
             .collect()
     }
 
-    /// Delete attempts older than [`ATTEMPT_RETENTION_DAYS`].
+    /// Delete attempts older than [`ATTEMPT_RETENTION_DAYS`], except how each login last ended in
+    /// the search that found a node's working one: the Config tab still says it.
     pub async fn prune_attempts(&self) -> anyhow::Result<u64> {
         let done = sqlx::query(
-            "DELETE FROM config_backup_attempts WHERE at < now() - make_interval(days => $1)",
+            "DELETE FROM config_backup_attempts a \
+             WHERE a.at < now() - make_interval(days => $1) \
+               AND NOT (a.credential_id IS NOT NULL \
+                 AND EXISTS (SELECT 1 FROM node_config_backup b \
+                             WHERE b.node_id = a.node_id AND b.login_confirmed \
+                               AND (b.round_started_at IS NULL OR a.at >= b.round_started_at)) \
+                 AND NOT EXISTS (SELECT 1 FROM config_backup_attempts later \
+                                 WHERE later.node_id = a.node_id \
+                                   AND later.credential_id = a.credential_id \
+                                   AND (later.at, later.id) > (a.at, a.id)))",
         )
         .bind(ATTEMPT_RETENTION_DAYS)
         .execute(&self.pool)
@@ -2910,8 +2922,19 @@ mod tests {
         assert!(!lifted().await, "a login works");
         repo.lift_limit(&[node]).await.expect("lift");
         assert!(!lifted().await, "nothing to lift once one works");
+        sqlx::query("DELETE FROM credentials WHERE id = $1")
+            .bind(login)
+            .execute(&pool)
+            .await
+            .expect("delete");
+        repo.lift_limit(&[node]).await.expect("lift");
+        assert!(
+            lifted().await,
+            "its login was deleted, so it looks for another"
+        );
 
         repo.forget_login(node).await.expect("forget");
+        assert!(!lifted().await);
         lift().await;
         let off = NodeConfigBackup {
             enabled: false,
@@ -2919,6 +2942,70 @@ mod tests {
         };
         repo.put(node, &off, false).await.expect("put");
         assert!(!lifted().await, "switched off");
+    }
+
+    /// Old attempts go, but how each login ended in the search that found the working one stays: the
+    /// Config tab would otherwise call a refused login untried after a month. A node still looking
+    /// keeps nothing old.
+    #[sqlx::test(migrator = "crate::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn pruning_keeps_how_each_login_ended_for_a_node_that_works(pool: PgPool) {
+        let repo = ConfigBackupRepo::new(pool.clone());
+        let refused = crate::pgtest::credential(&pool, "ops-1", "cli_login").await;
+        let good = crate::pgtest::credential(&pool, "ops-2", "cli_login").await;
+        let works = crate::pgtest::node(&pool, "sw-08", 8, None).await;
+        let looking = crate::pgtest::node(&pool, "sw-09", 9, None).await;
+        for node in [works, looking] {
+            repo.put(node, &on(BackupInput::Ssh, Some("ios")), true)
+                .await
+                .expect("put");
+        }
+        sqlx::query(
+            "UPDATE node_config_backup SET round_started_at = now() - interval '40 days', \
+               login_confirmed = (node_id = $1), credential_id = $2",
+        )
+        .bind(works)
+        .bind(good)
+        .execute(&pool)
+        .await
+        .expect("round");
+        for (node, login, outcome, days) in [
+            (works, refused, "other", 45),
+            (works, refused, "lost", 39),
+            (works, refused, "auth_failed", 38),
+            (works, good, "success", 37),
+            (works, good, "success", 1),
+            (looking, refused, "auth_failed", 38),
+        ] {
+            sqlx::query(
+                "INSERT INTO config_backup_attempts (node_id, credential_id, outcome, at) \
+                 VALUES ($1, $2, $3, now() - make_interval(days => $4))",
+            )
+            .bind(node)
+            .bind(login)
+            .bind(outcome)
+            .bind(days)
+            .execute(&pool)
+            .await
+            .expect("attempt");
+        }
+        assert_eq!(repo.prune_attempts().await.expect("prune"), 4);
+        let mut left: Vec<_> = repo
+            .login_results(works)
+            .await
+            .expect("results")
+            .into_iter()
+            .map(|a| (a.credential_id, a.outcome))
+            .collect();
+        left.sort_by_key(|(c, _)| *c != Some(refused));
+        assert_eq!(
+            left,
+            [
+                (Some(refused), AttemptOutcome::AuthFailed),
+                (Some(good), AttemptOutcome::Success),
+            ]
+        );
+        assert!(repo.login_results(looking).await.expect("none").is_empty());
     }
 
     /// A second dispatch while one is out changes nothing, and the one out counts as an attempt

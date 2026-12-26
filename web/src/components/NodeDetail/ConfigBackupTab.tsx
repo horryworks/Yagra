@@ -190,11 +190,17 @@ export function ConfigBackupTab({ node }: { node: NodeDetail }) {
     api.fetchConfigNow(node.id).catch((e: unknown) => {
       if (!(e instanceof ApiError && isQuietFetchRefusal(e.status, e.code))) throw e;
     });
+  /** The first try of a search, now. While another device's fetch is out it cannot start, and the
+   *  search tries it within a minute by itself. */
+  const fetchFirst = () =>
+    fetchQuietly().catch((e: unknown) => {
+      if (!(e instanceof ApiError && e.code === 'config_backup_busy')) throw e;
+    });
   /** Switch on with `f` and ask for the first fetch. */
   const start = (f: ConfigBackupForm) =>
     act(async () => {
       await api.putConfigBackup(node.id, bodyOf(f, true, tryOrder));
-      await fetchQuietly();
+      await fetchFirst();
     }, t('config.err.save'));
   /** Switch off with the settings as stored: an unsaved edit in the form is not saved by stopping. */
   const stop = () => {
@@ -218,7 +224,7 @@ export function ConfigBackupTab({ node }: { node: NodeDetail }) {
         await api.putConfigBackup(node.id, bodyOf(form, enabled, tryOrder));
       }
       await api.rescanConfigLogins(node.id);
-      await fetchQuietly();
+      await fetchFirst();
     }, t('config.err.rescan'));
 
   const v = view.data;
@@ -266,7 +272,7 @@ export function ConfigBackupTab({ node }: { node: NodeDetail }) {
       // Rescanning hands the logins out again, so it takes what switching on takes.
       case 'rescan':
         return canStart ? (
-          <Button key={fix} onClick={rescan} disabled={busy}>
+          <Button key={fix} onClick={rescan} disabled={busy || !canStartWith(form, v)}>
             {t('config.card.tryAgain')}
           </Button>
         ) : null;
@@ -695,13 +701,7 @@ export function ConfigBackupTab({ node }: { node: NodeDetail }) {
           {trying && (
             <TryNowModal
               ask={{ ids: [node.id], login: names.get(v.due_credential_id ?? '') ?? null }}
-              // The queue starts it within a minute; asking for the fetch as well starts it now,
-              // unless another device's is out.
-              after={() =>
-                fetchQuietly().catch((e: unknown) => {
-                  if (!(e instanceof ApiError && e.code === 'config_backup_busy')) throw e;
-                })
-              }
+              after={fetchFirst}
               onClose={() => setTrying(false)}
               onDone={() => {
                 setTrying(false);
