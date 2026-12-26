@@ -182,6 +182,9 @@ pub struct Rotation {
     /// The protocol of the next attempt while the node looks for a login, and the one its login
     /// works over once it has one (ADR-242). `None` means SSH.
     pub try_input: Option<Protocol>,
+    /// When a person sent the node on past the limits (ADR-240 decision 18). While it is set the
+    /// fleet-wide cap on one login does not hold this node.
+    pub limit_lifted_at: Option<DateTime<Utc>>,
 }
 
 /// What a node's model is looked up from when no person picked one: its profile, and — for a
@@ -377,7 +380,8 @@ const SAVE_TEST_WAITING: &str = "(b.enabled AND b.auto_save AND b.auto_save_test
 const FETCH_WAITING: &str = "(b.enabled AND b.fetch_asked_at IS NOT NULL)";
 
 const ROTATION_COLUMNS: &str = "b.credential_id, b.login_confirmed, b.round_started_at, \
-                                b.requested_at, b.next_try_at, b.last_version_oid, b.try_input";
+                                b.requested_at, b.next_try_at, b.last_version_oid, b.try_input, \
+                                b.limit_lifted_at";
 
 /// Reads `profile_name` and `sys_descr`.
 fn platform_of(r: &sqlx::postgres::PgRow) -> Result<Platform, sqlx::Error> {
@@ -396,6 +400,7 @@ fn rotation_of(r: &sqlx::postgres::PgRow) -> Result<Rotation, sqlx::Error> {
         next_try_at: r.try_get("next_try_at")?,
         last_version_oid: r.try_get("last_version_oid")?,
         try_input: protocol_of(r.try_get("try_input")?),
+        limit_lifted_at: r.try_get("limit_lifted_at")?,
     })
 }
 
@@ -573,7 +578,9 @@ impl ConfigBackupRepo {
                                   ELSE node_config_backup.round_started_at END, \
                requested_at = CASE WHEN $6 THEN NULL ELSE node_config_backup.requested_at END, \
                next_try_at = CASE WHEN $6 THEN NULL ELSE node_config_backup.next_try_at END, \
-               try_input = CASE WHEN $6 THEN NULL ELSE node_config_backup.try_input END",
+               try_input = CASE WHEN $6 THEN NULL ELSE node_config_backup.try_input END, \
+               limit_lifted_at = CASE WHEN EXCLUDED.enabled AND NOT $6 \
+                                 THEN node_config_backup.limit_lifted_at END",
         )
         .bind(node)
         .bind(cfg.enabled)
@@ -726,6 +733,33 @@ impl ConfigBackupRepo {
         .bind(nodes)
         .fetch_all(&self.pool)
         .await?)
+    }
+
+    /// Send each of `nodes` on past the limits (ADR-240 decision 18): the rotation tries its next
+    /// login on its next look, and the fleet-wide cap on one login leaves it alone until its search
+    /// ends. Only a node switched on with no working login takes it.
+    pub async fn lift_limit(&self, nodes: &[Uuid]) -> anyhow::Result<()> {
+        sqlx::query(
+            "UPDATE node_config_backup SET limit_lifted_at = now(), next_try_at = NULL \
+             WHERE node_id = ANY($1) AND enabled AND NOT login_confirmed",
+        )
+        .bind(nodes)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// The search of `node` ended with no login that works: nothing is due, and the limits hold
+    /// again.
+    pub async fn end_search(&self, node: Uuid) -> anyhow::Result<()> {
+        sqlx::query(
+            "UPDATE node_config_backup SET next_try_at = NULL, limit_lifted_at = NULL \
+             WHERE node_id = $1",
+        )
+        .bind(node)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
     }
 
     /// Whether any node waits for a fetch: the cheap question the leader asks every tick.
@@ -963,7 +997,7 @@ impl ConfigBackupRepo {
         let done = sqlx::query(
             "UPDATE node_config_backup SET credential_id = NULL, login_confirmed = false, \
                round_started_at = now(), requested_at = NULL, next_try_at = NULL, \
-               try_input = NULL, updated_at = now() WHERE node_id = $1",
+               try_input = NULL, limit_lifted_at = NULL, updated_at = now() WHERE node_id = $1",
         )
         .bind(node)
         .execute(&self.pool)
@@ -972,11 +1006,12 @@ impl ConfigBackupRepo {
     }
 
     /// Start a new pass through the candidates now: none counts as tried, and nothing is pending.
-    /// What is remembered as working stays remembered.
+    /// What is remembered as working stays remembered. "Try now" was for the pass that ended, so the
+    /// shared limit holds the new one (ADR-240 decision 18).
     pub async fn restart_round(&self, node: Uuid) -> anyhow::Result<()> {
         sqlx::query(
             "UPDATE node_config_backup SET round_started_at = now(), requested_at = NULL, \
-               next_try_at = NULL, \
+               next_try_at = NULL, limit_lifted_at = NULL, \
                try_input = CASE WHEN login_confirmed THEN try_input END WHERE node_id = $1",
         )
         .bind(node)
@@ -986,11 +1021,11 @@ impl ConfigBackupRepo {
     }
 
     /// Start a new pass for every node with no working login — a CLI login was changed, so one
-    /// that failed may work now.
+    /// that failed may work now. The shared limit holds each new pass, "Try now" or not.
     pub async fn restart_unconfirmed_rounds(&self) -> anyhow::Result<u64> {
         let done = sqlx::query(
             "UPDATE node_config_backup SET round_started_at = now(), next_try_at = NULL, \
-               try_input = NULL WHERE NOT login_confirmed",
+               try_input = NULL, limit_lifted_at = NULL WHERE NOT login_confirmed",
         )
         .execute(&self.pool)
         .await?;
@@ -1062,7 +1097,7 @@ impl ConfigBackupRepo {
         } else if outcome == AttemptOutcome::Success {
             sqlx::query(
                 "UPDATE node_config_backup SET login_confirmed = credential_id IS NOT NULL, \
-                   requested_at = NULL, next_try_at = NULL, \
+                   requested_at = NULL, next_try_at = NULL, limit_lifted_at = NULL, \
                    last_version_oid = COALESCE($2, last_version_oid) WHERE node_id = $1",
             )
             .bind(node)
@@ -1151,7 +1186,7 @@ impl ConfigBackupRepo {
                     COALESCE(b.scan_mode, 'normal') AS scan_mode, \
                     b.credential_id, COALESCE(b.login_confirmed, false) AS login_confirmed, \
                     b.round_started_at, b.requested_at, b.next_try_at, b.last_version_oid, \
-                    b.try_input, \
+                    b.try_input, b.limit_lifted_at, \
                     a.credential_id AS a_credential_id, a.outcome AS a_outcome, \
                     a.new_version AS a_new_version, a.at AS a_at, a.input AS a_input, \
                     s.at AS last_success_at, COALESCE(b.auto_save, false) AS auto_save, \
@@ -1296,7 +1331,7 @@ impl ConfigBackupRepo {
         if !enabled {
             out.switched = sqlx::query_scalar(&format!(
                 "UPDATE node_config_backup b SET enabled = false, auto_save = false, \
-                   fetch_asked_at = NULL, \
+                   fetch_asked_at = NULL, limit_lifted_at = NULL, \
                    updated_at = now() \
                  FROM nodes n WHERE b.node_id = n.id AND n.id = ANY($1) AND {scope} AND b.enabled \
                  RETURNING b.node_id"
@@ -2802,6 +2837,71 @@ mod tests {
             None,
             "searching again starts from SSH"
         );
+    }
+
+    /// "Try now" lasts for the pass it was pressed in: a new pass, however it starts, is held by the
+    /// shared limit again, and so is a node whose login worked or that was switched off (ADR-240
+    /// decision 18).
+    #[sqlx::test(migrator = "crate::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn a_lifted_limit_ends_with_its_pass(pool: PgPool) {
+        let repo = ConfigBackupRepo::new(pool.clone());
+        let node = crate::pgtest::node(&pool, "sw-08", 8, None).await;
+        let login = crate::pgtest::credential(&pool, "ops", "cli_login").await;
+        let cfg = on(BackupInput::Ssh, Some("ios"));
+        repo.put(node, &cfg, true).await.expect("put");
+        let lifted = || async {
+            repo.get_with_rotation(node)
+                .await
+                .expect("get")
+                .expect("row")
+                .1
+                .limit_lifted_at
+                .is_some()
+        };
+        let lift = || async {
+            repo.lift_limit(&[node]).await.expect("lift");
+            assert!(lifted().await);
+        };
+
+        lift().await;
+        repo.put(node, &cfg, false).await.expect("put");
+        assert!(lifted().await, "saving without a new pass keeps it");
+        repo.put(node, &cfg, true).await.expect("put");
+        assert!(!lifted().await, "saved with a new pass");
+        lift().await;
+        repo.restart_round(node).await.expect("restart");
+        assert!(!lifted().await, "a new pass");
+        lift().await;
+        repo.restart_unconfirmed_rounds().await.expect("restart");
+        assert!(!lifted().await, "a CLI login changed");
+        lift().await;
+        repo.forget_login(node).await.expect("forget");
+        assert!(!lifted().await, "searched again");
+        lift().await;
+        repo.end_search(node).await.expect("end");
+        assert!(!lifted().await, "every login failed");
+
+        lift().await;
+        let now = Utc::now();
+        repo.dispatch(node, login, Protocol::Ssh, now, now)
+            .await
+            .expect("dispatch");
+        repo.record_result(node, AttemptOutcome::Success, None)
+            .await
+            .expect("record");
+        assert!(!lifted().await, "a login works");
+        repo.lift_limit(&[node]).await.expect("lift");
+        assert!(!lifted().await, "nothing to lift once one works");
+
+        repo.forget_login(node).await.expect("forget");
+        lift().await;
+        let off = NodeConfigBackup {
+            enabled: false,
+            ..cfg.clone()
+        };
+        repo.put(node, &off, false).await.expect("put");
+        assert!(!lifted().await, "switched off");
     }
 
     /// A second dispatch while one is out changes nothing, and the one out counts as an attempt

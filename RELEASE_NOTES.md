@@ -10,6 +10,11 @@
 
 ## Unreleased
 
+### Improvements
+
+- **Config backup says why a device is waiting, and can be told not to.** When devices wait because a login they share has failed too often in the last hour, a band above **Nodes ▸ Config backups** names the login, how many devices wait, and the earliest next try. **Backup state** says whether the login's limit or the device's own holds it, **Login** names the login tried next, and the Config tab says the same for one device. **Try now** — on the band, on picked devices, and on the Config tab — tries the next login without waiting; the shared limit then leaves those devices alone until a login works or all have failed, while the limits on each device still hold. It asks first, because a wrong password can get a shared account locked. API: `POST /api/v1/config-backups/try-now`, and `wait_reason`, `login_failures` and `next_credential_id` on both config backup reads.
+- **Search logins again uses the logins picked on screen and tries the first one at once.** On a device's **Config** tab, it used to restart the search with the saved logins and leave an unsaved choice on screen, then wait for the lockout limits, so nothing seemed to happen. It now saves the choice, restarts the search and tries the first login without waiting. That try still counts toward the limits, and later ones keep to them. The button is off while a fetch is running. **Try again** on the status card does the same.
+
 ## v0.3.108 — Save many devices at once, a state column each for the backup and the save, sort config backups by any column, and the real uptime of devices up longer than 497 days
 
 ### New Features

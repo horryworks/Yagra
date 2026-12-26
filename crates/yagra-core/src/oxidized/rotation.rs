@@ -125,6 +125,9 @@ pub(crate) const REQUEST_TIMEOUT: chrono::TimeDelta = chrono::TimeDelta::minutes
 
 /// How often the leader looks for a node whose next login is due.
 const TICK: Duration = Duration::from_secs(60);
+/// Nodes sent on past the limits (ADR-240 decision 18) that one batch starts: what one login's cap
+/// lets through at the normal pace.
+const LIFTED_BATCH: usize = 5;
 /// Ticks between two prunes of old attempts.
 const PRUNE_EVERY: u32 = 60;
 
@@ -192,6 +195,25 @@ fn allowed_at(
         .map(|a| a.at)
         .collect();
     at_node.sort();
+    [
+        Some(now),
+        at_node.last().map(|t| *t + limits.gap),
+        room_at(&at_node, limits.node_cap, limits.node_window),
+        login_hold(credential, login_cap, fleet_recent, now).map(|h| h.until),
+    ]
+    .into_iter()
+    .flatten()
+    .max()
+    .unwrap_or(now)
+}
+
+/// When the fleet-wide cap on `credential` next leaves room for a try; `None` when it does now.
+fn login_hold(
+    credential: Uuid,
+    login_cap: usize,
+    fleet_recent: &[Attempt],
+    now: DateTime<Utc>,
+) -> Option<LoginHold> {
     let since = now - WINDOW;
     let mut of_login: Vec<DateTime<Utc>> = fleet_recent
         .iter()
@@ -201,16 +223,112 @@ fn allowed_at(
         .map(|a| a.at)
         .collect();
     of_login.sort();
-    [
-        Some(now),
-        at_node.last().map(|t| *t + limits.gap),
-        room_at(&at_node, limits.node_cap, limits.node_window),
-        room_at(&of_login, login_cap, WINDOW),
-    ]
-    .into_iter()
-    .flatten()
-    .max()
-    .unwrap_or(now)
+    room_at(&of_login, login_cap, WINDOW).map(|until| LoginHold {
+        until,
+        failures: of_login.len(),
+    })
+}
+
+/// A login the fleet-wide cap holds back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct LoginHold {
+    /// When the cap leaves room for one more try.
+    pub until: DateTime<Utc>,
+    /// Its failures across the fleet in the last [`WINDOW`].
+    pub failures: usize,
+}
+
+/// When a person sent this node on past the limits, while its search still goes on (ADR-240 decision
+/// 18). From then the fleet-wide cap on one login does not hold it; the device's own limits do.
+fn lifted_at(rotation: &Rotation, candidates: &[Uuid]) -> Option<DateTime<Utc>> {
+    rotation
+        .limit_lifted_at
+        .filter(|_| !settled(rotation, candidates))
+}
+
+/// Whether the try a person asked for has not been made yet, so it waits for no limit at all.
+/// `last` is the node's newest attempt.
+fn first_try_due(rotation: &Rotation, last: Option<&Attempt>) -> bool {
+    rotation
+        .limit_lifted_at
+        .is_some_and(|t| last.is_none_or(|a| a.at < t))
+}
+
+/// Whether a node a person sent on waits only for its turn: the loop starts one batch at a time.
+#[must_use]
+pub(crate) fn waits_its_turn(
+    rotation: &Rotation,
+    candidates: &[Uuid],
+    last: Option<&Attempt>,
+    now: DateTime<Utc>,
+) -> bool {
+    lifted_at(rotation, candidates).is_some()
+        && first_try_due(rotation, last)
+        && !in_flight(rotation.requested_at, now)
+}
+
+/// Why a node's next try waits (ADR-240 decision 17). Said on the screen, because a search that
+/// waits for another device's failures otherwise reads as one that has stopped.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum WaitReason {
+    /// The login has failed as often in the last hour as it may across every device.
+    LoginLimit,
+    /// The device has seen a failed login too recently, or too many of them.
+    DeviceLimit,
+    /// The device did not answer.
+    NoAnswer,
+    /// A person cancelled the last fetch.
+    Cancelled,
+}
+
+/// How far a stored "next try" may lie past the moment worked out afresh and still be the same one:
+/// PostgreSQL keeps microseconds, and a try is counted from when it started until it has ended.
+const SAME_MOMENT: chrono::TimeDelta = chrono::TimeDelta::seconds(1);
+
+/// Why `credential` waits until `until` at a node whose newest attempt ended as `last`.
+/// `hold` is the fleet-wide cap on that login; the latest limit is the one that holds the try back.
+#[must_use]
+pub(crate) fn wait_reason(
+    until: DateTime<Utc>,
+    hold: Option<LoginHold>,
+    last: Option<AttemptOutcome>,
+) -> WaitReason {
+    if hold.is_some_and(|h| h.until + SAME_MOMENT >= until) {
+        return WaitReason::LoginLimit;
+    }
+    match last {
+        Some(AttemptOutcome::Unreachable) => WaitReason::NoAnswer,
+        Some(AttemptOutcome::Cancelled) => WaitReason::Cancelled,
+        _ => WaitReason::DeviceLimit,
+    }
+}
+
+/// Every login its fleet-wide cap holds back now.
+pub(crate) async fn login_holds(
+    repo: &ConfigBackupRepo,
+    logins: &[Uuid],
+    now: DateTime<Utc>,
+) -> anyhow::Result<HashMap<Uuid, LoginHold>> {
+    let fleet = fleet_recent(repo, now).await?;
+    let caps = login_caps(&candidate_sets(&repo.targets().await?, logins));
+    Ok(caps
+        .into_iter()
+        .filter_map(|(c, cap)| login_hold(c, cap, &fleet, now).map(|h| (c, h)))
+        .collect())
+}
+
+/// The login a node still looking for one tries next: the first that has not failed in the pass.
+#[must_use]
+pub(crate) fn next_login(
+    rotation: &Rotation,
+    candidates: &[Uuid],
+    failed: &[Uuid],
+) -> Option<Uuid> {
+    if settled(rotation, candidates) {
+        return None;
+    }
+    first_untried(candidates, |c| failed.contains(c))
 }
 
 /// One node's side of [`next_step`]: what it may try, how, and what it has tried.
@@ -245,7 +363,7 @@ fn first_untried(candidates: &[Uuid], failed: impl Fn(&Uuid) -> bool) -> Option<
 /// `false` for a node whose login works: nothing is being looked for.
 #[must_use]
 pub(crate) fn logins_left(rotation: &Rotation, candidates: &[Uuid], failed: &[Uuid]) -> bool {
-    !settled(rotation, candidates) && first_untried(candidates, |c| failed.contains(c)).is_some()
+    next_login(rotation, candidates, failed).is_some()
 }
 
 /// How far a node's search for its login has got in the current pass.
@@ -317,8 +435,15 @@ pub(crate) fn next_step(
     // A token a newer core wrote is never sent to oxidized (`source.rs`); SSH is the harmless
     // answer for a step nothing will act on.
     let first = input.protocol(None).unwrap_or(Protocol::Ssh);
+    let lifted = lifted_at(rotation, candidates);
     let decide = |credential: Uuid, protocol: Protocol, not_before: Option<DateTime<Utc>>| {
-        let cap = caps.get(&credential).copied().unwrap_or(limits.login_cap);
+        if lifted.is_some() && first_try_due(rotation, node_attempts.first()) {
+            return Step::Fetch(credential, protocol);
+        }
+        let cap = match lifted {
+            Some(_) => usize::MAX,
+            None => caps.get(&credential).copied().unwrap_or(limits.login_cap),
+        };
         let until = allowed_at(credential, limits, cap, node_attempts, fleet_recent, now)
             .max(not_before.unwrap_or(now));
         if until <= now {
@@ -361,6 +486,8 @@ pub(crate) fn next_step(
                 .take_while(|a| a.outcome == AttemptOutcome::Unreachable)
                 .last()
                 .map_or(last.at, |a| a.at);
+            // "Try now" starts the wait for a silent device again.
+            let since = lifted.map_or(since, |t| since.max(t));
             if now - since >= limits.give_up {
                 return Step::Exhausted;
             }
@@ -566,6 +693,7 @@ async fn tick(
         .iter()
         .any(|t| in_flight(t.rotation.requested_at, now));
     let caps = login_caps(&candidate_sets(&targets, &logins));
+    let mut lifted_left = LIFTED_BATCH;
     let mut started = Vec::new();
     for t in targets {
         if t.rotation.requested_at.is_some() && !in_flight(t.rotation.requested_at, now) {
@@ -626,7 +754,13 @@ async fn tick(
             now,
         );
         let result = match step {
+            // No cap thins these out, so the batch is kept to a size oxidized gets through before
+            // a request counts as lost. The rest wait for the next one.
+            Step::Fetch(..) if rotation.limit_lifted_at.is_some() && lifted_left == 0 => continue,
             Step::Fetch(credential, protocol) => {
+                if rotation.limit_lifted_at.is_some() {
+                    lifted_left -= 1;
+                }
                 // Counted as if it will fail, so two nodes due in the same tick cannot both spend
                 // the last failure a shared login has left.
                 fleet.push(Attempt {
@@ -658,10 +792,10 @@ async fn tick(
                 }
             }
             Step::Exhausted | Step::NoCandidate => {
-                if rotation.next_try_at.is_none() {
+                if rotation.next_try_at.is_none() && rotation.limit_lifted_at.is_none() {
                     Ok(())
                 } else {
-                    repo.set_next_try(t.node_id, None).await
+                    repo.end_search(t.node_id).await
                 }
             }
         };
@@ -794,6 +928,155 @@ mod tests {
         let gone = Uuid::from_u128(0xdead);
         assert_eq!(candidates(Some(&[C, gone, A, C]), &logins), vec![C, A]);
         assert!(candidates(Some(&[]), &logins).is_empty());
+    }
+
+    /// Five devices refused the login within the hour: a device that has tried nothing waits for the
+    /// login, not for itself, and the screen says so.
+    #[test]
+    fn a_wait_names_the_limit_that_holds_it() {
+        let now = t0() + minutes(30);
+        let fleet: Vec<Attempt> = (0..5)
+            .map(|i| {
+                attempt(
+                    Uuid::from_u128(100 + i),
+                    A,
+                    AttemptOutcome::AuthFailed,
+                    t0() + minutes(i64::try_from(i).expect("small")),
+                )
+            })
+            .collect();
+        let hold = login_hold(A, 5, &fleet, now);
+        assert_eq!(
+            hold,
+            Some(LoginHold {
+                until: t0() + WINDOW,
+                failures: 5
+            })
+        );
+        let Step::Wait { until, .. } = step(&[A, B], &fresh(t0()), &[], &fleet, now) else {
+            panic!("the login has no room");
+        };
+        assert_eq!(wait_reason(until, hold, None), WaitReason::LoginLimit);
+        // The other login has room, so what holds a try of it back is the device.
+        assert_eq!(login_hold(B, 5, &fleet, now), None);
+        assert_eq!(
+            wait_reason(until, None, Some(AttemptOutcome::AuthFailed)),
+            WaitReason::DeviceLimit
+        );
+        // A login with room sooner than the device allows is not the reason either.
+        assert_eq!(
+            wait_reason(until + minutes(5), hold, Some(AttemptOutcome::Unreachable)),
+            WaitReason::NoAnswer
+        );
+        assert_eq!(
+            wait_reason(until, None, Some(AttemptOutcome::Cancelled)),
+            WaitReason::Cancelled
+        );
+    }
+
+    /// "Try now": the next login goes out at once whatever holds it, and from then on only the
+    /// device's own limits do, until the search ends.
+    #[test]
+    fn a_node_sent_on_waits_for_the_device_and_no_longer_for_the_login() {
+        let now = t0() + minutes(30);
+        let mut fleet: Vec<Attempt> = (0..5)
+            .map(|i| {
+                attempt(
+                    Uuid::from_u128(100 + i),
+                    A,
+                    AttemptOutcome::AuthFailed,
+                    t0(),
+                )
+            })
+            .collect();
+        fleet.extend(fleet.clone().into_iter().map(|a| Attempt {
+            credential_id: Some(B),
+            ..a
+        }));
+        let sent = Rotation {
+            limit_lifted_at: Some(now),
+            ..fresh(t0())
+        };
+        assert_eq!(
+            step(&[A, B], &sent, &[], &fleet, now),
+            Step::Fetch(A, Protocol::Ssh)
+        );
+        // A failure just before the press does not hold it either.
+        let before = [attempt(
+            NODE,
+            A,
+            AttemptOutcome::AuthFailed,
+            now - minutes(1),
+        )];
+        assert_eq!(
+            step(&[A, B], &sent, &before, &fleet, now),
+            Step::Fetch(B, Protocol::Ssh)
+        );
+        // A fails: B waits the device's ten minutes, not the login's hour.
+        let refused = [attempt(
+            NODE,
+            A,
+            AttemptOutcome::AuthFailed,
+            now + minutes(1),
+        )];
+        assert_eq!(
+            step(&[A, B], &sent, &refused, &fleet, now + minutes(2)),
+            Step::Wait {
+                credential: B,
+                protocol: Protocol::Ssh,
+                until: now + minutes(11),
+            }
+        );
+        assert_eq!(
+            step(&[A, B], &sent, &refused, &fleet, now + minutes(11)),
+            Step::Fetch(B, Protocol::Ssh)
+        );
+        // Every login failed: the press does not start another pass.
+        let both = newest_first(vec![
+            attempt(NODE, A, AttemptOutcome::AuthFailed, now + minutes(1)),
+            attempt(NODE, B, AttemptOutcome::AuthFailed, now + minutes(12)),
+        ]);
+        assert_eq!(
+            step(&[A, B], &sent, &both, &fleet, now + minutes(30)),
+            Step::Exhausted
+        );
+        assert!(waits_its_turn(&sent, &[A, B], None, now));
+        assert!(!waits_its_turn(&sent, &[A, B], refused.first(), now));
+        assert!(!waits_its_turn(&fresh(t0()), &[A, B], None, now));
+    }
+
+    /// A device given up on as silent is dialled again when a person presses.
+    #[test]
+    fn a_silent_device_is_tried_again_when_sent_on() {
+        let day = chrono::TimeDelta::hours(25);
+        let silent = newest_first(vec![
+            attempt(NODE, A, AttemptOutcome::Unreachable, t0()),
+            attempt(NODE, A, AttemptOutcome::Unreachable, t0() + day),
+        ]);
+        let now = t0() + day + minutes(1);
+        assert_eq!(step(&[A], &fresh(t0()), &silent, &[], now), Step::Exhausted);
+        let sent = Rotation {
+            limit_lifted_at: Some(now),
+            ..fresh(t0())
+        };
+        assert_eq!(
+            step(&[A], &sent, &silent, &[], now),
+            Step::Fetch(A, Protocol::Ssh)
+        );
+    }
+
+    #[test]
+    fn the_next_login_is_the_first_not_failed_and_none_once_one_works() {
+        let rot = fresh(t0());
+        assert_eq!(next_login(&rot, &[A, B], &[]), Some(A));
+        assert_eq!(next_login(&rot, &[A, B], &[A]), Some(B));
+        assert_eq!(next_login(&rot, &[A, B], &[A, B]), None);
+        let works = Rotation {
+            credential_id: Some(A),
+            login_confirmed: true,
+            ..fresh(t0())
+        };
+        assert_eq!(next_login(&works, &[A, B], &[]), None);
     }
 
     /// Wrong, wrong, right: ten minutes apart, then the third is fetched — and once it is

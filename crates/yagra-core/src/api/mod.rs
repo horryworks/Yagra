@@ -818,6 +818,8 @@ fn changes_monitoring_config(path: &str) -> bool {
         // The same for many nodes (ADR-222 Inc.14), the save of many (Inc.15), and the test save of
         // automatic save (Inc.13): each leaves a mark only the schedule's loop reads.
         || path == "/api/v1/config-backups/fetch"
+        // ...and nodes sent on past the login limit (ADR-240 decision 18): the rotation reads it.
+        || path == "/api/v1/config-backups/try-now"
         || path == "/api/v1/config-backups/save"
         || path == "/api/v1/config-backups/auto-save/test"
         // Cutting that fetch (ADR-210 stage 5 decision 54): it records an attempt and closes a relay
@@ -2242,6 +2244,7 @@ mod tests {
         for path in [
             "/api/v1/config-backups/plan",
             "/api/v1/config-backups/fetch",
+            "/api/v1/config-backups/try-now",
             "/api/v1/config-backups/save",
             "/api/v1/config-backups/auto-save/test",
         ] {

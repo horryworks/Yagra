@@ -1347,6 +1347,22 @@
   },
   "config": {
     "scanMode": "試す速さ",
+    "wait": {
+      "login_limit": "{{login}} が 1 時間に {{count}} 回失敗",
+      "device_limit": "この機器のログイン失敗の上限",
+      "no_answer": "機器が応答しない",
+      "cancelled": "取得を中止した"
+    },
+    "tryNow": {
+      "button": "今すぐ試す",
+      "nextLogin": "次のログイン",
+      "buttonN": "{{count}} 台を今すぐ試す",
+      "title_one": "{{login}} を {{count}} 台で今すぐ試しますか？",
+      "title_other": "{{login}} を {{count}} 台で今すぐ試しますか？",
+      "warning": "パスワードが違うと、認証サーバーがアカウントをロックすることがあります。",
+      "submit_one": "{{count}} 台で試す",
+      "submit_other": "{{count}} 台で試す"
+    },
     "scanModes": {
       "rapid": "速い（1 分おき）",
       "normal": "標準（10 分おき）",
@@ -1387,7 +1403,7 @@
       "trying": "{{login}} で取得中（{{total}} 個中 {{n}} 個目）…",
       "exhausted": "どのログインでも入れません。",
       "waiting": "最初の取得を待っています",
-      "nextTry": "次は {{time}}",
+      "nextTry": "早くて {{time}}",
       "gaveUp": "機器が長く応答しないので止めました。"
     },
     "result": {
@@ -1415,6 +1431,9 @@
       "cancelled": "中止"
     },
     "list": {
+      "sharedLogin": "共有のログイン",
+      "hold_one": "{{count}} 台が待機中：{{login}} が 1 時間に {{failures}} 回失敗しました。次の試行は早くて {{time}} です。",
+      "hold_other": "{{count}} 台が待機中：{{login}} が 1 時間に {{failures}} 回失敗しました。次の試行は早くて {{time}} です。",
       "cols": {
         "node": "ノード",
         "folder": "フォルダ",
@@ -1423,7 +1442,7 @@
         "last": "最後の試行",
         "login": "ログイン",
         "success": "最後の成功",
-        "next": "次の試行"
+        "next": "次の試行（最短）"
       },
       "stands": {
         "refused_one": "唯一のログインが拒否",
@@ -1431,6 +1450,8 @@
         "none_worked_one": "唯一のログインで取得できない",
         "none_worked_other": "使えるログインなし（{{count}} 個試行）",
         "next_login": "ログイン {{n}}/{{total}} の試行待ち",
+        "login_limit": "待機中：ログインの上限（{{n}}/{{total}}）",
+        "device_limit": "待機中：機器の上限（{{n}}/{{total}}）",
         "trying": "ログイン {{n}}/{{total}} を試行中"
       },
       "standing": {
@@ -1514,7 +1535,8 @@
       "list": "config バックアップの一覧を読めませんでした。",
       "logins": "ログインを読み込めませんでした",
       "cancel": "取得をやめられませんでした。",
-      "rescan": "探し直しを始められませんでした。"
+      "rescan": "探し直しを始められませんでした。",
+      "tryNow": "今すぐ試せませんでした。"
     },
     "switch": {
       "label": "バックアップ",
@@ -1629,6 +1651,7 @@
     "card": {
       "off": "バックアップしていません",
       "searching": "使えるログインを探しています",
+      "nextLogin": "{{login}} の試行待ち（{{n}}/{{total}}）",
       "searchingN": "使えるログインを探しています（{{total}} 個中 {{n}} 個目）",
       "stale": "2 日以上取れていません",
       "ok": "バックアップできています",

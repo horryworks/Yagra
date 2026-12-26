@@ -56,6 +56,12 @@ describe('where a backup stands', () => {
   it('counts the login being tried or tried next, never past the last', () => {
     const line = (over: Partial<ConfigBackupRow>) => standingLine(row({ logins_total: 5, ...over }));
     expect(line({ logins_left: true })).toEqual({ key: 'config.list.stands.next_login', params: { n: 1, total: 5 } });
+    // What holds it back is named when it is a limit (ADR-240 decision 17), not once it is being tried.
+    const held = { logins_left: true, wait_reason: 'login_limit' as const };
+    expect(line(held)).toEqual({ key: 'config.list.stands.login_limit', params: { n: 1, total: 5 } });
+    expect(line({ ...held, wait_reason: 'device_limit' }).key).toBe('config.list.stands.device_limit');
+    expect(line({ ...held, wait_reason: 'cancelled' }).key).toBe('config.list.stands.next_login');
+    expect(line({ ...held, pending: true }).key).toBe('config.list.stands.trying');
     expect(line({ pending: true, logins_failed: 2 })).toEqual({ key: 'config.list.stands.trying', params: { n: 3, total: 5 } });
     expect(line({ pending: true, logins_failed: 5 }).params).toEqual({ n: 5, total: 5 });
     expect(line({ ...last('auth_failed'), logins_failed: 5, logins_all_refused: true })).toEqual({

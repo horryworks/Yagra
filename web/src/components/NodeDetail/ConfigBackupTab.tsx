@@ -30,6 +30,7 @@ import { Callout, Disclosure, SectionHead } from '../ui/Section';
 import { ScreenLink } from '../ui/ScreenLink';
 import { CredentialPicker } from '../ui/CredentialPicker';
 import { ConfirmDeleteModal } from '../ui/ConfirmDeleteModal';
+import { TryNowModal } from './TryNowModal';
 import { Switch } from '../ui/Switch';
 import { AutoSaveWhen } from '../../pages/AutoSaveWhen';
 import {
@@ -148,6 +149,8 @@ export function ConfigBackupTab({ node }: { node: NodeDetail }) {
     setForm(openingFormOf(view.data));
   }, [node.id, view.data]);
   const [busy, setBusy] = useState(false);
+  // "Try now" is asked first (ADR-240 decision 18).
+  const [trying, setTrying] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [shown, setShown] = useState<Shown | null>(null);
   const [filter, setFilter] = useState<HistoryFilter>('changes');
@@ -203,7 +206,20 @@ export function ConfigBackupTab({ node }: { node: NodeDetail }) {
   };
   const fetchNow = () => act(fetchQuietly, t('config.err.fetch'));
   const cancelFetch = () => act(() => api.cancelConfigFetch(node.id), t('config.err.cancel'));
-  const rescan = () => act(() => api.rescanConfigLogins(node.id), t('config.err.rescan'));
+  /** Search again with the logins as picked on screen, and try the first one now (ADR-240 decision
+   *  16). Nothing is sent while a fetch is out, read afresh because the view can be 30 s old:
+   *  restarting the search then would start a second fetch and record its result against the wrong
+   *  login. */
+  const rescan = () =>
+    act(async () => {
+      const current = await api.getConfigBackup(node.id);
+      if (current.pending) return;
+      if (form && isDirty(form, current, tryOrder)) {
+        await api.putConfigBackup(node.id, bodyOf(form, enabled, tryOrder));
+      }
+      await api.rescanConfigLogins(node.id);
+      await fetchQuietly();
+    }, t('config.err.rescan'));
 
   const v = view.data;
   const vers = versions.data;
@@ -382,6 +398,14 @@ export function ConfigBackupTab({ node }: { node: NodeDetail }) {
                 {v.enabled && (
                   <p className="cfgb-facts">
                     {lastOk && <span>{t('config.card.last', { ago: relativeTime(lastOk) })}</span>}
+                    {v.wait_reason && (
+                      <span>
+                        {t(`config.wait.${v.wait_reason}`, {
+                          login: loginText(v.next_credential_id),
+                          count: v.login_failures ?? 0,
+                        })}
+                      </span>
+                    )}
                     {v.try_after ? (
                       <span>{t('config.state.nextTry', { time: formatExactTime(v.try_after) })}</span>
                     ) : (
@@ -402,6 +426,11 @@ export function ConfigBackupTab({ node }: { node: NodeDetail }) {
                 {canConfig && v.enabled && v.pending && (
                   <Button onClick={cancelFetch} disabled={busy}>
                     {t('config.cancelFetch')}
+                  </Button>
+                )}
+                {canStart && fleetWide && v.try_after && v.next_credential_id && (
+                  <Button onClick={() => setTrying(true)} disabled={busy}>
+                    {t('config.tryNow.button')}
                   </Button>
                 )}
                 {canConfig && card.kind === 'ok' && (
@@ -584,7 +613,7 @@ export function ConfigBackupTab({ node }: { node: NodeDetail }) {
                   >
                     {t('common:actions.save')}
                   </Button>
-                  <Button onClick={rescan} disabled={busy}>
+                  <Button onClick={rescan} disabled={busy || v.pending || !canStartWith(form, v)}>
                     {t('config.rescan')}
                   </Button>
                 </Inline>
@@ -662,6 +691,23 @@ export function ConfigBackupTab({ node }: { node: NodeDetail }) {
               <AutoSaveWhen plan={savePlan([{ ...v, reachable: v.readiness === 'ready' }])} names={names} />
               {t('config.autoSave.after')}
             </ConfirmDeleteModal>
+          )}
+          {trying && (
+            <TryNowModal
+              ask={{ ids: [node.id], login: names.get(v.next_credential_id ?? '') ?? null }}
+              // The queue starts it within a minute; asking for the fetch as well starts it now,
+              // unless another device's is out.
+              after={() =>
+                fetchQuietly().catch((e: unknown) => {
+                  if (!(e instanceof ApiError && e.code === 'config_backup_busy')) throw e;
+                })
+              }
+              onClose={() => setTrying(false)}
+              onDone={() => {
+                setTrying(false);
+                view.reload();
+              }}
+            />
           )}
           {confirmTest && (
             <ConfirmDeleteModal

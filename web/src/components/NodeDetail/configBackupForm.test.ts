@@ -427,6 +427,13 @@ describe('the status card (ADR-240)', () => {
     expect(next).toMatchObject({ kind: 'busy', line: { key: 'config.card.searchingN' } });
     expect(next.line.params).toEqual({ n: working.candidates.indexOf(working.credential_id ?? '') + 1, total: 3 });
     expect(cardOf({ ...working, login_confirmed: false, credential_id: null }).line.key).toBe('config.card.searching');
+    // Core names the login that is next, even before one was tried (decision 17).
+    const id = working.candidates[1] ?? '';
+    expect(cardOf({ ...working, login_confirmed: false, credential_id: null, next_credential_id: id }).line).toMatchObject({
+      key: 'config.card.nextLogin',
+      login: id,
+      params: { n: 2, total: 3 },
+    });
   });
 
   it('offers a new login only when every login was refused, not when the device went quiet', () => {

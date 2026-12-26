@@ -1743,6 +1743,15 @@ pub(crate) const ROUTES: &[(&str, &str, Scoping, Mcp)] = &[
         NO_MCP_WRITE,
     ),
     (
+        "POST",
+        "/api/v1/config-backups/try-now",
+        Global(
+            "it spends failures of a CLI login every folder shares, so it is refused to a caller \
+             restricted to folders",
+        ),
+        NO_MCP_WRITE,
+    ),
+    (
         "GET",
         "/api/v1/config-backup-schedule",
         Global(

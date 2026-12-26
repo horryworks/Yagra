@@ -88,6 +88,7 @@ const schemaEnumPins: {
   BackupReadiness: AssertEqual<BackupReadiness, components['schemas']['Readiness']>;
   AttemptOutcome: AssertEqual<AttemptOutcome, components['schemas']['AttemptOutcome']>;
   ScanMode: AssertEqual<ScanMode, Exclude<components['schemas']['ScanMode'], 'unknown'>>;
+  WaitReason: AssertEqual<WaitReason, components['schemas']['WaitReason']>;
   SaveState: AssertEqual<SaveState, components['schemas']['SaveState']>;
   SaveFailure: AssertEqual<SaveFailure, components['schemas']['SaveFailure']>;
   SaveOrigin: AssertEqual<SaveOrigin, components['schemas']['SaveOrigin']>;
@@ -174,6 +175,7 @@ const schemaEnumPins: {
   BackupReadiness: true,
   AttemptOutcome: true,
   ScanMode: true,
+  WaitReason: true,
   SaveState: true,
   SaveFailure: true,
   SaveOrigin: true,
@@ -445,6 +447,10 @@ export type BackupReadiness = (typeof BACKUP_READINESS)[number];
  *  minus `unknown`. */
 export const SCAN_MODES = ['rapid', 'normal', 'slow'] as const;
 export type ScanMode = (typeof SCAN_MODES)[number];
+
+/** What a node's next login waits for (ADR-240 decision 17). Pinned to `schemas.WaitReason`. */
+export const WAIT_REASONS = ['login_limit', 'device_limit', 'no_answer', 'cancelled'] as const;
+export type WaitReason = (typeof WAIT_REASONS)[number];
 
 /** One save Yagra made or was asked to make (ADR-222). */
 export type SaveRecord = components['schemas']['SaveRecord'];

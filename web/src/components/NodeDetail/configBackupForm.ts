@@ -162,6 +162,9 @@ export function loginMark(view: ConfigBackupView, id: string): Line | null {
   // ended, not that it is waiting.
   const justTried = i === at && last !== undefined && view.attempts[0] === last;
   const searching = !view.login_confirmed && !view.exhausted;
+  // The login due next is known even before anything was tried (ADR-240 decision 17).
+  const next = view.next_credential_id ? view.candidates.indexOf(view.next_credential_id) : -1;
+  if (searching && next >= 0 && i >= next && !justTried) return { key: 'config.loginMark.waiting', tone: 'none' };
   if (searching && at >= 0 && i >= at && !justTried) return { key: 'config.loginMark.waiting', tone: 'none' };
   if (!last) return null;
   return {
@@ -363,7 +366,13 @@ export function cardOf(view: ConfigBackupView): Card {
     return { kind: 'fix', line: { key: 'config.card.stale', tone: 'bad' }, fixes };
   }
   if (!view.login_confirmed) {
-    // Between two tries the card still says which login is next (ADR-240 Inc.2 decision 11).
+    // Between two tries the card names the login that is next (ADR-240 decision 17).
+    const next = view.next_credential_id ? view.candidates.indexOf(view.next_credential_id) + 1 : 0;
+    if (next > 0) {
+      const params = { n: next, total: view.candidates.length };
+      const line: Line = { key: 'config.card.nextLogin', login: view.next_credential_id, params, tone: 'busy' };
+      return { kind: 'busy', line, fixes: [] };
+    }
     const n = view.credential_id ? view.candidates.indexOf(view.credential_id) + 1 : 0;
     const line: Line =
       n > 0

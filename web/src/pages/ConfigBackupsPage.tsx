@@ -14,7 +14,7 @@ import { useTranslation } from 'react-i18next';
 import { api, errMsg } from '../services/api';
 import { useCan, useScope } from '../store';
 import type { ConfigBackupRow } from '../types/api';
-import { Page, Stack } from '../components/ui/Page';
+import { Inline, Page, Stack } from '../components/ui/Page';
 import { PageHeader } from '../components/ui/PageHeader';
 import { ListToolbar } from '../components/ui/ListToolbar';
 import { DataTable, type Column } from '../components/ui/DataTable';
@@ -44,10 +44,13 @@ import {
   countsOf,
   defaultFilter,
   fetchTargets,
+  loginHolds,
   openingFilter,
   planSwitch,
   rowsIn,
+  sharedNextLogin,
   stateOf,
+  tryTargets,
   type ListFilter,
 } from './configBackupList';
 import { configBackupFilters, modelsIn } from './configBackupFilters';
@@ -65,6 +68,8 @@ import {
   saveTargets,
 } from './configAutoSave';
 import { AutoSaveWhen } from './AutoSaveWhen';
+import { TryNowModal, type TryNowAsk } from '../components/NodeDetail/TryNowModal';
+import { Callout } from '../components/ui/Section';
 import './ConfigBackupsPage.css';
 
 export function ConfigBackupsPage() {
@@ -97,6 +102,8 @@ export function ConfigBackupsPage() {
   const [autoAsk, setAutoAsk] = useState<string[] | null>(null);
   // The nodes about to be saved now (ADR-222 Inc.15).
   const [saveAsk, setSaveAsk] = useState<string[] | null>(null);
+  // The devices about to be tried past the shared limit (ADR-240 decision 18).
+  const [tryAsk, setTryAsk] = useState<TryNowAsk | null>(null);
   const [editing, setEditing] = useState(false);
   const schedule = useLoad(() => api.getConfigBackupSchedule(), [], {
     initial: null,
@@ -268,7 +275,7 @@ export function ConfigBackupsPage() {
       {
         key: 'state',
         header: t('config.list.cols.state'),
-        width: '210px',
+        width: '250px',
         render: (r) => {
           const state = stateOf(r);
           if (state !== 'on') {
@@ -353,8 +360,9 @@ export function ConfigBackupsPage() {
               key: 'login',
               header: t('config.list.cols.login'),
               width: '160px',
-              sortValue: (r: ConfigBackupRow) => (r.credential_id ? names.get(r.credential_id) : null),
-              render: (r: ConfigBackupRow) => login(r.credential_id),
+              // While one is looked for, the login tried next: "Last attempt" names the one before.
+              sortValue: (r: ConfigBackupRow) => names.get(r.next_credential_id ?? r.credential_id ?? ''),
+              render: (r: ConfigBackupRow) => login(r.next_credential_id ?? r.credential_id),
             },
           ]
         : []),
@@ -397,6 +405,9 @@ export function ConfigBackupsPage() {
   const autoOff = autoSaveTargets(picked, false);
   const toFetch = fetchTargets(picked);
   const toSave = saveTargets(picked);
+  const toTry = canOn && fleetWide ? tryTargets(picked) : [];
+  // From every row, not the narrowed ones: a filter must not hide why the rest stand still.
+  const holds = useMemo(() => loginHolds(list.data), [list.data]);
   const planOf = (ids: readonly string[]) =>
     savePlan(
       list.data
@@ -467,6 +478,27 @@ export function ConfigBackupsPage() {
       {/* The filter and the switches act on the list, so a refused read shows the notice instead
           of them (LoadGate), not above them. */}
       <LoadGate load={list}>
+        {holds.map((h) => {
+          const name = names.get(h.login);
+          const said = {
+            count: h.ids.length,
+            login: name ?? t('config.list.sharedLogin'),
+            failures: h.failures,
+            time: formatTimestamp(Date.parse(h.until)),
+          };
+          return (
+            <Callout key={h.login} tone="warning" status className="cfgbl-hold">
+              <Inline gap={12} justify="between" align="baseline">
+                <span>{t('config.list.hold', said)}</span>
+                {canOn && fleetWide && (
+                  <Button variant="primary" onClick={() => setTryAsk({ ids: h.ids, login: name ?? null })}>
+                    {t('config.tryNow.button')}
+                  </Button>
+                )}
+              </Inline>
+            </Callout>
+          );
+        })}
         <ListToolbar
           list={{ ...filtering, setFilters: onFilters }}
           labels={columnLabels(columns)}
@@ -516,6 +548,20 @@ export function ConfigBackupsPage() {
                   }}
                 >
                   {t('config.list.saveN', { count: toSave.length })}
+                </Button>
+              )}
+              {toTry.length > 0 && (
+                <Button
+                  disabled={switching}
+                  onClick={() => {
+                    setFilter((p) => p ?? filter);
+                    setTryAsk({
+                      ids: toTry.map((r) => r.node_id),
+                      login: names.get(sharedNextLogin(toTry) ?? '') ?? null,
+                    });
+                  }}
+                >
+                  {t('config.tryNow.buttonN', { count: toTry.length })}
                 </Button>
               )}
               {/* The one that acts on a device without changing it, and the usual reason to pick rows. */}
@@ -609,6 +655,17 @@ export function ConfigBackupsPage() {
           <AutoSaveWhen plan={planOf(saveAsk)} names={names} />
           {t('config.autoSave.testAfter')}
         </ConfirmDeleteModal>
+      )}
+      {tryAsk && (
+        <TryNowModal
+          ask={tryAsk}
+          onClose={() => setTryAsk(null)}
+          onDone={() => {
+            setTryAsk(null);
+            setSelected(new Set());
+            reload();
+          }}
+        />
       )}
       {mcpTextOpen && schedule.data && (
         <ConfigSwitchModal

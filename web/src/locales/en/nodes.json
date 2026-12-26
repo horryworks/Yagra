@@ -1357,6 +1357,22 @@
   },
   "config": {
     "scanMode": "Speed",
+    "wait": {
+      "login_limit": "{{login}} failed {{count}} times in the last hour",
+      "device_limit": "Limit on failed logins to this device",
+      "no_answer": "Device did not answer",
+      "cancelled": "Fetch cancelled"
+    },
+    "tryNow": {
+      "button": "Try now",
+      "nextLogin": "the next login",
+      "buttonN": "Try now {{count}}",
+      "title_one": "Try {{login}} on {{count}} device now?",
+      "title_other": "Try {{login}} on {{count}} devices now?",
+      "warning": "If its password is wrong, the authentication server may lock it.",
+      "submit_one": "Try on {{count}} device",
+      "submit_other": "Try on {{count}} devices"
+    },
     "scanModes": {
       "rapid": "Rapid (1 min apart)",
       "normal": "Normal (10 min apart)",
@@ -1397,7 +1413,7 @@
       "trying": "Fetching with {{login}} ({{n}} of {{total}})…",
       "exhausted": "No login worked.",
       "waiting": "Waiting for the first fetch",
-      "nextTry": "next try at {{time}}",
+      "nextTry": "{{time}} at the earliest",
       "gaveUp": "Stopped: the device has not answered for too long."
     },
     "result": {
@@ -1425,6 +1441,9 @@
       "cancelled": "Cancelled"
     },
     "list": {
+      "sharedLogin": "the login they share",
+      "hold_one": "{{count}} device is waiting: {{login}} failed {{failures}} times in the last hour. Next try {{time}} at the earliest.",
+      "hold_other": "{{count}} devices are waiting: {{login}} failed {{failures}} times in the last hour. Next try {{time}} at the earliest.",
       "cols": {
         "node": "Node",
         "folder": "Folder",
@@ -1433,7 +1452,7 @@
         "last": "Last attempt",
         "login": "Login",
         "success": "Last success",
-        "next": "Next try"
+        "next": "Earliest next try"
       },
       "stands": {
         "refused_one": "The only login was refused",
@@ -1441,6 +1460,8 @@
         "none_worked_one": "The only login did not work",
         "none_worked_other": "No login worked ({{count}} tried)",
         "next_login": "Waiting to try login {{n}} of {{total}}",
+        "login_limit": "Waiting: login limit ({{n}} of {{total}})",
+        "device_limit": "Waiting: device limit ({{n}} of {{total}})",
         "trying": "Trying login {{n}} of {{total}}"
       },
       "standing": {
@@ -1524,7 +1545,8 @@
       "list": "Could not list config backups.",
       "logins": "Logins could not load",
       "cancel": "Could not cancel the fetch.",
-      "rescan": "Could not start the search again."
+      "rescan": "Could not start the search again.",
+      "tryNow": "Could not try the login now."
     },
     "switch": {
       "label": "Backup",
@@ -1639,6 +1661,7 @@
     "card": {
       "off": "Not backed up",
       "searching": "Looking for a login that works",
+      "nextLogin": "Waiting to try {{login}} ({{n}} of {{total}})",
       "searchingN": "Looking for a login that works ({{n}} of {{total}})",
       "stale": "Not fetched for over 2 days",
       "ok": "Backed up",

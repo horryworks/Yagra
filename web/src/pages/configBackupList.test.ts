@@ -4,7 +4,7 @@ import type { ConfigBackupRow } from '../types/api';
 import { specColumns } from '../lib/columnFilter';
 import { applyFilters } from '../lib/filterPredicate';
 import { configBackupFilters, modelsIn, NO_MODEL } from './configBackupFilters';
-import { countsOf, defaultFilter, fetchTargets, openingFilter, planSwitch, rowsIn, stateOf } from './configBackupList';
+import { countsOf, defaultFilter, fetchTargets, loginHolds, openingFilter, planSwitch, rowsIn, sharedNextLogin, stateOf, tryTargets } from './configBackupList';
 
 function row(id: string, over: Partial<ConfigBackupRow>): ConfigBackupRow {
   return {
@@ -123,5 +123,40 @@ describe('back up now', () => {
       row('unreached', { ...on, poller: 'no_poller' }),
     ];
     expect(fetchTargets(rows)).toEqual(['ready']);
+  });
+});
+
+describe('devices held by a login they share (ADR-240 decisions 17 and 18)', () => {
+  const held = (id: string, over: Partial<ConfigBackupRow> = {}) =>
+    row(id, {
+      enabled: true,
+      logins_left: true,
+      wait_reason: 'login_limit',
+      login_failures: 5,
+      next_credential_id: 'x',
+      try_after: '2026-12-25T08:08:00Z',
+      ...over,
+    });
+
+  it('gives one line per login, the one holding the most first, with the soonest try', () => {
+    const rows = [
+      held('a', { next_credential_id: 'y' }),
+      held('b'),
+      held('c', { try_after: '2026-12-25T08:05:00Z' }),
+      held('d', { wait_reason: 'device_limit' }),
+      held('e', { fetch_waiting: true }),
+    ];
+    expect(loginHolds(rows)).toEqual([
+      { login: 'x', ids: ['b', 'c'], failures: 5, until: '2026-12-25T08:05:00Z' },
+      { login: 'y', ids: ['a'], failures: 5, until: '2026-12-25T08:08:00Z' },
+    ]);
+    expect(loginHolds([running, stopped])).toEqual([]);
+  });
+
+  it('sends on only devices still looking, reachable, and not being tried', () => {
+    const rows = [held('a'), held('b', { pending: true }), held('c', { poller: 'no_poller' }), held('d', { logins_left: false })];
+    expect(tryTargets(rows).map((r) => r.node_id)).toEqual(['a']);
+    expect(sharedNextLogin([held('a'), held('b')])).toBe('x');
+    expect(sharedNextLogin([held('a'), held('b', { next_credential_id: 'y' })])).toBeNull();
   });
 });

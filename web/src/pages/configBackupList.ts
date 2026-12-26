@@ -65,3 +65,47 @@ export function fetchTargets(rows: readonly ConfigBackupRow[]): string[] {
     .filter((r) => r.enabled && r.login_confirmed && r.poller === 'ready' && !r.pending && !r.fetch_waiting)
     .map((r) => r.node_id);
 }
+
+/** The nodes "Try now" can send on (ADR-240 decision 18): still looking for a login, with a poller
+ *  to carry it, and none being tried or waiting its turn. */
+export function tryTargets(rows: readonly ConfigBackupRow[]): ConfigBackupRow[] {
+  return rows.filter(
+    (r) => r.enabled && r.logins_left && r.poller === 'ready' && !r.pending && !r.fetch_waiting,
+  );
+}
+
+/** The one login every row tries next, or null when they differ. */
+export function sharedNextLogin(rows: readonly ConfigBackupRow[]): string | null {
+  const first = rows[0]?.next_credential_id ?? null;
+  return rows.every((r) => r.next_credential_id === first) ? first : null;
+}
+
+/** A login that has failed too often across every device, and the devices waiting for it. */
+export interface LoginHold {
+  login: string;
+  ids: string[];
+  failures: number;
+  /** When the first of them may be tried. */
+  until: string;
+}
+
+/** Every login the shared limit holds back, the one holding the most devices first (decision 17). */
+export function loginHolds(rows: readonly ConfigBackupRow[]): LoginHold[] {
+  const holds = new Map<string, LoginHold>();
+  for (const r of tryTargets(rows)) {
+    if (r.wait_reason !== 'login_limit' || !r.next_credential_id || !r.try_after) continue;
+    const h = holds.get(r.next_credential_id);
+    if (!h) {
+      holds.set(r.next_credential_id, {
+        login: r.next_credential_id,
+        ids: [r.node_id],
+        failures: r.login_failures ?? 0,
+        until: r.try_after,
+      });
+      continue;
+    }
+    h.ids.push(r.node_id);
+    if (Date.parse(r.try_after) < Date.parse(h.until)) h.until = r.try_after;
+  }
+  return [...holds.values()].sort((a, b) => b.ids.length - a.ids.length);
+}

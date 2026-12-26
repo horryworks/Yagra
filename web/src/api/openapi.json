@@ -4852,6 +4852,76 @@
         }
       }
     },
+    "/api/v1/config-backups/try-now": {
+      "post": {
+        "tags": [
+          "nodes"
+        ],
+        "operationId": "try_config_logins",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FetchBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Sent on. Each node's next login is tried without waiting for the lockout limits, five nodes at a time, and until a login works or every one has failed the limit on one login's failures across every node does not hold it. The device's own limits still do. Every failure still counts, so a shared account with a wrong password can be locked by its authentication server",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TryNowResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No node, or more than 5,000 (`invalid_config_backup`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role lacks ManageConfig; or the caller lacks ManageCredentials or is an API token (`login_not_permitted`), or is restricted to folders (`scope_unsupported`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "This deployment has no config backup (`config_backup_unavailable`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/config-mcp-settings": {
       "put": {
         "tags": [
@@ -34476,7 +34546,7 @@
           },
           "fetch_waiting": {
             "type": "boolean",
-            "description": "A fetch someone asked for waits for its turn (Inc.14)."
+            "description": "A fetch someone asked for waits for its turn (Inc.14), or a login someone asked to have tried\nnow does (ADR-240 decision 18)."
           },
           "group_id": {
             "type": [
@@ -34541,6 +34611,14 @@
           "login_confirmed": {
             "type": "boolean"
           },
+          "login_failures": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "How often the next login has failed across every node in the last hour, while that is what\n`wait_reason` names; `null` otherwise.",
+            "minimum": 0
+          },
           "logins_all_refused": {
             "type": "boolean",
             "description": "Every login was tried and the device refused each one. `false` when any of them failed\nanother way (a timeout after login, a fetch that did not report back), since that login may\nbe right. Over telnet a refusal cannot be told from another failure, so it reads `false`."
@@ -34569,6 +34647,14 @@
           "name": {
             "type": "string"
           },
+          "next_credential_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The login tried next while `logins_left` is true; `null` otherwise, and while a fetch is\nout."
+          },
           "node_id": {
             "type": "string",
             "format": "uuid"
@@ -34592,6 +34678,17 @@
             ],
             "format": "date-time",
             "description": "When the lockout limits next allow a try, as the leader last worked it out."
+          },
+          "wait_reason": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/WaitReason",
+                "description": "What `try_after` waits for; `null` when it is `null`."
+              }
+            ]
           }
         }
       },
@@ -34807,6 +34904,14 @@
             "type": "boolean",
             "description": "`credential_id` has fetched successfully."
           },
+          "login_failures": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "How often the next login has failed across every node in the last hour, while that is what\n`wait_reason` names; `null` otherwise.",
+            "minimum": 0
+          },
           "login_order": {
             "type": [
               "array",
@@ -34831,6 +34936,14 @@
               "type": "string"
             },
             "description": "The models a person may pick."
+          },
+          "next_credential_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The login tried next while none is known to work; `null` once one works, while a fetch is\nout, or when none is left."
           },
           "pending": {
             "type": "boolean",
@@ -34903,6 +35016,17 @@
               {
                 "$ref": "#/components/schemas/UnsavedView",
                 "description": "Running and startup differ, from the save script's last comparison (Inc.9); `null` ⇒ they\nagreed, or this model is not compared over the command line."
+              }
+            ]
+          },
+          "wait_reason": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/WaitReason",
+                "description": "What `try_after` waits for; `null` when it is `null`."
               }
             ]
           }
@@ -54567,6 +54691,32 @@
           }
         }
       },
+      "TryNowResult": {
+        "type": "object",
+        "description": "What sending nodes on past the login limit did.",
+        "required": [
+          "sent",
+          "not_searching"
+        ],
+        "properties": {
+          "not_searching": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Named and visible to the caller, but not looking for a login: not backed up, one works\nalready, every one has failed, or no poller to carry it."
+          },
+          "sent": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Their next login is tried without waiting for the limits."
+          }
+        }
+      },
       "UndecryptableCredential": {
         "type": "object",
         "description": "A credential the current KEK cannot open. Carries identity only — never a length, a `key_id`,\nor anything derived from the ciphertext.",
@@ -55249,6 +55399,16 @@
             "type": "boolean"
           }
         }
+      },
+      "WaitReason": {
+        "type": "string",
+        "description": "Why a node's next try waits (ADR-240 decision 17). Said on the screen, because a search that\nwaits for another device's failures otherwise reads as one that has stopped.",
+        "enum": [
+          "login_limit",
+          "device_limit",
+          "no_answer",
+          "cancelled"
+        ]
       },
       "WebTlsImport": {
         "type": "object",

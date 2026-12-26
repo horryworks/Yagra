@@ -94,7 +94,11 @@ export function standingLine(row: ConfigBackupRow): { key: string; params?: Reco
     case 'next_login':
     case 'trying':
       return {
-        key: `config.list.stands.${standing}`,
+        // What holds the next login back, when it is a limit (ADR-240 decision 17).
+        key:
+          standing === 'next_login' && (row.wait_reason === 'login_limit' || row.wait_reason === 'device_limit')
+            ? `config.list.stands.${row.wait_reason}`
+            : `config.list.stands.${standing}`,
         params: { n: Math.min(row.logins_failed + 1, row.logins_total), total: row.logins_total },
       };
     default:

@@ -26,6 +26,8 @@
 //! `POST /api/v1/config-backups/plan` says beforehand where the nodes named, or a folder's, stand.
 //! `POST /api/v1/config-backups/fetch` asks for many nodes' fetch (ADR-222 Inc.14): `ManageConfig`,
 //! only those whose login is known to work, a few at a time (`oxidized/asked.rs`).
+//! `POST /api/v1/config-backups/try-now` sends nodes still looking for a login on past the limit
+//! they share (ADR-240 decision 18), under what a rescan takes.
 //!
 //! And two routes for oxidized itself, outside `/api/v1`, both behind the source token the
 //! one-shot `oxidized-config` wrote (compared in constant time). nginx forwards only `/api/` and
@@ -88,6 +90,7 @@ use crate::oxidized::{
         plan_config_backups,
         switch_config_backups,
         fetch_config_backups,
+        try_config_logins,
         get_schedule,
         put_schedule,
         oxidized_source,
@@ -129,6 +132,7 @@ pub(super) fn routes() -> Router<ApiState> {
         .route("/api/v1/config-backups/plan", post(plan_config_backups))
         .route("/api/v1/config-backups/switch", post(switch_config_backups))
         .route("/api/v1/config-backups/fetch", post(fetch_config_backups))
+        .route("/api/v1/config-backups/try-now", post(try_config_logins))
         .route(
             "/api/v1/config-backup-schedule",
             get(get_schedule).put(put_schedule),
@@ -344,6 +348,14 @@ pub(crate) struct ConfigBackupView {
     pending: bool,
     /// When the lockout limits allow the next try; `null` when one may be tried now, or none is due.
     try_after: Option<DateTime<Utc>>,
+    /// What `try_after` waits for; `null` when it is `null`.
+    wait_reason: Option<rotation::WaitReason>,
+    /// How often the next login has failed across every node in the last hour, while that is what
+    /// `wait_reason` names; `null` otherwise.
+    login_failures: Option<usize>,
+    /// The login tried next while none is known to work; `null` once one works, while a fetch is
+    /// out, or when none is left.
+    next_credential_id: Option<Uuid>,
     /// Every candidate failed in this pass; nothing is tried until a fetch is asked for, the order
     /// changes, or a CLI login is added or changed.
     exhausted: bool,
@@ -468,6 +480,29 @@ async fn get_config_backup(
     } else {
         None
     };
+    let next = match step {
+        Some(Step::Fetch(c, _) | Step::Wait { credential: c, .. }) => Some(c),
+        Some(Step::Exhausted | Step::NoCandidate) | None => None,
+    };
+    let wait_reason = match step {
+        Some(Step::Wait {
+            credential, until, ..
+        }) => {
+            let hold = if rot.limit_lifted_at.is_some() {
+                None
+            } else {
+                rotation::login_holds(repo, &logins, now)
+                    .await
+                    .map_err(|e| read_failed(&e))?
+                    .remove(&credential)
+            };
+            let last = attempts.first().map(|a| a.outcome);
+            Some((rotation::wait_reason(until, hold, last), hold))
+        }
+        _ => None,
+    };
+    let login_failures = held_failures(wait_reason);
+    let next_credential_id = next.filter(|_| !rotation::settled(&rot, &candidates));
     Ok(Json(ConfigBackupView {
         enabled: cfg.enabled,
         login_order: cfg.login_order,
@@ -479,6 +514,9 @@ async fn get_config_backup(
             Some(Step::Wait { until, .. }) => Some(until),
             _ => None,
         },
+        wait_reason: wait_reason.map(|(r, _)| r),
+        login_failures,
+        next_credential_id,
         exhausted: step == Some(Step::Exhausted),
         attempts: attempts.into_iter().map(AttemptView::from).collect(),
         last_success_at: watched.and_then(|w| w.last_success_at),
@@ -1181,6 +1219,14 @@ pub(crate) struct ConfigBackupRow {
     logins_all_refused: bool,
     /// When the lockout limits next allow a try, as the leader last worked it out.
     try_after: Option<DateTime<Utc>>,
+    /// What `try_after` waits for; `null` when it is `null`.
+    wait_reason: Option<rotation::WaitReason>,
+    /// How often the next login has failed across every node in the last hour, while that is what
+    /// `wait_reason` names; `null` otherwise.
+    login_failures: Option<usize>,
+    /// The login tried next while `logins_left` is true; `null` otherwise, and while a fetch is
+    /// out.
+    next_credential_id: Option<Uuid>,
     /// The newest attempt; `null` when none has been made.
     last: Option<AttemptView>,
     /// When a fetch last succeeded.
@@ -1191,7 +1237,8 @@ pub(crate) struct ConfigBackupRow {
     auto_save: bool,
     /// The one save that shows automatic save works is still to be made (Inc.13).
     auto_save_testing: bool,
-    /// A fetch someone asked for waits for its turn (Inc.14).
+    /// A fetch someone asked for waits for its turn (Inc.14), or a login someone asked to have tried
+    /// now does (ADR-240 decision 18).
     fetch_waiting: bool,
     /// Yagra has a save command for its model, so automatic save can be switched on once it is
     /// backed up (Inc.11 decision 16).
@@ -1230,6 +1277,16 @@ impl From<&oxidized::relay::Route> for PollerReach {
     }
 }
 
+/// How often the login has failed across the fleet, when that is what the node waits for.
+fn held_failures(
+    waits: Option<(rotation::WaitReason, Option<rotation::LoginHold>)>,
+) -> Option<usize> {
+    match waits {
+        Some((rotation::WaitReason::LoginLimit, Some(hold))) => Some(hold.failures),
+        _ => None,
+    }
+}
+
 /// Every node in `state` that the caller can see. Shared by REST and MCP (which asks for `On`).
 pub(crate) async fn config_backup_rows(
     admin: &super::AdminState,
@@ -1255,6 +1312,17 @@ pub(crate) async fn config_backup_rows(
         .last_auto_saves()
         .await
         .map_err(|e| read_failed(&e))?;
+    // Read only when a row waits: most reads of this list find every login settled.
+    let holds = if rows
+        .iter()
+        .any(|r| r.rotation.next_try_at.is_some_and(|t| t > now))
+    {
+        rotation::login_holds(&admin.config_backup, &logins, now)
+            .await
+            .map_err(|e| read_failed(&e))?
+    } else {
+        std::collections::HashMap::new()
+    };
     Ok(rows
         .into_iter()
         .map(|r| {
@@ -1277,6 +1345,20 @@ pub(crate) async fn config_backup_rows(
                     && model.is_some()
                     && rotation::logins_left(&r.rotation, &cands, &r.failed_logins)
             });
+            let pending = rotation::in_flight(r.rotation.requested_at, now);
+            let next_credential_id = rotation::next_login(&r.rotation, &cands, &r.failed_logins)
+                .filter(|_| logins_left && !pending);
+            let try_after = r.rotation.next_try_at.filter(|t| *t > now);
+            let wait_reason = try_after.map(|until| {
+                let hold = next_credential_id
+                    .filter(|_| r.rotation.limit_lifted_at.is_none())
+                    .and_then(|c| holds.get(&c).copied());
+                let last = r.last.as_ref().map(|a| a.outcome);
+                (rotation::wait_reason(until, hold, last), hold)
+            });
+            // A node sent on past the limits waits for its turn as a fetch asked for does.
+            let sent_on =
+                logins_left && rotation::waits_its_turn(&r.rotation, &cands, r.last.as_ref(), now);
             ConfigBackupRow {
                 node_id: r.node_id,
                 name: r.name,
@@ -1287,18 +1369,21 @@ pub(crate) async fn config_backup_rows(
                 input: r.config.as_ref().map(|c| c.input),
                 credential_id: r.rotation.credential_id,
                 login_confirmed: r.rotation.login_confirmed,
-                pending: rotation::in_flight(r.rotation.requested_at, now),
+                pending,
                 logins_left,
                 logins_total: tally.total,
                 logins_failed: tally.failed,
                 logins_all_refused: tally.all_refused,
-                try_after: r.rotation.next_try_at.filter(|t| *t > now),
+                try_after,
+                wait_reason: wait_reason.map(|(why, _)| why),
+                login_failures: held_failures(wait_reason),
+                next_credential_id,
                 last: r.last.map(AttemptView::from),
                 last_success_at: r.last_success_at,
                 poller: PollerReach::from(&admin.config_relay.route(r.node_id)),
                 auto_save: r.auto_save,
                 auto_save_testing: r.auto_save_testing,
-                fetch_waiting: r.fetch_waiting,
+                fetch_waiting: r.fetch_waiting || sent_on,
                 save_supported,
                 last_auto_save: last_auto.remove(&r.node_id),
                 last_save: last_save.remove(&r.node_id),
@@ -1438,6 +1523,83 @@ async fn fetch_config_backups(
         "config backup: fetches asked for"
     );
     Ok((StatusCode::ACCEPTED, Json(FetchResult { asked, not_ready })))
+}
+
+/// What sending nodes on past the login limit did.
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+pub(crate) struct TryNowResult {
+    /// Their next login is tried without waiting for the limits.
+    sent: Vec<Uuid>,
+    /// Named and visible to the caller, but not looking for a login: not backed up, one works
+    /// already, every one has failed, or no poller to carry it.
+    not_searching: Vec<Uuid>,
+}
+
+#[utoipa::path(
+    post, path = "/api/v1/config-backups/try-now", tag = "nodes",
+    request_body = FetchBody,
+    responses(
+        (status = 202, description = "Sent on. Each node's next login is tried without waiting for the lockout limits, five nodes at a time, and until a login works or every one has failed the limit on one login's failures across every node does not hold it. The device's own limits still do. Every failure still counts, so a shared account with a wrong password can be locked by its authentication server", body = TryNowResult),
+        (status = 400, description = "No node, or more than 5,000 (`invalid_config_backup`)", body = super::error::ErrorBody),
+        (status = 401, description = "No valid bearer token", body = super::error::ErrorBody),
+        (status = 403, description = "Role lacks ManageConfig; or the caller lacks ManageCredentials or is an API token (`login_not_permitted`), or is restricted to folders (`scope_unsupported`)", body = super::error::ErrorBody),
+        (status = 503, description = "This deployment has no config backup (`config_backup_unavailable`)", body = super::error::ErrorBody),
+    ),
+)]
+async fn try_config_logins(
+    _perm: RequireManageConfig,
+    // It spends failures of a login every node shares, so it takes what a rescan takes.
+    hand_out: MayHandOutLogins,
+    Scoped(scope): Scoped,
+    admin: Admin,
+    Json(body): Json<FetchBody>,
+) -> ApiResult<(StatusCode, Json<TryNowResult>)> {
+    let bad = |m: &str| ApiError::bad_request("invalid_config_backup", m.to_owned());
+    refuse_scoped_login(&scope)?;
+    hand_out.check()?;
+    if body.node_ids.is_empty() {
+        return Err(bad("name at least one node"));
+    }
+    if body.node_ids.len() > MAX_SWITCH {
+        return Err(bad("too many nodes in one request"));
+    }
+    oxidized_of(&admin)?;
+    let ids: HashSet<Uuid> = admin
+        .repo
+        .nodes_by_ids(&body.node_ids, scope.group_filter())
+        .await
+        .map_err(|e| read_failed(&e))?
+        .iter()
+        .map(|n| n.id.0)
+        .collect();
+    let searching: HashSet<Uuid> = config_backup_rows(&admin, &scope, OverviewState::On)
+        .await?
+        .into_iter()
+        .filter(|r| r.logins_left && matches!(r.poller, PollerReach::Ready))
+        .map(|r| r.node_id)
+        .collect();
+    let mut ids: Vec<Uuid> = ids.into_iter().collect();
+    ids.sort_unstable();
+    let (sent, not_searching): (Vec<Uuid>, Vec<Uuid>) =
+        ids.into_iter().partition(|id| searching.contains(id));
+    admin
+        .config_backup
+        .lift_limit(&sent)
+        .await
+        .map_err(|e| read_failed(&e))?;
+    // The audit middleware records method and path only, so this line is what says how many.
+    tracing::info!(
+        sent = sent.len(),
+        not_searching = not_searching.len(),
+        "config backup: nodes sent on past the login limit"
+    );
+    Ok((
+        StatusCode::ACCEPTED,
+        Json(TryNowResult {
+            sent,
+            not_searching,
+        }),
+    ))
 }
 
 /// Ask for a fetch of those of `nodes` last read as unsaved, so the comparison is made again; how
@@ -2659,6 +2821,122 @@ mod tests {
         let (status, out) = send(&bare, "POST", &single, &operator, None).await;
         assert_eq!(status, StatusCode::ACCEPTED, "{out}");
         assert_eq!(out["config_check"], false, "{out}");
+    }
+
+    /// A node held by the limit on a login it shares says so, with how often the login failed, and
+    /// "Try now" sends it on (ADR-240 decisions 17 and 18). A Viewer and an API token cannot, and a
+    /// node whose login works is answered as not searching.
+    #[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn a_node_held_by_a_shared_login_says_so_and_is_sent_on(pool: sqlx::PgPool) {
+        use crate::api::tests_support::{live_state_with_oxidized, send, token};
+        let path = "/api/v1/config-backups/try-now";
+        let st = live_state_with_oxidized(
+            pool.clone(),
+            Arc::new(OxidizedHandle {
+                settings: oxidized::Settings {
+                    url: "http://[::1]:9".to_owned(),
+                    home: std::env::temp_dir(),
+                },
+                client: Arc::new(OxidizedClient::new("http://127.0.0.1:9")),
+            }),
+        )
+        .await;
+        let admin = st.admin.clone().expect("admin");
+        let login = admin
+            .creds
+            .create(
+                "ops",
+                yagra_base::secrets::KIND_CLI_LOGIN,
+                br#"{"username":"ops","password":"a-test-secret"}"#,
+            )
+            .await
+            .expect("login");
+        let repo = &admin.config_backup;
+        let cfg = NodeConfigBackup {
+            enabled: true,
+            login_order: None,
+            input: BackupInput::Ssh,
+            model_override: Some("vrp".to_owned()),
+            scan_mode: ScanMode::Normal,
+        };
+        for i in 1..=5u8 {
+            let node = yagra_base::pgtest::node(&pool, &format!("sw-1{i}"), 10 + i, None).await;
+            repo.put(node, &cfg, true).await.expect("put");
+            sqlx::query(
+                "INSERT INTO config_backup_attempts (node_id, credential_id, outcome, at) \
+                 VALUES ($1, $2, 'auth_failed', now() - interval '10 minutes')",
+            )
+            .bind(node)
+            .bind(login)
+            .execute(&pool)
+            .await
+            .expect("attempt");
+        }
+        let held = yagra_base::pgtest::node(&pool, "sw-01", 1, None).await;
+        let works = yagra_base::pgtest::node(&pool, "sw-02", 2, None).await;
+        for node in [held, works] {
+            repo.put(node, &cfg, true).await.expect("put");
+        }
+        sqlx::query(
+            "UPDATE node_config_backup SET login_confirmed = true, credential_id = $2 \
+             WHERE node_id = $1",
+        )
+        .bind(works)
+        .bind(login)
+        .execute(&pool)
+        .await
+        .expect("confirm");
+        let operator = token(&st, yagra_common::Role::Operator);
+        let one = format!("/api/v1/nodes/{held}/config-backup");
+        let (_, view) = send(&st, "GET", &one, &operator, None).await;
+        assert_eq!(view["wait_reason"], "login_limit", "{view}");
+        assert_eq!(view["login_failures"], 5, "{view}");
+        assert_eq!(view["next_credential_id"], login.to_string(), "{view}");
+        // The leader's loop notes the moment the list reads.
+        let until: DateTime<Utc> =
+            serde_json::from_value(view["try_after"].clone()).expect("a time");
+        repo.set_next_try(held, Some(until)).await.expect("noted");
+        let row_of = |list: serde_json::Value| {
+            list.as_array()
+                .expect("rows")
+                .iter()
+                .find(|r| r["node_id"] == held.to_string())
+                .expect("row")
+                .clone()
+        };
+        let (_, list) = send(&st, "GET", "/api/v1/config-backups", &operator, None).await;
+        let row = row_of(list);
+        assert_eq!(row["wait_reason"], "login_limit", "{row}");
+        assert_eq!(row["login_failures"], 5, "{row}");
+        assert_eq!(row["next_credential_id"], login.to_string(), "{row}");
+
+        let body = serde_json::json!({ "node_ids": [held, works] });
+        let viewer = token(&st, yagra_common::Role::Viewer);
+        let (status, _) = send(&st, "POST", path, &viewer, Some(body.clone())).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        let (status, out) = send(&st, "POST", path, &operator, Some(body)).await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{out}");
+        assert_eq!(out["sent"], serde_json::json!([held]), "{out}");
+        assert_eq!(out["not_searching"], serde_json::json!([works]), "{out}");
+
+        let (_, view) = send(&st, "GET", &one, &operator, None).await;
+        assert!(view["try_after"].is_null(), "{view}");
+        assert!(view["wait_reason"].is_null(), "{view}");
+        assert_eq!(view["next_credential_id"], login.to_string(), "{view}");
+        let (_, list) = send(&st, "GET", "/api/v1/config-backups", &operator, None).await;
+        assert_eq!(row_of(list)["fetch_waiting"], true);
+
+        // Starting the search again puts it back under the limit.
+        let rescan = format!("{one}/rescan");
+        let (status, _) = send(&st, "POST", &rescan, &operator, None).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        let (_, view) = send(&st, "GET", &one, &operator, None).await;
+        assert_eq!(view["wait_reason"], "login_limit", "{view}");
+
+        let empty = serde_json::json!({ "node_ids": [] });
+        let (status, _) = send(&st, "POST", path, &operator, Some(empty)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
     }
 
     /// Many nodes are switched off and on at once and the list answers each state; a Viewer cannot

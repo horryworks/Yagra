@@ -54,6 +54,9 @@ const refused = {
   readiness: 'ready',
   credential_id: LOGIN,
   try_after: '2026-10-22T10:10:00Z',
+  wait_reason: 'login_limit',
+  login_failures: 5,
+  next_credential_id: SECOND,
   attempts: [
     { at: '2026-10-22T10:00:00Z', credential_id: LOGIN, outcome: 'auth_failed', new_version: null, input: 'ssh' },
   ],
@@ -65,6 +68,9 @@ const working = {
   ...refused,
   login_confirmed: true,
   try_after: null,
+  wait_reason: null,
+  login_failures: null,
+  next_credential_id: null,
   // Found over telnet: SSH did not connect (ADR-242).
   protocol: 'telnet',
   attempts: [
@@ -128,6 +134,18 @@ const isPost = (path: string) => (r: { method(): string; url(): string }) =>
 const configTabDot = (page: Page) => page.getByRole('tab', { name: /^Config/ }).locator('.ui-tab-warn');
 
 // ADR-222 Inc.13: the save that shows automatic save works, asked for again from the node itself.
+/** The config-backup writes the page sends from here on, in order. */
+function writesOf(page: Page): string[] {
+  const sent: string[] = [];
+  page.on('request', (r) => {
+    const path = new URL(r.url()).pathname;
+    if (r.method() !== 'GET' && path.includes('/config-backup')) {
+      sent.push(`${r.method()} ${path.split('/').at(-1)}`);
+    }
+  });
+  return sent;
+}
+
 test.describe('a node with automatic save on', () => {
   test.use({ mockConfig: { overrides: overrides({ ...working, auto_save: true }) } });
 
@@ -243,8 +261,9 @@ test.describe('a node still looking for its login', () => {
   }) => {
     await page.goto(`/nodes/${NODE_ID}?tab=config`);
     const card = page.locator('.cfgb-card-busy');
-    await expect(card.locator('.cfgb-state')).toHaveText('Looking for a login that works (1 of 2)');
-    await expect(card.locator('.cfgb-facts')).toContainText('next try at');
+    await expect(card.locator('.cfgb-state')).toHaveText('Waiting to try ymock-second-login (2 of 2)');
+    await expect(card.locator('.cfgb-facts')).toContainText('ymock-second-login failed 5 times in the last hour');
+    await expect(card.locator('.cfgb-facts')).toContainText('at the earliest');
     await expect(page.locator('.cfgb-h')).toContainText('ymock-ops-login was refused');
     await expect(page.locator('.cfgb-h .cfgb-h-proto').first()).toHaveText('SSH');
     // While a login is still being looked for, the settings stay open and each login says where
@@ -258,6 +277,20 @@ test.describe('a node still looking for its login', () => {
     );
     // Looking is not a problem: no dot on the tab.
     await expect(configTabDot(page)).toHaveCount(0);
+  });
+
+  test('Try now asks first, then sends the device on and asks for the fetch', async ({ page }) => {
+    await page.goto(`/nodes/${NODE_ID}?tab=config`);
+    await page.locator('.cfgb-card').getByRole('button', { name: 'Try now', exact: true }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toContainText('Try ymock-second-login on 1 device now?');
+    await expect(dialog).toContainText('the authentication server may lock it');
+    const sent = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/config-backups/try-now'));
+    const fetched = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/config-backup/fetch'));
+    await dialog.getByRole('button', { name: 'Try on 1 device' }).click();
+    expect((await sent).postDataJSON()).toEqual({ node_ids: [NODE_ID] });
+    await fetched;
+    await expect(dialog).toHaveCount(0);
   });
 
   test('Stop backup switches it off with the settings as stored', async ({ page }) => {
@@ -316,9 +349,21 @@ test.describe('a node whose login works', () => {
       '/nodes/credentials?tab=cli',
     );
 
-    const rescan = page.waitForRequest(isPost('/config-backup/rescan'));
+    // Nothing was edited, so nothing is saved; the search restarts and the first login is tried now.
+    const sent = writesOf(page);
     await page.getByRole('button', { name: 'Search logins again' }).click();
-    await rescan;
+    await expect.poll(() => sent).toEqual(['POST rescan', 'POST fetch']);
+  });
+
+  test('Search logins again saves the logins as picked, then tries them now', async ({ page }) => {
+    await page.goto(`/nodes/${NODE_ID}?tab=config`);
+    await page.locator('.cfgb-settings summary').click();
+    await page.locator('.cred-picker').getByRole('checkbox', { name: /ymock-ops-login/ }).uncheck();
+    const sent = writesOf(page);
+    const put = page.waitForRequest(isPut('/config-backup'));
+    await page.getByRole('button', { name: 'Search logins again' }).click();
+    expect((await put).postDataJSON()).toMatchObject({ enabled: true, login_order: [SECOND] });
+    await expect.poll(() => sent).toEqual(['PUT config-backup', 'POST rescan', 'POST fetch']);
   });
 
   test('Save sends the order and "SSH only" as edited', async ({ page }) => {
@@ -341,6 +386,12 @@ test.describe('a node whose login works', () => {
 
 test.describe('a node with a fetch out', () => {
   test.use({ mockConfig: { overrides: overrides(fetching) } });
+
+  test('does not offer to search again until the fetch has answered', async ({ page }) => {
+    await page.goto(`/nodes/${NODE_ID}?tab=config`);
+    await page.locator('.cfgb-settings summary').click();
+    await expect(page.getByRole('button', { name: 'Search logins again' })).toBeDisabled();
+  });
 
   test('offers Cancel fetch instead of Fetch now, and cancelling posts it', async ({ page }) => {
     await page.goto(`/nodes/${NODE_ID}?tab=config`);

@@ -571,11 +571,75 @@ test.describe('the two state columns', () => {
       'Auto save on 2',
       'Auto save off 1',
       'Save 1 now',
+      'Try now 1',
       'Back up 1 now',
     ]);
     const colour = (name: string) =>
       page.getByRole('button', { name }).evaluate((e) => getComputedStyle(e).backgroundColor);
     expect(await colour('Back up 1 now')).not.toBe(await colour('Save 1 now'));
     expect(await colour('Save 1 now')).toBe(await colour('Backup off 3'));
+  });
+});
+
+test.describe('devices waiting on the limit of a login they share', () => {
+  const A = '00000000-0000-4000-8000-0000000000e1';
+  const B = '00000000-0000-4000-8000-0000000000e2';
+  const C = '00000000-0000-4000-8000-0000000000e3';
+  const held = {
+    enabled: true,
+    logins_left: true,
+    logins_total: 5,
+    next_credential_id: LOGIN,
+    try_after: '2026-12-25T08:08:00Z',
+  };
+  const limit = { ...held, wait_reason: 'login_limit' as const, login_failures: 5 };
+  test.use({
+    mockConfig: {
+      overrides: {
+        ...BOOTSTRAP_OVERRIDES,
+        '/api/v1/config-backups': [
+          row(A, true, limit),
+          row(B, true, limit),
+          row(C, true, { ...held, logins_failed: 1, wait_reason: 'device_limit' }),
+        ] as unknown as Json,
+        '/api/v1/credentials': credentials,
+      },
+    },
+  });
+  const isTry = (r: { method(): string; url(): string }) =>
+    r.method() === 'POST' && r.url().endsWith('/config-backups/try-now');
+
+  test('a band says which login and sends every device waiting for it, whatever the filter', async ({ page, errors }) => {
+    await page.goto('/nodes/config-backups');
+    const band = page.locator('.cfgbl-hold');
+    await expect(band).toHaveCount(1);
+    await expect(band).toContainText('2 devices are waiting:');
+    await expect(band).toContainText('failed 5 times in the last hour. Next try');
+    const rows = page.locator('.dt-row');
+    await expect(rows.filter({ hasText: 'ymock-e1' })).toContainText('Waiting: login limit (1 of 5)');
+    const other = rows.filter({ hasText: 'ymock-e3' });
+    await expect(other).toContainText('Waiting: device limit (2 of 5)');
+    // The words fit their column.
+    const cut = await page
+      .locator('.cfgbl-mark')
+      .evaluateAll((els) => els.filter((e) => e.scrollWidth > e.clientWidth + 1).length);
+    expect(cut).toBe(0);
+
+    await band.getByRole('button', { name: 'Try now' }).click();
+    const sent = page.waitForRequest(isTry);
+    await page.getByRole('dialog').getByRole('button', { name: 'Try on 2 devices' }).click();
+    expect((await sent).postDataJSON()).toEqual({ node_ids: [A, B] });
+    expect(errors.uncaught).toEqual([]);
+  });
+
+  test('picked devices are sent on together', async ({ page }) => {
+    await page.goto('/nodes/config-backups');
+    for (const name of ['ymock-e1', 'ymock-e3']) {
+      await page.locator('.dt-row').filter({ hasText: name }).getByRole('checkbox').click();
+    }
+    await page.getByRole('button', { name: 'Try now 2' }).click();
+    const sent = page.waitForRequest(isTry);
+    await page.getByRole('dialog').getByRole('button', { name: 'Try on 2 devices' }).click();
+    expect((await sent).postDataJSON()).toEqual({ node_ids: [A, C] });
   });
 });

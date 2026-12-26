@@ -1009,6 +1009,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/config-backups/try-now": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["try_config_logins"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/config-mcp-settings": {
         parameters: {
             query?: never;
@@ -8127,7 +8143,10 @@ export interface components {
             credential_id?: string | null;
             /** @description Whether it is fetched. */
             enabled: boolean;
-            /** @description A fetch someone asked for waits for its turn (Inc.14). */
+            /**
+             * @description A fetch someone asked for waits for its turn (Inc.14), or a login someone asked to have tried
+             *     now does (ADR-240 decision 18).
+             */
             fetch_waiting: boolean;
             /**
              * Format: uuid
@@ -8144,6 +8163,11 @@ export interface components {
              */
             last_success_at?: string | null;
             login_confirmed: boolean;
+            /**
+             * @description How often the next login has failed across every node in the last hour, while that is what
+             *     `wait_reason` names; `null` otherwise.
+             */
+            login_failures?: number | null;
             /**
              * @description Every login was tried and the device refused each one. `false` when any of them failed
              *     another way (a timeout after login, a fetch that did not report back), since that login may
@@ -8170,6 +8194,12 @@ export interface components {
              */
             model?: string | null;
             name: string;
+            /**
+             * Format: uuid
+             * @description The login tried next while `logins_left` is true; `null` otherwise, and while a fetch is
+             *     out.
+             */
+            next_credential_id?: string | null;
             /** Format: uuid */
             node_id: string;
             /** @description A fetch is out and not yet answered. */
@@ -8186,6 +8216,7 @@ export interface components {
              * @description When the lockout limits next allow a try, as the leader last worked it out.
              */
             try_after?: string | null;
+            wait_reason?: null | components["schemas"]["WaitReason"];
         };
         /** @description A new start time and how many nodes are fetched at once. */
         ConfigBackupScheduleBody: {
@@ -8305,12 +8336,23 @@ export interface components {
             last_success_at?: string | null;
             /** @description `credential_id` has fetched successfully. */
             login_confirmed: boolean;
+            /**
+             * @description How often the next login has failed across every node in the last hour, while that is what
+             *     `wait_reason` names; `null` otherwise.
+             */
+            login_failures?: number | null;
             /** @description The node's own order of CLI logins; `null` means every CLI login in the try order. */
             login_order?: string[] | null;
             /** @description The model a person picked; `null` means "from the profile". */
             model_override?: string | null;
             /** @description The models a person may pick. */
             models: string[];
+            /**
+             * Format: uuid
+             * @description The login tried next while none is known to work; `null` once one works, while a fetch is
+             *     out, or when none is left.
+             */
+            next_credential_id?: string | null;
             /** @description Yagra asked oxidized for a fetch and has not heard how it ended. */
             pending: boolean;
             /** @description The model the node's profile maps to, if any. */
@@ -8341,6 +8383,7 @@ export interface components {
              */
             try_after?: string | null;
             unsaved?: null | components["schemas"]["UnsavedView"];
+            wait_reason?: null | components["schemas"]["WaitReason"];
         };
         ConfigBody: {
             /** Format: int32 */
@@ -17899,6 +17942,16 @@ export interface components {
              */
             unmatched_routing_peers?: number;
         };
+        /** @description What sending nodes on past the login limit did. */
+        TryNowResult: {
+            /**
+             * @description Named and visible to the caller, but not looking for a login: not backed up, one works
+             *     already, every one has failed, or no poller to carry it.
+             */
+            not_searching: string[];
+            /** @description Their next login is tried without waiting for the limits. */
+            sent: string[];
+        };
         /**
          * @description A credential the current KEK cannot open. Carries identity only — never a length, a `key_id`,
          *     or anything derived from the ciphertext.
@@ -18269,6 +18322,12 @@ export interface components {
         WaitBody: {
             wait: boolean;
         };
+        /**
+         * @description Why a node's next try waits (ADR-240 decision 17). Said on the screen, because a search that
+         *     waits for another device's failures otherwise reads as one that has stopped.
+         * @enum {string}
+         */
+        WaitReason: "login_limit" | "device_limit" | "no_answer" | "cancelled";
         /** @description A certificate chain and its private key, in PEM. */
         WebTlsImport: {
             /**
@@ -22523,6 +22582,66 @@ export interface operations {
                 };
             };
             /** @description This deployment has no write side (skeleton mode) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    try_config_logins: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FetchBody"];
+            };
+        };
+        responses: {
+            /** @description Sent on. Each node's next login is tried without waiting for the lockout limits, five nodes at a time, and until a login works or every one has failed the limit on one login's failures across every node does not hold it. The device's own limits still do. Every failure still counts, so a shared account with a wrong password can be locked by its authentication server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TryNowResult"];
+                };
+            };
+            /** @description No node, or more than 5,000 (`invalid_config_backup`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description No valid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Role lacks ManageConfig; or the caller lacks ManageCredentials or is an API token (`login_not_permitted`), or is restricted to folders (`scope_unsupported`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description This deployment has no config backup (`config_backup_unavailable`) */
             503: {
                 headers: {
                     [name: string]: unknown;
