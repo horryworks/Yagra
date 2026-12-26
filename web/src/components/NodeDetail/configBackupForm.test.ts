@@ -427,7 +427,7 @@ describe('the status card (ADR-240)', () => {
     expect(cardOf({ ...working, login_confirmed: false, credential_id: null }).line.key).toBe('config.card.searching');
     // Core names the login that is next, even before one was tried (decision 17).
     const id = working.candidates[1] ?? '';
-    expect(cardOf({ ...working, login_confirmed: false, credential_id: null, next_credential_id: id }).line).toMatchObject({
+    expect(cardOf({ ...working, login_confirmed: false, credential_id: null, due_credential_id: id }).line).toMatchObject({
       key: 'config.card.nextLogin',
       login: id,
       params: { n: 2, total: 3 },

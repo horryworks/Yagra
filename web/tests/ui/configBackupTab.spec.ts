@@ -57,7 +57,7 @@ const refused = {
   try_after: '2026-10-22T10:10:00Z',
   wait_reason: 'login_limit',
   login_failures: 5,
-  next_credential_id: SECOND,
+  due_credential_id: SECOND,
   login_results: [
     { at: '2026-10-22T10:00:00Z', credential_id: LOGIN, outcome: 'auth_failed', new_version: null, input: 'ssh' },
   ],
@@ -74,7 +74,7 @@ const working = {
   try_after: null,
   wait_reason: null,
   login_failures: null,
-  next_credential_id: null,
+  due_credential_id: null,
   login_results: [
     { at: '2026-10-22T10:00:00Z', credential_id: LOGIN, outcome: 'success', new_version: true, input: 'telnet' },
   ],

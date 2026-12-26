@@ -361,10 +361,10 @@ export function cardOf(view: ConfigBackupView): Card {
   }
   if (!view.login_confirmed) {
     // Between two tries the card names the login that is next (ADR-240 decision 17).
-    const next = view.next_credential_id ? view.candidates.indexOf(view.next_credential_id) + 1 : 0;
+    const next = view.due_credential_id ? view.candidates.indexOf(view.due_credential_id) + 1 : 0;
     if (next > 0) {
       const params = { n: next, total: view.candidates.length };
-      const line: Line = { key: 'config.card.nextLogin', login: view.next_credential_id, params, tone: 'busy' };
+      const line: Line = { key: 'config.card.nextLogin', login: view.due_credential_id, params, tone: 'busy' };
       return { kind: 'busy', line, fixes: [] };
     }
     const n = view.credential_id ? view.candidates.indexOf(view.credential_id) + 1 : 0;

@@ -34540,6 +34540,14 @@
             "format": "uuid",
             "description": "The login being tried or that works."
           },
+          "due_credential_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The login tried next while `logins_left` is true; `null` otherwise, and while a fetch is\nout."
+          },
           "enabled": {
             "type": "boolean",
             "description": "Whether it is fetched."
@@ -34646,14 +34654,6 @@
           },
           "name": {
             "type": "string"
-          },
-          "next_credential_id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid",
-            "description": "The login tried next while `logins_left` is true; `null` otherwise, and while a fetch is\nout."
           },
           "node_id": {
             "type": "string",
@@ -34882,6 +34882,14 @@
             "format": "uuid",
             "description": "The login handed to oxidized: the one being tried, or the one that works."
           },
+          "due_credential_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The login tried next while none is known to work; `null` once one works, while a fetch is\nout, or when none is left."
+          },
           "enabled": {
             "type": "boolean"
           },
@@ -34944,14 +34952,6 @@
               "type": "string"
             },
             "description": "The models a person may pick."
-          },
-          "next_credential_id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid",
-            "description": "The login tried next while none is known to work; `null` once one works, while a fetch is\nout, or when none is left."
           },
           "pending": {
             "type": "boolean",

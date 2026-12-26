@@ -133,14 +133,14 @@ describe('devices held by a login they share (ADR-240 decisions 17 and 18)', () 
       logins_left: true,
       wait_reason: 'login_limit',
       login_failures: 5,
-      next_credential_id: 'x',
+      due_credential_id: 'x',
       try_after: '2026-12-25T08:08:00Z',
       ...over,
     });
 
   it('gives one line per login, the one holding the most first, with the soonest try', () => {
     const rows = [
-      held('a', { next_credential_id: 'y' }),
+      held('a', { due_credential_id: 'y' }),
       held('b'),
       held('c', { try_after: '2026-12-25T08:05:00Z' }),
       held('d', { wait_reason: 'device_limit' }),
@@ -157,6 +157,6 @@ describe('devices held by a login they share (ADR-240 decisions 17 and 18)', () 
     const rows = [held('a'), held('b', { pending: true }), held('c', { poller: 'no_poller' }), held('d', { logins_left: false })];
     expect(tryTargets(rows).map((r) => r.node_id)).toEqual(['a']);
     expect(sharedNextLogin([held('a'), held('b')])).toBe('x');
-    expect(sharedNextLogin([held('a'), held('b', { next_credential_id: 'y' })])).toBeNull();
+    expect(sharedNextLogin([held('a'), held('b', { due_credential_id: 'y' })])).toBeNull();
   });
 });

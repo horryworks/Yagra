@@ -355,7 +355,7 @@ pub(crate) struct ConfigBackupView {
     login_failures: Option<usize>,
     /// The login tried next while none is known to work; `null` once one works, while a fetch is
     /// out, or when none is left.
-    next_credential_id: Option<Uuid>,
+    due_credential_id: Option<Uuid>,
     /// Every candidate failed in this pass; nothing is tried until a fetch is asked for, the order
     /// changes, or a CLI login is added or changed.
     exhausted: bool,
@@ -509,7 +509,7 @@ async fn get_config_backup(
         _ => None,
     };
     let login_failures = held_failures(wait_reason);
-    let next_credential_id = next.filter(|_| !rotation::settled(&rot, &candidates));
+    let due_credential_id = next.filter(|_| !rotation::settled(&rot, &candidates));
     Ok(Json(ConfigBackupView {
         enabled: cfg.enabled,
         login_order: cfg.login_order,
@@ -523,7 +523,7 @@ async fn get_config_backup(
         },
         wait_reason: wait_reason.map(|(r, _)| r),
         login_failures,
-        next_credential_id,
+        due_credential_id,
         exhausted: step == Some(Step::Exhausted),
         attempts: attempts.into_iter().map(AttemptView::from).collect(),
         login_results: login_results.into_iter().map(AttemptView::from).collect(),
@@ -1234,7 +1234,7 @@ pub(crate) struct ConfigBackupRow {
     login_failures: Option<usize>,
     /// The login tried next while `logins_left` is true; `null` otherwise, and while a fetch is
     /// out.
-    next_credential_id: Option<Uuid>,
+    due_credential_id: Option<Uuid>,
     /// The newest attempt; `null` when none has been made.
     last: Option<AttemptView>,
     /// When a fetch last succeeded.
@@ -1354,11 +1354,11 @@ pub(crate) async fn config_backup_rows(
                     && rotation::logins_left(&r.rotation, &cands, &r.failed_logins)
             });
             let pending = rotation::in_flight(r.rotation.requested_at, now);
-            let next_credential_id = rotation::next_login(&r.rotation, &cands, &r.failed_logins)
+            let due_credential_id = rotation::next_login(&r.rotation, &cands, &r.failed_logins)
                 .filter(|_| logins_left && !pending);
             let try_after = r.rotation.next_try_at.filter(|t| *t > now);
             let wait_reason = try_after.map(|until| {
-                let hold = next_credential_id
+                let hold = due_credential_id
                     .filter(|_| r.rotation.limit_lifted_at.is_none())
                     .and_then(|c| holds.get(&c).copied());
                 let last = r.last.as_ref().map(|a| a.outcome);
@@ -1385,7 +1385,7 @@ pub(crate) async fn config_backup_rows(
                 try_after,
                 wait_reason: wait_reason.map(|(why, _)| why),
                 login_failures: held_failures(wait_reason),
-                next_credential_id,
+                due_credential_id,
                 last: r.last.map(AttemptView::from),
                 last_success_at: r.last_success_at,
                 poller: PollerReach::from(&admin.config_relay.route(r.node_id)),
@@ -2900,7 +2900,7 @@ mod tests {
         let (_, view) = send(&st, "GET", &one, &operator, None).await;
         assert_eq!(view["wait_reason"], "login_limit", "{view}");
         assert_eq!(view["login_failures"], 5, "{view}");
-        assert_eq!(view["next_credential_id"], login.to_string(), "{view}");
+        assert_eq!(view["due_credential_id"], login.to_string(), "{view}");
         // The leader's loop notes the moment the list reads.
         let until: DateTime<Utc> =
             serde_json::from_value(view["try_after"].clone()).expect("a time");
@@ -2917,7 +2917,7 @@ mod tests {
         let row = row_of(list);
         assert_eq!(row["wait_reason"], "login_limit", "{row}");
         assert_eq!(row["login_failures"], 5, "{row}");
-        assert_eq!(row["next_credential_id"], login.to_string(), "{row}");
+        assert_eq!(row["due_credential_id"], login.to_string(), "{row}");
 
         let body = serde_json::json!({ "node_ids": [held, works] });
         let viewer = token(&st, yagra_common::Role::Viewer);
@@ -2931,7 +2931,7 @@ mod tests {
         let (_, view) = send(&st, "GET", &one, &operator, None).await;
         assert!(view["try_after"].is_null(), "{view}");
         assert!(view["wait_reason"].is_null(), "{view}");
-        assert_eq!(view["next_credential_id"], login.to_string(), "{view}");
+        assert_eq!(view["due_credential_id"], login.to_string(), "{view}");
         let (_, list) = send(&st, "GET", "/api/v1/config-backups", &operator, None).await;
         assert_eq!(row_of(list)["fetch_waiting"], true);
 

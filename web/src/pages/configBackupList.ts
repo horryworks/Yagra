@@ -76,8 +76,8 @@ export function tryTargets(rows: readonly ConfigBackupRow[]): ConfigBackupRow[] 
 
 /** The one login every row tries next, or null when they differ. */
 export function sharedNextLogin(rows: readonly ConfigBackupRow[]): string | null {
-  const first = rows[0]?.next_credential_id ?? null;
-  return rows.every((r) => r.next_credential_id === first) ? first : null;
+  const first = rows[0]?.due_credential_id ?? null;
+  return rows.every((r) => r.due_credential_id === first) ? first : null;
 }
 
 /** A login that has failed too often across every device, and the devices waiting for it. */
@@ -93,11 +93,11 @@ export interface LoginHold {
 export function loginHolds(rows: readonly ConfigBackupRow[]): LoginHold[] {
   const holds = new Map<string, LoginHold>();
   for (const r of tryTargets(rows)) {
-    if (r.wait_reason !== 'login_limit' || !r.next_credential_id || !r.try_after) continue;
-    const h = holds.get(r.next_credential_id);
+    if (r.wait_reason !== 'login_limit' || !r.due_credential_id || !r.try_after) continue;
+    const h = holds.get(r.due_credential_id);
     if (!h) {
-      holds.set(r.next_credential_id, {
-        login: r.next_credential_id,
+      holds.set(r.due_credential_id, {
+        login: r.due_credential_id,
         ids: [r.node_id],
         failures: r.login_failures ?? 0,
         until: r.try_after,

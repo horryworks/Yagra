@@ -8141,6 +8141,12 @@ export interface components {
              * @description The login being tried or that works.
              */
             credential_id?: string | null;
+            /**
+             * Format: uuid
+             * @description The login tried next while `logins_left` is true; `null` otherwise, and while a fetch is
+             *     out.
+             */
+            due_credential_id?: string | null;
             /** @description Whether it is fetched. */
             enabled: boolean;
             /**
@@ -8194,12 +8200,6 @@ export interface components {
              */
             model?: string | null;
             name: string;
-            /**
-             * Format: uuid
-             * @description The login tried next while `logins_left` is true; `null` otherwise, and while a fetch is
-             *     out.
-             */
-            next_credential_id?: string | null;
             /** Format: uuid */
             node_id: string;
             /** @description A fetch is out and not yet answered. */
@@ -8317,6 +8317,12 @@ export interface components {
              * @description The login handed to oxidized: the one being tried, or the one that works.
              */
             credential_id?: string | null;
+            /**
+             * Format: uuid
+             * @description The login tried next while none is known to work; `null` once one works, while a fetch is
+             *     out, or when none is left.
+             */
+            due_credential_id?: string | null;
             enabled: boolean;
             /**
              * @description Every candidate failed in this pass; nothing is tried until a fetch is asked for, the order
@@ -8352,12 +8358,6 @@ export interface components {
             model_override?: string | null;
             /** @description The models a person may pick. */
             models: string[];
-            /**
-             * Format: uuid
-             * @description The login tried next while none is known to work; `null` once one works, while a fetch is
-             *     out, or when none is left.
-             */
-            next_credential_id?: string | null;
             /** @description Yagra asked oxidized for a fetch and has not heard how it ended. */
             pending: boolean;
             /** @description The model the node's profile maps to, if any. */

@@ -589,7 +589,7 @@ test.describe('devices waiting on the limit of a login they share', () => {
     enabled: true,
     logins_left: true,
     logins_total: 5,
-    next_credential_id: LOGIN,
+    due_credential_id: LOGIN,
     try_after: '2026-12-25T08:08:00Z',
   };
   const limit = { ...held, wait_reason: 'login_limit' as const, login_failures: 5 };

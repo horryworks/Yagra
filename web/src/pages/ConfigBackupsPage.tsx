@@ -361,8 +361,8 @@ export function ConfigBackupsPage() {
               header: t('config.list.cols.login'),
               width: '160px',
               // While one is looked for, the login tried next: "Last attempt" names the one before.
-              sortValue: (r: ConfigBackupRow) => names.get(r.next_credential_id ?? r.credential_id ?? ''),
-              render: (r: ConfigBackupRow) => login(r.next_credential_id ?? r.credential_id),
+              sortValue: (r: ConfigBackupRow) => names.get(r.due_credential_id ?? r.credential_id ?? ''),
+              render: (r: ConfigBackupRow) => login(r.due_credential_id ?? r.credential_id),
             },
           ]
         : []),

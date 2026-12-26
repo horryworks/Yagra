@@ -401,7 +401,7 @@ export function ConfigBackupTab({ node }: { node: NodeDetail }) {
                     {v.wait_reason && (
                       <span>
                         {t(`config.wait.${v.wait_reason}`, {
-                          login: loginText(v.next_credential_id),
+                          login: loginText(v.due_credential_id),
                           count: v.login_failures ?? 0,
                         })}
                       </span>
@@ -428,7 +428,7 @@ export function ConfigBackupTab({ node }: { node: NodeDetail }) {
                     {t('config.cancelFetch')}
                   </Button>
                 )}
-                {canStart && fleetWide && v.try_after && v.next_credential_id && (
+                {canStart && fleetWide && v.try_after && v.due_credential_id && (
                   <Button onClick={() => setTrying(true)} disabled={busy}>
                     {t('config.tryNow.button')}
                   </Button>
@@ -694,7 +694,7 @@ export function ConfigBackupTab({ node }: { node: NodeDetail }) {
           )}
           {trying && (
             <TryNowModal
-              ask={{ ids: [node.id], login: names.get(v.next_credential_id ?? '') ?? null }}
+              ask={{ ids: [node.id], login: names.get(v.due_credential_id ?? '') ?? null }}
               // The queue starts it within a minute; asking for the fetch as well starts it now,
               // unless another device's is out.
               after={() =>
