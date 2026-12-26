@@ -10,6 +10,8 @@
 
 ## Unreleased
 
+## v0.3.110 — Tell Yagra which device logins an authentication server checks, save a device to startup at any time, and upgrades that clear out old images on every host
+
 ### Improvements
 
 - **A CLI login says whether an authentication server checks it, and one that does not no longer waits for other devices.** The login dialog in **Credentials & secrets** has a box, **Checked by an authentication server (TACACS+ / RADIUS)**. Only a login with the box ticked has its failures counted across every device, which is what keeps a shared account from being locked. Without it, a login is held back only by the limits on each device, and five devices are tried at a time. New logins start unticked; the ones you already have start ticked, so untick those that each device checks itself. The CLI tab shows it under **Checked by**, in place of **Type**, which read the same on every row. API: `server_auth` on the credential list, create and update; omitted on create it is `false`.
