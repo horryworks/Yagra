@@ -76,7 +76,9 @@ for _ in $(seq 1 60); do
 done
 [ -n "$ready" ] || { echo "flash-verify: $PG never became ready" >&2; docker logs "$PG" >&2; exit 1; }
 
-docker run --rm --network "$NET" \
+# DOCKER_RUN_OPTS: extra `docker run` flags for this machine, split on purpose (see flash-build.sh).
+# shellcheck disable=SC2086
+docker run --rm ${DOCKER_RUN_OPTS:-} --network "$NET" \
   -e DATABASE_URL="postgres://postgres:postgres@$PG:5432/postgres" \
   -v "$SRC":/app \
   -v yagra-flash-target:/app/target \

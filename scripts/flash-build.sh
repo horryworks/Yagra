@@ -53,7 +53,7 @@ say() { printf '\n\033[1m== %s\033[0m\n' "$*"; }
 #    clippy, which the slim rust image does not ship), so the rust base pin and the mold install
 #    cannot drift from what the release path compiles with.
 say "builder image ($BUILDER)"
-docker build -f docker/yagra-rust.Dockerfile --target flash-toolchain -t "$BUILDER" . >/dev/null
+BUILDER="$BUILDER" bash scripts/flash-toolchain.sh
 
 # 2. Materialize the commit onto ext4.
 say "materializing $(git rev-parse --short HEAD) to $SRC"
@@ -63,7 +63,10 @@ git archive HEAD | tar -x -C "$SRC"
 # 3. One compile: clippy -> build. Both write to the same persistent target volume.
 say "clippy + build (profile: $PROFILE)"
 mkdir -p "$OUT"
-docker run --rm \
+# Unquoted on purpose: DOCKER_RUN_OPTS is a list of `docker run` flags for the machine this runs on
+# (a memory cap, a resolver). Empty by default.
+# shellcheck disable=SC2086
+docker run --rm ${DOCKER_RUN_OPTS:-} \
   -v "$SRC":/app \
   -v yagra-flash-target:/app/target \
   -v yagra-flash-registry:/usr/local/cargo/registry \
