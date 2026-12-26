@@ -10,6 +10,8 @@
 
 ## Unreleased
 
+## v0.3.109 — Config backup says why a device waits and what each login did, and Try now sends waiting devices on at once
+
 ### Improvements
 
 - **The Config tab shows how every login did.** Each login in the list reads **Worked**, **Refused** (the device turned it down), **Failed, reason unclear** (anything else, which includes a wrong password over telnet), **No answer**, **Waiting** or **Not tried**. Before, only the ten latest tries counted, so a device with many logins left most rows blank. API: `login_results` on `GET /api/v1/nodes/{node_id}/config-backup`.
