@@ -6,7 +6,8 @@
   },
   "cred": {
     "filter": {
-      "allTypes": "All types"
+      "allTypes": "All types",
+      "allAuth": "All"
     },
     "tab": {
       "snmp": "SNMP",
@@ -40,10 +41,19 @@
       "headerValue": "Header value",
       "headerNameRefused": "This header cannot be set here: Host, Authorization and hop-by-hop headers are reserved."
     },
+    "auth": {
+      "server": "Authentication server",
+      "device": "The device"
+    },
+    "unshare": {
+      "title": "Save {{name}} as checked by each device?",
+      "confirm": "If this user also exists on your authentication server, failed logins can lock it there."
+    },
     "cols": {
       "order": "#",
       "name": "Name",
       "type": "Type",
+      "auth": "Checked by",
       "secret": "Secret",
       "usedBy": "Used by",
       "credentialId": "Credential ID",
@@ -135,7 +145,8 @@
       "username": "Username",
       "password": "Password",
       "enable": "Enable password",
-      "none": "None"
+      "none": "None",
+      "serverAuth": "Checked by an authentication server (TACACS+ / RADIUS)"
     }
   },
   "users": {

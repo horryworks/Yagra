@@ -8630,6 +8630,11 @@ export interface components {
             kind: string;
             name: string;
             secret: string;
+            /**
+             * @description Whether an authentication server (TACACS+ or RADIUS) checks a `cli_login`, so that its failed
+             *     logins are counted across every device. `false` when omitted. No other kind takes it.
+             */
+            server_auth?: boolean | null;
         };
         /**
          * @description The check config is spelled out rather than `#[serde(flatten)]`ed (as [`CreateUrlMonitor`]
@@ -8880,6 +8885,12 @@ export interface components {
             id: string;
             kind: string;
             name: string;
+            /**
+             * @description Whether an authentication server (TACACS+ or RADIUS) checks the login, so that every device
+             *     shares the account and its failed logins are counted across all of them; `false` when each
+             *     device checks it itself. `null` for every kind but `cli_login`.
+             */
+            server_auth?: boolean | null;
             /**
              * Format: int64
              * @description How many **nodes** reference this credential. Counted at list time from
@@ -18032,6 +18043,8 @@ export interface components {
             kind?: string | null;
             name: string;
             secret?: string | null;
+            /** @description Whether an authentication server checks a `cli_login`. Omitted leaves it as it is. */
+            server_auth?: boolean | null;
         };
         UpdateEventSource: {
             enabled: boolean;
@@ -22896,7 +22909,7 @@ export interface operations {
                     "application/json": components["schemas"]["CreatedId"];
                 };
             };
-            /** @description A missing field, or a secret that does not parse for its kind */
+            /** @description A missing field, a secret that does not parse for its kind, or `server_auth` on a kind other than `cli_login` */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -23071,7 +23084,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description An empty name, a secret without its kind, or a secret that does not parse for its kind */
+            /** @description An empty name, a secret without its kind, a secret that does not parse for its kind, or `server_auth` on a kind other than `cli_login` */
             400: {
                 headers: {
                     [name: string]: unknown;

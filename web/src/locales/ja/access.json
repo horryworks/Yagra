@@ -6,7 +6,8 @@
   },
   "cred": {
     "filter": {
-      "allTypes": "すべての種類"
+      "allTypes": "すべての種類",
+      "allAuth": "すべて"
     },
     "tab": {
       "snmp": "SNMP",
@@ -40,10 +41,19 @@
       "headerValue": "ヘッダー値",
       "headerNameRefused": "このヘッダーは設定できません。Host・Authorization・hop-by-hop ヘッダーは予約されています。"
     },
+    "auth": {
+      "server": "認証サーバー",
+      "device": "機器ローカル"
+    },
+    "unshare": {
+      "title": "{{name}} を機器ローカルの認証に変えますか？",
+      "confirm": "同じユーザーが認証サーバーにもいると、ログインの失敗でそのアカウントがロックされることがあります。"
+    },
     "cols": {
       "order": "#",
       "name": "名前",
       "type": "種類",
+      "auth": "認証",
       "secret": "シークレット",
       "usedBy": "使用元",
       "credentialId": "認証情報 ID",
@@ -130,7 +140,8 @@
       "username": "ユーザー名",
       "password": "パスワード",
       "enable": "enable パスワード",
-      "none": "なし"
+      "none": "なし",
+      "serverAuth": "認証サーバー（TACACS+ / RADIUS）で認証する"
     }
   },
   "users": {

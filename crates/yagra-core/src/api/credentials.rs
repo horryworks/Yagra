@@ -30,6 +30,7 @@ use axum::{
 };
 use serde::Deserialize;
 use uuid::Uuid;
+use yagra_base::secrets::KIND_CLI_LOGIN;
 
 /// This domain's slice of the OpenAPI document (ADR-035), merged by [`super::openapi::document`].
 #[derive(utoipa::OpenApi)]
@@ -244,6 +245,10 @@ pub(super) struct CreateCredential {
     name: String,
     kind: String,
     secret: String,
+    /// Whether an authentication server (TACACS+ or RADIUS) checks a `cli_login`, so that its failed
+    /// logins are counted across every device. `false` when omitted. No other kind takes it.
+    #[serde(default)]
+    server_auth: Option<bool>,
 }
 
 /// Refuse a folder-scoped caller a credential **write** (ADR-158 A8, the three it missed).
@@ -271,12 +276,23 @@ fn credentials_are_deployment_wide(scope: &super::scope::NodeScope) -> Result<()
     )
 }
 
+/// Only a CLI login says whether a server checks it.
+fn check_server_auth(server_auth: Option<bool>, kind: &str) -> Result<(), ApiError> {
+    if server_auth.is_some() && kind != KIND_CLI_LOGIN {
+        return Err(ApiError::bad_request(
+            "invalid_credential",
+            "server_auth applies to a cli_login only",
+        ));
+    }
+    Ok(())
+}
+
 #[utoipa::path(
     post, path = "/api/v1/credentials", tag = "credentials",
     request_body = CreateCredential,
     responses(
         (status = 201, description = "Credential sealed and stored", body = CreatedId),
-        (status = 400, description = "A missing field, or a secret that does not parse for its kind", body = super::error::ErrorBody),
+        (status = 400, description = "A missing field, a secret that does not parse for its kind, or `server_auth` on a kind other than `cli_login`", body = super::error::ErrorBody),
         (status = 401, description = "No valid bearer token", body = super::error::ErrorBody),
         (status = 403, description = "Role does not hold ManageCredentials, or the account is restricted to folders (`scope_unsupported`)", body = super::error::ErrorBody),
         (status = 503, description = "Skeleton mode has no write side", body = super::error::ErrorBody),
@@ -297,9 +313,15 @@ async fn create_credential(
         ));
     }
     check_secret_shape(kind, body.secret.as_bytes())?;
+    check_server_auth(body.server_auth, kind)?;
     let id = admin
         .creds
-        .create(name, kind, body.secret.as_bytes())
+        .create_with(
+            name,
+            kind,
+            body.secret.as_bytes(),
+            body.server_auth.unwrap_or(false),
+        )
         .await
         .map_err(|e| {
             ApiError::from_internal(
@@ -320,6 +342,9 @@ pub(super) struct UpdateCredential {
     kind: Option<String>,
     #[serde(default)]
     secret: Option<String>,
+    /// Whether an authentication server checks a `cli_login`. Omitted leaves it as it is.
+    #[serde(default)]
+    server_auth: Option<bool>,
 }
 
 #[utoipa::path(
@@ -328,7 +353,7 @@ pub(super) struct UpdateCredential {
     request_body = UpdateCredential,
     responses(
         (status = 204, description = "Credential updated; an omitted secret is a rename, not a clear"),
-        (status = 400, description = "An empty name, a secret without its kind, or a secret that does not parse for its kind", body = super::error::ErrorBody),
+        (status = 400, description = "An empty name, a secret without its kind, a secret that does not parse for its kind, or `server_auth` on a kind other than `cli_login`", body = super::error::ErrorBody),
         (status = 401, description = "No valid bearer token", body = super::error::ErrorBody),
         (status = 403, description = "Role does not hold ManageCredentials, or the account is restricted to folders (`scope_unsupported`)", body = super::error::ErrorBody),
         (status = 404, description = "No such credential", body = super::error::ErrorBody),
@@ -371,15 +396,35 @@ async fn update_credential(
         }
         None => None,
     };
+    if body.server_auth.is_some() {
+        let kind = match reseal {
+            Some((kind, _)) => Some(kind.to_owned()),
+            None => admin.creds.kind_of(id).await.map_err(|e| {
+                ApiError::from_internal(
+                    e.as_ref(),
+                    "read credential",
+                    "failed to update credential",
+                )
+            })?,
+        };
+        // A missing credential is the 404 below, not a wrong kind.
+        if let Some(kind) = kind {
+            check_server_auth(body.server_auth, &kind)?;
+        }
+    }
     let new_cli_secret =
         reseal.is_some_and(|(kind, _)| kind == yagra_base::secrets::KIND_CLI_LOGIN);
-    let updated = admin.creds.update(id, name, reseal).await.map_err(|e| {
-        ApiError::from_internal(
-            e.as_ref(),
-            "update credential",
-            "failed to update credential",
-        )
-    })?;
+    let updated = admin
+        .creds
+        .update(id, name, reseal, body.server_auth)
+        .await
+        .map_err(|e| {
+            ApiError::from_internal(
+                e.as_ref(),
+                "update credential",
+                "failed to update credential",
+            )
+        })?;
     if updated {
         // A CLI login with a new password may now work where it failed: every node still looking
         // for one starts its pass again (ADR-210 stage 3 decision 20). Best effort — the change
@@ -944,6 +989,59 @@ mod tests {
             !list.to_string().contains("s3cr3t-community"),
             "the list returned the secret"
         );
+    }
+
+    /// A CLI login says whether an authentication server checks it, without its password being typed
+    /// again, and nothing else may say so (ADR-240 decision 20).
+    #[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn only_a_cli_login_says_whether_a_server_checks_it(pool: sqlx::PgPool) {
+        use crate::api::tests_support::{live_state, send, token};
+        let st = live_state(pool.clone()).await;
+        let tok = token(&st, yagra_common::Role::Operator);
+        let list = "/api/v1/credentials";
+        let create = |kind: &str, secret: &str, server_auth: Option<bool>| {
+            let mut body = serde_json::json!({"name": "ops", "kind": kind, "secret": secret});
+            if let Some(v) = server_auth {
+                body["server_auth"] = v.into();
+            }
+            body
+        };
+        let login = r#"{"username":"ops","password":"pw"}"#;
+
+        let refused = create("snmp_v2c", "public", Some(true));
+        let (status, body) = send(&st, "POST", list, &tok, Some(refused)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+
+        let plain = create("cli_login", login, None);
+        let (status, body) = send(&st, "POST", list, &tok, Some(plain)).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        let path = format!("{list}/{}", body["id"].as_str().expect("id"));
+        let (_, rows) = send(&st, "GET", list, &tok, None).await;
+        assert_eq!(rows[0]["server_auth"], false, "{rows}");
+
+        for (change, want) in [
+            (
+                serde_json::json!({"name": "ops", "server_auth": true}),
+                true,
+            ),
+            (serde_json::json!({"name": "renamed"}), true),
+            (
+                serde_json::json!({"name": "ops", "server_auth": false}),
+                false,
+            ),
+        ] {
+            let (status, body) = send(&st, "PUT", &path, &tok, Some(change)).await;
+            assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+            let (_, rows) = send(&st, "GET", list, &tok, None).await;
+            assert_eq!(rows[0]["server_auth"], want, "{rows}");
+        }
+
+        let shared = create("cli_login", login, Some(true));
+        let (status, _) = send(&st, "POST", list, &tok, Some(shared)).await;
+        assert_eq!(status, StatusCode::CREATED);
+        let (_, rows) = send(&st, "GET", list, &tok, None).await;
+        assert_eq!(rows[1]["server_auth"], true, "{rows}");
     }
 
     /// **An account restricted to folders may read the shelf and change nothing on it** (ADR-158 A8,

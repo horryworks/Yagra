@@ -5201,7 +5201,7 @@
             }
           },
           "400": {
-            "description": "A missing field, or a secret that does not parse for its kind",
+            "description": "A missing field, a secret that does not parse for its kind, or `server_auth` on a kind other than `cli_login`",
             "content": {
               "application/json": {
                 "schema": {
@@ -5403,7 +5403,7 @@
             "description": "Credential updated; an omitted secret is a rename, not a clear"
           },
           "400": {
-            "description": "An empty name, a secret without its kind, or a secret that does not parse for its kind",
+            "description": "An empty name, a secret without its kind, a secret that does not parse for its kind, or `server_auth` on a kind other than `cli_login`",
             "content": {
               "application/json": {
                 "schema": {
@@ -35683,6 +35683,13 @@
           },
           "secret": {
             "type": "string"
+          },
+          "server_auth": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether an authentication server (TACACS+ or RADIUS) checks a `cli_login`, so that its failed\nlogins are counted across every device. `false` when omitted. No other kind takes it."
           }
         }
       },
@@ -36331,6 +36338,13 @@
           },
           "name": {
             "type": "string"
+          },
+          "server_auth": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether an authentication server (TACACS+ or RADIUS) checks the login, so that every device\nshares the account and its failed logins are counted across all of them; `false` when each\ndevice checks it itself. `null` for every kind but `cli_login`."
           },
           "used_by": {
             "type": "integer",
@@ -54865,6 +54879,13 @@
               "string",
               "null"
             ]
+          },
+          "server_auth": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether an authentication server checks a `cli_login`. Omitted leaves it as it is."
           }
         }
       },

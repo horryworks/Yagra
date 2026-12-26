@@ -131,6 +131,13 @@ export function credentialFilters(
       allLabel: t('cred.filter.allTypes'),
       counts: 'client',
     },
+    auth: {
+      kind: 'enum',
+      options: CLI_AUTHS.map((a) => ({ value: a, label: t(CLI_AUTH_LABEL_KEYS[a]) })),
+      readValue: cliAuthOf,
+      allLabel: t('cred.filter.allAuth'),
+      counts: 'client',
+    },
     // The id is the handle that appears in a node's config and in an error message, so pasting one
     // has to find its row. Under its own column now rather than folded into the name search.
     id: {
@@ -142,6 +149,22 @@ export function credentialFilters(
     },
   };
 }
+
+/** Who checks a CLI login: an authentication server, whose account every device shares, or each
+ *  device by itself (ADR-240 decision 20). */
+const CLI_AUTHS = ['server', 'device'] as const;
+type CliAuth = (typeof CLI_AUTHS)[number];
+
+const CLI_AUTH_LABEL_KEYS = {
+  server: 'cred.auth.server',
+  device: 'cred.auth.device',
+} as const satisfies Record<CliAuth, string>;
+
+const cliAuthOf = (c: Pick<CredentialSummary, 'server_auth'>): CliAuth =>
+  c.server_auth ? 'server' : 'device';
+
+export const cliAuthLabelKey = (c: Pick<CredentialSummary, 'server_auth'>) =>
+  CLI_AUTH_LABEL_KEYS[cliAuthOf(c)];
 
 /** The i18n key per credential kind. ⚠️ The **label** half of what used to be one `KIND_META`
  *  map in the page; the icon half stays there, because an icon is a component and this file is

@@ -2402,7 +2402,12 @@ export const api = {
   listCredentials: (): Promise<CredentialSummary[]> => apiGet('/api/v1/credentials'),
 
   /** Store a new encrypted credential. */
-  createCredential: (body: { name: string; kind: string; secret: string }): Promise<{ id: string }> =>
+  createCredential: (body: {
+    name: string;
+    kind: string;
+    secret: string;
+    server_auth?: boolean;
+  }): Promise<{ id: string }> =>
     apiPost('/api/v1/credentials', { body }),
 
   /** Update a credential. `name` is required; pass `secret` (with its `kind`) only to replace the
@@ -2410,7 +2415,7 @@ export const api = {
    *  the existing one unless you re-enter it). */
   updateCredential: (
     id: string,
-    body: { name: string; kind?: string; secret?: string },
+    body: { name: string; kind?: string; secret?: string; server_auth?: boolean },
   ): Promise<void> => apiPut('/api/v1/credentials/{id}', { path: { id }, body }),
   /** Replace the try order (ADR-205 Inc.2). `ids` names every stored credential, first to last;
    *  a 409 means one was added or deleted since the list was read. */

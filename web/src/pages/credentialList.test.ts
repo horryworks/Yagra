@@ -30,6 +30,7 @@ import {
   totalUsage,
   usageLabel,
   clearedUsageLabel,
+  cliAuthLabelKey,
 } from './credentialList';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -56,6 +57,7 @@ const cred = (
   used_by_meraki_orgs,
   used_by_netbox_servers,
   used_by_census_servers,
+  server_auth: null,
   used_by_config_backups,
 });
 
@@ -95,6 +97,19 @@ describe('the filter row', () => {
     // either and the operator could not say which they meant.
     expect(shown({ id: term('22222222-BBBB') })).toEqual(['Edge v3']);
     expect(shown({ name: term('22222222-bbbb') })).toEqual([]);
+  });
+
+  it('finds the CLI logins an authentication server checks', () => {
+    const cli = [true, false].map((server_auth, i) => ({
+      ...cred(`44444444-dddd-0000-0000-00000000000${i}`, `cli-${server_auth}`, 'cli_login'),
+      server_auth,
+    }));
+    const columns = specColumns(specs as Record<string, ColumnFilterSpec<CredentialSummary>>);
+    const kept = (auth: string) =>
+      cli.filter(buildPredicate(columns, { auth }, 0)).map((c) => c.name);
+    expect(kept('server')).toEqual(['cli-true']);
+    expect(kept('device')).toEqual(['cli-false']);
+    expect(cli.map(cliAuthLabelKey)).toEqual(['cred.auth.server', 'cred.auth.device']);
   });
 
   it('offers every kind that is on screen, including ones nobody can create', () => {

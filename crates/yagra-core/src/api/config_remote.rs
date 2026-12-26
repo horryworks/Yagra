@@ -219,7 +219,7 @@ async fn seal(
         Some(id) => {
             let updated = admin
                 .creds
-                .update(id, CREDENTIAL_NAME, Some((KIND_GIT_REMOTE, &bytes)))
+                .update(id, CREDENTIAL_NAME, Some((KIND_GIT_REMOTE, &bytes)), None)
                 .await
                 .map_err(|e| write_failed(&e))?;
             if updated {

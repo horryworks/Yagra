@@ -25,8 +25,9 @@ import { Button } from '../components/ui/Button';
 import { ConfirmDeleteModal } from '../components/ui/ConfirmDeleteModal';
 import { Modal } from '../components/ui/Modal';
 import { TextInput, Select, Field } from '../components/ui/Field';
-import { Fields, FieldRow, FieldValue } from '../components/ui/FormLayout';
+import { CheckField, Fields, FieldRow, FieldValue } from '../components/ui/FormLayout';
 import { Inline, Page } from '../components/ui/Page';
+import { Callout } from '../components/ui/Section';
 import { SecretInput } from '../components/ui/SecretInput';
 import { ScreenLink } from '../components/ui/ScreenLink';
 import { OverflowMenu } from '../components/ui/OverflowMenu';
@@ -98,6 +99,7 @@ import {
   CREDENTIAL_TABLE_PREFIX,
   credentialGroupCounts,
   clearedUsageLabel,
+  cliAuthLabelKey,
   integrationUsageLabel,
   isHeldByIntegration,
   kindLabel,
@@ -360,6 +362,7 @@ function AddCredentialModal({
   const [v3, setV3] = useState<V3State>(emptyV3);
   const [httpAuth, setHttpAuth] = useState<HttpAuthState>(emptyHttpAuth);
   const [cli, setCli] = useState<CliLoginState>(emptyCliLogin);
+  const [serverAuth, setServerAuth] = useState(false);
   const form = useSubmit({
     errorFallback: t('cred.err.add'),
     onDone: () => {
@@ -395,6 +398,7 @@ function AddCredentialModal({
               : isCli
                 ? buildCliLoginSecret(cli)
                 : secret,
+          ...(isCli && { server_auth: serverAuth }),
         })
         .then(() => done()),
     );
@@ -437,7 +441,14 @@ function AddCredentialModal({
         ) : isHttpAuth ? (
           <HttpAuthFields value={httpAuth} onChange={setHttpAuth} />
         ) : isCli ? (
-          <CliLoginFields value={cli} onChange={setCli} />
+          <>
+            <CliLoginFields value={cli} onChange={setCli} />
+            <CheckField
+              label={t('cred.cli.serverAuth')}
+              checked={serverAuth}
+              onChange={setServerAuth}
+            />
+          </>
         ) : (
           <Field label={t('cred.field.secret')}>
             <SecretInput
@@ -481,6 +492,9 @@ function EditCredentialModal({
   const [secret, setSecret] = useState('');
   const [v3, setV3] = useState<V3State>(emptyV3);
   const [cli, setCli] = useState<CliLoginState>(emptyCliLogin);
+  const [serverAuth, setServerAuth] = useState(cred.server_auth ?? false);
+  // Saving with the box newly cleared asks first (ADR-240 decision 20).
+  const [asking, setAsking] = useState(false);
   const form = useSubmit({
     errorFallback: t('cred.err.update'),
     onDone: () => {
@@ -497,8 +511,11 @@ function EditCredentialModal({
     !replace || (isV3 ? v3Ready(v3) : isCli ? cliLoginReady(cli) : typed !== '');
   const ready = name.trim() !== '' && secretReady;
 
+  // What the credential is once saved: only a CLI login says whether a server checks it.
+  const savesCli = replace ? isCli : cred.kind === 'cli_login';
+
   const save = () => {
-    const body = !replace
+    const change = !replace
       ? { name: name.trim() }
       : fixedKind
         ? { name: name.trim(), kind: fixedKind, secret: integrationSecret(fixedKind, secret) }
@@ -507,12 +524,35 @@ function EditCredentialModal({
             kind,
             secret: isV3 ? buildV3Secret(v3) : isCli ? buildCliLoginSecret(cli) : secret,
           };
+    const body = savesCli ? { ...change, server_auth: serverAuth } : change;
     form.submit(() =>
       api
         .updateCredential(cred.id, body)
         .then(() => done()),
     );
   };
+
+  if (asking) {
+    return (
+      <Modal
+        title={t('cred.unshare.title', { name: cred.name })}
+        onClose={() => setAsking(false)}
+        footer={
+          <FormFooter
+            form={form}
+            onClose={() => setAsking(false)}
+            onSubmit={save}
+            submitLabel={t('common:actions.save')}
+          />
+        }
+      >
+        <Fields>
+          <Callout tone="warning">{t('cred.unshare.confirm')}</Callout>
+          <FormError form={form} />
+        </Fields>
+      </Modal>
+    );
+  }
 
   return (
     <Modal
@@ -522,7 +562,7 @@ function EditCredentialModal({
         <FormFooter
           form={form}
           onClose={onClose}
-          onSubmit={save}
+          onSubmit={savesCli && cred.server_auth === true && !serverAuth ? () => setAsking(true) : save}
           submitLabel={t('common:actions.save')}
           canSubmit={ready}
         />
@@ -591,6 +631,13 @@ function EditCredentialModal({
               </Field>
             )}
           </>
+        )}
+        {savesCli && (
+          <CheckField
+            label={t('cred.cli.serverAuth')}
+            checked={serverAuth}
+            onChange={setServerAuth}
+          />
         )}
         <FormError form={form} />
       </Fields>
@@ -886,22 +933,34 @@ function CredentialGroupTable({
           );
         },
       },
-      {
-        key: 'type',
-        header: t('cred.cols.type'),
-        // Sized for the longest label ("SNMP v3 (user/password)"); 150px cut every one of them
-        // with no mark, which only showed once the browser walk was given real kinds.
-        width: '200px',
-        render: (c) => {
-          const Icon = KIND_ICONS[c.kind] ?? KeyIcon;
-          return (
-            <span className="yt-chip cred-kind-chip">
-              <Icon />
-              <ClippedText text={kindLabel(c.kind, t)} />
-            </span>
-          );
-        },
-      },
+      // Every row of the CLI tab is one kind, so it says who checks the login instead.
+      ...(group === 'cli'
+        ? [
+            {
+              key: 'auth',
+              header: t('cred.cols.auth'),
+              width: '200px',
+              render: (c: CredentialSummary) => t(cliAuthLabelKey(c)),
+            },
+          ]
+        : [
+            {
+              key: 'type',
+              header: t('cred.cols.type'),
+              // Sized for the longest label ("SNMP v3 (user/password)"); 150px cut every one of them
+              // with no mark, which only showed once the browser walk was given real kinds.
+              width: '200px',
+              render: (c: CredentialSummary) => {
+                const Icon = KIND_ICONS[c.kind] ?? KeyIcon;
+                return (
+                  <span className="yt-chip cred-kind-chip">
+                    <Icon />
+                    <ClippedText text={kindLabel(c.kind, t)} />
+                  </span>
+                );
+              },
+            },
+          ]),
       {
         key: 'secret',
         header: t('cred.cols.secret'),

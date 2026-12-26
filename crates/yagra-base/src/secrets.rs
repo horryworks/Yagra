@@ -9,6 +9,7 @@
 //! booting on a key that cannot open anything already stored. The API never returns a secret value;
 //! `secret()` exists for core-side credential resolution (used when SNMP polling lands).
 
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -53,6 +54,10 @@ pub struct CredentialSummary {
     ///
     /// Like `used_by`, not a refusal: a deleted login is dropped from an order when it is read.
     pub used_by_config_backups: i64,
+    /// Whether an authentication server (TACACS+ or RADIUS) checks the login, so that every device
+    /// shares the account and its failed logins are counted across all of them; `false` when each
+    /// device checks it itself. `null` for every kind but `cli_login`.
+    pub server_auth: Option<bool>,
 }
 
 /// What [`CredentialStore::delete`] did.
@@ -508,8 +513,39 @@ impl CredentialStore {
     /// Seal and store a new credential; returns its id. The plaintext is encrypted before
     /// it touches the database and is never logged. It goes to the end of the try order
     /// (ADR-205 Inc.2) through the column's default (migration 0150), which is why the INSERT does
-    /// not name `try_order`: a writer that did would need the column to exist.
+    /// not name `try_order`: a writer that did would need the column to exist. `server_auth` is left
+    /// to its default (migration 0208) for the same reason.
     pub async fn create(&self, name: &str, kind: &str, secret: &[u8]) -> anyhow::Result<Uuid> {
+        self.insert(&self.pool, name, kind, secret).await
+    }
+
+    /// [`create`](Self::create), saying whether an authentication server checks the login. One
+    /// transaction, so a login a server can lock is never stored as one it cannot.
+    pub async fn create_with(
+        &self,
+        name: &str,
+        kind: &str,
+        secret: &[u8],
+        server_auth: bool,
+    ) -> anyhow::Result<Uuid> {
+        let mut tx = self.pool.begin().await?;
+        let id = self.insert(&mut *tx, name, kind, secret).await?;
+        sqlx::query("UPDATE credentials SET server_auth = $2 WHERE id = $1")
+            .bind(id)
+            .bind(server_auth)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(id)
+    }
+
+    async fn insert(
+        &self,
+        db: impl sqlx::PgExecutor<'_>,
+        name: &str,
+        kind: &str,
+        secret: &[u8],
+    ) -> anyhow::Result<Uuid> {
         let sealed = self
             .cipher
             .seal(secret)
@@ -524,13 +560,32 @@ impl CredentialStore {
         .bind(name)
         .bind(kind)
         .bind_sealed(&sealed)
-        .execute(&self.pool)
+        .execute(db)
         .await?;
         Ok(id)
     }
 
-    /// Credential metadata (no secret values), in the try order (ADR-205 Inc.2) — the order
-    /// Discovery starts from and every credential picker lists.
+    /// The CLI logins each device checks by itself, whose failures are not counted across the fleet
+    /// (ADR-240 decision 20).
+    pub async fn local_cli_logins(&self) -> anyhow::Result<HashSet<Uuid>> {
+        let ids: Vec<Uuid> =
+            sqlx::query_scalar("SELECT id FROM credentials WHERE kind = $1 AND NOT server_auth")
+                .bind(KIND_CLI_LOGIN)
+                .fetch_all(&self.pool)
+                .await?;
+        Ok(ids.into_iter().collect())
+    }
+
+    /// One credential's kind; `None` when there is no such credential.
+    pub async fn kind_of(&self, id: Uuid) -> anyhow::Result<Option<String>> {
+        Ok(
+            sqlx::query_scalar("SELECT kind FROM credentials WHERE id = $1")
+                .bind(id)
+                .fetch_optional(&self.pool)
+                .await?,
+        )
+    }
+
     /// The ids of every credential of one kind, in the try order [`Self::list`] uses. For a
     /// caller that needs only which logins exist: `list` also counts each credential's users,
     /// which scans `nodes` once per credential.
@@ -544,11 +599,13 @@ impl CredentialStore {
         rows.into_iter().map(|r| Ok(r.try_get("id")?)).collect()
     }
 
+    /// Credential metadata (no secret values), in the try order (ADR-205 Inc.2) — the order
+    /// Discovery starts from and every credential picker lists.
     pub async fn list(&self) -> anyhow::Result<Vec<CredentialSummary>> {
         // One scalar subquery per referencing table rather than three LEFT JOINs under one GROUP
         // BY: joined together they multiply (3 nodes × 2 organizations counts 6 of each).
         let rows = sqlx::query(
-            "SELECT c.id, c.name, c.kind, \
+            "SELECT c.id, c.name, c.kind, c.server_auth, \
                (SELECT count(*) FROM nodes n WHERE n.credential_id = c.id) AS used_by, \
                (SELECT count(*) FROM meraki_orgs m WHERE m.credential_id = c.id) \
                  AS used_by_meraki_orgs, \
@@ -567,10 +624,13 @@ impl CredentialStore {
         .await?;
         rows.into_iter()
             .map(|row| {
+                let kind: String = row.try_get("kind")?;
+                let server_auth: bool = row.try_get("server_auth")?;
                 Ok(CredentialSummary {
                     id: row.try_get("id")?,
                     name: row.try_get("name")?,
-                    kind: row.try_get("kind")?,
+                    server_auth: (kind == KIND_CLI_LOGIN).then_some(server_auth),
+                    kind,
                     used_by: row.try_get("used_by")?,
                     used_by_meraki_orgs: row.try_get("used_by_meraki_orgs")?,
                     used_by_netbox_servers: row.try_get("used_by_netbox_servers")?,
@@ -617,40 +677,45 @@ impl CredentialStore {
     /// Update a credential. The name is always set; `reseal` carries `(kind, secret)` when the
     /// caller is replacing the secret — it is sealed (encrypted) before it touches the database
     /// and never logged, exactly like [`create`](Self::create). When `reseal` is `None` only the
-    /// name changes and the sealed secret/kind are left intact (rename-only). Returns whether a
-    /// row matched.
+    /// name changes and the sealed secret/kind are left intact (rename-only). `server_auth` `None`
+    /// leaves where the login is checked as it is. Returns whether a row matched.
     pub async fn update(
         &self,
         id: Uuid,
         name: &str,
         reseal: Option<(&str, &[u8])>,
+        server_auth: Option<bool>,
     ) -> anyhow::Result<bool> {
-        let res = match reseal {
-            Some((kind, secret)) => {
-                let sealed = self
-                    .cipher
-                    .seal(secret)
-                    .map_err(|e| anyhow::anyhow!("seal credential: {e}"))?;
-                sqlx::query(
-                    "UPDATE credentials SET name = $2, kind = $3, key_id = $4, \
-                     wrapped_dek = $5, dek_nonce = $6, ciphertext = $7, ct_nonce = $8 \
+        let res =
+            match reseal {
+                Some((kind, secret)) => {
+                    let sealed = self
+                        .cipher
+                        .seal(secret)
+                        .map_err(|e| anyhow::anyhow!("seal credential: {e}"))?;
+                    sqlx::query(
+                        "UPDATE credentials SET name = $2, kind = $3, key_id = $4, \
+                     wrapped_dek = $5, dek_nonce = $6, ciphertext = $7, ct_nonce = $8, \
+                     server_auth = COALESCE($9, server_auth) WHERE id = $1",
+                    )
+                    .bind(id)
+                    .bind(name)
+                    .bind(kind)
+                    .bind_sealed(&sealed)
+                    .bind(server_auth)
+                    .execute(&self.pool)
+                    .await?
+                }
+                None => sqlx::query(
+                    "UPDATE credentials SET name = $2, server_auth = COALESCE($3, server_auth) \
                      WHERE id = $1",
                 )
                 .bind(id)
                 .bind(name)
-                .bind(kind)
-                .bind_sealed(&sealed)
+                .bind(server_auth)
                 .execute(&self.pool)
-                .await?
-            }
-            None => {
-                sqlx::query("UPDATE credentials SET name = $2 WHERE id = $1")
-                    .bind(id)
-                    .bind(name)
-                    .execute(&self.pool)
-                    .await?
-            }
-        };
+                .await?,
+            };
         Ok(res.rows_affected() > 0)
     }
 
@@ -1085,6 +1150,40 @@ mod tests {
         assert_eq!(ids, listed);
         assert_eq!(ids.len(), 2);
         assert!(ids.contains(&a) && ids.contains(&b));
+    }
+
+    /// A new login is not counted across the fleet unless it is said to be checked by a server, and
+    /// a change that does not mention it leaves it alone.
+    #[sqlx::test(migrator = "crate::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn a_login_says_whether_a_server_checks_it(pool: PgPool) {
+        let kek: Kek = Arc::new(StaticKeyProvider::single([5u8; 32]));
+        let store = CredentialStore::new(pool, kek);
+        let snmp = store.create("v2c", "snmp_v2c", b"public").await.unwrap();
+        let a = store.create("cli-a", KIND_CLI_LOGIN, b"s").await.unwrap();
+        let b = store
+            .create_with("cli-b", KIND_CLI_LOGIN, b"s", true)
+            .await
+            .unwrap();
+        assert_eq!(store.local_cli_logins().await.unwrap(), HashSet::from([a]));
+        let listed: std::collections::HashMap<Uuid, Option<bool>> = store
+            .list()
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|c| (c.id, c.server_auth))
+            .collect();
+        assert_eq!(listed[&snmp], None);
+        assert_eq!(listed[&a], Some(false));
+        assert_eq!(listed[&b], Some(true));
+
+        let secret = Some((KIND_CLI_LOGIN, b"t".as_slice()));
+        assert!(store.update(b, "cli-b2", None, None).await.unwrap());
+        assert!(store.update(b, "cli-b2", secret, None).await.unwrap());
+        assert_eq!(store.local_cli_logins().await.unwrap(), HashSet::from([a]));
+        assert!(store.update(b, "cli-b2", None, Some(false)).await.unwrap());
+        assert!(store.update(a, "cli-a", secret, Some(true)).await.unwrap());
+        assert_eq!(store.local_cli_logins().await.unwrap(), HashSet::from([b]));
     }
 
     /// A CLI login counts the nodes switched on for config backup that try it: those naming it in

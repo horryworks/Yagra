@@ -1334,6 +1334,7 @@ impl LeaderTasks {
         // Config backup (ADR-210 stages 2, 3 and 6). Leader-only for the reasons
         // `oxidized/status.rs`, `oxidized/rotation.rs` and `oxidized/schedule.rs` give.
         if let Some(client) = self.oxidized.clone() {
+            let turns = oxidized::rotation::Turns::default();
             spawn_cancellable(
                 &self.shutdown,
                 oxidized::status::run_status_loop(
@@ -1349,6 +1350,7 @@ impl LeaderTasks {
                     self.config_backup.clone(),
                     self.creds.clone(),
                     self.config_relay.clone(),
+                    turns.clone(),
                 ),
             );
             spawn_cancellable(
@@ -1360,6 +1362,7 @@ impl LeaderTasks {
                     self.creds.clone(),
                     self.config_relay.clone(),
                     self.alerts.clone(),
+                    turns,
                 ),
             );
             // A node switched on and not fetched for two days (ADR-240). Only where oxidized runs:

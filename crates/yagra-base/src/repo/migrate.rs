@@ -370,6 +370,48 @@ mod tests {
         assert_eq!(crate::pgtest::rows(&pool, "nodes").await, 0);
     }
 
+    /// **Migration 0208 keeps every CLI login already stored counted across the fleet**, and a login
+    /// added after it is not. Applied to a database that stops at 0207 and holds a login, which is
+    /// what an upgrade meets.
+    #[sqlx::test(migrations = false)]
+    #[ignore = "needs DATABASE_URL"]
+    async fn a_login_stored_before_server_auth_stays_shared(pool: sqlx::PgPool) {
+        let insert = "INSERT INTO credentials \
+             (id, name, kind, key_id, wrapped_dek, dek_nonce, ciphertext, ct_nonce) \
+             VALUES (gen_random_uuid(), $1, $2, 1, '', '', '', '')";
+        let mut conn = pool.acquire().await.expect("connection");
+        for m in embedded_migrations().iter() {
+            if m.version == 208 {
+                for (name, kind) in [("old-cli", "cli_login"), ("old-snmp", "snmp_v2c")] {
+                    sqlx::query(insert)
+                        .bind(name)
+                        .bind(kind)
+                        .execute(&mut *conn)
+                        .await
+                        .expect("a credential from before");
+                }
+            }
+            if m.version <= 208 {
+                sqlx::raw_sql(&m.sql)
+                    .execute(&mut *conn)
+                    .await
+                    .unwrap_or_else(|e| panic!("migration {}: {e}", m.version));
+            }
+        }
+        sqlx::query(insert)
+            .bind("new-cli")
+            .bind("cli_login")
+            .execute(&mut *conn)
+            .await
+            .expect("a credential from after");
+        let shared: Vec<String> =
+            sqlx::query_scalar("SELECT name FROM credentials WHERE server_auth ORDER BY name")
+                .fetch_all(&mut *conn)
+                .await
+                .expect("read back");
+        assert_eq!(shared, ["old-cli"]);
+    }
+
     /// **Migration 0122 gives each scope one scale, and does not move anything on screen.**
     ///
     /// The state it repairs is what migration 0015 left in every deployment: `row_number()` seeded

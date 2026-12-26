@@ -13,8 +13,8 @@
 //! loop at the bottom ([`run_schedule_loop`]) acts on it.
 //!
 //! A run asks only for a node whose login is known to work (decision 61). A node still looking for
-//! one belongs to the rotation (`rotation.rs`), which starts nothing while a fetch is out anywhere —
-//! so it waits for the run (decision 67). A person's "fetch now" does not wait.
+//! one belongs to the rotation (`rotation.rs`), which starts nothing while a fetch is out anywhere,
+//! so the two take turns (`rotation::Turns`, ADR-240 decision 21, which replaced decision 67). A person's "fetch now" does not wait.
 //!
 //! What a run keeps is its start (decision 66): a node with an attempt after it is done, whatever
 //! the outcome (decision 64), so a restart or a failover carries on where the run was. A fetch
@@ -38,7 +38,7 @@ use yagra_base::wall_clock;
 
 use super::client::OxidizedClient;
 use super::relay::Relay;
-use super::rotation::{candidates, cli_logins, in_flight, settled, REQUEST_TIMEOUT};
+use super::rotation::{candidates, cli_logins, in_flight, settled, Turns, REQUEST_TIMEOUT};
 use super::source::{readiness, Readiness};
 
 /// How often the loop looks: a fetch ends in seconds, and the next one should not wait a minute for
@@ -367,12 +367,16 @@ pub(crate) async fn run_schedule_loop(
     creds: Arc<CredentialStore>,
     relay: Arc<Relay>,
     alerts: Arc<AlertManager>,
+    turns: Turns,
 ) {
     tokio::time::sleep(SETTLE).await;
     loop {
-        super::save_test::tick(&client, &repo, &saves, &creds, &relay, &alerts).await;
-        super::asked::tick(&client, &repo, &saves, &creds, &relay).await;
-        tick(&client, &repo, &creds, &relay).await;
+        // Held: the login search is waiting for the fetches still out, so none is added.
+        if let Ok(_turn) = turns.try_lock() {
+            super::save_test::tick(&client, &repo, &saves, &creds, &relay, &alerts).await;
+            super::asked::tick(&client, &repo, &saves, &creds, &relay).await;
+            tick(&client, &repo, &creds, &relay).await;
+        }
         tokio::time::sleep(TICK).await;
     }
 }

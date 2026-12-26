@@ -501,7 +501,7 @@ async fn get_config_backup(
             let hold = if rot.limit_lifted_at.is_some() {
                 None
             } else {
-                rotation::login_holds(repo, &logins, now)
+                rotation::login_holds(repo, &admin.creds, &logins, now)
                     .await
                     .map_err(|e| read_failed(&e))?
                     .remove(&credential)
@@ -1327,7 +1327,7 @@ pub(crate) async fn config_backup_rows(
         .iter()
         .any(|r| r.rotation.next_try_at.is_some_and(|t| t > now))
     {
-        rotation::login_holds(&admin.config_backup, &logins, now)
+        rotation::login_holds(&admin.config_backup, &admin.creds, &logins, now)
             .await
             .map_err(|e| read_failed(&e))?
     } else {
@@ -2855,10 +2855,11 @@ mod tests {
         let admin = st.admin.clone().expect("admin");
         let login = admin
             .creds
-            .create(
+            .create_with(
                 "ops",
                 yagra_base::secrets::KIND_CLI_LOGIN,
                 br#"{"username":"ops","password":"a-test-secret"}"#,
+                true,
             )
             .await
             .expect("login");

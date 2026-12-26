@@ -62,7 +62,7 @@ import { readSources, SRC } from './testSupport/sources';
 
 /** `[en, ja]` characters of prose per namespace. Measured 2026-10-06 (Inc.24); lower as prose goes. */
 const PROSE_CEILING: Record<string, [number, number]> = {
-  access: [1422, 777],
+  access: [1604, 881], // + the box that says an authentication server checks a CLI login, and the warning asked when it is cleared: failed logins can then lock the server's account (ADR-240 decision 20, 2026-12-26)
   alertNames: [248, 140], // + the "config backup not fetched for 2 days" alert's name (ADR-240, 2026-11-06)
   // + the "N nodes are sending no data" state line and the "alerts grouped into outages" chip, which
   // replace two chips that read as filters on the list (ADR-227 Inc.2, 2026-11-22)

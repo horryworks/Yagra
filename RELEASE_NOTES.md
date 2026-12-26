@@ -12,6 +12,8 @@
 
 ### Improvements
 
+- **A CLI login says whether an authentication server checks it, and one that does not no longer waits for other devices.** The login dialog in **Credentials & secrets** has a box, **Checked by an authentication server (TACACS+ / RADIUS)**. Only a login with the box ticked has its failures counted across every device, which is what keeps a shared account from being locked. Without it, a login is held back only by the limits on each device, and five devices are tried at a time. New logins start unticked; the ones you already have start ticked, so untick those that each device checks itself. The CLI tab shows it under **Checked by**, in place of **Type**, which read the same on every row. API: `server_auth` on the credential list, create and update; omitted on create it is `false`.
+- **Logins are tried while the daily backup is running.** The search for a login used to wait for the whole run to end, which takes hours on a large fleet, even after **Try now**. The two now take turns, so the daily run takes longer while many devices are looking for a login.
 - **The left menu shows its groups more clearly.** Headings are now bold and as large as the items, and the items sit indented under them. The menu on a phone matches.
 
 ## v0.3.109 — Config backup says why a device waits and what each login did, and Try now sends waiting devices on at once

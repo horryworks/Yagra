@@ -13,7 +13,8 @@
 //! long after a failure the next try waits, how many failed logins one device may see in its
 //! window, how many failures of one login the whole fleet may spend in an hour — that one protects
 //! an account a TACACS+ or RADIUS server shares between many devices, so it is the strictest mode
-//! among the nodes that try the login ([`login_caps`]) — and how long a device that does not answer
+//! among the nodes that try the login, and a login each device checks itself has none
+//! ([`login_caps`]) — and how long a device that does not answer
 //! is dialled before the node gives up. A candidate a limit holds back is waited for, never
 //! skipped: skipping it would spend another failure at the same device on a login that is further
 //! down the list.
@@ -22,8 +23,7 @@
 //! in oxidized's node list only while a fetch Yagra asked for is outstanding, and is parked the
 //! rest of the time (`source::source_nodes`), so no fetch Yagra did not ask for can spend an
 //! attempt the limits did not allow. A node whose login works is not this loop's: the scheduled
-//! run fetches it (`schedule.rs`, stage 6), and this loop starts nothing while that run has a fetch
-//! out.
+//! run fetches it (`schedule.rs`, stage 6), and the two take turns ([`Turns`]).
 //!
 //! 🚨 **oxidized's node list is never re-read while a fetch is out** ([`may_reload`]). oxidized
 //! 0.37 rebuilds every node object on a reload and does not carry the running mark across
@@ -106,9 +106,14 @@ pub(crate) const fn limits_of(mode: ScanMode) -> Limits {
 }
 
 /// The fleet-wide cap on each login: the smallest of the caps of every node that has it among its
-/// candidates, so a login shared by a rapid node and a slow one is held to the slow one's.
+/// candidates, so a login shared by a rapid node and a slow one is held to the slow one's. A login in
+/// `local` has none ([`UNCAPPED`]): each device keeps that account for itself, so a failure at one
+/// locks nothing at another (ADR-240 decision 20).
 #[must_use]
-pub(crate) fn login_caps(nodes: &[(Vec<Uuid>, ScanMode)]) -> HashMap<Uuid, usize> {
+pub(crate) fn login_caps(
+    nodes: &[(Vec<Uuid>, ScanMode)],
+    local: &HashSet<Uuid>,
+) -> HashMap<Uuid, usize> {
     let mut caps: HashMap<Uuid, usize> = HashMap::new();
     for (cands, mode) in nodes {
         let cap = limits_of(*mode).login_cap;
@@ -116,6 +121,11 @@ pub(crate) fn login_caps(nodes: &[(Vec<Uuid>, ScanMode)]) -> HashMap<Uuid, usize
             caps.entry(*c)
                 .and_modify(|v| *v = (*v).min(cap))
                 .or_insert(cap);
+        }
+    }
+    for c in local {
+        if let Some(cap) = caps.get_mut(c) {
+            *cap = UNCAPPED;
         }
     }
     caps
@@ -126,9 +136,11 @@ pub(crate) const REQUEST_TIMEOUT: chrono::TimeDelta = chrono::TimeDelta::minutes
 
 /// How often the leader looks for a node whose next login is due.
 const TICK: Duration = Duration::from_secs(60);
-/// Nodes sent on past the limits (ADR-240 decision 18) that one batch starts: what one login's cap
-/// lets through at the normal pace.
-const LIFTED_BATCH: usize = 5;
+/// The nodes one batch starts of those no fleet-wide cap holds back ([`OpenTry`]): what one login's
+/// cap lets through at the normal pace.
+const OPEN_BATCH: usize = 5;
+/// The fleet-wide cap of a login that has none.
+const UNCAPPED: usize = usize::MAX;
 /// Ticks between two prunes of old attempts.
 const PRUNE_EVERY: u32 = 60;
 
@@ -308,11 +320,15 @@ pub(crate) fn wait_reason(
 /// Every login its fleet-wide cap holds back now.
 pub(crate) async fn login_holds(
     repo: &ConfigBackupRepo,
+    creds: &CredentialStore,
     logins: &[Uuid],
     now: DateTime<Utc>,
 ) -> anyhow::Result<HashMap<Uuid, LoginHold>> {
     let fleet = fleet_recent(repo, now).await?;
-    let caps = login_caps(&candidate_sets(&repo.targets().await?, logins));
+    let caps = login_caps(
+        &candidate_sets(&repo.targets().await?, logins),
+        &creds.local_cli_logins().await?,
+    );
     Ok(caps
         .into_iter()
         .filter_map(|(c, cap)| login_hold(c, cap, &fleet, now).map(|h| (c, h)))
@@ -442,7 +458,7 @@ pub(crate) fn next_step(
             return Step::Fetch(credential, protocol);
         }
         let cap = match lifted {
-            Some(_) => usize::MAX,
+            Some(_) => UNCAPPED,
             None => caps.get(&credential).copied().unwrap_or(limits.login_cap),
         };
         let until = allowed_at(credential, limits, cap, node_attempts, fleet_recent, now)
@@ -615,7 +631,10 @@ pub(crate) async fn step_of(
     }
     let node_attempts = repo.attempts_of(node, ATTEMPTS_PER_NODE).await?;
     let fleet = fleet_recent(repo, now).await?;
-    let caps = login_caps(&candidate_sets(&repo.targets().await?, &logins));
+    let caps = login_caps(
+        &candidate_sets(&repo.targets().await?, &logins),
+        &creds.local_cli_logins().await?,
+    );
     Ok(Some(next_step(
         &NodeSearch {
             candidates: &cands,
@@ -667,55 +686,95 @@ pub(crate) async fn may_reload(
 /// holds. More than a day of the fastest mode's ten failures an hour.
 const ATTEMPTS_PER_NODE: i64 = 300;
 
-/// Put the nodes a person sent on last, the one longest without a try first, so that those due a
-/// second try do not keep taking the batch from one still waiting for its first. The rest keep their
-/// order: they are held by the cap, which a node sent on spends too.
-fn sent_on_by_last_try(targets: &mut [BackupTarget], last: &HashMap<Uuid, DateTime<Utc>>) {
-    targets.sort_by_key(|t| {
-        let lifted = t.rotation.limit_lifted_at.is_some();
-        (lifted, lifted.then(|| last.get(&t.node_id).copied()))
-    });
+/// A login due at a node that no fleet-wide cap holds back: a person sent the node on, or the device
+/// checks the login itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct OpenTry {
+    node: Uuid,
+    credential: Uuid,
+    protocol: Protocol,
+    /// The node's newest attempt.
+    last: Option<DateTime<Utc>>,
+}
+
+/// The tries one batch starts, of those no cap thins out. The node longest without a try goes first,
+/// so that those due a second try do not keep taking the batch from one still waiting for its first.
+fn next_batch(mut open: Vec<OpenTry>) -> Vec<OpenTry> {
+    open.sort_by_key(|t| (t.last, t.node));
+    open.truncate(OPEN_BATCH);
+    open
+}
+
+/// What one look did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Look {
+    /// The logins that were due were started, or none was.
+    Done,
+    /// A login is due, and a fetch this loop did not start is out: it takes a turn to start one.
+    Held,
+}
+
+/// Who may hand oxidized its next fetch: the login search, or the fetches with a login that works
+/// (`schedule.rs`: the daily run, the fetches people asked for and the tests of automatic save).
+///
+/// The search re-reads oxidized's node list, so it can start nothing while a fetch is out. The daily
+/// run hands out its next one within seconds of the last, so it left no gap, and a search waited
+/// hours for it to end (ADR-240 decision 21). Whoever holds this is the only one handing out.
+pub(crate) type Turns = Arc<tokio::sync::Mutex<()>>;
+
+/// How often the search looks whether the fetches still out have ended, while it holds the turn.
+const DRAIN_POLL: Duration = Duration::from_secs(2);
+
+/// Wait until no fetch is out. `false` when it could not be read, or a fetch a person asked for keeps
+/// coming in: the turn is given back and taken again at the next look.
+async fn drained(repo: &ConfigBackupRepo) -> bool {
+    let wait = async {
+        loop {
+            match may_reload(repo, Utc::now()).await {
+                Ok(true) => return true,
+                Ok(false) => tokio::time::sleep(DRAIN_POLL).await,
+                Err(e) => {
+                    tracing::warn!(error = %e, "config backup: could not read the fetches still out");
+                    return false;
+                }
+            }
+        }
+    };
+    let limit = REQUEST_TIMEOUT.to_std().unwrap_or(TICK);
+    tokio::time::timeout(limit, wait).await.unwrap_or(false)
 }
 
 /// One tick of the leader loop: count outstanding fetches nobody answered, then start the next
-/// login of every node whose turn it is.
+/// login of every node whose turn it is. `batch` is the nodes this loop started last.
 async fn tick(
     client: &OxidizedClient,
     repo: &ConfigBackupRepo,
     creds: &CredentialStore,
     relay: &Relay,
-) {
+    batch: &mut HashSet<Uuid>,
+) -> Look {
     let now = Utc::now();
-    let (mut targets, logins, mut fleet) =
-        match tokio::try_join!(repo.targets(), cli_logins(creds), fleet_recent(repo, now)) {
-            Ok(read) => read,
-            Err(e) => {
-                tracing::warn!(error = %e, "config backup: the rotation could not read its state");
-                return;
-            }
-        };
-    // A batch starts only when the last one has answered (the rule `may_reload` states, read here
-    // off the targets already in hand). Lost fetches are still
-    // counted below, and they are what frees a batch whose answer never came.
-    let busy = targets
-        .iter()
-        .any(|t| in_flight(t.rotation.requested_at, now));
-    let caps = login_caps(&candidate_sets(&targets, &logins));
-    if targets.iter().any(|t| t.rotation.limit_lifted_at.is_some()) {
-        match repo.schedule_nodes().await {
-            Ok(nodes) => {
-                let last = nodes
-                    .iter()
-                    .filter_map(|n| Some((n.node_id, n.last_attempt_at?)))
-                    .collect();
-                sent_on_by_last_try(&mut targets, &last);
-            }
-            Err(e) => {
-                tracing::warn!(error = %e, "config backup: could not read when each node was last tried");
-            }
+    let (targets, logins, local, mut fleet) = match tokio::try_join!(
+        repo.targets(),
+        cli_logins(creds),
+        creds.local_cli_logins(),
+        fleet_recent(repo, now)
+    ) {
+        Ok(read) => read,
+        Err(e) => {
+            tracing::warn!(error = %e, "config backup: the rotation could not read its state");
+            return Look::Done;
         }
-    }
-    let mut lifted_left = LIFTED_BATCH;
+    };
+    // A batch starts only when nothing is out (the rule `may_reload` states, read here off the
+    // targets already in hand). Lost fetches are still counted below, and they are what frees a
+    // batch whose answer never came.
+    let out = |t: &BackupTarget| in_flight(t.rotation.requested_at, now);
+    let busy = targets.iter().any(out);
+    // Its own last batch is still out: the others get the time until the next look.
+    let own_out = targets.iter().any(|t| out(t) && batch.contains(&t.node_id));
+    let caps = login_caps(&candidate_sets(&targets, &logins), &local);
+    let mut open = Vec::new();
     let mut started = Vec::new();
     for t in targets {
         if t.rotation.requested_at.is_some() && !in_flight(t.rotation.requested_at, now) {
@@ -735,7 +794,7 @@ async fn tick(
         }
         let cands = candidates(t.config.login_order.as_deref(), &logins);
         // A working login is fetched by the scheduled run (`schedule.rs`).
-        if busy || (settled(&t.rotation, &cands) && t.rotation.requested_at.is_none()) {
+        if own_out || (settled(&t.rotation, &cands) && t.rotation.requested_at.is_none()) {
             continue;
         }
         if readiness(
@@ -776,13 +835,22 @@ async fn tick(
             now,
         );
         let result = match step {
+            Step::Fetch(..) if busy => return Look::Held,
             // No cap thins these out, so the batch is kept to a size oxidized gets through before
             // a request counts as lost. The rest wait for the next one.
-            Step::Fetch(..) if rotation.limit_lifted_at.is_some() && lifted_left == 0 => continue,
+            Step::Fetch(credential, protocol)
+                if rotation.limit_lifted_at.is_some()
+                    || caps.get(&credential) == Some(&UNCAPPED) =>
+            {
+                open.push(OpenTry {
+                    node: t.node_id,
+                    credential,
+                    protocol,
+                    last: node_attempts.first().map(|a| a.at),
+                });
+                Ok(())
+            }
             Step::Fetch(credential, protocol) => {
-                if rotation.limit_lifted_at.is_some() {
-                    lifted_left -= 1;
-                }
                 // Counted as if it will fail, so two nodes due in the same tick cannot both spend
                 // the last failure a shared login has left.
                 fleet.push(Attempt {
@@ -793,18 +861,7 @@ async fn tick(
                     at: now,
                     input: Some(protocol),
                 });
-                match repo
-                    .dispatch(t.node_id, credential, protocol, now, now - REQUEST_TIMEOUT)
-                    .await
-                {
-                    Ok(true) => {
-                        started.push(t.node_id);
-                        Ok(())
-                    }
-                    // A person's "fetch now" got there first.
-                    Ok(false) => Ok(()),
-                    Err(e) => Err(e),
-                }
+                hand_out(repo, t.node_id, credential, protocol, now, &mut started).await
             }
             Step::Wait { until, .. } => {
                 if rotation.next_try_at == Some(until) {
@@ -825,14 +882,40 @@ async fn tick(
             tracing::warn!(node = %t.node_id, error = %e, "config backup: could not move the rotation on");
         }
     }
-    if started.is_empty() {
-        return;
+    for t in next_batch(open) {
+        if let Err(e) = hand_out(repo, t.node, t.credential, t.protocol, now, &mut started).await {
+            tracing::warn!(node = %t.node, error = %e, "config backup: could not move the rotation on");
+        }
     }
+    if started.is_empty() {
+        return Look::Done;
+    }
+    *batch = started.iter().copied().collect();
     for node in start_fetches(client, &started).await {
         if let Err(e) = repo.clear_request(node).await {
             tracing::warn!(%node, error = %e, "config backup: could not withdraw a fetch request");
         }
     }
+    Look::Done
+}
+
+/// Give a node the login it tries next, and note it as started.
+async fn hand_out(
+    repo: &ConfigBackupRepo,
+    node: Uuid,
+    credential: Uuid,
+    protocol: Protocol,
+    now: DateTime<Utc>,
+    started: &mut Vec<Uuid>,
+) -> anyhow::Result<()> {
+    // `false`: a person's "fetch now" got there first.
+    if repo
+        .dispatch(node, credential, protocol, now, now - REQUEST_TIMEOUT)
+        .await?
+    {
+        started.push(node);
+    }
+    Ok(())
 }
 
 /// Ask oxidized to re-read its node list (where the nodes just handed a login now appear) and to
@@ -862,13 +945,22 @@ pub(crate) async fn run_rotation_loop(
     repo: Arc<ConfigBackupRepo>,
     creds: Arc<CredentialStore>,
     relay: Arc<Relay>,
+    turns: Turns,
 ) {
     let mut every = tokio::time::interval(TICK);
     every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut ticks = 0u32;
+    let mut batch = HashSet::new();
     loop {
         every.tick().await;
-        tick(&client, &repo, &creds, &relay).await;
+        if tick(&client, &repo, &creds, &relay, &mut batch).await == Look::Held {
+            let _turn = turns.lock().await;
+            if drained(&repo).await {
+                tick(&client, &repo, &creds, &relay, &mut batch).await;
+            }
+            // A whole period before the next look, so the others always get part of it.
+            every.reset();
+        }
         ticks = ticks.wrapping_add(1);
         if ticks.is_multiple_of(PRUNE_EVERY) {
             if let Err(e) = repo.prune_attempts().await {
@@ -1067,45 +1159,63 @@ mod tests {
         assert!(!waits_its_turn(&fresh(t0()), &[A, B], None, now));
     }
 
-    /// Of the nodes sent on, one not tried yet goes before one due its second try, whatever their ids;
-    /// the nodes nobody sent on keep their place ahead of both.
+    /// Of the nodes no cap holds back, one not tried yet goes before one due its second try, whatever
+    /// their ids, and a batch takes only so many.
     #[test]
-    fn nodes_sent_on_take_turns_by_their_last_try() {
-        let target = |id: u128, lifted: bool| BackupTarget {
-            node_id: Uuid::from_u128(id),
-            address: "192.0.2.10".parse().expect("address"),
-            platform: yagra_base::config_backup::Platform::default(),
-            config: yagra_base::config_backup::NodeConfigBackup {
-                enabled: true,
-                login_order: None,
-                input: BackupInput::Ssh,
-                model_override: None,
-                scan_mode: ScanMode::Normal,
-            },
-            rotation: Rotation {
-                limit_lifted_at: lifted.then(t0),
-                ..fresh(t0())
-            },
-            address_changed: false,
-            auto_save: false,
-            save_test: None,
-            fetch_asked_at: None,
+    fn nodes_no_cap_holds_back_take_turns_by_their_last_try() {
+        let due = |id: u128, last: Option<i64>| OpenTry {
+            node: Uuid::from_u128(id),
+            credential: A,
+            protocol: Protocol::Ssh,
+            last: last.map(|m| t0() + minutes(m)),
         };
-        let mut targets = vec![
-            target(1, true),
-            target(2, true),
-            target(3, false),
-            target(4, true),
-            target(5, false),
-        ];
-        let last = HashMap::from([
-            (Uuid::from_u128(1), t0() + minutes(2)),
-            (Uuid::from_u128(2), t0() + minutes(1)),
-            (Uuid::from_u128(5), t0()),
+        let batch = next_batch(vec![
+            due(1, Some(2)),
+            due(2, Some(1)),
+            due(3, None),
+            due(4, Some(0)),
+            due(5, None),
+            due(6, Some(3)),
         ]);
-        sent_on_by_last_try(&mut targets, &last);
-        let order: Vec<u128> = targets.iter().map(|t| t.node_id.as_u128()).collect();
+        let order: Vec<u128> = batch.iter().map(|t| t.node.as_u128()).collect();
         assert_eq!(order, [3, 5, 4, 2, 1]);
+        assert_eq!(order.len(), OPEN_BATCH);
+    }
+
+    /// A login each device checks itself waits for no other device's failures, only for this one's.
+    #[test]
+    fn a_local_login_is_not_held_by_other_devices() {
+        let fleet: Vec<Attempt> = (10..40)
+            .map(|n| attempt(Uuid::from_u128(n), A, AttemptOutcome::AuthFailed, t0()))
+            .collect();
+        let now = t0() + minutes(1);
+        let sets = [(vec![A, B], ScanMode::Normal)];
+        let at = |local: &HashSet<Uuid>, own: &[Attempt]| {
+            next_step(
+                &NodeSearch {
+                    candidates: &[A, B],
+                    input: BackupInput::Ssh,
+                    rotation: &fresh(t0()),
+                    attempts: own,
+                },
+                &fleet,
+                &limits_of(ScanMode::Normal),
+                &login_caps(&sets, local),
+                now,
+            )
+        };
+        assert!(matches!(at(&HashSet::new(), &[]), Step::Wait { .. }));
+        let local = HashSet::from([A, B]);
+        assert_eq!(at(&local, &[]), Step::Fetch(A, Protocol::Ssh));
+        let refused = [attempt(NODE, A, AttemptOutcome::AuthFailed, t0())];
+        assert_eq!(
+            at(&local, &refused),
+            Step::Wait {
+                credential: B,
+                protocol: Protocol::Ssh,
+                until: t0() + minutes(10),
+            }
+        );
     }
 
     /// A device given up on as silent is dialled again when a person presses.
@@ -1574,11 +1684,12 @@ mod tests {
     /// A login shared by a rapid node and a slow one is held to the slow one's fleet-wide cap.
     #[test]
     fn a_shared_login_takes_the_strictest_cap() {
-        let caps = login_caps(&[
+        let sets = [
             (vec![A, B], ScanMode::Rapid),
             (vec![A], ScanMode::Slow),
             (vec![C], ScanMode::Normal),
-        ]);
+        ];
+        let caps = login_caps(&sets, &HashSet::new());
         assert_eq!(caps[&A], limits_of(ScanMode::Slow).login_cap);
         assert_eq!(caps[&B], limits_of(ScanMode::Rapid).login_cap);
         assert_eq!(caps[&C], limits_of(ScanMode::Normal).login_cap);
