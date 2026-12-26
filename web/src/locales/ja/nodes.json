@@ -1440,10 +1440,10 @@
         "folder": "フォルダ",
         "state": "バックアップの状態",
         "saveState": "保存の状態",
-        "last": "最後の試行",
+        "last": "最後のバックアップの結果",
         "login": "ログイン",
-        "success": "最後の成功",
-        "next": "次の試行（最短）"
+        "success": "最後のバックアップ",
+        "saved": "最後の保存"
       },
       "stands": {
         "none_worked_one": "唯一のログインで取得できない",
@@ -1486,8 +1486,8 @@
       "switchOne": "{{name}} のバックアップ",
       "switchOnN_one": "バックアップ オン {{count}} 台",
       "switchOnN_other": "バックアップ オン {{count}} 台",
-      "saveN_one": "{{count}} 台を今すぐ保存",
-      "saveN_other": "{{count}} 台を今すぐ保存",
+      "saveN_one": "{{count}} 台を startup に保存",
+      "saveN_other": "{{count}} 台を startup に保存",
       "saveTitle": "{{what}}を今すぐ保存しますか？",
       "saveSubmit": "今すぐ保存",
       "fetchN_one": "{{count}} 台を今すぐバックアップ",

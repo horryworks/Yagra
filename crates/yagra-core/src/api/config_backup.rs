@@ -1260,6 +1260,9 @@ pub(crate) struct ConfigBackupRow {
     /// The newest save, whoever asked for it, waiting and running ones included (Inc.15); `null`
     /// when there has been none.
     last_save: Option<SaveRecord>,
+    /// When a save last succeeded, whoever asked for it and whatever has failed since; `null` when
+    /// none has. A run that found nothing to save does not move it.
+    last_saved_at: Option<DateTime<Utc>>,
 }
 
 /// Whether a node's config-backup login has a poller to go through (ADR-210 stage 5).
@@ -1315,6 +1318,11 @@ pub(crate) async fn config_backup_rows(
     let mut last_save = admin
         .config_saves
         .last_saves()
+        .await
+        .map_err(|e| read_failed(&e))?;
+    let last_saved_at = admin
+        .config_saves
+        .last_saved_at()
         .await
         .map_err(|e| read_failed(&e))?;
     let mut last_auto = admin
@@ -1397,6 +1405,7 @@ pub(crate) async fn config_backup_rows(
                 save_supported,
                 last_auto_save: last_auto.remove(&r.node_id),
                 last_save: last_save.remove(&r.node_id),
+                last_saved_at: last_saved_at.get(&r.node_id).copied(),
             }
         })
         .collect())

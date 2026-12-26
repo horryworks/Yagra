@@ -32,6 +32,7 @@ function row(id: string, over: Partial<ConfigBackupRow>): ConfigBackupRow {
     save_supported: true,
     last_auto_save: null,
     last_save: null,
+    last_saved_at: null,
     ...over,
   };
 }

@@ -11,7 +11,8 @@
 // list credentials. The judgement - the card, the history, the form - is `configBackupForm.ts`.
 //
 // "Save to startup" (ADR-222) is the one control here that writes to the device: it takes
-// `save_device_config` (Admin), confirms, and sits on the line that says the device is unsaved.
+// `save_device_config` (Admin), confirms, and sits beside "Fetch now" whether or not the device is
+// read as unsaved: a Cisco IOS is never marked unsaved here (ADR-222 Inc.16).
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -444,6 +445,15 @@ export function ConfigBackupTab({ node }: { node: NodeDetail }) {
                     {t('config.fetchNow')}
                   </Button>
                 )}
+                {canSave && canOfferSave(v) && (
+                  <Button
+                    variant={v.unsaved ? 'primary' : 'ghost'}
+                    onClick={() => setConfirmSave(true)}
+                    disabled={busy}
+                  >
+                    {t('config.saves.button')}
+                  </Button>
+                )}
                 {/* Starting is the settings' own button, below them (ADR-240 Inc.2 decision 8);
                     stopping hands nothing out, so it takes what editing the node takes. */}
                 {canConfig && v.enabled && (
@@ -496,11 +506,6 @@ export function ConfigBackupTab({ node }: { node: NodeDetail }) {
                     onClick={() => setDiffOpenFor((o) => (o === v.unsaved?.since ? null : (v.unsaved?.since ?? null)))}
                   >
                     {diffOpenFor === v.unsaved.since ? t('config.unsaved.hide') : t('config.unsaved.view')}
-                  </Button>
-                )}
-                {canSave && canOfferSave(v) && (
-                  <Button variant="primary" onClick={() => setConfirmSave(true)} disabled={busy}>
-                    {t('config.saves.button')}
                   </Button>
                 )}
               </Inline>

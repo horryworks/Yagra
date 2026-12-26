@@ -258,7 +258,7 @@ test.describe('automatic save in the list', () => {
     await page.goto('/nodes/config-backups?saveState=failed');
     await expect(rows).toHaveCount(1);
     await page.locator('.dt-head').getByRole('checkbox', { name: 'Select all' }).click();
-    await page.getByRole('button', { name: 'Save 1 now' }).click();
+    await page.getByRole('button', { name: 'Save 1 to startup' }).click();
     const dialog = page.getByRole('dialog');
     await expect(dialog).toContainText('Saves now (devices: 1)');
     const sent = bodyOf(page, '/api/v1/config-backups/save');
@@ -499,6 +499,8 @@ test.describe('the two state columns', () => {
             auto_save: true,
             last_auto_save: failedSave,
             last_save: failedSave,
+            last_success_at: '2026-12-26T14:07:50Z',
+            last_saved_at: '2026-12-20T14:08:30Z',
           }),
           row(REFUSED, true, {
             enabled: true,
@@ -507,7 +509,14 @@ test.describe('the two state columns', () => {
             logins_failed: 5,
             logins_all_refused: true,
           }),
-          row(SEARCHING, true, { enabled: true, logins_left: true, logins_total: 5, logins_failed: 1 }),
+          row(SEARCHING, true, {
+            enabled: true,
+            logins_left: true,
+            logins_total: 5,
+            logins_failed: 1,
+            try_after: '2026-12-27T01:20:00Z',
+            wait_reason: 'device_limit',
+          }),
           row(OFF, true),
         ] as unknown as Json,
         '/api/v1/credentials': credentials,
@@ -522,7 +531,26 @@ test.describe('the two state columns', () => {
     await expect(rows.filter({ hasText: 'ymock-d1' })).toContainText('Backed up');
     await expect(rows.filter({ hasText: 'ymock-d1' })).toContainText('✕ No confirmation from the device');
     await expect(rows.filter({ hasText: 'ymock-d2' })).toContainText('No login worked (5 tried)');
-    await expect(rows.filter({ hasText: 'ymock-d3' })).toContainText('Waiting to try login 2 of 5');
+    await expect(rows.filter({ hasText: 'ymock-d3' })).toContainText(/at the earliest/);
+
+    // The backup's columns, then the save's; the next try is under the state of the row that waits
+    // and nowhere else (ADR-222 Inc.17).
+    await expect(page.locator('.dt-head .dt-h-sort')).toHaveText([
+      'Node',
+      'Folder',
+      'Model',
+      'Backup',
+      'Backup state',
+      'Last backup attempt',
+      'Login',
+      'Last backup',
+      'Auto save',
+      /^Save state/,
+      'Last save',
+    ]);
+    await expect(page.getByText('at the earliest')).toHaveCount(1);
+    // A failed save keeps the time of the one that worked.
+    await expect(rows.filter({ hasText: 'ymock-d1' })).toContainText('2026-12-20');
 
     // Every column sorts; the worst comes first.
     await expect(page.locator('.dt-head .dt-h-sort')).toHaveCount(11);
@@ -554,7 +582,7 @@ test.describe('the two state columns', () => {
     await expect(dialog).toContainText('No working login yet. Saves once one works.');
     await dialog.getByRole('button', { name: 'Cancel' }).click();
     await page.locator('.dt-row', { hasText: 'ymock-d1' }).getByRole('checkbox').click();
-    await page.getByRole('button', { name: 'Save 1 now' }).click();
+    await page.getByRole('button', { name: 'Save 1 to startup' }).click();
     await expect(dialog).toContainText('Saves now with the backup login: ymock-ops-login');
   });
 
@@ -570,14 +598,14 @@ test.describe('the two state columns', () => {
       'Backup off 3',
       'Auto save on 2',
       'Auto save off 1',
-      'Save 1 now',
+      'Save 1 to startup',
       'Try now 1',
       'Back up 1 now',
     ]);
     const colour = (name: string) =>
       page.getByRole('button', { name }).evaluate((e) => getComputedStyle(e).backgroundColor);
-    expect(await colour('Back up 1 now')).not.toBe(await colour('Save 1 now'));
-    expect(await colour('Save 1 now')).toBe(await colour('Backup off 3'));
+    expect(await colour('Back up 1 now')).not.toBe(await colour('Save 1 to startup'));
+    expect(await colour('Save 1 to startup')).toBe(await colour('Backup off 3'));
   });
 });
 

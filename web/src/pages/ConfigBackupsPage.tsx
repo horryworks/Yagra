@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Nodes ▸ Config backups (ADR-210 stage 3): every node whose configuration the bundled oxidized
-// backs up, and how that is going — the login that works or is being tried, the last attempt, the
-// last success, and when the lockout limits allow the next try. A node's own settings are its
+// backs up, and how that is going. The columns come in two groups, the backup's and then the save to
+// startup's (ADR-222 Inc.17); when the lockout limits allow the next try is said under the state. A node's own settings are its
 // Config tab; this list is where to see at a glance which nodes are backed up and which need
 // attention. The state word is `lib/configBackupMarks.ts`, the same one the tree's mark draws.
 // Since ADR-224 it also lists the nodes switched off and those that could be, and switches them on
@@ -34,7 +34,7 @@ import { useClientSort } from '../lib/useClientSort';
 import { backupStanding, standingLine, standingMark } from '../lib/configBackupMarks';
 import { attemptLine, loginLabel } from '../components/NodeDetail/configBackupForm';
 import { GIT_REMOTE_PATH, pushLine } from './integrations/gitRemote';
-import { formatTimestamp } from '../lib/format';
+import { formatExactTime, formatTimestamp } from '../lib/format';
 import { Button } from '../components/ui/Button';
 import { Switch } from '../components/ui/Switch';
 import { Segmented } from '../components/ui/Segmented';
@@ -257,7 +257,7 @@ export function ConfigBackupsPage() {
       {
         key: 'backup',
         header: t('config.switch.label'),
-        width: '96px',
+        width: '128px',
         render: (r) => {
           // A switch is drawn only where this caller can move it (ADR-056).
           const movable = r.enabled ? canOff : canOn && canSwitchOn(r);
@@ -286,11 +286,52 @@ export function ConfigBackupsPage() {
           }
           const line = standingLine(r);
           return (
-            <span className={`cfgbl-mark cfgbl-mark-${standingMark(backupStanding(r))}`}>
-              {t(line.key, line.params)}
+            <span className="yt-time">
+              <span className={`cfgbl-mark cfgbl-mark-${standingMark(backupStanding(r))}`}>
+                {t(line.key, line.params)}
+              </span>
+              {r.try_after && (
+                <span className="yt-time-rel">
+                  {t('config.state.nextTry', { time: formatExactTime(r.try_after) })}
+                </span>
+              )}
             </span>
           );
         },
+      },
+      {
+        key: 'last',
+        header: t('config.list.cols.last'),
+        width: '1.4fr',
+        sortValue: (r) => {
+          if (!r.last) return null;
+          const line = attemptLine(r.last);
+          return t(line.key, { login: login(line.login) });
+        },
+        render: (r) => {
+          if (!r.last) return '—';
+          const line = attemptLine(r.last);
+          return t(line.key, { login: login(line.login) });
+        },
+      },
+      ...(canCreds
+        ? [
+            {
+              key: 'login',
+              header: t('config.list.cols.login'),
+              width: '160px',
+              // While one is looked for, the login tried next: "Last backup attempt" names the one before.
+              sortValue: (r: ConfigBackupRow) => names.get(r.due_credential_id ?? r.credential_id ?? ''),
+              render: (r: ConfigBackupRow) => login(r.due_credential_id ?? r.credential_id),
+            },
+          ]
+        : []),
+      {
+        key: 'success',
+        header: t('config.list.cols.success'),
+        width: '170px',
+        sortValue: (r) => r.last_success_at,
+        render: (r) => (r.last_success_at ? <TimeCell iso={r.last_success_at} /> : '—'),
       },
       {
         key: 'autoSave',
@@ -340,45 +381,11 @@ export function ConfigBackupsPage() {
         },
       },
       {
-        key: 'last',
-        header: t('config.list.cols.last'),
-        width: '1.4fr',
-        sortValue: (r) => {
-          if (!r.last) return null;
-          const line = attemptLine(r.last);
-          return t(line.key, { login: login(line.login) });
-        },
-        render: (r) => {
-          if (!r.last) return '—';
-          const line = attemptLine(r.last);
-          return t(line.key, { login: login(line.login) });
-        },
-      },
-      ...(canCreds
-        ? [
-            {
-              key: 'login',
-              header: t('config.list.cols.login'),
-              width: '160px',
-              // While one is looked for, the login tried next: "Last attempt" names the one before.
-              sortValue: (r: ConfigBackupRow) => names.get(r.due_credential_id ?? r.credential_id ?? ''),
-              render: (r: ConfigBackupRow) => login(r.due_credential_id ?? r.credential_id),
-            },
-          ]
-        : []),
-      {
-        key: 'success',
-        header: t('config.list.cols.success'),
-        width: '200px',
-        sortValue: (r) => r.last_success_at,
-        render: (r) => (r.last_success_at ? <TimeCell iso={r.last_success_at} /> : '—'),
-      },
-      {
-        key: 'next',
-        header: t('config.list.cols.next'),
-        width: '200px',
-        sortValue: (r) => r.try_after,
-        render: (r) => (r.try_after ? <TimeCell iso={r.try_after} /> : '—'),
+        key: 'saved',
+        header: t('config.list.cols.saved'),
+        width: '170px',
+        sortValue: (r) => r.last_saved_at,
+        render: (r) => (r.last_saved_at ? <TimeCell iso={r.last_saved_at} /> : '—'),
       },
     ];
     const filters = configBackupFilters(t, models, folderOf);

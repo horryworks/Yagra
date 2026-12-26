@@ -141,7 +141,8 @@ pub struct McpConfigText {
     pub enabled: bool,
 }
 
-/// How many saves a node keeps. A newer one pushes the oldest finished one out.
+/// How many saves a node keeps. A newer one pushes the oldest finished one out, except the newest
+/// that succeeded: a run of failures must not make a saved device read as never saved (Inc.17).
 pub const SAVES_KEPT: i64 = 10;
 
 /// How long a save may wait for its fetch, and run, before it is given up as `not_fetched`.
@@ -215,7 +216,9 @@ impl ConfigSaveRepo {
         sqlx::query(
             "DELETE FROM config_saves WHERE node_id = $1 AND state IN ('saved', 'failed') \
              AND id NOT IN (SELECT id FROM config_saves WHERE node_id = $1 \
-                            ORDER BY requested_at DESC LIMIT $2)",
+                            ORDER BY requested_at DESC LIMIT $2) \
+             AND id NOT IN (SELECT id FROM config_saves WHERE node_id = $1 AND state = 'saved' \
+                            ORDER BY requested_at DESC LIMIT 1)",
         )
         .bind(node)
         .bind(SAVES_KEPT)
@@ -262,7 +265,10 @@ impl ConfigSaveRepo {
                      SELECT id, state, row_number() OVER (PARTITION BY node_id \
                                                           ORDER BY requested_at DESC) AS n \
                      FROM config_saves WHERE node_id = ANY($1)) k \
-                 WHERE k.n > $2 AND k.state IN ('saved', 'failed'))",
+                 WHERE k.n > $2 AND k.state IN ('saved', 'failed')) \
+                 AND id NOT IN (SELECT DISTINCT ON (node_id) id FROM config_saves \
+                                WHERE node_id = ANY($1) AND state = 'saved' \
+                                ORDER BY node_id, requested_at DESC)",
             )
             .bind(chunk)
             .bind(SAVES_KEPT)
@@ -372,7 +378,9 @@ impl ConfigSaveRepo {
         sqlx::query(
             "DELETE FROM config_saves WHERE node_id = $1 AND state IN ('saved', 'failed') \
              AND id NOT IN (SELECT id FROM config_saves WHERE node_id = $1 \
-                            ORDER BY requested_at DESC LIMIT $2)",
+                            ORDER BY requested_at DESC LIMIT $2) \
+             AND id NOT IN (SELECT id FROM config_saves WHERE node_id = $1 AND state = 'saved' \
+                            ORDER BY requested_at DESC LIMIT 1)",
         )
         .bind(node)
         .bind(SAVES_KEPT)
@@ -432,6 +440,20 @@ impl ConfigSaveRepo {
         .await?;
         rows.iter()
             .map(|r| Ok((r.try_get("node_id")?, record_of(r)?)))
+            .collect()
+    }
+
+    /// When each node was last saved, whoever asked for it and whatever has failed since (Inc.17
+    /// decision 53). A node never saved is absent.
+    pub async fn last_saved_at(&self) -> anyhow::Result<HashMap<Uuid, DateTime<Utc>>> {
+        let rows = sqlx::query(
+            "SELECT node_id, max(finished_at) AS at FROM config_saves \
+             WHERE state = 'saved' AND finished_at IS NOT NULL GROUP BY node_id",
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        rows.iter()
+            .map(|r| Ok((r.try_get("node_id")?, r.try_get("at")?)))
             .collect()
     }
 
@@ -779,6 +801,43 @@ mod tests {
         assert_eq!(last[&node].state, SaveState::Failed);
         assert_eq!(last[&node].failure, Some(SaveFailure::Denied));
         assert!(!last.contains_key(&other));
+    }
+
+    /// The time of the last save that succeeded outlasts more failures than a node keeps, however
+    /// they were asked for (Inc.17 decision 53).
+    #[sqlx::test(migrator = "crate::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn the_last_save_that_worked_outlasts_the_failures_after_it(pool: PgPool) {
+        let node = crate::pgtest::node(&pool, "sw-01", 1, None).await;
+        let never = crate::pgtest::node(&pool, "sw-02", 2, None).await;
+        let repo = ConfigSaveRepo::new(pool.clone());
+        let worked = repo.record_auto(node, None, None).await.unwrap();
+        sqlx::query(
+            "UPDATE config_saves SET requested_at = now() - interval '1 day', \
+             finished_at = now() - interval '1 day'",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let at = repo.last_saved_at().await.unwrap()[&node];
+        for _ in 0..=SAVES_KEPT {
+            repo.record_auto(node, Some(SaveFailure::Denied), None)
+                .await
+                .unwrap();
+        }
+        let (id, _) = repo.request(node, SaveOrigin::Person, None).await.unwrap();
+        repo.abandon(id).await.unwrap();
+        repo.request_many(&[node], None).await.unwrap();
+        let saved = repo.last_saved_at().await.unwrap();
+        assert_eq!(saved.get(&node), Some(&at));
+        assert_eq!(saved.get(&never), None);
+        let kept: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM config_saves WHERE node_id = $1")
+            .bind(node)
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+        assert!(kept.contains(&worked));
+        assert_eq!(kept.len() as i64, SAVES_KEPT + 1);
     }
 
     #[sqlx::test(migrator = "crate::repo::MIGRATIONS")]

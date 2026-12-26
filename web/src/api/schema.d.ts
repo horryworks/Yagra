@@ -8165,6 +8165,12 @@ export interface components {
             last_save?: null | components["schemas"]["SaveRecord"];
             /**
              * Format: date-time
+             * @description When a save last succeeded, whoever asked for it and whatever has failed since; `null` when
+             *     none has. A run that found nothing to save does not move it.
+             */
+            last_saved_at?: string | null;
+            /**
+             * Format: date-time
              * @description When a fetch last succeeded.
              */
             last_success_at?: string | null;

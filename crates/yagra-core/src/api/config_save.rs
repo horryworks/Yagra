@@ -1330,6 +1330,22 @@ mod tests {
             assert_eq!(row["fetch_waiting"], asked, "{row}");
             assert_eq!(row["last_save"]["state"] == "pending", asked, "{row}");
             assert!(row["last_auto_save"].is_null(), "{row}");
+            assert!(row["last_saved_at"].is_null(), "{row}");
+        }
+
+        // A save that worked is dated, and a failure after it does not hide that (Inc.17).
+        let saves = &admin_state.config_saves;
+        for failure in [None, Some(SaveFailure::Denied)] {
+            saves
+                .record_auto(searching, failure, None)
+                .await
+                .expect("record");
+        }
+        let (_, list) = send(&st, "GET", "/api/v1/config-backups", &admin, None).await;
+        for row in list.as_array().expect("rows") {
+            let saved = row["node_id"] == searching.to_string();
+            assert_eq!(row["last_saved_at"].is_string(), saved, "{row}");
+            assert_eq!(row["last_save"]["state"] == "failed", saved, "{row}");
         }
         std::fs::remove_dir_all(&home).ok();
     }
@@ -1523,6 +1539,7 @@ mod tests {
             .expect("row");
         assert_eq!(row["last_auto_save"]["state"], "failed", "{row}");
         assert_eq!(row["last_auto_save"]["failure"], "denied");
+        assert!(row["last_saved_at"].is_null(), "{row}");
         assert_eq!(row["auto_save_testing"], false);
 
         // The fetch after it is an ordinary one.

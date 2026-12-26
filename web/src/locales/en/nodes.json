@@ -1450,10 +1450,10 @@
         "folder": "Folder",
         "state": "Backup state",
         "saveState": "Save state",
-        "last": "Last attempt",
+        "last": "Last backup attempt",
         "login": "Login",
-        "success": "Last success",
-        "next": "Earliest next try"
+        "success": "Last backup",
+        "saved": "Last save"
       },
       "stands": {
         "none_worked_one": "The only login did not work",
@@ -1496,8 +1496,8 @@
       "switchOne": "Back up {{name}}",
       "switchOnN_one": "Backup on {{count}}",
       "switchOnN_other": "Backup on {{count}}",
-      "saveN_one": "Save {{count}} now",
-      "saveN_other": "Save {{count}} now",
+      "saveN_one": "Save {{count}} to startup",
+      "saveN_other": "Save {{count}} to startup",
       "saveTitle": "Save {{what}} now?",
       "saveSubmit": "Save now",
       "fetchN_one": "Back up {{count}} now",

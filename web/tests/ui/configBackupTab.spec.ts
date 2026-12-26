@@ -490,9 +490,20 @@ test.describe('a node Yagra has saved (ADR-222)', () => {
     const history = page.locator('.cfgb-h');
     await expect(history).toContainText('Save to startup (A person): Saved');
     await expect(history.getByRole('button', { name: 'Replaced startup' })).toHaveCount(1);
-    // Nothing unsaved, so nothing offers to save.
-    await expect(page.getByRole('button', { name: 'Save to startup' })).toHaveCount(0);
     await page.screenshot({ path: 'test-results/config-history.png', fullPage: true });
+  });
+
+  // ADR-222 Inc.16: a Cisco IOS is never marked unsaved here, so the button cannot wait for that.
+  test('is saved again though nothing reads as unsaved, after the confirmation', async ({ page }) => {
+    await page.goto(`/nodes/${NODE_ID}?tab=config`);
+    await expect(page.locator('.cfgb-unsaved')).toHaveCount(0);
+    const posted = page.waitForRequest(isPost('/config-backup/save'));
+    await page.locator('.cfgb-card').getByRole('button', { name: 'Save to startup' }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toContainText('Yagra keeps a copy');
+    await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+    await posted;
+    await expect(dialog).toHaveCount(0);
   });
 });
 
@@ -549,10 +560,12 @@ test.describe('a node read as unsaved (ADR-222 Inc.9)', () => {
     expect(errors.uncaught).toEqual([]);
   });
 
-  test('saves to startup from the line, only after the confirmation', async ({ page }) => {
+  test('offers one save, on the card, only after the confirmation', async ({ page }) => {
     await page.goto(`/nodes/${NODE_ID}?tab=config`);
     const posted = page.waitForRequest(isPost('/config-backup/save'));
-    await page.locator('.cfgb-unsaved').getByRole('button', { name: 'Save to startup' }).click();
+    const save = page.getByRole('button', { name: 'Save to startup' });
+    await expect(save).toHaveCount(1);
+    await page.locator('.cfgb-card').getByRole('button', { name: 'Save to startup' }).click();
     const dialog = page.getByRole('dialog');
     await expect(dialog).toContainText('Yagra keeps a copy');
     await dialog.getByRole('button', { name: 'Save', exact: true }).click();

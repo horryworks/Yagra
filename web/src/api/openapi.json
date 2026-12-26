@@ -34608,6 +34608,14 @@
               }
             ]
           },
+          "last_saved_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When a save last succeeded, whoever asked for it and whatever has failed since; `null` when\nnone has. A run that found nothing to save does not move it."
+          },
           "last_success_at": {
             "type": [
               "string",
