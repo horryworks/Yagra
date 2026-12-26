@@ -59,15 +59,18 @@
   margin-top: var(--space-3);
 }
 
-/* Group header — small tertiary text in sentence case, like the pane titles. Accent stays
-   active-only, so headers use the tertiary text color, never brand orange. */
+/* Group header: outranks its items by weight, colour and indent, never by the accent. */
 .sidebar-group-head {
-  padding: var(--space-1-5) var(--space-3) var(--space-1);
-  font-size: var(--font-xs);
-  color: var(--text-tertiary);
+  padding: var(--space-1-5) var(--space-3) var(--space-1) calc(var(--space-3) + var(--space-0-5));
+  font-size: var(--font-md);
+  font-weight: var(--weight-semibold);
+  color: var(--text-primary);
 }
 
-/* Coming-soon group: dim the whole cluster so placeholders read as secondary. */
+.sidebar-group-head ~ .sidebar-item {
+  padding-left: var(--space-5);
+}
+
 .sidebar-group.soon .sidebar-item {
   color: var(--text-tertiary);
 }
@@ -134,14 +137,11 @@
   height: auto;
   min-height: var(--row-h);
   padding: var(--space-1-5) var(--space-2);
-  align-items: center;
 }
 
 .sidebar.collapsed .sidebar-label {
   white-space: normal;
-  overflow: hidden;
-  /* Two lines is enough for every label in the menu today, and the `title` carries the whole thing
-     plus its description if a future one overflows. */
+  /* Two lines fit every label today; the `title` carries the whole of a longer one. */
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;

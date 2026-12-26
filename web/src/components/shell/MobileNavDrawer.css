@@ -56,10 +56,6 @@
   text-align: left;
 }
 
-.mdrawer-sec-head.open {
-  color: var(--text-primary);
-}
-
 .mdrawer-chevron {
   color: var(--text-tertiary);
   font-size: var(--font-sm);
@@ -75,10 +71,14 @@
 }
 
 .mdrawer-group-head {
-  padding: var(--space-1) var(--space-4);
-  font-size: var(--font-xs);
-  color: var(--text-tertiary);
-  font-weight: var(--weight-medium);
+  padding: var(--space-1) var(--space-5);
+  font-size: var(--font-md);
+  font-weight: var(--weight-semibold);
+  color: var(--text-primary);
+}
+
+.mdrawer-group-head ~ .mdrawer-item {
+  padding-left: calc(var(--space-5) + var(--space-3));
 }
 
 /* Item row — indented under its section, ≥44px, left accent when active. */

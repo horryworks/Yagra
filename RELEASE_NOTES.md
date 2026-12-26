@@ -10,6 +10,10 @@
 
 ## Unreleased
 
+### Improvements
+
+- **The left menu shows its groups more clearly.** Headings are now bold and as large as the items, and the items sit indented under them. The menu on a phone matches.
+
 ## v0.3.109 — Config backup says why a device waits and what each login did, and Try now sends waiting devices on at once
 
 ### Improvements
