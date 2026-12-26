@@ -19,6 +19,7 @@
 - **A remote poller site removes its old images after an upgrade.** It keeps the new release and the one before it, and removes nothing unless the new poller has stayed up. Each site needs this once, in its deployment directory, after it has taken this version: `docker compose -p yagra-poller -f docker-compose.poller.yml up -d --force-recreate yagra-poller-updater`.
 - **A device can be saved to startup from its Config tab at any time.** **Save to startup** now sits beside **Fetch now** and no longer waits for the device to be read as unsaved, so it is there for Cisco IOS too. It still backs the device up first and keeps the startup configuration it replaces. In **Nodes ▸ Config backups**, **Save N now** is now called **Save N to startup**; it does the same as before.
 - **Nodes ▸ Config backups groups its columns by backup and by save.** **Last success** is now **Last backup**, and **Last attempt** is **Last backup attempt**. A new **Last save** column says when the device was last saved to startup, by a person or by Yagra; a day with nothing to save does not move it. **Earliest next try** is no longer a column: the time shows under **Backup state**, only for a device that is waiting. API: `last_saved_at` on `GET /api/v1/config-backups`.
+- **Labels line up with the icons beside them.** On Windows, text was drawn about 1px low, and Japanese lower still.
 
 ## v0.3.109 — Config backup says why a device waits and what each login did, and Try now sends waiting devices on at once
 

@@ -45,7 +45,6 @@
   padding: 0 var(--space-3);
   color: var(--text-secondary);
   font-size: var(--font-md);
-  border-bottom: 2px solid transparent;
   transition: color var(--transition);
 }
 
@@ -67,7 +66,7 @@
 /* Active tab = vermilion underline (§2.1). */
 .topbar-tab.active {
   color: var(--text-primary);
-  border-bottom-color: var(--accent-color);
+  box-shadow: inset 0 -2px var(--accent-color);
 }
 
 .topbar-right {
@@ -116,11 +115,6 @@
 
 .topbar-bell:hover {
   color: var(--text-primary);
-}
-
-.topbar-bell-glyph {
-  font-size: var(--font-2xl);
-  line-height: 1;
 }
 
 .topbar-bell-badge {

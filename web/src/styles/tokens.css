@@ -13,6 +13,58 @@
    - Semantic chrome (bg/text/border), status, and series switch by theme (§1.5).
    - ui-conventions.md aliases (--status-ok, --status-unreachable) derive from the set. */
 
+/* The UI font on Windows, with its line box evened out. As shipped, Segoe UI draws a capital about
+   1px below the middle of its line, and the browser's fallback for Japanese pushes the line down
+   further, so every label looked low beside its icon. These values put the middle of a capital or a
+   kanji on the middle of the line. Only installed fonts are named, so nothing is downloaded; without
+   them the next family in `--ui-font-family` is used. HoTTY carries the same values. */
+@font-face {
+  font-family: 'Yagra UI';
+  src: local('Segoe UI');
+  font-weight: 400;
+  ascent-override: 98.5%;
+  descent-override: 30%;
+  line-gap-override: 0%;
+}
+
+@font-face {
+  font-family: 'Yagra UI';
+  src: local('Segoe UI Semibold');
+  font-weight: 500 600; /* as Windows itself draws 500 */
+  ascent-override: 98.5%;
+  descent-override: 30%;
+  line-gap-override: 0%;
+}
+
+@font-face {
+  font-family: 'Yagra UI';
+  src: local('Segoe UI Bold');
+  font-weight: 700;
+  ascent-override: 98.5%;
+  descent-override: 30%;
+  line-gap-override: 0%;
+}
+
+@font-face {
+  font-family: 'Yagra UI JA';
+  src: local('Noto Sans JP'), local('Meiryo'), local('Yu Gothic UI');
+  font-weight: 100 500;
+  ascent-override: 98.5%;
+  descent-override: 30%;
+  line-gap-override: 0%;
+  unicode-range: U+1100-11FF, U+2E80-9FFF, U+A960-A97F, U+AC00-D7FF, U+F900-FAFF, U+FF00-FFEF;
+}
+
+@font-face {
+  font-family: 'Yagra UI JA';
+  src: local('Noto Sans JP Bold'), local('Meiryo Bold'), local('Yu Gothic UI Bold');
+  font-weight: 600 900;
+  ascent-override: 98.5%;
+  descent-override: 30%;
+  line-gap-override: 0%;
+  unicode-range: U+1100-11FF, U+2E80-9FFF, U+A960-A97F, U+AC00-D7FF, U+F900-FAFF, U+FF00-FFEF;
+}
+
 :root {
   /* ---- fixed brand seal (§1.1) — a physical brand surface, identical in both themes ---- */
   --brand-fixed: #e95d08; /* orange seal tile / login brand panel */
@@ -191,7 +243,7 @@
   --chart-zone-below: rgba(0, 0, 0, 0.055);
 
   /* ---- typography (§1.4) — theme-independent ---- */
-  --ui-font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --ui-font-family: 'Inter', 'Yagra UI', 'Yagra UI JA', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --font-family: 'SFMono-Regular', 'JetBrains Mono', 'Consolas', ui-monospace, monospace;
   --font-base: 13px;
   --font-2xs: calc(var(--font-base) - 3px); /* 10px — micro labels / dense table sub-text */

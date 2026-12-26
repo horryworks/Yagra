@@ -27,6 +27,9 @@
 }
 
 .sidebar-toggle {
+  display: grid;
+  place-items: center;
+  padding: 0;
   width: 24px;
   height: 24px;
   margin-left: auto;
@@ -54,7 +57,6 @@
   gap: 1px; /* ui-allow: a hairline between neighbouring rows so their hover backgrounds do not merge */
 }
 
-/* Space groups apart; the working groups read as distinct clusters. */
 .sidebar-group + .sidebar-group {
   margin-top: var(--space-3);
 }
@@ -99,7 +101,6 @@
   background: var(--bg-tertiary);
 }
 
-/* Active item = vermilion left border + secondary background (§2.1). */
 .sidebar-item.active {
   color: var(--text-primary);
   background: var(--bg-tertiary);
@@ -121,7 +122,6 @@
   flex: none;
 }
 
-/* Live count badge (e.g. running analysis runs). Mono, muted — a count, not a status. */
 .sidebar-count {
   font-size: var(--font-xs);
   font-family: var(--font-family);

@@ -6,16 +6,18 @@ import { useTranslation } from 'react-i18next';
 import { useNewBuild } from '../../hooks/useNewBuild';
 import { reloadOnRequest } from '../../lib/buildReload';
 import { Button } from '../ui/Button';
+import { ReloadIcon } from '../ui/icons';
 
 export function NewBuildButton({ compact = false }: { compact?: boolean }) {
   const { t } = useTranslation('nav');
   if (!useNewBuild()) return null;
   const load = () => void reloadOnRequest();
-  const mark = <span aria-hidden>↻</span>;
+  const size = compact ? 18 : 14;
+  const mark = <ReloadIcon width={size} height={size} />;
   if (compact) {
     return (
       <button type="button" className="mtopbar-bell" onClick={load} aria-label={t('shell.loadNewVersion')}>
-        <span className="mtopbar-bell-glyph">{mark}</span>
+        {mark}
       </button>
     );
   }

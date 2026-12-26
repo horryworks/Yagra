@@ -4,6 +4,7 @@
 
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
+import { SlashIcon } from '../ui/icons';
 import './Breadcrumb.css';
 
 export interface Crumb {
@@ -27,7 +28,7 @@ export function Breadcrumb({ trail }: { trail: Crumb[] }) {
             ) : (
               <span className={last ? 'breadcrumb-current' : 'breadcrumb-link'}>{c.label}</span>
             )}
-            {!last && <span className="breadcrumb-sep">/</span>}
+            {!last && <SlashIcon className="breadcrumb-sep" width={12} height={12} />}
           </span>
         );
       })}

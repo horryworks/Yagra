@@ -168,6 +168,52 @@ export function ChevronDownIcon(props: IconProps) {
   );
 }
 
+/** Quarter-filled dial — the active-alerts button in both top bars. */
+export function AlertDialIcon(props: IconProps) {
+  return (
+    <svg {...base(props)} strokeWidth="1.7">
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M12 12V3.5a8.5 8.5 0 0 1 8.5 8.5z" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+/** Two rings — the way to the public dashboard editor. */
+export function PublicBoardIcon(props: IconProps) {
+  return (
+    <svg {...base(props)} strokeWidth="1.7">
+      <circle cx="12" cy="12" r="8.5" />
+      <circle cx="12" cy="12" r="4" />
+    </svg>
+  );
+}
+
+/** One turning arrow — load the newer WebUI (ADR-290). */
+export function ReloadIcon(props: IconProps) {
+  return (
+    <svg {...base(props)} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M19 12a7 7 0 1 1-2-4.9L19 9M19 4v5h-5" />
+    </svg>
+  );
+}
+
+/** Double chevrons — collapse / expand the side menu. */
+export function ChevronsLeftIcon(props: IconProps) {
+  return (
+    <svg {...base(props)} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M11 7l-5 5 5 5M18 7l-5 5 5 5" />
+    </svg>
+  );
+}
+
+export function ChevronsRightIcon(props: IconProps) {
+  return (
+    <svg {...base(props)} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M6 7l5 5-5 5M13 7l5 5-5 5" />
+    </svg>
+  );
+}
+
 /** Calendar — opens the custom date-range popover in RangeControl. */
 export function CalendarIcon(props: IconProps) {
   return (
@@ -254,6 +300,15 @@ export function WifiIcon(props: IconProps) {
       <path d="M5.31 12.48A9 9 0 0 1 18.69 12.48" />
       <path d="M8.66 15.49A4.5 4.5 0 0 1 15.34 15.49" />
       <circle cx="12" cy="18.5" r="2" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+/** The slash between breadcrumb steps: drawn, because a character sits by its own font's line. */
+export function SlashIcon(props: IconProps) {
+  return (
+    <svg {...base(props)} strokeWidth="2" strokeLinecap="round">
+      <path d="M8.5 21l7-18" />
     </svg>
   );
 }

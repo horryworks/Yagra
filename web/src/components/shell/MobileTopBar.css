@@ -73,11 +73,6 @@
   color: var(--text-primary);
 }
 
-.mtopbar-bell-glyph {
-  font-size: var(--font-2xl);
-  line-height: 1;
-}
-
 .mtopbar-bell-badge {
   position: absolute;
   top: 4px;

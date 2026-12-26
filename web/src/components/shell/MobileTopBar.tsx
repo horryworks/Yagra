@@ -13,6 +13,7 @@ import { UserMenu } from './UserMenu';
 import { ZoneClock } from './ZoneClock';
 import { GlobalSearch } from './GlobalSearch';
 import { NewBuildButton } from './NewBuildButton';
+import { AlertDialIcon, SearchIcon } from '../ui/icons';
 import './MobileTopBar.css';
 
 interface Props {
@@ -81,9 +82,7 @@ export function MobileTopBar({ onOpenMenu }: Props) {
           aria-label={t('shell.globalSearch')}
           aria-expanded={searchOpen}
         >
-          <span className="mtopbar-bell-glyph" aria-hidden>
-            ⌕
-          </span>
+          <SearchIcon width={18} height={18} />
         </button>
         <button
           className="mtopbar-bell"
@@ -91,9 +90,7 @@ export function MobileTopBar({ onOpenMenu }: Props) {
           title={t('shell.activeAlerts', { count: alertCount })}
           aria-label={t('shell.alerts')}
         >
-          <span className="mtopbar-bell-glyph" aria-hidden>
-            ◔
-          </span>
+          <AlertDialIcon width={18} height={18} />
           {alertCount > 0 && <span className="mtopbar-bell-badge">{alertCount}</span>}
         </button>
         {/* The display zone travels with the person (ADR-221), so the phone shows it too. */}

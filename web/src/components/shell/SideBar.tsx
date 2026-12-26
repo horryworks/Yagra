@@ -20,6 +20,7 @@ import { itemLandingPath, sectionForPath, sidebarGroups } from '../../nav';
 import { usePrefsStore } from '../../prefs';
 import { useSectionRouteStore } from '../../store';
 import { runningCount, useTroubleshootStore } from '../../troubleshoot/store';
+import { ChevronsLeftIcon, ChevronsRightIcon } from '../ui/icons';
 import './SideBar.css';
 
 export function SideBar() {
@@ -44,7 +45,7 @@ export function SideBar() {
           title={collapsed ? t('shell.expand') : t('shell.collapse')}
           aria-label={collapsed ? t('shell.expandSidebar') : t('shell.collapseSidebar')}
         >
-          {collapsed ? '»' : '«'}
+          {collapsed ? <ChevronsRightIcon width={14} height={14} /> : <ChevronsLeftIcon width={14} height={14} />}
         </button>
       </div>
       <nav className="sidebar-nav">
