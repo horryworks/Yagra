@@ -41,6 +41,7 @@ const view = (over: Partial<ConfigBackupView> = {}): ConfigBackupView => ({
   try_after: null,
   exhausted: false,
   attempts: [],
+  login_results: [],
   stale: false,
   input: 'ssh',
   scan_mode: 'normal',
@@ -226,44 +227,41 @@ describe('starting from picked logins (ADR-240 Inc.2)', () => {
     expect(openedFrom('n2', waiting)).not.toBe(from);
   });
 
-  it('marks each picked login: tried, waiting its turn, or how it last ended', () => {
+  it('marks each login: tried, waiting its turn, how its last try ended, or not tried', () => {
     const searching = view({
       enabled: true,
       readiness: 'ready',
       credential_id: 'b',
       pending: true,
-      attempts: [attempt({ credential_id: 'a', outcome: 'auth_failed' })],
+      login_results: [attempt({ credential_id: 'a', outcome: 'auth_failed' })],
     });
     expect(loginMark(searching, 'a')).toEqual({ key: 'config.loginMark.auth_failed', tone: 'bad' });
     expect(loginMark(searching, 'b')).toEqual({ key: 'config.loginMark.trying', tone: 'busy' });
     expect(loginMark(searching, 'c')).toEqual({ key: 'config.loginMark.waiting', tone: 'none' });
-    // Between tries the one handed out is waiting too.
+    // Between tries the one handed out is waiting too, and so is every one before the first try.
     expect(loginMark({ ...searching, pending: false }, 'b')?.key).toBe('config.loginMark.waiting');
-    // Until the rotation moves on, the one just refused says so rather than waiting.
-    const justRefused = {
-      ...searching,
-      pending: false,
-      attempts: [attempt({ credential_id: 'b', outcome: 'auth_failed' }), ...searching.attempts],
-    };
-    expect(loginMark(justRefused, 'b')?.key).toBe('config.loginMark.auth_failed');
-    expect(loginMark(justRefused, 'c')?.key).toBe('config.loginMark.waiting');
-    // Once a login works, every row says how its own last attempt ended, or nothing.
+    const fresh = view({ enabled: true, readiness: 'ready' });
+    expect(['a', 'b', 'c'].map((id) => loginMark(fresh, id)?.key)).toEqual(Array(3).fill('config.loginMark.waiting'));
+    // Once a login works, or the search has ended, the rest were not tried.
     const found = {
       ...searching,
       pending: false,
       login_confirmed: true,
-      attempts: [attempt({ credential_id: 'b', outcome: 'success' }), ...searching.attempts],
+      login_results: [attempt({ credential_id: 'b', outcome: 'success' }), ...searching.login_results],
     };
     expect(loginMark(found, 'b')).toEqual({ key: 'config.loginMark.success', tone: 'ok' });
     expect(loginMark(found, 'a')?.key).toBe('config.loginMark.auth_failed');
-    expect(loginMark(found, 'c')).toBeNull();
-    // A device that does not answer says nothing against the login.
-    const quiet = { ...found, attempts: [attempt({ credential_id: 'b', outcome: 'unreachable' })] };
-    expect(loginMark(quiet, 'b')?.tone).toBe('none');
+    expect(loginMark(found, 'c')).toEqual({ key: 'config.loginMark.untried', tone: 'none' });
+    expect(loginMark({ ...found, login_confirmed: false, exhausted: true }, 'c')?.key).toBe('config.loginMark.untried');
+    // Another failure is told from a refusal; a device that does not answer says nothing against it.
+    const ended = (outcome: 'other' | 'unreachable') =>
+      loginMark({ ...found, login_results: [attempt({ credential_id: 'b', outcome })] }, 'b');
+    expect(ended('other')).toEqual({ key: 'config.loginMark.other', tone: 'bad' });
+    expect(ended('unreachable')?.tone).toBe('none');
   });
 
   it('says nothing while off, or for a login the node does not try', () => {
-    expect(loginMark(view({ attempts: [attempt({ credential_id: 'a' })] }), 'a')).toBeNull();
+    expect(loginMark(view({ login_results: [attempt({ credential_id: 'a' })] }), 'a')).toBeNull();
     expect(loginMark(view({ enabled: true }), 'z')).toBeNull();
   });
 });

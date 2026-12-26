@@ -1422,12 +1422,13 @@
     "loginMark": {
       "trying": "試しています",
       "waiting": "順番待ち",
-      "success": "取得しました",
+      "untried": "未試行",
+      "success": "成功",
       "auth_failed": "拒否",
-      "unreachable": "応答なし",
-      "other": "失敗",
+      "other": "失敗（理由不明）",
+      "unknown": "失敗（理由不明）",
       "lost": "結果なし",
-      "unknown": "失敗",
+      "unreachable": "応答なし",
       "cancelled": "中止"
     },
     "list": {
@@ -1445,8 +1446,6 @@
         "next": "次の試行（最短）"
       },
       "stands": {
-        "refused_one": "唯一のログインが拒否",
-        "refused_other": "{{count}} 個のログインすべて拒否",
         "none_worked_one": "唯一のログインで取得できない",
         "none_worked_other": "使えるログインなし（{{count}} 個試行）",
         "next_login": "ログイン {{n}}/{{total}} の試行待ち",
@@ -1455,7 +1454,6 @@
         "trying": "ログイン {{n}}/{{total}} を試行中"
       },
       "standing": {
-        "refused": "ログインすべて拒否",
         "none_worked": "使えるログインなし",
         "unreachable": "機器が応答しない",
         "lost": "最後の取得の結果が届かない",

@@ -5,6 +5,7 @@
 // compared with, whether the tab wears its dot, and how often the tab reads itself again.
 
 import type {
+  AttemptOutcome,
   AttemptView,
   BackupInput,
   ConfigBackupView,
@@ -148,35 +149,28 @@ export function canStartWith(form: ConfigBackupForm, view: ConfigBackupView): bo
   return pickedLogins(form, view).length > 0;
 }
 
-/** What a picked login shows at the right of its row (ADR-240 Inc.2 decision 10): being tried,
- *  waiting its turn in this pass, or how its newest attempt ended. Null for a login with nothing
- *  to say — never tried, or tried longer ago than the attempts the view carries. */
+/** What a login shows at the right of its row (ADR-240 decisions 10 and 19): being tried, how its
+ *  last try ended since the search last started over, waiting its turn, or not tried. Null while the
+ *  backup is off and for a login the node does not try. */
 export function loginMark(view: ConfigBackupView, id: string): Line | null {
-  if (!view.enabled) return null;
-  const i = view.candidates.indexOf(id);
-  if (i < 0) return null;
-  const at = view.credential_id ? view.candidates.indexOf(view.credential_id) : -1;
-  if (i === at && view.pending) return { key: 'config.loginMark.trying', tone: 'busy' };
-  const last = view.attempts.find((a) => a.credential_id === id);
-  // The login just refused stays the one handed out until the rotation moves on: it says how it
-  // ended, not that it is waiting.
-  const justTried = i === at && last !== undefined && view.attempts[0] === last;
+  if (!view.enabled || !view.candidates.includes(id)) return null;
+  if (id === view.credential_id && view.pending) return { key: 'config.loginMark.trying', tone: 'busy' };
+  const last = view.login_results.find((a) => a.credential_id === id);
+  if (last) return { key: `config.loginMark.${last.outcome}`, tone: MARK_TONE[last.outcome] };
   const searching = !view.login_confirmed && !view.exhausted;
-  // The login due next is known even before anything was tried (ADR-240 decision 17).
-  const next = view.next_credential_id ? view.candidates.indexOf(view.next_credential_id) : -1;
-  if (searching && next >= 0 && i >= next && !justTried) return { key: 'config.loginMark.waiting', tone: 'none' };
-  if (searching && at >= 0 && i >= at && !justTried) return { key: 'config.loginMark.waiting', tone: 'none' };
-  if (!last) return null;
-  return {
-    key: `config.loginMark.${last.outcome}`,
-    tone:
-      last.outcome === 'success'
-        ? 'ok'
-        : last.outcome === 'unreachable' || last.outcome === 'cancelled'
-          ? 'none'
-          : 'bad',
-  };
+  return { key: searching ? 'config.loginMark.waiting' : 'config.loginMark.untried', tone: 'none' };
 }
+
+/** A device that did not answer, or a fetch cut short, says nothing against the login. */
+const MARK_TONE: Record<AttemptOutcome, Line['tone']> = {
+  success: 'ok',
+  auth_failed: 'bad',
+  other: 'bad',
+  unknown: 'bad',
+  lost: 'none',
+  unreachable: 'none',
+  cancelled: 'none',
+};
 
 /** How a login is named on this screen: its name when the caller may list credentials, otherwise
  *  its place in the node's order ("Login 2"), or "a deleted login" for one no longer there. */

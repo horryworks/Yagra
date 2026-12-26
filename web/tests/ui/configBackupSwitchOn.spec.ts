@@ -521,7 +521,7 @@ test.describe('the two state columns', () => {
     await expect(rows).toHaveCount(3);
     await expect(rows.filter({ hasText: 'ymock-d1' })).toContainText('Backed up');
     await expect(rows.filter({ hasText: 'ymock-d1' })).toContainText('✕ No confirmation from the device');
-    await expect(rows.filter({ hasText: 'ymock-d2' })).toContainText('All 5 logins refused');
+    await expect(rows.filter({ hasText: 'ymock-d2' })).toContainText('No login worked (5 tried)');
     await expect(rows.filter({ hasText: 'ymock-d3' })).toContainText('Waiting to try login 2 of 5');
 
     // Every column sorts; the worst comes first.

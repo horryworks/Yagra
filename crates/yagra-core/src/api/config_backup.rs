@@ -361,6 +361,9 @@ pub(crate) struct ConfigBackupView {
     exhausted: bool,
     /// The newest attempts, newest first.
     attempts: Vec<AttemptView>,
+    /// How each login's newest try ended since the search last started over, one per login tried
+    /// (`attempts` is too short to say it for a node with many logins).
+    login_results: Vec<AttemptView>,
     /// When a fetch last worked, from every attempt rather than the newest few; `null` when none
     /// has or the backup is switched off.
     last_success_at: Option<DateTime<Utc>>,
@@ -441,6 +444,10 @@ async fn get_config_backup(
         .attempts_of(node_id, VIEW_ATTEMPTS)
         .await
         .map_err(|e| read_failed(&e))?;
+    let login_results = repo
+        .login_results(node_id)
+        .await
+        .map_err(|e| read_failed(&e))?;
     let watched = repo
         .stale_watch_node(node_id)
         .await
@@ -519,6 +526,7 @@ async fn get_config_backup(
         next_credential_id,
         exhausted: step == Some(Step::Exhausted),
         attempts: attempts.into_iter().map(AttemptView::from).collect(),
+        login_results: login_results.into_iter().map(AttemptView::from).collect(),
         last_success_at: watched.and_then(|w| w.last_success_at),
         stale: watched.is_some_and(|w| {
             let open = st
@@ -2926,6 +2934,65 @@ mod tests {
         assert_eq!(view["next_credential_id"], login.to_string(), "{view}");
         let (_, list) = send(&st, "GET", "/api/v1/config-backups", &operator, None).await;
         assert_eq!(row_of(list)["fetch_waiting"], true);
+
+        // Every login tried has its result, however many came after it.
+        let second = admin
+            .creds
+            .create(
+                "ops-2",
+                yagra_base::secrets::KIND_CLI_LOGIN,
+                br#"{"username":"ops-2","password":"a-test-secret"}"#,
+            )
+            .await
+            .expect("login");
+        let ago = |cred: Uuid, outcome: &'static str, minutes: i32| {
+            sqlx::query(
+                "INSERT INTO config_backup_attempts (node_id, credential_id, outcome, at) \
+                 VALUES ($1, $2, $3, now() - make_interval(mins => $4))",
+            )
+            .bind(works)
+            .bind(cred)
+            .bind(outcome)
+            .bind(minutes)
+        };
+        sqlx::query(
+            "UPDATE node_config_backup SET round_started_at = now() - interval '2 hours' \
+             WHERE node_id = $1",
+        )
+        .bind(works)
+        .execute(&pool)
+        .await
+        .expect("round");
+        // One from the search before does not count.
+        ago(second, "success", 180).execute(&pool).await.expect("a");
+        ago(second, "other", 60).execute(&pool).await.expect("a");
+        for m in 1..=12 {
+            ago(login, "success", m).execute(&pool).await.expect("a");
+        }
+        let (_, view) = send(
+            &st,
+            "GET",
+            &format!("/api/v1/nodes/{works}/config-backup"),
+            &operator,
+            None,
+        )
+        .await;
+        let mut results: Vec<(String, String)> = view["login_results"]
+            .as_array()
+            .expect("results")
+            .iter()
+            .map(|r| {
+                let text = |k: &str| r[k].as_str().unwrap_or_default().to_owned();
+                (text("credential_id"), text("outcome"))
+            })
+            .collect();
+        results.sort();
+        let mut want = vec![
+            (login.to_string(), "success".to_owned()),
+            (second.to_string(), "other".to_owned()),
+        ];
+        want.sort();
+        assert_eq!(results, want, "{view}");
 
         // Starting the search again puts it back under the limit.
         let rescan = format!("{one}/rescan");

@@ -34834,6 +34834,7 @@
           "pending",
           "exhausted",
           "attempts",
+          "login_results",
           "stale",
           "input",
           "scan_mode",
@@ -34922,6 +34923,13 @@
               "format": "uuid"
             },
             "description": "The node's own order of CLI logins; `null` means every CLI login in the try order."
+          },
+          "login_results": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AttemptView"
+            },
+            "description": "How each login's newest try ended since the search last started over, one per login tried\n(`attempts` is too short to say it for a node with many logins)."
           },
           "model_override": {
             "type": [

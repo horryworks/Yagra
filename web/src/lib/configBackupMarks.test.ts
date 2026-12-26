@@ -47,7 +47,7 @@ describe('where a backup stands', () => {
     expect(stands({ ...left, pending: true })).toBe('trying');
     expect(stands({ ...left, ...last('auth_failed'), logins_failed: 2 })).toBe('next_login');
     expect(stands({ ...left, ...last('cancelled') })).toBe('next_login');
-    expect(stands({ ...last('auth_failed'), logins_failed: 5, logins_all_refused: true })).toBe('refused');
+    expect(stands({ ...last('auth_failed'), logins_failed: 5, logins_all_refused: true })).toBe('none_worked');
     expect(stands({ ...last('other'), logins_failed: 5 })).toBe('none_worked');
     // The last of them is being tried: not over yet.
     expect(stands({ ...last('auth_failed'), logins_failed: 4, pending: true })).toBe('trying');
@@ -65,7 +65,7 @@ describe('where a backup stands', () => {
     expect(line({ pending: true, logins_failed: 2 })).toEqual({ key: 'config.list.stands.trying', params: { n: 3, total: 5 } });
     expect(line({ pending: true, logins_failed: 5 }).params).toEqual({ n: 5, total: 5 });
     expect(line({ ...last('auth_failed'), logins_failed: 5, logins_all_refused: true })).toEqual({
-      key: 'config.list.stands.refused',
+      key: 'config.list.stands.none_worked',
       params: { count: 5 },
     });
   });
@@ -87,7 +87,7 @@ describe('where a backup stands', () => {
   });
 
   it('sorts what needs a person before what is moving, and that before what is fine', () => {
-    expect(BACKUP_STANDINGS[0]).toBe('refused');
+    expect(BACKUP_STANDINGS[0]).toBe('none_worked');
     expect(BACKUP_STANDINGS.at(-1)).toBe('ok');
   });
 });

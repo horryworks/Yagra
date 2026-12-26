@@ -1432,12 +1432,13 @@
     "loginMark": {
       "trying": "Trying",
       "waiting": "Waiting",
-      "success": "Fetched",
+      "untried": "Not tried",
+      "success": "Worked",
       "auth_failed": "Refused",
+      "other": "Failed, reason unclear",
+      "unknown": "Failed, reason unclear",
+      "lost": "No result",
       "unreachable": "No answer",
-      "other": "Failed",
-      "lost": "No report",
-      "unknown": "Failed",
       "cancelled": "Cancelled"
     },
     "list": {
@@ -1455,8 +1456,6 @@
         "next": "Earliest next try"
       },
       "stands": {
-        "refused_one": "The only login was refused",
-        "refused_other": "All {{count}} logins refused",
         "none_worked_one": "The only login did not work",
         "none_worked_other": "No login worked ({{count}} tried)",
         "next_login": "Waiting to try login {{n}} of {{total}}",
@@ -1465,7 +1464,6 @@
         "trying": "Trying login {{n}} of {{total}}"
       },
       "standing": {
-        "refused": "All logins refused",
         "none_worked": "No login worked",
         "unreachable": "Device did not answer",
         "lost": "Last fetch did not report back",

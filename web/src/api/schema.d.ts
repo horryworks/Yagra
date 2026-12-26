@@ -8343,6 +8343,11 @@ export interface components {
             login_failures?: number | null;
             /** @description The node's own order of CLI logins; `null` means every CLI login in the try order. */
             login_order?: string[] | null;
+            /**
+             * @description How each login's newest try ended since the search last started over, one per login tried
+             *     (`attempts` is too short to say it for a node with many logins).
+             */
+            login_results: components["schemas"]["AttemptView"][];
             /** @description The model a person picked; `null` means "from the profile". */
             model_override?: string | null;
             /** @description The models a person may pick. */

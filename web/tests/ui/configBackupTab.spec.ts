@@ -33,6 +33,7 @@ const off = {
   try_after: null,
   exhausted: false,
   attempts: [],
+  login_results: [],
   stale: false,
   input: 'ssh_then_telnet',
   protocol: 'ssh',
@@ -57,6 +58,9 @@ const refused = {
   wait_reason: 'login_limit',
   login_failures: 5,
   next_credential_id: SECOND,
+  login_results: [
+    { at: '2026-10-22T10:00:00Z', credential_id: LOGIN, outcome: 'auth_failed', new_version: null, input: 'ssh' },
+  ],
   attempts: [
     { at: '2026-10-22T10:00:00Z', credential_id: LOGIN, outcome: 'auth_failed', new_version: null, input: 'ssh' },
   ],
@@ -71,6 +75,9 @@ const working = {
   wait_reason: null,
   login_failures: null,
   next_credential_id: null,
+  login_results: [
+    { at: '2026-10-22T10:00:00Z', credential_id: LOGIN, outcome: 'success', new_version: true, input: 'telnet' },
+  ],
   // Found over telnet: SSH did not connect (ADR-242).
   protocol: 'telnet',
   attempts: [

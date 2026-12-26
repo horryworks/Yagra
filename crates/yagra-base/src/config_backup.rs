@@ -1160,6 +1160,23 @@ impl ConfigBackupRepo {
         Ok(rows.iter().map(attempt_of).collect::<Result<_, _>>()?)
     }
 
+    /// How each login's newest try on `node` ended in its current pass, one per login tried.
+    pub async fn login_results(&self, node: Uuid) -> anyhow::Result<Vec<Attempt>> {
+        let rows = sqlx::query(
+            "SELECT DISTINCT ON (a.credential_id) \
+                    a.node_id, a.credential_id, a.outcome, a.new_version, a.at, a.input \
+             FROM config_backup_attempts a \
+             JOIN node_config_backup b ON b.node_id = a.node_id \
+             WHERE a.node_id = $1 AND a.credential_id IS NOT NULL \
+               AND (b.round_started_at IS NULL OR a.at >= b.round_started_at) \
+             ORDER BY a.credential_id, a.at DESC, a.id DESC",
+        )
+        .bind(node)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows.iter().map(attempt_of).collect::<Result<_, _>>()?)
+    }
+
     /// Every node in `state` that `groups` lets the caller see (`None`: every one), with its
     /// settings, its rotation, its newest attempt and its newest success.
     pub async fn overview(

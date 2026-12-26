@@ -15,7 +15,6 @@ export type BackupMark = (typeof BACKUP_MARKS)[number];
  *  its filter offers (ADR-224 Inc.4). Each says what is happening; `trouble` is what is left when
  *  nothing more exact fits. */
 export const BACKUP_STANDINGS = [
-  'refused',
   'none_worked',
   'unreachable',
   'lost',
@@ -48,7 +47,8 @@ export function backupStanding(row: ConfigBackupRow): BackupStanding {
   }
   if (row.logins_total === 0) return 'no_login';
   if (row.logins_left) return 'next_login';
-  if (row.logins_all_refused) return 'refused';
+  // Refused by all or failed some other way, none got in: one state (ADR-240 decision 19). Which login
+  // ended how is on the node's Config tab.
   return row.logins_failed >= row.logins_total ? 'none_worked' : 'trouble';
 }
 
@@ -62,7 +62,6 @@ export function standingMark(standing: BackupStanding): BackupMark {
     case 'queued':
     case 'fetching':
       return 'busy';
-    case 'refused':
     case 'none_worked':
     case 'unreachable':
     case 'lost':
@@ -88,7 +87,6 @@ export function standingLine(row: ConfigBackupRow): { key: string; params?: Reco
     case 'poller_too_old':
     case 'relay_refused':
       return { key: `config.readiness.${standing}` };
-    case 'refused':
     case 'none_worked':
       return { key: `config.list.stands.${standing}`, params: { count: row.logins_total } };
     case 'next_login':
