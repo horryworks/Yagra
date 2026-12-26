@@ -16,8 +16,8 @@
 //!    picks, so every poll times out and the failure reads as "the poller is slow", not "the rig is
 //!    wrong". Same bind-per-source shape as `event_firehose.rs` / `trap_firehose.rs`, with a fixed
 //!    port instead of an ephemeral one.
-//! 2. 🚨 **The response `Buf` never enters a future.** `snmp2`'s `pdu::Buf` is a **65,507-byte
-//!    array** (`heap_buffers` is off), and `Buf::default()` zeroes all of it. Holding one per task
+//! 2. 🚨 **The response `Buf` never enters a future.** `snmp2`'s `pdu::Buf` holds **65,507
+//!    bytes** (on the heap: `heap_buffers` is on), and `Buf::default()` zeroes all of it. Holding one per task
 //!    would cost 3.2 GB at 50,000 sockets, and building one per request would memset gigabytes a
 //!    second at the rates this rig exists for. So the reply is built by a **synchronous** function
 //!    reading a thread-local `Buf` that is only ever `reset()`.

@@ -82,7 +82,9 @@ x509-parser = "0.16"
 # Message bus (core⇄poller over NATS, ADR-007)
 async-nats = "0.49"
 # SNMP v3 / USM (pure-Rust crypto + tokio async; resolves the ADR-021 v3 question)
-snmp2 = { version = "0.5", default-features = false, features = ["v3", "crypto-rust", "tokio"] }
+# `heap_buffers` keeps a session's two 64 KB packet buffers off the stack: inline, every SNMPv3 call
+# moved 131 KB by value, several times over.
+snmp2 = { version = "0.5", default-features = false, features = ["v3", "crypto-rust", "tokio", "heap_buffers"] }
 # DNS stub resolver for DNS name-resolution monitoring (ADR-033). Pure Rust, tokio-native, no
 # FFI/NASM. `system-config` reads /etc/resolv.conf when a check names no explicit resolver;
 # DNSSEC/TLS/QUIC features are deliberately left off so neither `ring` nor `aws-lc-rs` is pulled in.
