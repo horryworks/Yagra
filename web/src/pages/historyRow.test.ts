@@ -5,6 +5,8 @@ import {
   deliveriesOf,
   deliveryEventsOf,
   deliveryQueryOf,
+  FOLLOWING_LIMIT,
+  followingQueryOf,
   GROUPED_MEMBERS_LIMIT,
   groupedUnderOf,
   hasDetail,
@@ -115,13 +117,34 @@ describe('a History row (ADR-270)', () => {
       since: '2026-11-26T09:59:00.000Z',
       limit: 100,
     });
-    // Up to the same check's next transition on screen, so a later outage cannot use up the limit.
+    // Up to the same check's next transition, so a later outage cannot use up the limit.
     const clear = row({ id: 'h2', resolved: true, at_unix_ms: Date.parse('2026-11-26T10:30:00Z') });
     expect(deliveryQueryOf(row(), [clear, row()])?.until).toBe('2026-11-26T10:30:00.000Z');
     // A roll-up asks from its own moment, not from the fire it closes.
     const rolled = row({ id: 'h3', rolled_up: true, recorded_at: '2026-11-26T10:20:00Z' });
     expect(deliveryQueryOf(rolled, [rolled])?.since).toBe('2026-11-26T10:19:00.000Z');
     expect(deliveryQueryOf(row({ node: null, subject_kind: 'pool' }), [])).toBeNull();
+  });
+
+  it('asks the server for what the same check did next, whatever the list is showing', () => {
+    // Sorted by severity, the clear at 10:30 is on a page nobody loaded: the screen holds only fires.
+    const fire = row();
+    const later = row({ id: 'h9', at_unix_ms: Date.parse('2026-11-28T08:00:00Z'), recorded_at: '2026-11-28T08:00:00Z' });
+    expect(followingQueryOf(fire)).toEqual({
+      node_id: 'sw-01',
+      metric: LIVENESS,
+      since: '2026-11-26T09:59:00.000Z',
+      sort: 'at',
+      dir: 'asc',
+      limit: FOLLOWING_LIMIT,
+    });
+    const clear = row({ id: 'h2', resolved: true, at_unix_ms: Date.parse('2026-11-26T10:30:00Z') });
+    const following = [fire, clear, later];
+    expect(deliveryQueryOf(fire, following)?.until).toBe('2026-11-26T10:30:00.000Z');
+    // The answer holds this row too, and the screen may hold any of them again.
+    const sent = [delivery('2026-11-26T10:00:01Z', { id: 1 }), delivery('2026-11-28T08:00:01Z', { id: 7 })];
+    expect(deliveriesOf(fire, [...following, later, fire], sent).map((d) => d.id)).toEqual([1]);
+    expect(followingQueryOf(row({ node: null, subject_kind: 'pool' }))).toBeNull();
   });
 
   it('reads the deliveries of a fire that pages again after its outage let it go as its own', () => {

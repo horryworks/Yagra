@@ -23,7 +23,7 @@
 // — the report bodies treat them as a fallback for the same reason. The row links to the run's
 // report, which is where the structured detail lives.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
@@ -38,6 +38,7 @@ import { ListToolbar } from '../components/ui/ListToolbar';
 import { serverToolbarFilters } from '../lib/listToolbar';
 import { isAnyFiltered, specColumns } from '../lib/columnFilter';
 import { useFilterParams } from '../lib/useFilterParams';
+import { createPageGate } from '../lib/keysetPage';
 import { useSortParams } from '../lib/useSortParams';
 import { UNSORTED } from '../lib/tableSort';
 import { TimeCell } from '../components/ui/tableCells';
@@ -160,9 +161,9 @@ export function SavedFindingsPage() {
   const [exhausted, setExhausted] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  // DataTable fires onReachEnd on every render while the last row is in view, so coalesce
-  // overlapping page loads into one in-flight request.
-  const loadingMore = useRef(false);
+  // DataTable fires onReachEnd on every render while the last row is in view: one request at a time,
+  // and a page of the order before a sort or a filter is dropped.
+  const [paging] = useState(createPageGate);
 
   // ⚠️ **`filterCols` comes from the specs, not from `filterableColumns(columns)`.** The fetch
   // effect depends on it, and the display columns close over `nodeName` — which changes identity
@@ -208,12 +209,14 @@ export function SavedFindingsPage() {
   useEffect(() => {
     if (!authed) return;
     let cancelled = false;
+    paging.restart();
     setLoading(true);
     setError(null);
     api
       .searchFindings(queryFor(filterCols, rowFilters, scopeIds, sort, null, nowMs))
       .then((page) => {
         if (cancelled) return;
+        paging.open();
         setRows(page);
         setCursor(nextCursor(page));
         setExhausted(nextCursor(page) === null);
@@ -227,24 +230,26 @@ export function SavedFindingsPage() {
     return () => {
       cancelled = true;
     };
-  }, [authed, filterCols, rowFilters, scopeIds, sort, nowMs, t]);
+  }, [paging, authed, filterCols, rowFilters, scopeIds, sort, nowMs, t]);
 
   const loadMore = useCallback(() => {
-    if (loadingMore.current || exhausted || !cursor) return;
-    loadingMore.current = true;
+    if (exhausted || !cursor) return;
+    const read = paging.begin();
+    if (!read) return;
     api
       .searchFindings(queryFor(filterCols, rowFilters, scopeIds, sort, cursor, nowMs))
       .then((page) => {
+        if (!read.current()) return;
         setRows((cur) => appendPage(cur, page));
         const next = nextCursor(page);
         setCursor(next);
         setExhausted(next === null);
       })
-      .catch((e: unknown) => setError(errMsg(e, t('findings.err.loadMore'))))
-      .finally(() => {
-        loadingMore.current = false;
-      });
-  }, [cursor, exhausted, filterCols, rowFilters, scopeIds, sort, nowMs, t]);
+      .catch((e: unknown) => {
+        if (read.current()) setError(errMsg(e, t('findings.err.loadMore')));
+      })
+      .finally(read.done);
+  }, [paging, cursor, exhausted, filterCols, rowFilters, scopeIds, sort, nowMs, t]);
 
   const open = (f: SavedFinding) => {
     const tool = toolById(f.tool);

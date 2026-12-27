@@ -20,6 +20,7 @@ import './DeliveryLog.css';
 import {
   deliveriesOf,
   deliveryQueryOf,
+  followingQueryOf,
   groupedQueryOf,
   groupedUnderOf,
   mayHoldGrouped,
@@ -27,13 +28,29 @@ import {
   membersCut,
 } from './historyRow';
 
+interface Sent {
+  /** This check's own transitions from this one on, among others of the node. */
+  following: AlertHistoryRow[];
+  deliveries: DeliveryRow[];
+}
+
+const NOTHING_SENT: Sent = { following: [], deliveries: [] };
+
+async function readSent(row: AlertHistoryRow): Promise<Sent> {
+  const after = followingQueryOf(row);
+  if (!after) return NOTHING_SENT;
+  const following = await api.listAlertHistory(after);
+  const query = deliveryQueryOf(row, following);
+  return { following, deliveries: query ? await api.listNotificationDeliveries(query) : [] };
+}
+
 export function HistoryRowDetail({
   row,
   rows,
   nodeName,
 }: {
   row: AlertHistoryRow;
-  /** Every row on screen, for the same check's next transition (`deliveriesOf`). */
+  /** Every row on screen: a transition newer than the reads below still ends this one's window. */
   rows: readonly AlertHistoryRow[];
   nodeName: (id: string) => string;
 }) {
@@ -50,13 +67,14 @@ export function HistoryRowDetail({
     enabled: holds,
     errorFallback: unread,
   });
-  const query = deliveryQueryOf(row, rows);
-  const asks = canDeliveries && query !== null;
-  const sent = useLoad(
-    () => (query ? api.listNotificationDeliveries(query) : Promise.resolve([] as DeliveryRow[])),
-    [row.id],
-    { initial: [] as DeliveryRow[], enabled: asks, errorFallback: unread },
-  );
+  const asks = canDeliveries && row.node != null;
+  // Two reads, one answer: what this transition sent ends where the check next changed, and only
+  // the server knows where that is — the list may be filtered, or in another order.
+  const sent = useLoad(() => readSent(row), [row.id], {
+    initial: NOTHING_SENT,
+    enabled: asks,
+    errorFallback: unread,
+  });
   // Nothing is said about a part still being read: "none sent" before the answer is a wrong answer.
   const pending = (holds && members.loading) || (asks && sent.loading);
   const failed = (l: { block: unknown; error: string | null }) => l.block !== null || l.error !== null;
@@ -87,7 +105,7 @@ export function HistoryRowDetail({
     }
   }
   if (asks && !sent.loading) {
-    const mine = deliveriesOf(row, rows, sent.data);
+    const mine = deliveriesOf(row, [...sent.data.following, ...rows], sent.data.deliveries);
     let value: ReactNode;
     if (failed(sent)) {
       value = <span className="muted">{sent.error ?? unread}</span>;

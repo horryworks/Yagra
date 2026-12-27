@@ -62,8 +62,7 @@ export function momentAmong(r: MomentRow, rows: readonly MomentRow[]): number {
   return momentOf(r);
 }
 
-/** The moment the same check next changed, among the rows on screen, or `null` when none of them
- *  is later. */
+/** The moment the same check next changed, among `rows`, or `null` when none of them is later. */
 export function nextTransitionOf(r: MomentRow, rows: readonly MomentRow[]): number | null {
   const at = momentAmong(r, rows);
   let next: number | null = null;
@@ -146,11 +145,35 @@ type TransitionRow = Pick<
 >;
 
 /**
+ * The query for the transitions that followed this one, oldest first, or `null` for a row that is
+ * not about a node. The rows on screen cannot answer it: a filter leaves some out, and any order
+ * but newest first may hold them on a page not loaded yet. It asks by node and metric, which is as
+ * near to one check as the history is filtered; `nextTransitionOf` keeps the check's own.
+ */
+export function followingQueryOf(
+  r: Pick<AlertHistoryRow, 'node' | 'metric' | 'at_unix_ms'>,
+): AlertHistoryQuery | null {
+  if (!r.node) return null;
+  return {
+    node_id: r.node,
+    metric: r.metric ?? undefined,
+    since: new Date(r.at_unix_ms - DELIVERY_LEAD_MS).toISOString(),
+    sort: 'at',
+    dir: 'asc',
+    limit: FOLLOWING_LIMIT,
+  };
+}
+
+/** How many of the transitions after a row are read to find the same check's next one: the most
+ *  the server gives, because every interface of a node shares a metric. */
+export const FOLLOWING_LIMIT = 1000;
+
+/**
  * The delivery-log query for one transition's notifications, or `null` for a row that is not about
  * a node (those are stored under another subject and not shown here). It asks from just before the
- * transition to the same check's next transition on screen, so the server's limit is spent on this
- * transition's deliveries and not on a later outage's. Without a later row on screen it is open
- * ended, which is right for an alert still open.
+ * transition to the same check's next transition among `rows`, so the server's limit is spent on
+ * this transition's deliveries and not on a later outage's. Without a later one it is open ended,
+ * which is right for an alert still open.
  */
 export function deliveryQueryOf(r: TransitionRow, rows: readonly TransitionRow[]): DeliveryQuery | null {
   if (!r.node) return null;
@@ -167,8 +190,8 @@ export function deliveryQueryOf(r: TransitionRow, rows: readonly TransitionRow[]
 
 /**
  * The deliveries that belong to this transition, oldest first: those sent before the same check's
- * next transition, when the screen holds it. The query already asks for that window; this holds
- * the answer to it when the rows on screen have moved on since.
+ * next transition among `rows`. The query already asks for that window; this holds the answer to
+ * it when the rows on screen have moved on since.
  */
 export function deliveriesOf(
   r: TransitionRow,

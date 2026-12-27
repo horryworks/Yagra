@@ -467,18 +467,22 @@ export function GeoMapPage() {
   // Place the map: where the operator left it (ADR-218), or around the pins once the folders have
   // arrived; until either is known it shows the whole world, so there is a map to look at while the
   // server answers (ADR-293 decision 5). `fitted` is what stops the 15s poll refresh from stomping
-  // the view every tick, and `touched` keeps a view the operator has moved. The account's place can
+  // the view every tick, `placedAt` does the same for the account's place (the pins change identity
+  // with every poll, and placing it again would undo a resize, which holds the view), and `touched`
+  // keeps a view the operator has moved. The account's place can
   // arrive after the pins were fitted (a sign-in moments ago) and still wins over the fit; the
   // page's own saves come back through here too, and are skipped by `touched`.
   // 🚨 `pane.w` is what makes this run once the pane has been measured: nothing else it watches
   // changes when that happens after the answers.
   const fitted = useRef(false);
+  const placedAt = useRef<typeof storedPlace>(null);
   const foldersKnown = groups.data != null;
   useEffect(() => {
     if (touched.current || pane.w <= 0) return;
     const { w, h } = size.current;
     if (storedPlace) {
-      jumpTo(viewFromPlace(storedPlace, w, h));
+      if (placedAt.current !== storedPlace) jumpTo(viewFromPlace(storedPlace, w, h));
+      placedAt.current = storedPlace;
     } else if (foldersKnown) {
       if (!fitted.current) jumpTo(fitPins(placed, w, h));
       fitted.current = true;

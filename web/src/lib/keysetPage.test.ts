@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { describe, expect, it } from 'vitest';
 import { readSources } from '../testSupport/sources';
-import { appendPage, nextCursorFrom } from './keysetPage';
+import { appendPage, createPageGate, nextCursorFrom } from './keysetPage';
 
 describe('nextCursorFrom', () => {
   const rows = [
@@ -30,6 +30,36 @@ describe('appendPage', () => {
       { id: 'c' },
     ]);
     expect(appendPage([{ id: 1 }], [{ id: 1 }, { id: 2 }])).toEqual([{ id: 1 }, { id: 2 }]);
+  });
+});
+
+describe('createPageGate', () => {
+  it('asks for one next page at a time, and none before the first page is on screen', () => {
+    const gate = createPageGate();
+    gate.restart();
+    expect(gate.begin()).toBeNull();
+    gate.open();
+    const read = gate.begin();
+    expect(read?.current()).toBe(true);
+    expect(gate.begin()).toBeNull();
+    read?.done();
+    expect(gate.begin()).not.toBeNull();
+  });
+
+  it('disowns a next page whose list was replaced, before and after the new first page lands', () => {
+    const gate = createPageGate();
+    gate.restart();
+    gate.open();
+    const old = gate.begin();
+    gate.restart(); // the operator sorted
+    expect(old?.current()).toBe(false);
+    // The old read ending does not open the new list, whose first page is still out.
+    old?.done();
+    expect(gate.begin()).toBeNull();
+    gate.open();
+    expect(old?.current()).toBe(false);
+    // …nor does it hold the new list's own next page back.
+    expect(gate.begin()?.current()).toBe(true);
   });
 });
 

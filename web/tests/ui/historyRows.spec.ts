@@ -3,6 +3,7 @@
 // log is the screen's second view rather than a page of its own.
 
 import { expect, test } from '../support/app';
+import { defaultBodyFor, type Json } from '../support/openapi';
 
 test('a History row opens to the notifications that transition sent', async ({ page }) => {
   await page.goto('/alerts/history');
@@ -21,6 +22,40 @@ test('a History row opens to the notifications that transition sent', async ({ p
   // A second click closes it again.
   await row.click();
   await expect(page.locator('.ui-facts')).toHaveCount(0);
+});
+
+// Sorted by severity, or filtered to fires, the clear that ended this outage is not on screen. The
+// notifications asked for must still stop there, or a later outage's are shown as this one's.
+test('an opened row ends its notifications at a clear the list does not hold', async ({ page }) => {
+  const api = '/api/v1/alerts/history';
+  const [template] = defaultBodyFor(api) as Record<string, Json>[];
+  const at = (iso: string) => ({ at_unix_ms: Date.parse(iso), recorded_at: iso });
+  const fire = {
+    ...template,
+    id: '00000000-0000-4000-8000-000000000101',
+    subject_kind: 'node',
+    metric: 'cpu_util_pct',
+    resolved: false,
+    rolled_up: false,
+    ...at('2026-01-01T10:00:00.000Z'),
+  };
+  const clear = {
+    ...fire,
+    id: '00000000-0000-4000-8000-000000000102',
+    resolved: true,
+    ...at('2026-01-01T10:30:00.000Z'),
+  };
+  await page.route(
+    (url) => url.pathname === api,
+    (route) => {
+      const q = new URL(route.request().url()).searchParams;
+      return route.fulfill({ json: q.has('node_id') ? [fire, clear] : [fire] });
+    },
+  );
+  await page.goto('/alerts/history?phase=fired');
+  const asked = page.waitForRequest((r) => r.url().includes('/api/v1/notification-deliveries'));
+  await page.locator('.dt-row').first().click();
+  expect(new URL((await asked).url()).searchParams.get('until')).toBe('2026-01-01T10:30:00.000Z');
 });
 
 test('the delivery log is History’s Notifications view, and its old address leads there', async ({ page }) => {

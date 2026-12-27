@@ -8,7 +8,7 @@
 // Server-side filters and keyset paging, like the audit log: the log grows with the fleet. The
 // query logic is `deliveryLogQuery.ts`; this file is layout.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { api, errMsg } from '../services/api';
@@ -25,6 +25,7 @@ import { TimeCell } from '../components/ui/tableCells';
 import { LoadGate } from '../components/ui/LoadGate';
 import { useLoad } from '../lib/useLoad';
 import { useFilterParams } from '../lib/useFilterParams';
+import { createPageGate } from '../lib/keysetPage';
 import { useSortParams } from '../lib/useSortParams';
 import { UNSORTED } from '../lib/tableSort';
 import './DeliveryLog.css';
@@ -242,8 +243,9 @@ function DeliveryLog({ channels }: { channels: NotificationChannel[] }) {
   // Refresh re-reads the log without touching the URL: writing the same filters back is the same
   // query string, which `useSearchParams` hands back as the same object, so nothing would refetch.
   const [reloadNonce, setReloadNonce] = useState(0);
-  // DataTable fires onReachEnd on every render while the last row is in view; one request at a time.
-  const loadingMore = useRef(false);
+  // DataTable fires onReachEnd on every render while the last row is in view: one request at a time,
+  // and a page of the order before a sort or a filter is dropped.
+  const [paging] = useState(createPageGate);
 
   // Specs depend on the channel list (its names are the filter's options); the columns also on the
   // name resolver. The fetch reads the specs only, so a name resolving does not refetch the log.
@@ -256,12 +258,14 @@ function DeliveryLog({ channels }: { channels: NotificationChannel[] }) {
 
   useEffect(() => {
     let cancelled = false;
+    paging.restart();
     setLoading(true);
     setError(null);
     api
       .listNotificationDeliveries(queryFor(filterCols, filters, sort, null, nowMs))
       .then((page) => {
         if (cancelled) return;
+        paging.open();
         setRows(page);
         setCursor(nextCursor(page));
       })
@@ -274,22 +278,24 @@ function DeliveryLog({ channels }: { channels: NotificationChannel[] }) {
     return () => {
       cancelled = true;
     };
-  }, [filterCols, filters, sort, nowMs, t, reloadNonce]);
+  }, [paging, filterCols, filters, sort, nowMs, t, reloadNonce]);
 
   const loadMore = useCallback(() => {
-    if (loadingMore.current || cursor === null) return;
-    loadingMore.current = true;
+    if (cursor === null) return;
+    const read = paging.begin();
+    if (!read) return;
     api
       .listNotificationDeliveries(queryFor(filterCols, filters, sort, cursor, nowMs))
       .then((page) => {
+        if (!read.current()) return;
         setRows((cur) => appendPage(cur, page));
         setCursor(nextCursor(page));
       })
-      .catch((e: unknown) => setError(errMsg(e, t('routing.log.err.load'))))
-      .finally(() => {
-        loadingMore.current = false;
-      });
-  }, [cursor, filterCols, filters, sort, nowMs, t]);
+      .catch((e: unknown) => {
+        if (read.current()) setError(errMsg(e, t('routing.log.err.load')));
+      })
+      .finally(read.done);
+  }, [paging, cursor, filterCols, filters, sort, nowMs, t]);
 
   const reload = () => setReloadNonce((n) => n + 1);
 

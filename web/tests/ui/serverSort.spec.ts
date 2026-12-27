@@ -5,6 +5,7 @@
 
 import type { Page } from '@playwright/test';
 import { expect, test } from '../support/app';
+import { defaultBodyFor, type Json } from '../support/openapi';
 
 const LISTS = [
   { name: 'alert history', url: '/alerts/history', api: '/api/v1/alerts/history', header: 'Node', key: 'sort=node_q', token: 'node' },
@@ -58,3 +59,53 @@ test('the event log and the audit log offer no sort', async ({ page }) => {
     await expect(page.locator('.dt-head .dt-h-sort')).toHaveCount(0);
   }
 });
+
+// A next page asked for in one order must not land in another. The page is held on the wire while
+// the operator sorts, which is what a slow link does.
+for (const list of LISTS) {
+  test(`${list.name} drops a next page of the order before the sort`, async ({ page }) => {
+    const [template] = defaultBodyFor(list.api) as Record<string, Json>[];
+    const at = (n: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, 1000 - n)).toISOString();
+    // Numeric ids in one list, uuids in the others.
+    const id = (n: number) =>
+      typeof template.id === 'number' ? n : `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+    const rows = (from: number, count: number) =>
+      Array.from({ length: count }, (_, i) => ({ ...template, id: id(from + i), at: at(from + i), recorded_at: at(from + i) }));
+
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route(
+      (url) => url.pathname === list.api,
+      async (route) => {
+        const q = new URL(route.request().url()).searchParams;
+        if (q.has('before')) {
+          await held;
+          await route.fulfill({ json: rows(500, 3) });
+        } else {
+          await route.fulfill({ json: q.has('sort') ? rows(1, 2) : rows(1, 100) });
+        }
+      },
+    );
+    const next = page.waitForRequest((r) => {
+      const url = new URL(r.url());
+      return url.pathname === list.api && url.searchParams.has('before');
+    });
+    await page.goto(list.url);
+    await expect(page.locator('.dt-row').first()).toBeVisible();
+    await page.locator('.dt-row').first().hover();
+    await expect(async () => {
+      await page.mouse.wheel(0, 20_000);
+      await Promise.race([next, page.waitForTimeout(200).then(() => Promise.reject(new Error('not asked yet')))]);
+    }).toPass();
+
+    await page.locator('.dt-head .dt-h-sort', { hasText: list.header }).click();
+    await expect(page.locator('.dt-row')).toHaveCount(2);
+    const landed = page.waitForResponse((r) => new URL(r.url()).searchParams.has('before'));
+    release();
+    await (await landed).finished();
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    await expect(page.locator('.dt-row'), 'rows of the old order were added').toHaveCount(2);
+  });
+}

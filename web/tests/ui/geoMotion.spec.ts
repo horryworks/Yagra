@@ -167,6 +167,44 @@ test('the map is there before the server answers, and its pins wait', async ({ p
   expect(errors.logged).toEqual([]);
 });
 
+test.describe('opened at the account’s place', () => {
+  test.use({
+    mockConfig: {
+      overrides: {
+        ...BOOTSTRAP_OVERRIDES,
+        '/api/v1/node-groups': folders(),
+        '/api/v1/fleet/group-summary': summary(),
+        '/api/v1/preferences': { geoMapPlace: { lon: 139.8, lat: 35.5, zoom: 8 } } as unknown as Json,
+      },
+    },
+  });
+
+  test('a folder read leaves the map where a resize held it', async ({ page, errors }) => {
+    await page.goto('/topology/geo');
+    await expect(page.getByTestId('geo-map-pin')).toHaveCount(1);
+    const drawn = () => page.locator('.geopage-world > g').getAttribute('transform');
+    const placed = await drawn();
+    const wide = page.viewportSize()!;
+    await page.setViewportSize({ width: wide.width - 300, height: wide.height });
+    await page.waitForTimeout(500);
+    const held = await drawn();
+    const pin = (await page.getByTestId('geo-map-pin').boundingBox())!;
+
+    // The poll reads again at once when the tab is shown, which spares the test its 15 seconds.
+    const read = page.waitForResponse((r) => r.url().includes('/api/v1/node-groups'));
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await (await read).finished();
+    await page.waitForTimeout(500);
+    expect(placed).not.toBeNull();
+    expect(await drawn(), 'the map moved on its own').toBe(held);
+    const after = (await page.getByTestId('geo-map-pin').boundingBox())!;
+    expect(after.x).toBeCloseTo(pin.x, 0);
+
+    expect(errors.uncaught).toEqual([]);
+    expect(errors.logged).toEqual([]);
+  });
+});
+
 // The redraw at rest regroups the pins. Done on release it took the marker away between the press
 // and its click, and the press did nothing (caught by `geoCluster.spec.ts` while this was built).
 test('a pin pressed while the map is still zooming opens its bubble', async ({ page, errors }) => {
