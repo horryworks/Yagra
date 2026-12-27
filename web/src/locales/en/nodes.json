@@ -1496,8 +1496,8 @@
       "switchOne": "Back up {{name}}",
       "switchOnN_one": "Backup on {{count}}",
       "switchOnN_other": "Backup on {{count}}",
-      "saveN_one": "Save {{count}} to startup",
-      "saveN_other": "Save {{count}} to startup",
+      "saveN_one": "Save {{count}} to startup now",
+      "saveN_other": "Save {{count}} to startup now",
       "saveTitle": "Save {{what}} now?",
       "saveSubmit": "Save now",
       "fetchN_one": "Back up {{count}} now",
@@ -1577,7 +1577,7 @@
       }
     },
     "saves": {
-      "button": "Save to startup",
+      "button": "Save to startup now",
       "saving": "Saving…",
       "confirmTitle": "Save the running configuration?",
       "confirm": "Restarting {{node}} will no longer bring back its current startup configuration. Yagra keeps a copy.",

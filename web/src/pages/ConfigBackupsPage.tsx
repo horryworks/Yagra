@@ -527,7 +527,7 @@ export function ConfigBackupsPage() {
           }
         >
           {picked.length > 0 && (
-            <div className="cfgbl-bulk">
+            <Inline className="cfgbl-bulk">
               <span>{t('config.list.picked', { count: picked.length })}</span>
               {canOn && onPlan.ids.length > 0 && (
                 <Button disabled={switching} onClick={() => onSwitch(picked, true)}>
@@ -580,7 +580,7 @@ export function ConfigBackupsPage() {
                   {t('config.list.fetchN', { count: toFetch.length })}
                 </Button>
               )}
-            </div>
+            </Inline>
           )}
         </ListToolbar>
         {switchError && <p className="form-error">{switchError}</p>}

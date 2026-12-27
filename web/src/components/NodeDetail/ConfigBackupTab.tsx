@@ -12,7 +12,7 @@
 // Save also need `manage_credentials` (ADR-210 stage 8); logins are named only for a caller who may
 // list credentials. The judgement - the card, the history, the form - is `configBackupForm.ts`.
 //
-// "Save to startup" (ADR-222) is the one control here that writes to the device: it takes
+// "Save to startup now" (ADR-222) is the one control here that writes to the device: it takes
 // `save_device_config` (Admin), confirms, and is always on the card, standing out while something is
 // unsaved: a Cisco IOS is never marked unsaved here (ADR-222 Inc.16).
 

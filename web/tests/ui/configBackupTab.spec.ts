@@ -370,7 +370,7 @@ test.describe('a node whose login works', () => {
       '/nodes/credentials?tab=cli',
     );
     // Saving to startup touches no login, so it stays.
-    await expect(page.getByRole('button', { name: 'Save to startup' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Save to startup now' })).toBeVisible();
     // While it is open the card offers no search: that would try the stored logins (decision 25).
     await expect(page.getByRole('button', { name: 'Backup now' })).toHaveCount(0);
     await page.locator('.cfgb-card').getByRole('button', { name: 'More actions' }).click();
@@ -561,7 +561,7 @@ test.describe('a node Yagra has saved (ADR-222)', () => {
     await page.goto(`/nodes/${NODE_ID}?tab=config`);
     await expect(page.locator('.cfgb-unsaved')).toHaveCount(0);
     const posted = page.waitForRequest(isPost('/config-backup/save'));
-    await page.locator('.cfgb-card').getByRole('button', { name: 'Save to startup' }).click();
+    await page.locator('.cfgb-card').getByRole('button', { name: 'Save to startup now' }).click();
     const dialog = page.getByRole('dialog');
     await expect(dialog).toContainText('Yagra keeps a copy');
     await dialog.getByRole('button', { name: 'Save', exact: true }).click();
@@ -588,7 +588,7 @@ test.describe('a node being saved', () => {
     await page.goto(`/nodes/${NODE_ID}?tab=config`);
     const card = page.locator('.cfgb-card');
     await expect(card.getByRole('button', { name: 'Saving…' })).toBeDisabled();
-    await expect(card.getByRole('button', { name: 'Save to startup' })).toHaveCount(0);
+    await expect(card.getByRole('button', { name: 'Save to startup now' })).toHaveCount(0);
   });
 });
 
@@ -638,10 +638,10 @@ test.describe('a node read as unsaved (ADR-222 Inc.9)', () => {
   test('offers one save, on the card, only after the confirmation', async ({ page }) => {
     await page.goto(`/nodes/${NODE_ID}?tab=config`);
     const posted = page.waitForRequest(isPost('/config-backup/save'));
-    const save = page.getByRole('button', { name: 'Save to startup' });
+    const save = page.getByRole('button', { name: 'Save to startup now' });
     await expect(save).toHaveCount(1);
     await expect(save).toHaveClass(/btn-primary/);
-    await page.locator('.cfgb-card').getByRole('button', { name: 'Save to startup' }).click();
+    await page.locator('.cfgb-card').getByRole('button', { name: 'Save to startup now' }).click();
     const dialog = page.getByRole('dialog');
     await expect(dialog).toContainText('Yagra keeps a copy');
     await dialog.getByRole('button', { name: 'Save', exact: true }).click();

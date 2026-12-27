@@ -12,7 +12,11 @@
 
 ### Improvements
 
-- **A node's Config tab says what to do next.** The status card at the top holds every action: one button stands out (Try now, Change logins, Search logins again or Save to startup, whichever the state calls for), and the rest are beside it or behind the "⋮" menu. Save to startup is always in sight, and reads "Saving…" while a save runs. The tab now says "backup" throughout: "Fetch now" is "Backup now", "Cancel fetch" is "Cancel backup", and "Stop backup" is "Turn off backup". "Try again" is gone, because it did the same as "Search logins again". Before a backup is started the settings are three numbered steps - model, logins, start - and Start waits until a model and a login are picked. Once it runs, the settings are one line with an Edit button, and "Save and try logins" says when a save also tries the logins again.
+- **A node's Config tab says what to do next.** The status card at the top holds every action: one button stands out (Try now, Change logins, Search logins again or Save to startup, whichever the state calls for), and the rest are beside it or behind the "⋮" menu. Save to startup is always in sight, and reads "Saving…" while a save runs. The tab now says "backup" throughout: "Fetch now" is "Backup now", "Cancel fetch" is "Cancel backup", "Stop backup" is "Turn off backup", and "Save to startup" is "Save to startup now", as in the config-backup list ("Save N to startup now"). "Try again" is gone, because it did the same as "Search logins again". Before a backup is started the settings are three numbered steps - model, logins, start - and Start waits until a model and a login are picked. Once it runs, the settings are one line with an Edit button, and "Save and try logins" says when a save also tries the logins again.
+
+### Bug Fixes
+
+- **The buttons over the config-backup list keep their labels whole.** With devices selected, on a phone or in Japanese, a label broke over two or three lines and spilled out of its button. The row of buttons now wraps instead.
 
 ## v0.3.111 — A faster config-backup list, screens that wait for a slow server instead of asking again, and lighter reads for node names and search
 

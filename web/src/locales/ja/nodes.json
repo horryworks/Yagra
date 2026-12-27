@@ -1486,8 +1486,8 @@
       "switchOne": "{{name}} のバックアップ",
       "switchOnN_one": "バックアップ オン {{count}} 台",
       "switchOnN_other": "バックアップ オン {{count}} 台",
-      "saveN_one": "{{count}} 台を startup に保存",
-      "saveN_other": "{{count}} 台を startup に保存",
+      "saveN_one": "{{count}} 台を今すぐ startup に保存",
+      "saveN_other": "{{count}} 台を今すぐ startup に保存",
       "saveTitle": "{{what}}を今すぐ保存しますか？",
       "saveSubmit": "今すぐ保存",
       "fetchN_one": "{{count}} 台を今すぐバックアップ",
@@ -1567,7 +1567,7 @@
       }
     },
     "saves": {
-      "button": "startup に保存",
+      "button": "今すぐ startup に保存",
       "saving": "保存中…",
       "confirmTitle": "running-config を保存しますか？",
       "confirm": "{{node}} を再起動しても、今の startup-config には戻らなくなります。控えは Yagra に残ります。",

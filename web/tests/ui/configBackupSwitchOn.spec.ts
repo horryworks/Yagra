@@ -258,7 +258,7 @@ test.describe('automatic save in the list', () => {
     await page.goto('/nodes/config-backups?saveState=failed');
     await expect(rows).toHaveCount(1);
     await page.locator('.dt-head').getByRole('checkbox', { name: 'Select all' }).click();
-    await page.getByRole('button', { name: 'Save 1 to startup' }).click();
+    await page.getByRole('button', { name: 'Save 1 to startup now' }).click();
     const dialog = page.getByRole('dialog');
     await expect(dialog).toContainText('Saves now (devices: 1)');
     const sent = bodyOf(page, '/api/v1/config-backups/save');
@@ -582,7 +582,7 @@ test.describe('the two state columns', () => {
     await expect(dialog).toContainText('No working login yet. Saves once one works.');
     await dialog.getByRole('button', { name: 'Cancel' }).click();
     await page.locator('.dt-row', { hasText: 'ymock-d1' }).getByRole('checkbox').click();
-    await page.getByRole('button', { name: 'Save 1 to startup' }).click();
+    await page.getByRole('button', { name: 'Save 1 to startup now' }).click();
     await expect(dialog).toContainText('Saves now with the backup login: ymock-ops-login');
   });
 
@@ -598,14 +598,40 @@ test.describe('the two state columns', () => {
       'Backup off 3',
       'Auto save on 2',
       'Auto save off 1',
-      'Save 1 to startup',
+      'Save 1 to startup now',
       'Try now 1',
       'Back up 1 now',
     ]);
     const colour = (name: string) =>
       page.getByRole('button', { name }).evaluate((e) => getComputedStyle(e).backgroundColor);
-    expect(await colour('Back up 1 now')).not.toBe(await colour('Save 1 to startup'));
-    expect(await colour('Save 1 to startup')).toBe(await colour('Backup off 3'));
+    expect(await colour('Back up 1 now')).not.toBe(await colour('Save 1 to startup now'));
+    expect(await colour('Save 1 to startup now')).toBe(await colour('Backup off 3'));
+  });
+
+  // The labels grew past the row and broke inside 30px buttons, over the table below.
+  test('no bulk button breaks its label or leaves a phone screen', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    // The seeded `uiMode` pins the desktop shell however narrow the window is; this one wins.
+    await page.addInitScript(() => {
+      const state = { theme: 'dark', language: 'en', uiMode: 'auto' };
+      localStorage.setItem('yagra_prefs', JSON.stringify({ state, version: 0 }));
+    });
+    await page.goto('/nodes/config-backups');
+    await expect(page.locator('html')).toHaveAttribute('data-viewport', 'mobile');
+    await page.locator('input[type=checkbox]:visible').first().click();
+    const buttons = page.locator('.cfgbl-bulk').getByRole('button');
+    await expect(buttons).toHaveCount(6);
+    const bad = await buttons.evaluateAll((all) =>
+      all
+        .filter((b) => {
+          const text = document.createRange();
+          text.selectNodeContents(b);
+          const [box, label] = [b.getBoundingClientRect(), text.getBoundingClientRect()];
+          return label.height > box.height || label.width > box.width || box.right > window.innerWidth;
+        })
+        .map((b) => b.textContent),
+    );
+    expect(bad).toEqual([]);
   });
 });
 
