@@ -50,8 +50,8 @@ import {
   clampGeoScale,
   clampGeoView,
   fitPins,
+  fitWorld,
   geoWraps,
-  type GeoPlace,
   type GeoView,
   GEO_TILE_UNITS,
   MAP_HEIGHT,
@@ -65,6 +65,9 @@ import {
   wrapPinX,
   zoomGeoView,
 } from './geoProjection';
+import { pictureShift, pinTransform, wheelFactor } from './geoMotion';
+import { type PaneSize, useGeoMotion } from './useGeoMotion';
+import { backdropGround, drawBackdrop, paintBackdrop, whenIdle } from './geoBackdrop';
 import { type GeoTile, placeGeoTiles, useGeoTiles, wantedTiles } from './geoTiles';
 import {
   SKIES,
@@ -109,6 +112,14 @@ const PLACE_SAVE_QUIET_MS = 500;
 
 /** The id the second copy of the world points at (ADR-218). One Geo map is mounted at a time. */
 const WORLD_ID = 'geopage-world';
+
+/** How far past each edge of the pane the world is drawn, so a short drag shows drawn map rather
+ *  than the coarse backdrop (ADR-293). */
+const OVERSCAN = 128;
+
+/** A pin's radius, and the size of the count on a marker, in CSS pixels at every zoom. */
+const PIN_R = 5;
+const CLUSTER_COUNT_PX = 9;
 
 /** A hair beyond a tile's square, as its filled shapes are, so two squares leave no seam. */
 const TILE_PAD = 0.01;
@@ -260,29 +271,118 @@ const GeoReliefLayer = memo(function GeoReliefLayer({
   );
 });
 
+/**
+ * One world: the ground, the coast and the night side. Memoized on what it draws, so moving the map
+ * re-renders none of its paths (ADR-293) — there are close to three thousand.
+ */
+const GeoWorldLayer = memo(function GeoWorldLayer({
+  relief,
+  tiles,
+  night,
+}: {
+  relief: { sea: ReliefLayer[]; land: ReliefLayer[] } | null;
+  tiles: [string, GeoTile][];
+  night: string[];
+}) {
+  return (
+    <g id={WORLD_ID}>
+      {relief ? (
+        <GeoReliefLayer sea={relief.sea} land={relief.land} tiles={tiles} />
+      ) : (
+        <>
+          {/* Ocean, so the outline reads as land rather than as floating shapes. */}
+          <rect className="geopage-ocean" x={0} y={0} width={MAP_WIDTH} height={MAP_HEIGHT} />
+          {WORLD_OUTLINE.map((d, i) => (
+            <path className="geopage-land" d={d} key={i} />
+          ))}
+          {/* Inland water, in the ocean colour, over the land it sits in. */}
+          {WORLD_LAKES.map((d, i) => (
+            <path className="geopage-lake" d={d} key={i} />
+          ))}
+          {/* The fine coastline over the world outline where it has loaded (ADR-207). */}
+          <GeoDetailLayer tiles={tiles} />
+        </>
+      )}
+      {/* The night side, four stacked shades from sunset to the end of astronomical twilight
+          (ADR-189). Over the land, under the pins: a site's colour is its health and must read
+          the same at midnight as at noon. */}
+      {night.map((d, i) => (
+        <path className="geopage-night" d={d} key={i} />
+      ))}
+    </g>
+  );
+});
+
 export function GeoMapPage() {
   const { t } = useTranslation('topology');
   const navigate = useNavigate();
   const wrapRef = useRef<HTMLDivElement | null>(null);
+  const worldRef = useRef<SVGSVGElement | null>(null);
+  const pinsRef = useRef<SVGSVGElement | null>(null);
+  const pinLayerRef = useRef<SVGGElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const backdrop = useRef<HTMLCanvasElement | null>(null);
+  /** The pane's inner size: a ref for the movement, state for what is rendered from it. */
+  const size = useRef<PaneSize>({ w: 0, h: 0 });
+  const [pane, setPane] = useState<PaneSize>({ w: 0, h: 0 });
+
+  /** Show `live` with the layers drawn for `drawn` (ADR-293): the world as one moved picture, the
+   *  backdrop copied under it, and each pin put where its site now is. */
+  const paint = useCallback((drawn: GeoView, live: GeoView) => {
+    const { w, h } = size.current;
+    if (worldRef.current) {
+      const s = pictureShift(drawn, live, w);
+      worldRef.current.style.transform = `translate(${s.dx}px, ${s.dy}px) scale(${s.k})`;
+    }
+    if (canvasRef.current && backdrop.current && w > 0 && h > 0) {
+      drawBackdrop(canvasRef.current, backdrop.current, live, w, h);
+    }
+    for (const el of pinLayerRef.current?.children ?? []) {
+      const { x, y } = (el as SVGGElement).dataset;
+      el.setAttribute('transform', pinTransform(Number(x), Number(y), live));
+    }
+  }, []);
+
   // Where the map is looking. Remembered on the account in degrees (ADR-218), not here in pixels:
   // `geoMapPlace` is read once the pane is measured, and written back once the operator has moved
-  // the map and let it rest.
-  const [view, setView] = useState<GeoView | null>(null);
+  // the map and let it rest. `view` is what the map is drawn for; see `useGeoMotion.ts`.
+  /** A press that has not turned into a drag: it may still be a click on a marker. */
+  const pressed = useRef(false);
+  const { view, live, target, jumpTo, glideTo, follow, settle } = useGeoMotion(
+    size,
+    OVERSCAN,
+    pressed,
+    paint,
+  );
   const storedPlace = usePrefsStore((s) => s.geoMapPlace);
   /** Whether the operator has moved the map since this page opened. Until then the account's place
    *  may still replace the view when it arrives, and nothing is saved: opening the page and
    *  fitting the pins is not a choice anyone made (ADR-218 decision 6). */
   const touched = useRef(false);
-  /** Every move the operator makes: the view changes and is marked as theirs. */
-  const moveView = useCallback(
-    (next: GeoView | null | ((prev: GeoView | null) => GeoView | null)) => {
+  /** A move of the operator's that has not been written down yet. */
+  const unsaved = useRef(false);
+  /** Every move the operator makes goes through one of these two, which mark it as theirs. */
+  const moveTo = useCallback(
+    (next: GeoView) => {
       touched.current = true;
-      setView(next);
+      unsaved.current = true;
+      glideTo(next);
     },
-    [],
+    [glideTo],
   );
-  /** The pane's width, for whether the world repeats at this zoom (`geoWraps`). */
-  const [paneW, setPaneW] = useState(0);
+  const dragTo = useCallback(
+    (next: GeoView) => {
+      touched.current = true;
+      unsaved.current = true;
+      follow(next);
+    },
+    [follow],
+  );
+  const measure = useCallback((): PaneSize => {
+    const el = wrapRef.current;
+    if (el) size.current = { w: el.clientWidth, h: el.clientHeight };
+    return size.current;
+  }, []);
   const drag = useRef<{ x: number; y: number; tx: number; ty: number } | null>(null);
   // Live pointers by id: one pans, two pinch-zoom. Mirrors `TopologyMap`'s gesture handling so the
   // two maps in this product feel the same under a finger.
@@ -353,58 +453,55 @@ export function GeoMapPage() {
   const sun = useMemo(() => sunPosition(skyTime), [skyTime]);
 
   const fit = useCallback(() => {
-    const el = wrapRef.current;
-    if (!el) return;
-    moveView(fitPins(placed, el.clientWidth, el.clientHeight));
-  }, [placed, moveView]);
+    const { w, h } = measure();
+    if (w > 0) moveTo(fitPins(placed, w, h));
+  }, [placed, measure, moveTo]);
 
-  // Place the map once, on the first render that has a measured pane: where the operator left it
-  // (ADR-218), or around the pins. The `view === null` guard is what stops the 15s poll refresh
-  // from stomping the operator's pan/zoom every tick — the same guard, and the same reason, as
-  // `TopologyMap`.
-  // 🚨 `paneW` is what makes this run when the pane first appears. The pane is drawn only once
-  // both the folders and their tallies have arrived; when the folders came first, this ran with
-  // no pane, and nothing else it watched changed when the tallies followed — the map sat unplaced
-  // until the 15s refresh re-read the folders (seen on a lab box in a fresh browser).
+  // Place the map: where the operator left it (ADR-218), or around the pins once the folders have
+  // arrived; until either is known it shows the whole world, so there is a map to look at while the
+  // server answers (ADR-293 decision 5). `fitted` is what stops the 15s poll refresh from stomping
+  // the view every tick, and `touched` keeps a view the operator has moved. The account's place can
+  // arrive after the pins were fitted (a sign-in moments ago) and still wins over the fit; the
+  // page's own saves come back through here too, and are skipped by `touched`.
+  // 🚨 `pane.w` is what makes this run once the pane has been measured: nothing else it watches
+  // changes when that happens after the answers.
+  const fitted = useRef(false);
+  const foldersKnown = groups.data != null;
   useEffect(() => {
-    const el = wrapRef.current;
-    if (view === null && el && paneW > 0) {
-      const w = el.clientWidth;
-      const h = el.clientHeight;
-      setView(storedPlace ? viewFromPlace(storedPlace, w, h) : fitPins(placed, w, h));
+    if (touched.current || pane.w <= 0) return;
+    const { w, h } = size.current;
+    if (storedPlace) {
+      jumpTo(viewFromPlace(storedPlace, w, h));
+    } else if (foldersKnown) {
+      if (!fitted.current) jumpTo(fitPins(placed, w, h));
+      fitted.current = true;
+    } else {
+      jumpTo(fitWorld(w, h));
     }
-  }, [view, placed, storedPlace, paneW]);
-
-  // The account's place can arrive after the page has opened (a sign-in moments ago). Take it
-  // while the operator has not moved the map yet; once they have, their view wins. The page's own
-  // saves come back through here too, and are skipped by the same flag. `paneW` for the same
-  // reason as above: the place may arrive while the pane is not drawn yet.
-  useEffect(() => {
-    const el = wrapRef.current;
-    if (!storedPlace || touched.current || !el || paneW <= 0) return;
-    setView(viewFromPlace(storedPlace, el.clientWidth, el.clientHeight));
-  }, [storedPlace, paneW]);
+    // `pane` as a whole is not a dependency: a resize holds the view instead of placing it again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [placed, foldersKnown, storedPlace, pane.w > 0, jumpTo]);
 
   // Write down where the map is looking once it has rested (ADR-218), and on the way out, so a
   // move made just before leaving the page is not lost.
-  const unsaved = useRef<GeoPlace | null>(null);
   useEffect(() => {
-    const el = wrapRef.current;
-    if (!touched.current || !view || !el) return;
-    const place = placeFromView(view, el.clientWidth, el.clientHeight);
+    if (!touched.current || !view) return;
+    const place = placeFromView(view, size.current.w, size.current.h);
     if (!place) return;
-    unsaved.current = place;
     const id = window.setTimeout(() => {
-      unsaved.current = null;
+      unsaved.current = false;
       setGeoMapPlace(place);
     }, PLACE_SAVE_QUIET_MS);
     return () => window.clearTimeout(id);
   }, [view]);
   useEffect(
     () => () => {
-      if (unsaved.current) setGeoMapPlace(unsaved.current);
+      // Where it was heading, not where it is drawn: the page may be left mid-move.
+      const to = target.current;
+      const place = unsaved.current && to && placeFromView(to, size.current.w, size.current.h);
+      if (place) setGeoMapPlace(place);
     },
-    [],
+    [target],
   );
 
   // Refit when the operator resizes the pane. This deliberately *does* stomp the current pan/zoom,
@@ -416,59 +513,72 @@ export function GeoMapPage() {
   useEffect(() => {
     if (fittedHeight.current === paneHeight) return;
     fittedHeight.current = paneHeight;
-    const el = wrapRef.current;
-    if (el && el.clientWidth > 0) moveView(fitPins(placed, el.clientWidth, el.clientHeight));
+    const { w, h } = measure();
+    if (w <= 0) return;
+    touched.current = true;
+    unsaved.current = true;
+    jumpTo(fitPins(placed, w, h));
     // `placed` is intentionally not a dependency — a poll that returns the same sites must not
     // refit. Only a height change should.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [paneHeight]);
 
-  // The pane's width follows the window, so hold the view inside the pane whenever the pane is
-  // measured — first when it mounts, then on every resize (ADR-188). The pane is not drawn
-  // while the page is loading or failed, so this has to wait for it rather than run once on mount.
+  // The map is drawn before the folders and their tallies arrive; its pins wait for both, because a
+  // site without its tally would be drawn as one with no nodes.
   const busy = (loading && !summary) || (groups.loading && !groups.data);
-  const mapShown = !busy && !error && !groups.error;
+  const mapShown = !error && !groups.error;
+
+  // The pane's width follows the window, so hold the view inside the pane whenever the pane is
+  // measured — first when it mounts, then on every resize (ADR-188).
   useEffect(() => {
     const el = wrapRef.current;
     if (!mapShown || !el || typeof ResizeObserver === 'undefined') return;
     const hold = () => {
-      const w = el.clientWidth;
-      const h = el.clientHeight;
-      setPaneW(w);
-      if (w > 0 && h > 0) setView((v) => (v ? clampGeoView(v, w, h) : v));
+      const { w, h } = measure();
+      setPane((p) => (p.w === w && p.h === h ? p : { w, h }));
+      if (w > 0 && h > 0 && live.current) jumpTo(clampGeoView(live.current, w, h));
     };
     const ro = new ResizeObserver(hold);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [mapShown]);
+  }, [mapShown, measure, jumpTo, live]);
 
+  /** Zoom by `factor` from where the map is heading, so quick presses add up. */
+  const zoomAround = useCallback(
+    (factor: number, x: number, y: number) => {
+      const { w, h } = size.current;
+      if (target.current) moveTo(zoomGeoView(target.current, factor, x, y, w, h));
+    },
+    [moveTo, target],
+  );
   /** Zoom around the pane's centre — the buttons have no cursor to anchor on. */
   const zoomCentre = useCallback(
-    (factor: number) => {
-      const el = wrapRef.current;
-      if (!el) return;
-      const w = el.clientWidth;
-      const h = el.clientHeight;
-      moveView((v) => (v ? zoomGeoView(v, factor, w / 2, h / 2, w, h) : v));
-    },
-    [moveView],
+    (factor: number) => zoomAround(factor, size.current.w / 2, size.current.h / 2),
+    [zoomAround],
   );
 
-  const onWheel = useCallback((e: React.WheelEvent) => {
-    const el = wrapRef.current;
-    if (!el) return;
-    const rect = el.getBoundingClientRect();
-    const mx = e.clientX - rect.left;
-    const my = e.clientY - rect.top;
-    const w = el.clientWidth;
-    const h = el.clientHeight;
-    // Keep the point under the cursor fixed while zooming.
-    moveView((v) => (v ? zoomGeoView(v, e.deltaY < 0 ? 1.15 : 1 / 1.15, mx, my, w, h) : v));
-  }, [moveView]);
+  // Not React's `onWheel`: that listener is passive, so the page could not stop a trackpad pinch
+  // from zooming the whole browser along with the map.
+  useEffect(() => {
+    const el = pinsRef.current;
+    if (!mapShown || !el) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const rect = el.getBoundingClientRect();
+      // Keep the point under the cursor fixed while zooming.
+      zoomAround(wheelFactor(e), e.clientX - rect.left, e.clientY - rect.top);
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [mapShown, zoomAround]);
 
   const onPointerDown = useCallback(
     (e: React.PointerEvent) => {
-      if (!view) return;
+      const now = live.current;
+      if (!now) return;
+      pressed.current = pointers.current.size === 0;
+      // A press stops a zoom that is still running, where it is.
+      if (target.current !== now) dragTo(now);
       (e.target as Element).setPointerCapture?.(e.pointerId);
       pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
       const el = wrapRef.current;
@@ -479,72 +589,88 @@ export function GeoMapPage() {
           dist: Math.hypot(p2.x - p1.x, p2.y - p1.y) || 1,
           cx: (p1.x + p2.x) / 2 - rect.left,
           cy: (p1.y + p2.y) / 2 - rect.top,
-          scale: view.scale,
-          tx: view.tx,
-          ty: view.ty,
+          scale: now.scale,
+          tx: now.tx,
+          ty: now.ty,
         };
         drag.current = null;
       } else {
-        drag.current = { x: e.clientX, y: e.clientY, tx: view.tx, ty: view.ty };
+        drag.current = { x: e.clientX, y: e.clientY, tx: now.tx, ty: now.ty };
       }
     },
-    [view],
+    [dragTo, live, target],
   );
 
-  const onPointerMove = useCallback((e: React.PointerEvent) => {
-    if (!pointers.current.has(e.pointerId)) return;
-    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    const p = pinch.current;
-    const el = wrapRef.current;
-    if (p && pointers.current.size >= 2 && el) {
-      const [p1, p2] = [...pointers.current.values()];
-      const dist = Math.hypot(p2.x - p1.x, p2.y - p1.y) || 1;
-      const rect = el.getBoundingClientRect();
-      const mx = (p1.x + p2.x) / 2 - rect.left;
-      const my = (p1.y + p2.y) / 2 - rect.top;
-      const w = el.clientWidth;
-      const h = el.clientHeight;
-      moveView((v) => {
-        if (!v) return v;
+  const onPointerMove = useCallback(
+    (e: React.PointerEvent) => {
+      if (!pointers.current.has(e.pointerId)) return;
+      pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      const p = pinch.current;
+      const el = wrapRef.current;
+      const now = live.current;
+      if (!el || !now) return;
+      const { w, h } = size.current;
+      if (p && pointers.current.size >= 2) {
+        pressed.current = false;
+        const [p1, p2] = [...pointers.current.values()];
+        const dist = Math.hypot(p2.x - p1.x, p2.y - p1.y) || 1;
+        const rect = el.getBoundingClientRect();
+        const mx = (p1.x + p2.x) / 2 - rect.left;
+        const my = (p1.y + p2.y) / 2 - rect.top;
         const scale = clampGeoScale(p.scale * (dist / p.dist), w, h);
         const k = scale / p.scale;
-        return clampGeoView(
-          {
-            scale,
-            tx: p.cx - (p.cx - p.tx) * k + (mx - p.cx),
-            ty: p.cy - (p.cy - p.ty) * k + (my - p.cy),
-          },
+        dragTo(
+          clampGeoView(
+            {
+              scale,
+              tx: p.cx - (p.cx - p.tx) * k + (mx - p.cx),
+              ty: p.cy - (p.cy - p.ty) * k + (my - p.cy),
+            },
+            w,
+            h,
+          ),
+        );
+        return;
+      }
+      const d = drag.current;
+      // A press that has not moved is not a drag.
+      if (!d || (e.clientX === d.x && e.clientY === d.y && target.current === now)) return;
+      pressed.current = false;
+      dragTo(
+        clampGeoView(
+          { scale: now.scale, tx: d.tx + (e.clientX - d.x), ty: d.ty + (e.clientY - d.y) },
           w,
           h,
-        );
-      });
-      return;
-    }
-    const d = drag.current;
-    if (!d || !el) return;
-    const w = el.clientWidth;
-    const h = el.clientHeight;
-    moveView((v) =>
-      v
-        ? clampGeoView({ ...v, tx: d.tx + (e.clientX - d.x), ty: d.ty + (e.clientY - d.y) }, w, h)
-        : v,
-    );
-  }, [moveView]);
+        ),
+      );
+    },
+    [dragTo, live, target],
+  );
 
-  const onPointerUp = useCallback((e: React.PointerEvent) => {
-    pointers.current.delete(e.pointerId);
-    (e.target as Element).releasePointerCapture?.(e.pointerId);
-    if (pointers.current.size < 2) pinch.current = null;
-    if (pointers.current.size === 1) {
-      const [only] = [...pointers.current.values()];
-      setView((v) => {
-        drag.current = v ? { x: only.x, y: only.y, tx: v.tx, ty: v.ty } : null;
-        return v;
-      });
-    } else if (pointers.current.size === 0) {
-      drag.current = null;
-    }
-  }, []);
+  const onPointerUp = useCallback(
+    (e: React.PointerEvent) => {
+      // Also the leave handler, which fires for a pointer that never pressed.
+      if (!pointers.current.delete(e.pointerId)) return;
+      (e.target as Element).releasePointerCapture?.(e.pointerId);
+      if (pointers.current.size < 2) pinch.current = null;
+      const now = live.current;
+      if (pointers.current.size === 1) {
+        const [only] = [...pointers.current.values()];
+        drag.current = now ? { x: only.x, y: only.y, tx: now.tx, ty: now.ty } : null;
+      } else if (pointers.current.size === 0) {
+        drag.current = null;
+        if (pressed.current) {
+          // The click follows this event; redraw after it, so the marker is still there to take it.
+          pressed.current = false;
+          window.setTimeout(settle, 0);
+        } else {
+          // Nothing is moving any more, so the redraw cannot be felt: do it now.
+          settle();
+        }
+      }
+    },
+    [live, settle],
+  );
 
   // ── Pane resize (the handle along the bottom edge) ─────────────────────────
   const onResizeDown = useCallback(
@@ -606,34 +732,51 @@ export function GeoMapPage() {
   // so a drag that stays inside the same tiles changes nothing the tile layer reads.
   const [tileKeys, setTileKeys] = useState<string[]>([]);
   useEffect(() => {
-    const el = wrapRef.current;
+    const { w, h } = pane;
     const next =
-      el && view ? wantedTiles(visibleGeoTiles(view, el.clientWidth, el.clientHeight)) : [];
+      view && w > 0
+        ? wantedTiles(
+            visibleGeoTiles(
+              { ...view, tx: view.tx + OVERSCAN, ty: view.ty + OVERSCAN },
+              w + 2 * OVERSCAN,
+              h + 2 * OVERSCAN,
+            ),
+          )
+        : [];
     setTileKeys((prev) => (prev.join(',') === next.join(',') ? prev : next));
-  }, [view]);
+  }, [view, pane]);
   const detailTiles = useGeoTiles(tileKeys);
+
+  // The backdrop (ADR-293 decision 4), painted while the browser is idle: the ground when the
+  // colouring or the theme changes, then the night over a copy of it once a minute.
+  const theme = usePrefsStore((s) => s.theme);
+  const [ground, setGround] = useState<HTMLCanvasElement | null>(null);
+  useEffect(() => {
+    if (!mapShown) return;
+    return whenIdle(() => {
+      const host = wrapRef.current;
+      if (!host) return;
+      const { ground: base, shapes } = backdropGround(reliefBands);
+      setGround(paintBackdrop(host, base, shapes));
+    });
+  }, [mapShown, reliefBands, theme]);
+  useEffect(() => {
+    const host = wrapRef.current;
+    if (!host || !ground) return;
+    backdrop.current = paintBackdrop(
+      host,
+      ground,
+      nightPaths.map((d) => ({ className: 'geopage-night', paths: [d] })),
+    );
+  }, [ground, nightPaths]);
 
   /** Zoom in around a marker, from its list. */
   const zoomAt = useCallback(
     (c: PinCluster) => {
-      const el = wrapRef.current;
-      if (!el) return;
-      const w = el.clientWidth;
-      const h = el.clientHeight;
-      moveView((cur) =>
-        cur
-          ? zoomGeoView(
-              cur,
-              3,
-              wrapPinX(c.x, cur) * cur.scale + cur.tx,
-              c.y * cur.scale + cur.ty,
-              w,
-              h,
-            )
-          : cur,
-      );
+      const cur = target.current;
+      if (cur) zoomAround(3, wrapPinX(c.x, cur) * cur.scale + cur.tx, c.y * cur.scale + cur.ty);
     },
-    [moveView],
+    [zoomAround, target],
   );
 
   return (
@@ -647,12 +790,11 @@ export function GeoMapPage() {
           </Card>
         </div>
       )}
-      {busy && <p className="muted">{t('common:loading')}</p>}
       {mapShown && (
         <>
           {/* The empty state is a caption over a live map, not instead of one: an operator with no
               coordinates set needs to see what the page is for and be told where to set them. */}
-          {placed.length === 0 && (
+          {!busy && placed.length === 0 && (
             <p className="muted">
               <Trans t={t} i18nKey="geo.empty" components={{ lnk: <ScreenLink to="/nodes" /> }} />
             </p>
@@ -721,63 +863,54 @@ export function GeoMapPage() {
                   −
                 </button>
               </div>
+              {busy && (
+                <p className="geopage-loading" role="status">
+                  {t('common:loading')}
+                </p>
+              )}
+              <canvas className="geopage-backdrop" ref={canvasRef} aria-hidden="true" />
+              {/* The world as a picture: drawn for `view`, a little past the pane on every side,
+                  and only moved while the map is moving (ADR-293). */}
               <svg
-                className="geopage-svg"
+                className="geopage-svg geopage-world"
+                ref={worldRef}
+                width={pane.w + 2 * OVERSCAN}
+                height={pane.h + 2 * OVERSCAN}
+                style={{
+                  left: -OVERSCAN,
+                  top: -OVERSCAN,
+                  transformOrigin: `${OVERSCAN}px ${OVERSCAN}px`,
+                }}
+                aria-hidden="true"
+              >
+                <g
+                  transform={`translate(${v.tx + OVERSCAN} ${v.ty + OVERSCAN}) scale(${v.scale})`}
+                >
+                  {/* One world, drawn once and shown a second time one width to the right by the
+                      `<use>` below, so a drag across the date line keeps going (ADR-218). A pane
+                      is never wider than one world, so two copies cover every view. */}
+                  <GeoWorldLayer relief={reliefBands} tiles={detailTiles} night={nightPaths} />
+                  {geoWraps(v.scale, pane.w) && <use href={`#${WORLD_ID}`} x={MAP_WIDTH} />}
+                </g>
+              </svg>
+              {/* The pins, and the surface that takes every pointer. Drawn in the pane's own
+                  pixels, so a pin keeps its size at any zoom; `paint` keeps each one on its site. */}
+              <svg
+                className="geopage-svg geopage-pins"
+                ref={pinsRef}
                 width="100%"
                 height="100%"
                 role="img"
                 aria-label={t('geo.aria', { count: placed.length })}
-                onWheel={onWheel}
                 onPointerDown={onPointerDown}
                 onPointerMove={onPointerMove}
                 onPointerUp={onPointerUp}
                 onPointerCancel={onPointerUp}
                 onPointerLeave={onPointerUp}
               >
-                <g transform={`translate(${v.tx} ${v.ty}) scale(${v.scale})`}>
-                  {/* One world, drawn once and shown a second time one width to the right by the
-                      `<use>` below, so a drag across the date line keeps going (ADR-218). A pane
-                      is never wider than one world, so two copies cover every view. */}
-                  <g id={WORLD_ID}>
-                    {reliefBands ? (
-                      <GeoReliefLayer
-                        sea={reliefBands.sea}
-                        land={reliefBands.land}
-                        tiles={detailTiles}
-                      />
-                    ) : (
-                      <>
-                        {/* Ocean, so the outline reads as land rather than as floating shapes. */}
-                        <rect
-                          className="geopage-ocean"
-                          x={0}
-                          y={0}
-                          width={MAP_WIDTH}
-                          height={MAP_HEIGHT}
-                        />
-                        {WORLD_OUTLINE.map((d, i) => (
-                          <path className="geopage-land" d={d} key={i} />
-                        ))}
-                        {/* Inland water, in the ocean colour, over the land it sits in. */}
-                        {WORLD_LAKES.map((d, i) => (
-                          <path className="geopage-lake" d={d} key={i} />
-                        ))}
-                        {/* The fine coastline over the world outline where it has loaded (ADR-207). */}
-                        <GeoDetailLayer tiles={detailTiles} />
-                      </>
-                    )}
-                    {/* The night side, four stacked shades from sunset to the end of astronomical
-                        twilight (ADR-189). Over the land, under the pins: a site's colour is its
-                        health and must read the same at midnight as at noon. */}
-                    {nightPaths.map((d, i) => (
-                      <path className="geopage-night" d={d} key={i} />
-                    ))}
-                  </g>
-                  {geoWraps(v.scale, paneW) && <use href={`#${WORLD_ID}`} x={MAP_WIDTH} />}
-                  {clusters.map((c) => {
-                    // Counter-scaled so a pin stays the same size on screen at any zoom — a pin that
-                    // grows with the map turns into a blob that hides the site it marks.
-                    const r = 5 / v.scale;
+                <g ref={pinLayerRef}>
+                  {(busy ? [] : clusters).map((c) => {
+                    const r = PIN_R;
                     if (c.members.length > 1) {
                       const look = pinLook(c.counts);
                       const label = t('geo.cluster.title', {
@@ -788,7 +921,9 @@ export function GeoMapPage() {
                           className="geopage-pin geopage-cluster"
                           data-testid={TEST_IDS.geoMapCluster}
                           key={`cluster:${c.key}`}
-                          transform={`translate(${wrapPinX(c.x, v)} ${c.y})`}
+                          data-x={c.x}
+                          data-y={c.y}
+                          transform={pinTransform(c.x, c.y, v)}
                           role="button"
                           tabIndex={0}
                           aria-haspopup="dialog"
@@ -824,7 +959,7 @@ export function GeoMapPage() {
                             className="geopage-cluster-count"
                             textAnchor="middle"
                             dominantBaseline="central"
-                            fontSize={9 / v.scale}
+                            fontSize={CLUSTER_COUNT_PX}
                           >
                             {c.members.length}
                           </text>
@@ -844,7 +979,9 @@ export function GeoMapPage() {
                         className="geopage-pin"
                         data-testid={TEST_IDS.geoMapPin}
                         key={g.id}
-                        transform={`translate(${wrapPinX(g.x, v)} ${g.y})`}
+                        data-x={g.x}
+                        data-y={g.y}
+                        transform={pinTransform(g.x, g.y, v)}
                         role="button"
                         tabIndex={0}
                         // ⚠️ The `group:` prefix is not decoration. `parseSelection` splits on the
@@ -1013,8 +1150,8 @@ export function GeoMapPage() {
 /**
  * The mark on the marker whose bubble is open (ADR-206 Inc.2): a ring that stays until the bubble
  * closes, and a ripple that runs once from it each time a press opens one. Drawn under the halo, so
- * the dot and its count stay on top. `r` is already counter-scaled, so both are the same size on
- * screen at any zoom; the ripple grows by a CSS transform, which leaves the radius alone.
+ * the dot and its count stay on top. The ripple grows by a CSS transform, which leaves the radius
+ * alone.
  */
 function PressMark({ r, pulse }: { r: number; pulse: number }) {
   return (

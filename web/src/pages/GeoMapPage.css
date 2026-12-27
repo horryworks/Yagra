@@ -66,13 +66,46 @@
   }
 }
 
+/* Three layers fill the pane (ADR-293): the coarse backdrop, the world, and the pins. */
+.geopage-backdrop,
 .geopage-svg {
+  position: absolute;
   display: block;
+}
+.geopage-backdrop {
+  inset: 0;
+}
+
+/* Moved as one picture while the map moves. `will-change` is what makes that cheap: the browser
+   keeps the drawn picture and scales it, rather than drawing every path again at each size. */
+.geopage-world {
+  max-width: none;
+  pointer-events: none;
+  will-change: transform;
+}
+
+.geopage-pins {
+  inset: 0;
   touch-action: none; /* pointer events drive pan/pinch; the browser must not also scroll */
   cursor: grab;
 }
 
-.geopage-svg:active {
+/* Over the map, so the map does not move when the answer arrives. */
+.geopage-loading {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 1;
+  margin: 0;
+  padding: var(--space-1) var(--space-2);
+  color: var(--text-secondary);
+  font-size: var(--font-sm);
+  background: var(--bg-primary);
+  border-radius: var(--radius-sm);
+  pointer-events: none;
+}
+
+.geopage-pins:active {
   cursor: grabbing;
 }
 
@@ -256,8 +289,7 @@
   }
 }
 
-/* Several sites drawn as one marker (ADR-206): the count sits on the dot. The size is set on the
-   element, counter-scaled by the zoom like the dot's radius. */
+/* Several sites drawn as one marker (ADR-206): the count sits on the dot. */
 .geopage-cluster-count {
   font-family: var(--ui-font-family);
   font-weight: 700;
