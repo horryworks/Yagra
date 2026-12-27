@@ -51,6 +51,7 @@ import {
   clampGeoView,
   fitPins,
   fitWorld,
+  geoScaleBar,
   geoWraps,
   type GeoView,
   GEO_TILE_UNITS,
@@ -322,12 +323,13 @@ export function GeoMapPage() {
   const pinLayerRef = useRef<SVGGElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const backdrop = useRef<HTMLCanvasElement | null>(null);
+  const scaleRef = useRef<HTMLDivElement | null>(null);
   /** The pane's inner size: a ref for the movement, state for what is rendered from it. */
   const size = useRef<PaneSize>({ w: 0, h: 0 });
   const [pane, setPane] = useState<PaneSize>({ w: 0, h: 0 });
 
   /** Show `live` with the layers drawn for `drawn` (ADR-293): the world as one moved picture, the
-   *  backdrop copied under it, and each pin put where its site now is. */
+   *  backdrop copied under it, each pin put where its site now is, and the scale bar re-measured. */
   const paint = useCallback((drawn: GeoView, live: GeoView) => {
     const { w, h } = size.current;
     if (worldRef.current) {
@@ -341,7 +343,12 @@ export function GeoMapPage() {
       const { x, y } = (el as SVGGElement).dataset;
       el.setAttribute('transform', pinTransform(Number(x), Number(y), live));
     }
-  }, []);
+    const bar = geoScaleBar(live, w, h);
+    if (scaleRef.current && bar) {
+      scaleRef.current.style.width = `${bar.px}px`;
+      scaleRef.current.textContent = t('geo.scale', { km: formatCount(bar.km) });
+    }
+  }, [t]);
 
   // Where the map is looking. Remembered on the account in degrees (ADR-218), not here in pixels:
   // `geoMapPlace` is read once the pane is measured, and written back once the operator has moved
@@ -1030,6 +1037,10 @@ export function GeoMapPage() {
                   })}
                 </g>
               </svg>
+              {/* Its length and its number are written by `paint`, every frame of a zoom. */}
+              <div className="geopage-scale" aria-hidden="true">
+                <div ref={scaleRef} />
+              </div>
             </div>
             {/* Drag the bottom edge to make the map taller or shorter; the size is remembered.
                 A slider role rather than a bare div so it is announced, focusable and arrow-key

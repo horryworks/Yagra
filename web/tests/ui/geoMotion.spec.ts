@@ -202,3 +202,27 @@ test('with reduced motion the zoom is one step', async ({ page, errors }) => {
   expect(errors.uncaught).toEqual([]);
   expect(errors.logged).toEqual([]);
 });
+
+test('the scale bar sits in the bottom right corner and follows the zoom', async ({ page }) => {
+  await page.goto('/topology/geo');
+  await expect(page.getByTestId('geo-map-pin')).toHaveCount(1);
+  const pane = (await page.locator('.geopage-map').boundingBox())!;
+  const bar = page.locator('.geopage-scale > div');
+  const km = async () => Number((await bar.textContent())!.replace(/[^0-9]/g, ''));
+  await expect(bar).toHaveText(/^[125][0,]* km$/);
+  const before = await km();
+  for (let i = 0; i < 6; i++) await page.getByRole('button', { name: 'Zoom out' }).click();
+  await expect.poll(km).toBeGreaterThan(before);
+
+  // As long as it says, measured on the world drawn behind it: 360 degrees at the middle's latitude.
+  await page.waitForTimeout(600);
+  const world = (await page.locator('.geopage-ocean').first().boundingBox())!;
+  const lat = 90 - ((pane.y + pane.height / 2 - world.y) / world.height) * 180;
+  const kmPerPx = (40030 * Math.cos((lat * Math.PI) / 180)) / world.width;
+  const box = (await bar.boundingBox())!;
+  expect((box.width * kmPerPx) / (await km())).toBeCloseTo(1, 1);
+
+  const frame = (await page.locator('.geopage-scale').boundingBox())!;
+  expect(pane.x + pane.width - (frame.x + frame.width)).toBeLessThan(12);
+  expect(pane.y + pane.height - (frame.y + frame.height)).toBeLessThan(12);
+});

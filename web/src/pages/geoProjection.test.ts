@@ -7,6 +7,7 @@ import {
   adoptGeoPlace,
   fitWorld,
   geoBounds,
+  geoScaleBar,
   geoWraps,
   GEO_DETAIL_MIN_SCALE,
   GEO_TILE_UNITS,
@@ -498,5 +499,36 @@ describe('visibleGeoTiles', () => {
 
   it('answers nothing for an unmeasured pane', () => {
     expect(visibleGeoTiles({ tx: 0, ty: 0, scale: MAX_GEO_SCALE }, 0, 0)).toEqual([]);
+  });
+});
+
+describe('geoScaleBar', () => {
+  const at = (lat: number, lon: number, scale: number): GeoView => {
+    const p = project(lat, lon);
+    return { tx: 500 - p.x * scale, ty: 300 - p.y * scale, scale };
+  };
+
+  it('is as long as the distance it names', () => {
+    // On the 60th parallel a degree of longitude is half of one on the equator: 55.6 km.
+    const scale = 30;
+    const deg = project(60, 11).x * scale - project(60, 10).x * scale;
+    const bar = geoScaleBar(at(60, 10, scale), 1000, 600)!;
+    expect((bar.px / deg) * 55.6).toBeCloseTo(bar.km, 0);
+  });
+
+  it('names a round distance and stays a readable length at every zoom and latitude', () => {
+    for (const lat of [-90, -40, 0, 35, 70, 90]) {
+      for (let scale = 1; scale <= MAX_GEO_SCALE; scale *= 1.17) {
+        const { km, px } = geoScaleBar(at(lat, 139, scale), 1000, 600)!;
+        expect(['1', '2', '5']).toContain(String(km).replace(/0/g, ''));
+        expect(km).toBeGreaterThanOrEqual(1); // so it never needs metres
+        expect(px).toBeLessThanOrEqual(120);
+        expect(px).toBeGreaterThanOrEqual(47);
+      }
+    }
+  });
+
+  it('answers nothing for an unmeasured pane', () => {
+    expect(geoScaleBar({ tx: 0, ty: 0, scale: 1 }, 0, 0)).toBeNull();
   });
 });

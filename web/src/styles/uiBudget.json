@@ -308,8 +308,8 @@
       "why": "before ADR-246"
     },
     "pages/GeoMapPage.css": {
-      "lines": 535,
-      "why": "the map's own drawing; ADR-293 stacks it as three layers"
+      "lines": 564,
+      "why": "the map's own drawing; ADR-293 stacks it as three layers and adds its scale bar"
     },
     "pages/integrations/GitRemotePage.css": {
       "lines": 15,
@@ -424,7 +424,7 @@
       "why": "before ADR-246"
     },
     "troubleshoot/report/report.css": {
-      "lines": 558,
+      "lines": 564,
       "why": "before ADR-246"
     },
     "troubleshoot/troubleshoot.css": {

@@ -352,3 +352,28 @@ export function fitPins(items: Placed[], vw: number, vh: number): GeoView {
   // of the Pacific are framed across the Atlantic, as before.
   return clampGeoView({ tx: vw / 2 - cx * scale, ty: vh / 2 - cy * scale, scale }, vw, vh);
 }
+
+/** One degree of a great circle: the Earth's mean circumference over 360. */
+const KM_PER_DEG = 111.195;
+/** The longest the scale bar may be drawn. */
+const SCALE_BAR_MAX_PX = 120;
+
+/**
+ * The map's scale bar: a round distance (1, 2 or 5 times a power of ten) and how long it is on
+ * screen, or `null` before the pane is measured.
+ *
+ * It is true for an east-west distance at the middle of the pane. This projection stretches east-west
+ * by 1/cos(latitude) and north-south not at all, so no bar can be true for both: one drawn over
+ * Japan reads a north-south distance about a fifth short.
+ */
+export function geoScaleBar(v: GeoView, vw: number, vh: number): { km: number; px: number } | null {
+  if (vw <= 0 || vh <= 0 || v.scale <= 0) return null;
+  const lat = 90 - ((vh / 2 - v.ty) / v.scale) * (180 / MAP_HEIGHT);
+  // Short of the pole, where a degree of longitude is no distance at all.
+  const cos = Math.cos((Math.min(85, Math.abs(lat)) * Math.PI) / 180);
+  const kmPerPx = (KM_PER_DEG * cos * 360) / MAP_WIDTH / v.scale;
+  const most = kmPerPx * SCALE_BAR_MAX_PX;
+  const ten = 10 ** Math.floor(Math.log10(most));
+  const km = [5, 2, 1].map((n) => n * ten).find((n) => n <= most) ?? ten;
+  return { km, px: km / kmPerPx };
+}

@@ -139,6 +139,7 @@
     "noNodes": "No nodes",
     "pinTitle": "{{name}} — {{state}} · {{count}} node(s)",
     "resize": "Drag to resize the map (double-click to reset)",
+    "scale": "{{km}} km",
     "relief": {
       "toggle": "Colour by elevation",
       "label": "Relief",

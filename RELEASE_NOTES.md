@@ -12,6 +12,7 @@
 
 ### Improvements
 
+- **The Geo map shows its scale.** A bar in the bottom right corner gives a distance in kilometres and follows the zoom. It is true east to west at the middle of the map; the map's projection draws north-south distances shorter than that.
 - **The Geo map zooms and drags smoothly.** Zooming now runs through the sizes in between instead of jumping, in proportion to how far the wheel turns, and a trackpad pinch no longer zooms the whole browser page. The coastline is a little soft while the map moves and sharp once it stops. The map also appears before the server has answered; the sites follow.
 - **Most of the remaining lists can be sorted.** Alert history, the notification delivery log and Troubleshoot's All findings sort by any column, over the whole list rather than the rows already loaded. So do the lists of tags, users, threshold rules, metric sets, MIB entries, reclassification proposals, alert-grouping exceptions, the rules that reach one node, analysis runs and capacity answers. A list too long to arrive whole is not sortable until it is narrowed. The event log and the audit log stay in time order. API and MCP: `sort` and `dir` on alert history, notification deliveries and analysis findings; without them the order is newest first, as before.
 - **You can see which columns sort.** Every column header that can sort a list now carries a faint ▲▼ beside its name. Before, an arrow appeared only after the header was pressed. The sorted column shows one arrow in the accent colour, as before.
