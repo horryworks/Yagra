@@ -258,10 +258,12 @@ export function canOfferSave(view: ConfigBackupView): boolean {
     view.enabled &&
     view.save_supported &&
     view.login_confirmed &&
-    view.readiness === 'ready' &&
-    !view.saves.some(saveOpen)
+    view.readiness === 'ready'
   );
 }
+
+/** Whether a save is waiting or running: its button stays, and cannot be pressed. */
+export const isSaving = (view: ConfigBackupView): boolean => view.saves.some(saveOpen);
 
 /** Where the backup stands, as the one line under the buttons. */
 export function stateLine(view: ConfigBackupView): Line {
@@ -424,19 +426,18 @@ const autoSaveFailed = (view: ConfigBackupView): boolean =>
  *  opens its "config backup not fetched" alert, so the card, the tab's dot and the alert agree -
  *  a node still looking for a login included.
  *
- *  Saving to startup stands out while something is unsaved or Yagra's own save failed; otherwise it
- *  waits in the menu, for a device never read as unsaved (ADR-222 Inc.16). Stopping always does. */
+ *  Saving to startup is always on the card, for a device never read as unsaved too (ADR-222 Inc.16);
+ *  it stands out while something is unsaved or Yagra's own save failed (ADR-240 decision 27).
+ *  Turning the backup off is always in the menu. */
 export function cardOf(view: ConfigBackupView): Card {
   const { kind, line, main, also } = verdictOf(view);
-  const canSave = canOfferSave(view);
-  const urgent = canSave && (!!view.unsaved || autoSaveFailed(view));
-  const shown: Pick<Card, 'main' | 'also'> = !urgent
+  const urgent = !isSaving(view) && (!!view.unsaved || autoSaveFailed(view));
+  const shown: Pick<Card, 'main' | 'also'> = !canOfferSave(view)
     ? { main, also }
-    : main === null
+    : main === null && urgent
       ? { main: 'save', also }
       : { main, also: [...also, 'save'] };
   const menu: CardAction[] = [];
-  if (canSave && !urgent) menu.push('save');
   // Never while a fetch is out: a search started then would file its result under the wrong login.
   const canSearch = view.enabled && view.readiness === 'ready' && !view.pending;
   if (canSearch && main !== 'search' && !also.includes('search')) menu.push('search');

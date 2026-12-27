@@ -1390,7 +1390,7 @@
     "model": "Model",
     "modelFromProfile": "From profile ({{model}})",
     "modelPick": "Pick a model",
-    "fetchNow": "Fetch now",
+    "fetchNow": "Backup now",
     "readiness": {
       "ready": "Fetched daily",
       "off": "Not backed up",
@@ -1409,10 +1409,10 @@
     "loginIndex": "Login {{n}}",
     "loginGone": "A deleted login",
     "state": {
-      "fetching": "Fetching with {{login}}…",
-      "trying": "Fetching with {{login}} ({{n}} of {{total}})…",
+      "fetching": "Backing up with {{login}}…",
+      "trying": "Backing up with {{login}} ({{n}} of {{total}})…",
       "exhausted": "No login worked.",
-      "waiting": "Waiting for the first fetch",
+      "waiting": "Waiting for the first backup",
       "nextTry": "{{time}} at the earliest",
       "gaveUp": "Stopped: the device has not answered for too long."
     },
@@ -1421,13 +1421,13 @@
       "noChange": "No change since the last version"
     },
     "outcome": {
-      "success": "Fetched",
+      "success": "Backed up",
       "auth_failed": "{{login}} was refused",
       "unreachable": "Device did not answer",
       "other": "{{login}} failed",
-      "lost": "The fetch did not report back",
+      "lost": "The backup did not report back",
       "unknown": "{{login}} failed",
-      "cancelled": "Fetch cancelled"
+      "cancelled": "Backup cancelled"
     },
     "loginMark": {
       "trying": "Trying",
@@ -1538,11 +1538,11 @@
       "versions": "Could not list versions.",
       "save": "Could not save.",
       "saveNow": "Could not ask for the save.",
-      "fetch": "Could not ask for a fetch.",
+      "fetch": "Could not start the backup.",
       "text": "Could not read the version.",
       "list": "Could not list config backups.",
       "logins": "Logins could not load",
-      "cancel": "Could not cancel the fetch.",
+      "cancel": "Could not cancel the backup.",
       "rescan": "Could not start the search again.",
       "tryNow": "Could not try the login now."
     },
@@ -1552,13 +1552,13 @@
       "off": "Off"
     },
     "start": "Start backup",
-    "stop": "Stop backup",
+    "stop": "Turn off backup",
     "loginPick": "Pick a login",
     "advanced": "Advanced",
     "saveAndTry": "Save and try logins",
     "rescan": "Search logins again",
     "addLogin": "Add a CLI login",
-    "cancelFetch": "Cancel fetch",
+    "cancelFetch": "Cancel backup",
     "schedule": {
       "title": "Backup schedule",
       "rule": "Daily from {{time}} {{zone}}, {{count}} at a time",
@@ -1578,6 +1578,7 @@
     },
     "saves": {
       "button": "Save to startup",
+      "saving": "Saving…",
       "confirmTitle": "Save the running configuration?",
       "confirm": "Restarting {{node}} will no longer bring back its current startup configuration. Yagra keeps a copy.",
       "confirmLabel": "Save",
@@ -1586,7 +1587,7 @@
         "auto": "Yagra"
       },
       "state": {
-        "pending": "Waiting for the fetch",
+        "pending": "Waiting for the backup",
         "running": "Saving",
         "saved": "Saved"
       },
@@ -1596,7 +1597,7 @@
         "denied": "Refused by the device",
         "no_answer": "No confirmation from the device",
         "unsupported": "No save command for this model",
-        "not_fetched": "Fetch before it failed",
+        "not_fetched": "Backup before it failed",
         "other": "Failed"
       },
       "viewStartup": "Replaced startup",
@@ -1664,14 +1665,14 @@
       "searching": "Looking for a login that works",
       "nextLogin": "Waiting to try {{login}} ({{n}} of {{total}})",
       "searchingN": "Looking for a login that works ({{n}} of {{total}})",
-      "stale": "Not fetched for over 2 days",
+      "stale": "No backup for over 2 days",
       "ok": "Backed up",
       "autoSaveFailed": "Automatic save failed",
-      "last": "Last fetched {{ago}}",
+      "last": "Last backup {{ago}}",
       "next": "Next {{time}}",
       "versions_one": "{{count}} version",
       "versions_other": "{{count}} versions",
-      "saveAndFetch": "Save and fetch",
+      "saveAndFetch": "Save and back up",
       "changeLogins": "Change logins",
       "saveAgain": "Save again"
     },
@@ -1689,8 +1690,8 @@
       "version": "New version",
       "first": "First version",
       "save": "Save to startup ({{who}}):",
-      "sameN_one": "No change, {{count}} fetch",
-      "sameN_other": "No change, {{count}} fetches"
+      "sameN_one": "No change, {{count}} backup",
+      "sameN_other": "No change, {{count}} backups"
     }
   },
   "rules": {

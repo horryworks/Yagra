@@ -13,8 +13,8 @@
 // list credentials. The judgement - the card, the history, the form - is `configBackupForm.ts`.
 //
 // "Save to startup" (ADR-222) is the one control here that writes to the device: it takes
-// `save_device_config` (Admin), confirms, stands out while something is unsaved, and is in the
-// card's menu otherwise: a Cisco IOS is never marked unsaved here (ADR-222 Inc.16).
+// `save_device_config` (Admin), confirms, and is always on the card, standing out while something is
+// unsaved: a Cisco IOS is never marked unsaved here (ADR-222 Inc.16).
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -73,6 +73,7 @@ import {
   withSshOnly,
   isDirty,
   isQuietFetchRefusal,
+  isSaving,
   lastSuccessAt,
   missingIn,
   saveTriesLogins,
@@ -273,9 +274,9 @@ export function ConfigBackupTab({ node }: { node: NodeDetail }) {
   /** One of the card's actions as a control, or nothing for a caller who may not use it. */
   const cardControl = (action: CardAction, main: boolean): ReactNode => {
     if (!v || !form) return null;
-    const button = (label: string, onClick: () => void, allowed: boolean): ReactNode =>
+    const button = (label: string, onClick: () => void, allowed: boolean, held = false): ReactNode =>
       allowed ? (
-        <Button key={action} variant={main ? 'primary' : 'outline'} onClick={onClick} disabled={busy}>
+        <Button key={action} variant={main ? 'primary' : 'outline'} onClick={onClick} disabled={busy || held}>
           {label}
         </Button>
       ) : null;
@@ -327,7 +328,9 @@ export function ConfigBackupTab({ node }: { node: NodeDetail }) {
       case 'fetch':
         return button(t('config.fetchNow'), fetchNow, canConfig);
       case 'save':
-        return button(t('config.saves.button'), () => setConfirmSave(true), canSave);
+        return isSaving(v)
+          ? button(t('config.saves.saving'), () => undefined, canSave, true)
+          : button(t('config.saves.button'), () => setConfirmSave(true), canSave);
       case 'cancelFetch':
         return button(t('config.cancelFetch'), cancelFetch, canConfig);
       // Stopping hands nothing out, so it takes what editing the node takes.
@@ -340,7 +343,6 @@ export function ConfigBackupTab({ node }: { node: NodeDetail }) {
   const menuItems = !card
     ? []
     : [
-        { key: 'save' as const, label: t('config.saves.button'), onSelect: () => setConfirmSave(true), allowed: canSave },
         { key: 'search' as const, label: t('config.rescan'), onSelect: search, allowed: canStart && !editing },
         { key: 'stop' as const, label: t('config.stop'), onSelect: stop, allowed: canConfig },
       ]
@@ -562,11 +564,13 @@ export function ConfigBackupTab({ node }: { node: NodeDetail }) {
                 )}
               </div>
               <div className="cfgb-card-right">
-                {/* One thing at a time: while the editor is open its own buttons are the next step. */}
-                {!editing && card.main && cardControl(card.main, true)}
-                {(editing ? card.also.filter((a) => a === 'cancelFetch') : card.also).map((a) =>
-                  cardControl(a, false),
-                )}
+                {/* One thing at a time: while the editor is open its own buttons are the next step.
+                    Saving to startup has nothing to do with the logins, so it stays. */}
+                {editing
+                  ? [card.main, ...card.also].map(
+                      (a) => (a === 'cancelFetch' || a === 'save') && cardControl(a, false),
+                    )
+                  : [card.main && cardControl(card.main, true), ...card.also.map((a) => cardControl(a, false))]}
                 <ActionMenu
                   label={t('common:actions.more')}
                   items={menuItems}

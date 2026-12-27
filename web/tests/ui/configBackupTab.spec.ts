@@ -315,13 +315,13 @@ test.describe('a node still looking for its login', () => {
     await expect(dialog).toHaveCount(0);
   });
 
-  test('Stop backup switches it off with the settings as stored', async ({ page }) => {
+  test('Turn off backup switches it off with the settings as stored', async ({ page }) => {
     await page.goto(`/nodes/${NODE_ID}?tab=config`);
     // An edit not saved is not saved by stopping.
     await openEditor(page, true);
     await page.locator('.cfgb-edit').getByRole('checkbox', { name: 'SSH only' }).check();
     const put = page.waitForRequest(isPut('/config-backup'));
-    await fromMenu(page, 'Stop backup');
+    await fromMenu(page, 'Turn off backup');
     expect((await put).postDataJSON()).toEqual({
       enabled: false,
       login_order: null,
@@ -369,10 +369,12 @@ test.describe('a node whose login works', () => {
       'href',
       '/nodes/credentials?tab=cli',
     );
+    // Saving to startup touches no login, so it stays.
+    await expect(page.getByRole('button', { name: 'Save to startup' })).toBeVisible();
     // While it is open the card offers no search: that would try the stored logins (decision 25).
-    await expect(page.getByRole('button', { name: 'Fetch now' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Backup now' })).toHaveCount(0);
     await page.locator('.cfgb-card').getByRole('button', { name: 'More actions' }).click();
-    await expect(page.getByRole('menuitem', { name: 'Stop backup' })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: 'Turn off backup' })).toBeVisible();
     await expect(page.getByRole('menuitem', { name: 'Search logins again' })).toHaveCount(0);
   });
 
@@ -391,10 +393,10 @@ test.describe('a node whose login works', () => {
     const refused = page.waitForResponse((r) => r.url().endsWith('/config-backup/fetch'));
     await fromMenu(page, 'Search logins again');
     await refused;
-    await expect(page.getByRole('button', { name: 'Fetch now' })).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Backup now' })).toBeEnabled();
     await expect(page.getByRole('alert')).toHaveCount(0);
     // A fetch asked for on its own still says why it could not start.
-    await page.getByRole('button', { name: 'Fetch now' }).click();
+    await page.getByRole('button', { name: 'Backup now' }).click();
     await expect(page.getByText('another fetch is out')).toBeVisible();
   });
 
@@ -463,21 +465,21 @@ test.describe('a node with a fetch out', () => {
   test('does not offer to search again until the fetch has answered', async ({ page }) => {
     await page.goto(`/nodes/${NODE_ID}?tab=config`);
     await page.locator('.cfgb-card').getByRole('button', { name: 'More actions' }).click();
-    await expect(page.getByRole('menuitem', { name: 'Stop backup' })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: 'Turn off backup' })).toBeVisible();
     await expect(page.getByRole('menuitem', { name: 'Search logins again' })).toHaveCount(0);
     await page.keyboard.press('Escape');
     // Nor to try newly picked ones.
     await openEditor(page);
     await page.locator('.cred-picker').getByRole('checkbox', { name: /ymock-ops-login/ }).uncheck();
     await expect(page.getByRole('button', { name: 'Save and try logins' })).toBeDisabled();
-    await expect(page.getByRole('button', { name: 'Cancel fetch' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Cancel backup' })).toBeVisible();
   });
 
-  test('offers Cancel fetch instead of Fetch now, and cancelling posts it', async ({ page }) => {
+  test('offers Cancel backup instead of Backup now, and cancelling posts it', async ({ page }) => {
     await page.goto(`/nodes/${NODE_ID}?tab=config`);
-    await expect(page.getByRole('button', { name: 'Fetch now' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Backup now' })).toHaveCount(0);
     const cancel = page.waitForRequest(isPost('/config-backup/cancel'));
-    await page.getByRole('button', { name: 'Cancel fetch' }).click();
+    await page.getByRole('button', { name: 'Cancel backup' }).click();
     await cancel;
   });
 });
@@ -503,7 +505,7 @@ test.describe('a node whose profile names no model', () => {
     const card = page.locator('.cfgb-card-fix');
     await expect(card.locator('.cfgb-state')).toContainText('No model');
     await expect(configTabDot(page)).toHaveCount(1);
-    const go = card.getByRole('button', { name: 'Save and fetch' });
+    const go = card.getByRole('button', { name: 'Save and back up' });
     await expect(go).toBeDisabled();
     await card.locator('#cfgb-fix-model').selectOption('nxos');
     const put = page.waitForRequest(isPut('/config-backup'));
@@ -559,7 +561,7 @@ test.describe('a node Yagra has saved (ADR-222)', () => {
     await page.goto(`/nodes/${NODE_ID}?tab=config`);
     await expect(page.locator('.cfgb-unsaved')).toHaveCount(0);
     const posted = page.waitForRequest(isPost('/config-backup/save'));
-    await fromMenu(page, 'Save to startup');
+    await page.locator('.cfgb-card').getByRole('button', { name: 'Save to startup' }).click();
     const dialog = page.getByRole('dialog');
     await expect(dialog).toContainText('Yagra keeps a copy');
     await dialog.getByRole('button', { name: 'Save', exact: true }).click();
@@ -577,6 +579,18 @@ const unsaved = {
 const COMPARE =
   ' ====== Current configuration line 12 ======\nvlan batch 500 905 1000\n\n' +
   ' ====== Configuration file line 12 ======\nvlan batch 500 1000';
+
+test.describe('a node being saved', () => {
+  const running = { ...saved.saves[0], state: 'running', finished_at: null } as const;
+  test.use({ mockConfig: { overrides: overrides({ ...working, saves: [running] }) } });
+
+  test('keeps the button in its place, held, until the save ends', async ({ page }) => {
+    await page.goto(`/nodes/${NODE_ID}?tab=config`);
+    const card = page.locator('.cfgb-card');
+    await expect(card.getByRole('button', { name: 'Saving…' })).toBeDisabled();
+    await expect(card.getByRole('button', { name: 'Save to startup' })).toHaveCount(0);
+  });
+});
 
 test.describe('a node read as unsaved (ADR-222 Inc.9)', () => {
   test.use({

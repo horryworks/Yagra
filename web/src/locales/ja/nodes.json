@@ -1380,7 +1380,7 @@
     "model": "機種",
     "modelFromProfile": "プロファイルから（{{model}}）",
     "modelPick": "機種を選ぶ",
-    "fetchNow": "今すぐ取得",
+    "fetchNow": "今すぐバックアップ",
     "readiness": {
       "ready": "毎日取得",
       "off": "バックアップしない",
@@ -1399,10 +1399,10 @@
     "loginIndex": "ログイン {{n}}",
     "loginGone": "削除されたログイン",
     "state": {
-      "fetching": "{{login}} で取得中…",
-      "trying": "{{login}} で取得中（{{total}} 個中 {{n}} 個目）…",
+      "fetching": "{{login}} でバックアップ中…",
+      "trying": "{{login}} でバックアップ中（{{total}} 個中 {{n}} 個目）…",
       "exhausted": "どのログインでも入れません。",
-      "waiting": "最初の取得を待っています",
+      "waiting": "最初のバックアップを待っています",
       "nextTry": "早くて {{time}}",
       "gaveUp": "機器が長く応答しないので止めました。"
     },
@@ -1411,13 +1411,13 @@
       "noChange": "前の版から変更なし"
     },
     "outcome": {
-      "success": "取得しました",
+      "success": "バックアップしました",
       "auth_failed": "{{login}} は拒否されました",
       "unreachable": "機器が応答しません",
       "other": "{{login}} で失敗しました",
-      "lost": "取得の結果が返ってきませんでした",
+      "lost": "バックアップの結果が届きません",
       "unknown": "{{login}} で失敗しました",
-      "cancelled": "取得をやめました"
+      "cancelled": "バックアップを中止しました"
     },
     "loginMark": {
       "trying": "試しています",
@@ -1528,11 +1528,11 @@
       "versions": "版の一覧を読めませんでした。",
       "save": "保存できませんでした。",
       "saveNow": "保存を頼めませんでした。",
-      "fetch": "取得を依頼できませんでした。",
+      "fetch": "バックアップを始められません。",
       "text": "版を読めませんでした。",
       "list": "config バックアップの一覧を読めませんでした。",
       "logins": "ログインを読み込めませんでした",
-      "cancel": "取得をやめられませんでした。",
+      "cancel": "バックアップを中止できません。",
       "rescan": "探し直しを始められませんでした。",
       "tryNow": "今すぐ試せませんでした。"
     },
@@ -1542,13 +1542,13 @@
       "off": "オフ"
     },
     "start": "バックアップを始める",
-    "stop": "バックアップを止める",
+    "stop": "バックアップをオフにする",
     "loginPick": "ログインを選ぶ",
     "advanced": "詳細",
     "saveAndTry": "保存してログインを試す",
     "rescan": "ログインを探し直す",
     "addLogin": "CLI ログインを追加",
-    "cancelFetch": "取得をやめる",
+    "cancelFetch": "バックアップを中止",
     "schedule": {
       "title": "バックアップの予定",
       "rule": "毎日 {{time}} {{zone}} から {{count}} 台ずつ",
@@ -1568,6 +1568,7 @@
     },
     "saves": {
       "button": "startup に保存",
+      "saving": "保存中…",
       "confirmTitle": "running-config を保存しますか？",
       "confirm": "{{node}} を再起動しても、今の startup-config には戻らなくなります。控えは Yagra に残ります。",
       "confirmLabel": "保存",
@@ -1576,7 +1577,7 @@
         "auto": "Yagra"
       },
       "state": {
-        "pending": "取得待ち",
+        "pending": "バックアップ待ち",
         "running": "保存中",
         "saved": "保存済み"
       },
@@ -1586,7 +1587,7 @@
         "denied": "機器が拒否",
         "no_answer": "機器から確認なし",
         "unsupported": "この機種は保存できない",
-        "not_fetched": "前の取得が失敗",
+        "not_fetched": "前のバックアップが失敗",
         "other": "失敗"
       },
       "viewStartup": "置き換えた startup",
@@ -1657,11 +1658,11 @@
       "stale": "2 日以上取れていません",
       "ok": "バックアップできています",
       "autoSaveFailed": "自動保存に失敗しました",
-      "last": "最後の取得 {{ago}}",
+      "last": "最後のバックアップ {{ago}}",
       "next": "次 {{time}}",
       "versions_one": "版 {{count}} 個",
       "versions_other": "版 {{count}} 個",
-      "saveAndFetch": "保存して取得",
+      "saveAndFetch": "保存してバックアップ",
       "changeLogins": "ログインを変える",
       "saveAgain": "保存し直す"
     },

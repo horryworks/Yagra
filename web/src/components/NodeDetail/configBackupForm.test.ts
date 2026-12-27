@@ -18,6 +18,7 @@ import {
   withSshOnly,
   isDirty,
   isQuietFetchRefusal,
+  isSaving,
   loginLabel,
   loginMark,
   loginsEmptyText,
@@ -79,12 +80,17 @@ describe('config save (ADR-222)', () => {
     expect(canOfferSave({ ...ready, available: false })).toBe(false);
   });
 
-  it('hides the button while a save is waiting or running, and reads again fast meanwhile', () => {
+  it('keeps the button, held, while a save is waiting or running, and reads again fast meanwhile', () => {
     for (const state of ['pending', 'running'] as const) {
       const v = { ...ready, saves: [save({ state })] };
-      expect(canOfferSave(v)).toBe(false);
+      expect(canOfferSave(v)).toBe(true);
+      expect(isSaving(v)).toBe(true);
+      // Not the main action while it cannot be pressed, even on a node read as unsaved.
+      const unsaved = { since: '2026-10-31T10:00:00Z', checked_at: '2026-10-31T10:00:00Z', has_output: true };
+      expect(cardOf({ ...v, unsaved })).toMatchObject({ main: null, also: ['fetch', 'save'] });
       expect(refreshMs(v)).toBe(3_000);
     }
+    expect(isSaving({ ...ready, saves: [save({ state: 'saved' })] })).toBe(false);
     expect(refreshMs({ ...ready, saves: [save({ state: 'saved' })] })).toBeUndefined();
   });
 
@@ -480,10 +486,10 @@ describe('the status card (ADR-240)', () => {
     expect(cardOf({ ...held, stale: true })).toMatchObject({ kind: 'fix', main: 'tryNow', also: ['search'], menu: ['stop'] });
   });
 
-  it('makes saving stand out while unsaved or after a failed automatic save, and keeps it in the menu otherwise', () => {
+  it('makes saving stand out while unsaved or after a failed automatic save, and keeps it beside otherwise', () => {
     const savable = { ...working, save_supported: true };
     const unsaved = { since: hoursAgo(3), checked_at: hoursAgo(1), has_output: true };
-    expect(cardOf(savable)).toMatchObject({ main: null, also: ['fetch'], menu: ['save', 'search', 'stop'] });
+    expect(cardOf(savable)).toMatchObject({ main: null, also: ['fetch', 'save'], menu: ['search', 'stop'] });
     expect(cardOf({ ...savable, unsaved })).toMatchObject({ main: 'save', also: ['fetch'], menu: ['search', 'stop'] });
     // A problem keeps its own way out in front; the save goes beside it.
     expect(cardOf({ ...savable, unsaved, stale: true })).toMatchObject({ main: 'fetch', also: ['save'] });
@@ -495,7 +501,7 @@ describe('the status card (ADR-240)', () => {
   });
 
   it('offers no new search while a fetch is out, and no action in two places', () => {
-    expect(cardOf({ ...working, pending: true })).toMatchObject({ main: null, also: ['cancelFetch'] });
+    expect(cardOf({ ...working, pending: true })).toMatchObject({ main: null, also: ['cancelFetch', 'save'] });
     expect(cardOf({ ...working, pending: true }).menu).not.toContain('search');
     expect(cardOf(view()).menu).toEqual([]);
     const unsaved = { since: hoursAgo(3), checked_at: hoursAgo(1), has_output: true };
