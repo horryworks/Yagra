@@ -954,6 +954,15 @@ pub struct GroupRepo {
     edge_cache: std::sync::Mutex<Option<(u64, GroupEdges)>>,
 }
 
+/// One folder's place in the tree: what [`GroupRepo::folder_tree`] answers.
+#[derive(Debug, Clone)]
+pub struct FolderNode {
+    pub id: Uuid,
+    pub name: String,
+    pub group_type: String,
+    pub parent_id: Option<Uuid>,
+}
+
 impl GroupRepo {
     #[must_use]
     pub fn new(pool: PgPool) -> Self {
@@ -1022,6 +1031,26 @@ impl GroupRepo {
         self.attach_prefixes(&mut groups).await?;
         self.attach_origin(&mut groups).await?;
         Ok(groups)
+    }
+
+    /// Every folder's place in the tree and nothing else (ADR-292 decision 3).
+    ///
+    /// For the readers that only walk the tree: [`Self::list`] also reads every IP range and every
+    /// integration's folders, thousands of rows on a large deployment. In no particular order.
+    pub async fn folder_tree(&self) -> anyhow::Result<Vec<FolderNode>> {
+        let rows = sqlx::query("SELECT id, name, group_type, parent_id FROM node_groups")
+            .fetch_all(&self.pool)
+            .await?;
+        rows.into_iter()
+            .map(|row| {
+                Ok(FolderNode {
+                    id: row.try_get("id")?,
+                    name: row.try_get("name")?,
+                    group_type: row.try_get("group_type")?,
+                    parent_id: row.try_get("parent_id")?,
+                })
+            })
+            .collect()
     }
 
     /// Fold "which integration keeps this folder" into an already-built group list (ADR-164 Inc.7).
@@ -3548,5 +3577,34 @@ mod tests {
             Some(None),
             "the dependent survives, its parent link cleared"
         );
+    }
+
+    /// The short read of the tree says the same as the full one (ADR-292 decision 3).
+    #[sqlx::test(migrator = "crate::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn the_folder_tree_agrees_with_the_full_list(pool: sqlx::PgPool) {
+        let repo = GroupRepo::new(pool.clone());
+        let site = crate::pgtest::group(&pool, "site-a").await;
+        repo.create("floor-1", GroupType::Generic, Some(site), None)
+            .await
+            .expect("floor");
+        let mut tree: Vec<_> = repo
+            .folder_tree()
+            .await
+            .expect("tree")
+            .into_iter()
+            .map(|f| (f.id, f.name, f.group_type, f.parent_id))
+            .collect();
+        let mut full: Vec<_> = repo
+            .list()
+            .await
+            .expect("list")
+            .into_iter()
+            .map(|g| (g.id, g.name, g.group_type, g.parent_id))
+            .collect();
+        tree.sort();
+        full.sort();
+        assert_eq!(tree.len(), 2);
+        assert_eq!(tree, full);
     }
 }

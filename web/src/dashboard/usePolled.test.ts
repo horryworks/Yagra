@@ -3,6 +3,7 @@
 import { renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../services/api';
+import { READ_GIVE_UP_MS } from '../lib/sharedPoll';
 import { usePolled } from './usePolled';
 
 // `usePolled` backs every snapshot-reading dashboard widget, so its contract is load-bearing:
@@ -120,5 +121,22 @@ describe('usePolled', () => {
 
     rerender({ dep: 'b' });
     await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2));
+  });
+
+  it('skips ticks while a read is out, gives up in the end, and drops the late answer', async () => {
+    let settle: (v: unknown) => void = () => {};
+    const fetcher = vi
+      .fn()
+      .mockReturnValueOnce(new Promise((res) => (settle = res)))
+      .mockResolvedValue({ n: 2 });
+    const { result } = renderHook(() => usePolled(fetcher, [], 5_000));
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(READ_GIVE_UP_MS - 20_000 + 1_000);
+    await waitFor(() => expect(result.current.data).toEqual({ n: 2 }));
+    settle({ n: 1 });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(result.current.data).toEqual({ n: 2 });
   });
 });

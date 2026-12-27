@@ -10,7 +10,7 @@
 //
 // The judgement is `loadReducer` in `loadState.ts`, where a node-environment test runs; this file
 // is the wiring, tested under jsdom in `useLoad.test.ts`.
-import { useCallback, useEffect, useMemo, useReducer, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { useOnConfigChange } from './configChanges';
 import {
   initialLoadState,
@@ -19,7 +19,7 @@ import {
   type LoadMachine,
   type LoadState,
 } from './loadState';
-import { pollWhileVisible } from './sharedPoll';
+import { createReadGate, pollWhileVisible } from './sharedPoll';
 
 export interface LoadOptions<T> {
   /** `data` before the first answer. */
@@ -28,7 +28,8 @@ export interface LoadOptions<T> {
   enabled?: boolean;
   /** Re-read whenever anyone changes the configuration (`lib/configChanges.ts`). */
   onConfigChange?: boolean;
-  /** Re-read on this cadence while the tab is visible (`pollWhileVisible`). */
+  /** Re-read on this cadence while the tab is visible (`pollWhileVisible`), skipping a tick while
+   *  the last read is still out (`createReadGate`). */
   intervalMs?: number;
   /** Turn a failure that is not a block into `error` text, with this as the fallback message. */
   errorFallback?: string;
@@ -59,6 +60,7 @@ export function useLoad<T>(
     initialLoadState,
   );
   const seq = useRef(0);
+  const [gate] = useState(createReadGate);
   const latest = useRef({ fetcher, fallback: opts.errorFallback });
   useEffect(() => {
     latest.current = { fetcher, fallback: opts.errorFallback };
@@ -66,12 +68,21 @@ export function useLoad<T>(
 
   const reload = useCallback(() => {
     const mine = ++seq.current;
+    const done = gate.begin();
     latest.current.fetcher().then(
-      (data) => dispatch({ type: 'loaded', seq: mine, data }),
-      (error: unknown) =>
-        dispatch({ type: 'failed', seq: mine, error, fallback: latest.current.fallback }),
+      (data) => {
+        done();
+        dispatch({ type: 'loaded', seq: mine, data });
+      },
+      (error: unknown) => {
+        done();
+        dispatch({ type: 'failed', seq: mine, error, fallback: latest.current.fallback });
+      },
     );
-  }, []);
+  }, [gate]);
+  const tick = useCallback(() => {
+    if (!gate.busy()) reload();
+  }, [gate, reload]);
 
   const enabled = opts.enabled ?? true;
   useEffect(() => {
@@ -93,8 +104,8 @@ export function useLoad<T>(
 
   const intervalMs = enabled ? opts.intervalMs : undefined;
   useEffect(
-    () => (intervalMs ? pollWhileVisible(reload, intervalMs) : undefined),
-    [intervalMs, reload],
+    () => (intervalMs ? pollWhileVisible(tick, intervalMs) : undefined),
+    [intervalMs, tick],
   );
 
   const { data, block, error, loading } = state;

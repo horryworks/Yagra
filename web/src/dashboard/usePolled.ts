@@ -3,12 +3,13 @@
 // windows, audit, discovery, alert history, Top-N). Fetches on mount and re-fetches every
 // `intervalMs` (default 15s, matching the dashboard cadence) while the tab is visible — reading at
 // once on return — cancelling in-flight updates on unmount/dep-change so a slow response can't
-// write into a torn-down widget. The timer is `pollWhileVisible`, shared with `useLoad` (ADR-184).
+// write into a torn-down widget. A tick is skipped while the last read is still out, and an answer
+// older than the one shown is dropped (ADR-292 decision 2). The timer is `pollWhileVisible`, shared with `useLoad` (ADR-184).
 
 import { useEffect, useState } from 'react';
 import i18n from '../i18n';
 import { ApiError, errMsg } from '../services/api';
-import { POLL_INTERVAL_MS, pollWhileVisible } from '../lib/sharedPoll';
+import { POLL_INTERVAL_MS, createReadGate, pollWhileVisible } from '../lib/sharedPoll';
 
 export interface Polled<T> {
   data: T | null;
@@ -41,17 +42,29 @@ export function usePolled<T>(
 
   useEffect(() => {
     let cancelled = false;
+    const gate = createReadGate();
+    let asked = 0;
+    let applied = 0;
     // An error is about the request that failed. Once the deps change it describes a request
     // nobody is making any more, and a caller that reads `error` beside data it has not received
     // yet would report the old failure as the new one. The data stays: not blanking is the point.
     setState((s) => (s.error === null ? s : { ...s, error: null, errorStatus: null }));
     const run = () => {
+      const mine = ++asked;
+      const done = gate.begin();
+      /** Whether this answer is the newest to arrive; also marks the read as over. */
+      const lands = () => {
+        done();
+        if (cancelled || mine < applied) return false;
+        applied = mine;
+        return true;
+      };
       fetcher()
         .then((data) => {
-          if (!cancelled) setState({ data, loading: false, error: null, errorStatus: null });
+          if (lands()) setState({ data, loading: false, error: null, errorStatus: null });
         })
         .catch((e: unknown) => {
-          if (!cancelled) {
+          if (lands()) {
             setState((s) => ({
               ...s,
               loading: false,
@@ -62,7 +75,9 @@ export function usePolled<T>(
         });
     };
     run();
-    const stop = pollWhileVisible(run, intervalMs);
+    const stop = pollWhileVisible(() => {
+      if (!gate.busy()) run();
+    }, intervalMs);
     return () => {
       cancelled = true;
       stop();

@@ -6,6 +6,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../services/api';
 import { useConfigChangeStore } from './configChanges';
+import { READ_GIVE_UP_MS } from './sharedPoll';
 import { useLoad } from './useLoad';
 
 function setHidden(hidden: boolean) {
@@ -114,5 +115,28 @@ describe('useLoad', () => {
 
     act(() => setHidden(false));
     await waitFor(() => expect(fetch).toHaveBeenCalledTimes(3));
+  });
+
+  it('a tick waits for the read before it, and a reload does not', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const slow = deferred<number>();
+    const fetch = vi.fn().mockReturnValueOnce(slow.promise).mockResolvedValue(2);
+    const { result } = renderHook(() => useLoad(fetch, [], { initial: 0, intervalMs: 10_000 }));
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(fetch).toHaveBeenCalledTimes(1);
+
+    act(() => result.current.reload());
+    expect(fetch).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(result.current.data).toBe(2));
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
+
+  it('gives up on a read that never answers', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const fetch = vi.fn().mockReturnValueOnce(new Promise(() => {})).mockResolvedValue(2);
+    const { result } = renderHook(() => useLoad(fetch, [], { initial: 0, intervalMs: 10_000 }));
+    await vi.advanceTimersByTimeAsync(READ_GIVE_UP_MS + 10_000);
+    await waitFor(() => expect(result.current.data).toBe(2));
   });
 });

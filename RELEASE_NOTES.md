@@ -10,6 +10,11 @@
 
 ## Unreleased
 
+### Improvements
+- **The config-backup list opens faster.** Most of its database time on a large deployment went into PostgreSQL's JIT compiler, not into reading rows. Yagra now turns JIT off for its own connections; the server's setting is not changed.
+- **Screens and dashboards no longer pile up refreshes on a slow server.** A timed refresh waits until the one before it has answered, for at most 60 seconds. Reloading by hand and changing a filter still read at once.
+- **Node names, the Site column and the node search read less from the database.** They no longer load every folder's IP ranges.
+
 ## v0.3.110 — Tell Yagra which device logins an authentication server checks, save a device to startup at any time, and upgrades that clear out old images on every host
 
 ### Improvements

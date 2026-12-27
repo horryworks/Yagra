@@ -6,7 +6,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { codeOnly, readSources } from '../testSupport/sources';
-import { createSharedPoll, POLL_INTERVAL_MS } from './sharedPoll';
+import { createSharedPoll, POLL_INTERVAL_MS, READ_GIVE_UP_MS } from './sharedPoll';
 
 function setHidden(hidden: boolean) {
   Object.defineProperty(document, 'visibilityState', {
@@ -51,6 +51,16 @@ describe('createSharedPoll', () => {
     await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
     await waitFor(() => expect(result.current.error).toBe(true));
     expect(result.current.data).toBe('first');
+  });
+
+  it('gives up on a read that never answers', async () => {
+    const fetch = vi.fn().mockReturnValueOnce(new Promise(() => {})).mockResolvedValue('second');
+    const usePoll = createSharedPoll(fetch);
+    const { result } = renderHook(() => usePoll());
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 2);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(READ_GIVE_UP_MS);
+    await waitFor(() => expect(result.current.data).toBe('second'));
   });
 
   it('a hidden tab mounts without reading, and reads when shown', async () => {

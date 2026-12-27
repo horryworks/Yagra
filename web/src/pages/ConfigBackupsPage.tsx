@@ -75,7 +75,7 @@ import './ConfigBackupsPage.css';
 export function ConfigBackupsPage() {
   const { t } = useTranslation('nodes');
   const canCreds = useCan('manage_credentials');
-  const { nodeName, groups } = useEntityNames();
+  const { groups } = useEntityNames();
   const [poll, setPoll] = useState(() => listRefreshMs([]));
   const list = useLoad(() => api.listConfigBackups('all'), [], {
     initial: [] as ConfigBackupRow[],
@@ -139,6 +139,9 @@ export function ConfigBackupsPage() {
     setSelected(new Set());
   };
   const reload = list.reload;
+  // The list carries every name it shows, so none is asked for again (ADR-292 decision 4).
+  const rowNames = useMemo(() => new Map(list.data.map((r) => [r.node_id, r.name])), [list.data]);
+  const nodeName = useCallback((id: string) => rowNames.get(id) ?? id, [rowNames]);
   /** Switch `rows`: off at once; on at once when every one has a model and settings, else ask
    *  first for what is missing. */
   const onSwitch = useCallback(
@@ -266,7 +269,7 @@ export function ConfigBackupsPage() {
             <Switch
               checked={r.enabled}
               disabled={switching}
-              ariaLabel={t('config.list.switchOne', { name: nodeName(r.node_id) })}
+              ariaLabel={t('config.list.switchOne', { name: r.name })}
               onChange={(next) => onSwitch([r], next)}
             />
           );
@@ -344,7 +347,7 @@ export function ConfigBackupsPage() {
             <Switch
               checked={r.auto_save}
               disabled={switching}
-              ariaLabel={t('config.autoSave.switchOne', { name: nodeName(r.node_id) })}
+              ariaLabel={t('config.autoSave.switchOne', { name: r.name })}
               onChange={(next) => onAutoSave([r.node_id], next)}
             />
           );
@@ -391,7 +394,7 @@ export function ConfigBackupsPage() {
     const filters = configBackupFilters(t, models, folderOf);
     for (const c of cols) c.filter = filters[c.key];
     return cols;
-  }, [t, nodeName, names, paths, models, canCreds, canOff, canOn, canSave, switching, onSwitch, onAutoSave]);
+  }, [t, names, paths, models, canCreds, canOff, canOn, canSave, switching, onSwitch, onAutoSave]);
   const filtering = useClientFilters(columns, list.data);
   // The states count what the column filters leave, so "Not set up 12" is what pressing it shows.
   const counts = useMemo(() => countsOf(filtering.shown), [filtering.shown]);
@@ -596,7 +599,7 @@ export function ConfigBackupsPage() {
               ? {
                   selected,
                   onChange: setSelected,
-                  nameOf: (r) => nodeName(r.node_id),
+                  nameOf: (r) => r.name,
                   disabled: switching,
                 }
               : undefined

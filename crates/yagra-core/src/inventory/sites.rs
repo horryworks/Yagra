@@ -12,13 +12,18 @@
 use std::collections::HashMap;
 
 use uuid::Uuid;
+use yagra_base::groups::FolderNode;
 
 /// The site of every node: the nearest folder of type Site above it, else its own folder.
 pub(crate) fn sites_by_node(
     groups: &[yagra_base::groups::GroupSummary],
     nodes: &[(Uuid, String, Option<Uuid>)],
 ) -> HashMap<Uuid, Option<Uuid>> {
-    let folders = folders_of(groups);
+    let folders = folders_of(
+        groups
+            .iter()
+            .map(|g| (g.id, g.group_type.as_str(), g.parent_id)),
+    );
     nodes
         .iter()
         .map(|(id, _, folder)| (*id, nearest_site(&folders, *folder).or(*folder)))
@@ -28,10 +33,10 @@ pub(crate) fn sites_by_node(
 /// The nearest folder of type Site above each node (its own folder counts), or `None` when no
 /// folder on the way up is a Site. Keyed by the node id the caller passed with its folder.
 pub(crate) fn nearest_site_by_node(
-    groups: &[yagra_base::groups::GroupSummary],
+    tree: &[FolderNode],
     nodes: impl IntoIterator<Item = (Uuid, Option<Uuid>)>,
 ) -> HashMap<Uuid, Option<Uuid>> {
-    let folders = folders_of(groups);
+    let folders = folders_of_tree(tree);
     nodes
         .into_iter()
         .map(|(id, folder)| (id, nearest_site(&folders, folder)))
@@ -43,10 +48,10 @@ pub(crate) fn nearest_site_by_node(
 /// under another belongs to itself, never to the outer one, so the two columns and the filter
 /// cannot disagree. Sorted, so the answer is stable.
 pub(crate) fn folders_of_sites(
-    groups: &[yagra_base::groups::GroupSummary],
+    tree: &[FolderNode],
     sites: &std::collections::HashSet<Uuid>,
 ) -> Vec<Uuid> {
-    under_sites(&folders_of(groups), sites)
+    under_sites(&folders_of_tree(tree), sites)
 }
 
 fn under_sites(
@@ -63,8 +68,8 @@ fn under_sites(
 }
 
 /// Whether `id` names a folder of type Site.
-pub(crate) fn is_site(groups: &[yagra_base::groups::GroupSummary], id: Uuid) -> bool {
-    groups.iter().any(|g| g.id == id && g.group_type == "site")
+pub(crate) fn is_site(tree: &[FolderNode], id: Uuid) -> bool {
+    tree.iter().any(|g| g.id == id && g.group_type == "site")
 }
 
 /// What deciding a site needs to know about one folder.
@@ -73,15 +78,24 @@ struct Folder {
     parent: Option<Uuid>,
 }
 
-fn folders_of(groups: &[yagra_base::groups::GroupSummary]) -> HashMap<Uuid, Folder> {
-    groups
-        .iter()
-        .map(|g| {
+fn folders_of_tree(tree: &[FolderNode]) -> HashMap<Uuid, Folder> {
+    folders_of(
+        tree.iter()
+            .map(|g| (g.id, g.group_type.as_str(), g.parent_id)),
+    )
+}
+
+/// Index folders given as `(id, group_type, parent)`.
+fn folders_of<'a>(
+    folders: impl Iterator<Item = (Uuid, &'a str, Option<Uuid>)>,
+) -> HashMap<Uuid, Folder> {
+    folders
+        .map(|(id, group_type, parent)| {
             (
-                g.id,
+                id,
                 Folder {
-                    is_site: g.group_type == "site",
-                    parent: g.parent_id,
+                    is_site: group_type == "site",
+                    parent,
                 },
             )
         })

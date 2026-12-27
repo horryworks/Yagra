@@ -337,6 +337,25 @@ pub fn scope_predicate(param: u8, column: &str) -> String {
     format!("(${param}::uuid[] IS NULL OR {column} = ANY(${param}))")
 }
 
+/// The shared pool's options: its size, how long a caller waits for a connection, and what every
+/// new connection is told first.
+///
+/// `jit = off` (ADR-292 decision 1): Yagra's statements are short reads, and PostgreSQL decides to
+/// compile one from its *estimated* cost. The config-backup list spent about 0.8 s being compiled
+/// and 0.1 s running, on every read. ⚠️ Said with a `SET` after connecting rather than a startup
+/// `options` parameter, which a connection pooler in front of the server may refuse.
+fn pool_options(max_conns: u32) -> PgPoolOptions {
+    PgPoolOptions::new()
+        .max_connections(max_conns)
+        .acquire_timeout(Duration::from_secs(5))
+        .after_connect(|conn, _| {
+            Box::pin(async move {
+                sqlx::query("SET jit = off").execute(conn).await?;
+                Ok(())
+            })
+        })
+}
+
 impl NodeRepo {
     /// Connect (with retry, so Postgres may start after core) and return the repo.
     ///
@@ -368,12 +387,7 @@ impl NodeRepo {
             |e, attempt| {
                 tracing::warn!(error = %e, attempt, "PostgreSQL not ready; retrying in 2s");
             },
-            || {
-                PgPoolOptions::new()
-                    .max_connections(max_conns)
-                    .acquire_timeout(Duration::from_secs(5))
-                    .connect(url)
-            },
+            || pool_options(max_conns).connect(url),
             tokio::time::sleep,
         )
         .await;
@@ -484,5 +498,21 @@ mod tests {
             text.contains("not a usable connection string"),
             "the message must name the URL, not the server: {text}"
         );
+    }
+
+    /// ADR-292 decision 1: every connection the shared pool opens has JIT off.
+    #[sqlx::test(migrator = "crate::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn the_shared_pools_connections_have_jit_off(pool: sqlx::PgPool) {
+        let ours = super::pool_options(1)
+            .connect_with((*pool.connect_options()).clone())
+            .await
+            .expect("connect");
+        let jit: String = sqlx::query_scalar("SHOW jit")
+            .fetch_one(&ours)
+            .await
+            .expect("show");
+        assert_eq!(jit, "off");
+        ours.close().await;
     }
 }

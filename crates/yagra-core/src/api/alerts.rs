@@ -159,7 +159,7 @@ pub(crate) async fn site_names(
     }
     let (found, groups) = tokio::join!(
         admin.repo.node_names_and_groups(scope.group_filter(), &ids),
-        admin.groups.list(),
+        admin.groups.folder_tree(),
     );
     let (Ok(found), Ok(groups)) = (found, groups) else {
         tracing::warn!("failed to read node folders; serving alerts without their site");
@@ -619,7 +619,7 @@ async fn site_folders(
     let Some(admin) = st.admin.as_ref() else {
         return Ok(Vec::new());
     };
-    let groups = admin.groups.list().await.map_err(|e| {
+    let groups = admin.groups.folder_tree().await.map_err(|e| {
         ApiError::from_internal(e.as_ref(), "list folders", "failed to list folders")
     })?;
     if let Some(s) = sites

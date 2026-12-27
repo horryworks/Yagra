@@ -24,6 +24,35 @@ export interface SharedPolled<T> {
   error: boolean;
 }
 
+/** How long a timed read waits for the one before it (ADR-292 decision 2). Nothing else bounds a
+ *  request — `fetch` has no timeout and the proxy waits an hour — so without this one lost answer
+ *  would stop a screen refreshing for good. */
+export const READ_GIVE_UP_MS = 60_000;
+
+export interface ReadGate {
+  /** A read starts now. Call the result when it settles, however it settles. */
+  begin: () => () => void;
+  /** Whether the newest read is still worth waiting for. A timer skips its tick while it is. */
+  busy: () => boolean;
+}
+
+/** Keeps a timer from asking again before the last answer is in. Only the timer asks `busy`: a
+ *  read a person or a changed question causes always goes out, and becomes the one waited for. */
+export function createReadGate(): ReadGate {
+  let newest = 0;
+  let startedAt: number | null = null;
+  return {
+    begin: () => {
+      const mine = ++newest;
+      startedAt = Date.now();
+      return () => {
+        if (mine === newest) startedAt = null;
+      };
+    },
+    busy: () => startedAt !== null && Date.now() - startedAt < READ_GIVE_UP_MS,
+  };
+}
+
 /** Hidden tab (no document ⇒ the Vitest node environment ⇒ treated as visible). */
 function isHidden(): boolean {
   return typeof document !== 'undefined' && document.visibilityState === 'hidden';
@@ -71,7 +100,8 @@ export function pollWhileVisible(run: () => void, intervalMs: number): () => voi
  *
  *  - The first subscriber reads at once and starts the timer; the last one to leave stops it.
  *  - A tick that arrives while a read is still outstanding is dropped, not queued — a slow core
- *    must not accumulate a backlog of identical requests.
+ *    must not accumulate a backlog of identical requests. One that never answers is given up on
+ *    (`READ_GIVE_UP_MS`), and an answer older than the one shown is dropped.
  *  - A failure keeps the previous `data` and sets `error`; the next success clears it. */
 export function createSharedPoll<T>(
   fetch: () => Promise<T>,
@@ -80,7 +110,9 @@ export function createSharedPoll<T>(
   let state: SharedPolled<T> = { data: null, loading: true, error: false };
   const listeners = new Set<() => void>();
   let stopPolling: (() => void) | undefined;
-  let inFlight = false;
+  const gate = createReadGate();
+  let asked = 0;
+  let applied = 0;
 
   const publish = (next: SharedPolled<T>) => {
     state = next;
@@ -88,15 +120,21 @@ export function createSharedPoll<T>(
   };
 
   const load = async () => {
-    if (inFlight) return;
-    inFlight = true;
+    if (gate.busy()) return;
+    const mine = ++asked;
+    const done = gate.begin();
+    const settle = (next: SharedPolled<T>) => {
+      if (mine < applied) return;
+      applied = mine;
+      publish(next);
+    };
     try {
       const data = await fetch();
-      publish({ data, loading: false, error: false });
+      settle({ data, loading: false, error: false });
     } catch {
-      publish({ ...state, loading: false, error: true });
+      settle({ ...state, loading: false, error: true });
     } finally {
-      inFlight = false;
+      done();
     }
   };
 

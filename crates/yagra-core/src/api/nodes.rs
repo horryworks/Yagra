@@ -436,7 +436,7 @@ pub(crate) async fn search_words_for(
     let Some(admin) = st.admin.as_ref() else {
         return Ok(words.into_iter().map(SearchWord::plain).collect());
     };
-    let groups = admin.groups.list().await.map_err(|e| {
+    let groups = admin.groups.folder_tree().await.map_err(|e| {
         ApiError::from_internal(
             e.as_ref(),
             "list folders for a node search",
@@ -1576,7 +1576,7 @@ async fn node_names_batch(
     // the raw id it already had. A failed folder read only blanks the Site column.
     let (found, groups) = tokio::join!(
         admin.repo.node_names_and_groups(scope.group_filter(), &ids),
-        admin.groups.list(),
+        admin.groups.folder_tree(),
     );
     let found = found.unwrap_or_default();
     let groups = groups.unwrap_or_default();
