@@ -10,6 +10,8 @@
 
 ## Unreleased
 
+## v0.3.112 — Sort almost every list, a Geo map that zooms smoothly and shows its scale, a Config tab that says what to do next, and complete alert history for accounts limited to some folders
+
 ### Improvements
 
 - **The Geo map shows its scale.** A bar in the bottom right corner gives a distance in kilometres and follows the zoom. It is true east to west at the middle of the map; the map's projection draws north-south distances shorter than that.
