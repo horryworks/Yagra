@@ -10,6 +10,8 @@
 
 ## Unreleased
 
+## v0.3.111 — A faster config-backup list, screens that wait for a slow server instead of asking again, and lighter reads for node names and search
+
 ### Improvements
 - **The config-backup list opens faster.** Most of its database time on a large deployment went into PostgreSQL's JIT compiler, not into reading rows. Yagra now turns JIT off for its own connections; the server's setting is not changed.
 - **Screens and dashboards no longer pile up refreshes on a slow server.** A timed refresh waits until the one before it has answered, for at most 60 seconds. Reloading by hand and changing a filter still read at once.
