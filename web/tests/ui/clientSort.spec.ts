@@ -12,11 +12,21 @@ test('Pollers opens unsorted, and a header goes ascending, descending, then off'
   await page.goto('/settings/pollers');
   const header = page.locator('.dt-head .dt-h-sort', { hasText: 'Poller' });
   await expect(header).toBeVisible();
-  // Unsorted: no column is marked, and no arrow is drawn on any of them (as in the mock).
+  // Unsorted: no column is marked, and every sortable one shows the faint pair (ADR-228 Inc.4).
   await expect(page.locator('.dt-head .dt-h-sort.active')).toHaveCount(0);
-  await expect(page.locator('.dt-head .dt-h-arrow')).toHaveCount(0);
+  const arrows = page.locator('.dt-head .dt-h-arrow');
+  const pairs = page.locator('.dt-head .dt-h-arrow[data-dir="none"]');
+  const sortable = await page.locator('.dt-head .dt-h-sort').count();
+  await expect(arrows).toHaveCount(sortable);
+  await expect(pairs).toHaveCount(sortable);
+  await expect(header.locator('.dt-h-arrow')).toBeVisible();
+  const atRest = await header.boundingBox();
 
   await header.click();
+  await expect(header.locator('.dt-h-arrow')).toHaveAttribute('data-dir', 'asc');
+  await expect(pairs).toHaveCount(sortable - 1);
+  // The three pictures share one box, so the press moves nothing.
+  expect(await header.boundingBox()).toEqual(atRest);
   await expect(page).toHaveURL(/[?&]sort=poller&dir=asc/);
   await expect(header).toHaveAttribute('aria-sort', 'ascending');
 
@@ -29,7 +39,7 @@ test('Pollers opens unsorted, and a header goes ascending, descending, then off'
   await header.click();
   await expect(page).not.toHaveURL(/[?&]sort=/);
   await expect(header).toHaveAttribute('aria-sort', 'none');
-  await expect(page.locator('.dt-head .dt-h-arrow')).toHaveCount(0);
+  await expect(pairs).toHaveCount(sortable);
   await header.click();
   await header.click();
 

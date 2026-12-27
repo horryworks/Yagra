@@ -127,8 +127,8 @@
      file and fails when the two disagree. */
   grid-template-columns: var(
     --nd-if-cols,
-    minmax(140px, 1.4fr) 94px minmax(88px, 1.3fr) minmax(168px, 1fr) minmax(120px, 1fr)
-      minmax(112px, 1fr) 84px 104px 112px minmax(164px, 1.2fr) 132px minmax(74px, 0.7fr)
+    minmax(152px, 1.4fr) 94px minmax(124px, 1.3fr) minmax(168px, 1fr) minmax(120px, 1fr)
+      minmax(112px, 1fr) 98px 142px 112px minmax(164px, 1.2fr) 132px minmax(74px, 0.7fr)
       minmax(74px, 0.7fr)
   );
   /* 🚨 Without this each grid's box is only as wide as the pane, while its tracks run past it.

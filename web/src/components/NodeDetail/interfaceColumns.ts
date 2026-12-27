@@ -33,18 +33,21 @@ export interface InterfaceColumn {
  *
  * The numbers themselves are ADR-126's — measured, not estimated — plus ADR-145's NEIGHBORS and
  * ADR-157's ADDRESSES. The note above the declaration in `InterfacesTab.css` explains where each came
- * from; do not change one here without reading it.
+ * from; do not change one here without reading it. Four floors grew in ADR-228 Inc.4, when every
+ * sortable header began to carry its ▲▼ at rest: if_name 140 → 152, if_alias 88 → 124, speed
+ * 84 → 98, duplex 104 → 142. Each fits the header's own name beside the arrow and the funnel,
+ * measured in English and Japanese.
  */
 export const INTERFACE_COLUMNS: readonly InterfaceColumn[] = [
-  { key: 'if_name', width: 'minmax(140px, 1.4fr)' },
+  { key: 'if_name', width: 'minmax(152px, 1.4fr)' },
   // Beside the name since ADR-201 (user decision): whether the port is up is the first thing read.
   { key: 'oper', width: '94px' },
-  { key: 'if_alias', width: 'minmax(88px, 1.3fr)' },
+  { key: 'if_alias', width: 'minmax(124px, 1.3fr)' },
   { key: 'addresses', width: 'minmax(168px, 1fr)' },
   { key: 'neighbors', width: 'minmax(120px, 1fr)' },
   { key: 'media', width: 'minmax(112px, 1fr)' },
-  { key: 'speed', width: '84px' },
-  { key: 'duplex', width: '104px' },
+  { key: 'speed', width: '98px' },
+  { key: 'duplex', width: '142px' },
   // ADR-201. MODE renders from a closed set whose widest word is "not reported"; VLAN is device
   // configuration of any length, so it flexes and ellipsizes, and the dock carries it whole.
   { key: 'mode', width: '112px' },

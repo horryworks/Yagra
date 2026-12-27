@@ -156,10 +156,10 @@ export function FilterHeaderCell<T>({
 }
 
 /**
- * A header label that sorts its column. Each press goes ascending → descending → no sort, and only
- * the column the list is ordered by carries an arrow (ADR-228 Inc.3, as the mock had it). A real
- * button, so the sort is keyboard-operable. The arrow appears on the press, never on hover, so the
- * label does not move under a pointer that is only passing.
+ * A header label that sorts its column. Each press goes ascending → descending → no sort. A real
+ * button, so the sort is keyboard-operable. Every sortable column carries the faint ▲▼ at rest, so
+ * an operator can see that the header is pressable (ADR-228 Inc.4); the sorted one shows the one
+ * arrow of its direction. All three are the same box, so a press never moves the label.
  */
 export function SortHeaderButton({
   active,
@@ -178,10 +178,26 @@ export function SortHeaderButton({
       onClick={onClick}
       aria-sort={active === null ? 'none' : active === 'asc' ? 'ascending' : 'descending'}
     >
-      {children}
-      {/* Drawn by CSS from `data-dir`, so the header's text is its name alone — for a screen
-          reader, and for anything that reads the header to find a column. */}
-      {active && <span className="dt-h-arrow" data-dir={active} aria-hidden="true" />}
+      <span className="dt-h-label">{children}</span>
+      {/* A picture, so the header's text is its name alone — for a screen reader, and for anything
+          that reads the header to find a column. */}
+      <svg
+        className="dt-h-arrow"
+        data-dir={active ?? 'none'}
+        width="10"
+        height="10"
+        viewBox="0 0 10 10"
+        aria-hidden="true"
+      >
+        <path d={SORT_ARROW[active ?? 'none']} fill="currentColor" />
+      </svg>
     </button>
   );
 }
+
+/** The same three shapes Yagra Census draws, in one 10px box. */
+const SORT_ARROW: Record<SortDir | 'none', string> = {
+  none: 'M5 0 8.5 4h-7zM5 10 1.5 6h7z',
+  asc: 'M5 2 9 8H1z',
+  desc: 'M5 8 1 2h8z',
+};

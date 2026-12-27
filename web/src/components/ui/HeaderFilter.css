@@ -56,7 +56,7 @@
 .hcell {
   display: flex;
   align-items: center;
-  gap: var(--space-0-5);
+  gap: var(--space-1);
   min-width: 0;
 }
 
@@ -66,6 +66,12 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* A sort button shortens its own label, so its hover surface is not cut at the cell's text edge. */
+.hcell > .hcell-label:has(> .dt-h-sort) {
+  display: flex;
+  overflow: visible;
 }
 
 .hcell.right {
@@ -81,11 +87,11 @@
   align-items: center;
   gap: var(--space-1);
   min-width: 0;
-  max-width: 100%;
-  height: 100%;
-  padding: 0;
+  margin: 0 calc(-1 * var(--space-1));
+  padding: var(--space-0-5) var(--space-1);
   background: none;
   border: none;
+  border-radius: var(--radius-sm);
   color: inherit;
   font: inherit;
   letter-spacing: inherit;
@@ -93,8 +99,16 @@
   cursor: pointer;
 }
 
+.dt-h-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .dt-h-sort:hover {
-  color: var(--text-secondary);
+  background: var(--bg-secondary);
+  color: var(--text-primary);
 }
 
 .dt-h-sort:focus-visible {
@@ -105,19 +119,22 @@
 }
 
 .dt-h-sort.active {
-  color: var(--accent-color);
+  color: var(--text-primary);
 }
 
-/* Only the sorted column carries an arrow (ADR-228 Inc.3). It appears on the press, never on
-   hover, so a passing pointer does not move the label. */
-.dt-h-arrow[data-dir='asc']::after {
-  content: '▲';
-}
-
-.dt-h-arrow[data-dir='desc']::after {
-  content: '▼';
-}
-
+/* Faint ▲▼ on every column that can sort, so the header reads as pressable before anyone hovers it
+   (ADR-228 Inc.4); one arrow in the accent colour on the sorted column. */
 .dt-h-arrow {
-  font-size: 0.85em; /* ui-allow: a glyph sized against the header text it sits beside */
+  flex: none;
+  color: var(--text-tertiary);
+  opacity: 0.6;
+}
+
+.dt-h-sort:hover .dt-h-arrow,
+.dt-h-sort.active .dt-h-arrow {
+  opacity: 1;
+}
+
+.dt-h-sort.active .dt-h-arrow {
+  color: var(--accent-color);
 }

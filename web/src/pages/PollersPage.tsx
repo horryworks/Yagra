@@ -1375,7 +1375,7 @@ export function PollersPage() {
       {
         key: 'status',
         header: t('pollers.cols.status'),
-        width: '108px',
+        width: '122px',
         render: (p) => {
           const online = p.status === 'online';
           return (
@@ -1464,7 +1464,7 @@ export function PollersPage() {
         key: 'cpu',
         sortValue: (p) => p.cpu_pct ?? null,
         header: t('pollers.cols.cpu'),
-        width: '64px',
+        width: '84px',
         align: 'right',
         render: (p) => <span className="mono">{formatUtil(p.cpu_pct ?? null)}</span>,
       },
@@ -1472,7 +1472,7 @@ export function PollersPage() {
         key: 'mem',
         sortValue: (p) => p.mem_used_pct ?? null,
         header: t('pollers.cols.mem'),
-        width: '64px',
+        width: '84px',
         align: 'right',
         render: (p) => <span className="mono">{formatUtil(p.mem_used_pct ?? null)}</span>,
       },
@@ -1480,7 +1480,7 @@ export function PollersPage() {
         key: 'disk',
         sortValue: (p) => p.disk_used_pct ?? null,
         header: t('pollers.cols.disk'),
-        width: '64px',
+        width: '84px',
         align: 'right',
         render: (p) => <span className="mono">{formatUtil(p.disk_used_pct ?? null)}</span>,
       },

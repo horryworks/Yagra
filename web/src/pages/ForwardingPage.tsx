@@ -109,7 +109,7 @@ function destinationColumns(
       // shared a column. One column, one filter.
       key: 'dest',
       header: t('cols.dest'),
-      width: '120px',
+      width: '126px',
       render: (r) => <span className="fwd-sub">{t(`dest.${r.dest_kind}`)}</span>,
     },
     {

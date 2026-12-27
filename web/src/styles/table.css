@@ -66,20 +66,6 @@
   font-weight: var(--weight-medium);
 }
 
-.ytable-h.sortable {
-  cursor: pointer;
-  user-select: none;
-}
-
-.ytable-h.sortable:hover {
-  color: var(--text-secondary);
-}
-
-.ytable-arrow {
-  font-size: var(--font-2xs);
-  color: var(--accent-color);
-}
-
 .ytable-h.right,
 .ytable-cell.right {
   justify-content: flex-end;

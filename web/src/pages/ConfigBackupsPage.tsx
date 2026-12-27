@@ -260,7 +260,7 @@ export function ConfigBackupsPage() {
       {
         key: 'backup',
         header: t('config.switch.label'),
-        width: '128px',
+        width: '134px',
         render: (r) => {
           // A switch is drawn only where this caller can move it (ADR-056).
           const movable = r.enabled ? canOff : canOn && canSwitchOn(r);
@@ -339,7 +339,7 @@ export function ConfigBackupsPage() {
       {
         key: 'autoSave',
         header: t('config.autoSave.label'),
-        width: '110px',
+        width: '118px',
         render: (r) => {
           if (!canAutoSave(r)) return '—';
           if (!canSave) return t(r.auto_save ? 'config.switch.on' : 'config.switch.off');
