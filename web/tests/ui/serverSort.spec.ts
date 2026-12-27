@@ -19,14 +19,14 @@ const LISTS = [
   { name: 'all findings', url: '/troubleshoot/findings', api: '/api/v1/analysis/findings', header: 'What', key: 'sort=q', token: 'what' },
 ];
 
-/** The next request to `api`, with the sort it carries. */
-const nextSort = (page: Page, api: string) =>
-  page
-    .waitForRequest((r) => new URL(r.url()).pathname === api)
-    .then((r) => {
-      const q = new URL(r.url()).searchParams;
-      return [q.get('sort'), q.get('dir'), q.get('before')];
-    });
+/** Waits for a request to `api` that carries exactly this sort and starts from the top. Matching on
+ *  the sort, not on "the next request", because the first load may still be on its way at the press. */
+const asks = (page: Page, api: string, sort: string | null, dir: string | null) =>
+  page.waitForRequest((r) => {
+    const url = new URL(r.url());
+    const q = url.searchParams;
+    return url.pathname === api && q.get('sort') === sort && q.get('dir') === dir && !q.has('before');
+  });
 
 for (const list of LISTS) {
   test(`${list.name} asks the server for the order its header shows`, async ({ page }) => {
@@ -34,19 +34,19 @@ for (const list of LISTS) {
     const header = page.locator('.dt-head .dt-h-sort', { hasText: list.header });
     await expect(header).toHaveAttribute('aria-sort', 'none');
 
-    let asked = nextSort(page, list.api);
+    let asked = asks(page, list.api, list.token, 'asc');
     await header.click();
-    expect(await asked).toEqual([list.token, 'asc', null]);
+    await asked;
     await expect(header).toHaveAttribute('aria-sort', 'ascending');
     expect(page.url()).toContain(list.key);
 
-    asked = nextSort(page, list.api);
+    asked = asks(page, list.api, list.token, 'desc');
     await header.click();
-    expect(await asked).toEqual([list.token, 'desc', null]);
+    await asked;
 
-    asked = nextSort(page, list.api);
+    asked = asks(page, list.api, null, null);
     await header.click();
-    expect(await asked).toEqual([null, null, null]);
+    await asked;
     expect(page.url()).not.toContain('sort=');
   });
 }
