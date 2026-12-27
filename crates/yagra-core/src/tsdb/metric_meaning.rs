@@ -386,7 +386,7 @@ static JA_ALERT_NAMES: std::sync::LazyLock<Vec<(String, String)>> =
     });
 
 /// Every metric that has an alert name, with its English one: what Alerts ▸ History orders its What
-/// column by (ADR-228 Inc.5). A metric absent here is shown, and ordered, as its own string.
+/// column by (ADR-228 Inc.5). A metric absent here is ordered as its own string.
 pub fn alert_names() -> impl Iterator<Item = (&'static str, &'static str)> {
     METRIC_MEANINGS
         .iter()

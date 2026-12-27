@@ -4368,7 +4368,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * The notification delivery log (ADR-195): one row per delivery, newest first, saying whether it
+         * The notification delivery log (ADR-195): one row per delivery, saying whether it
          *     arrived and, when it did not, whether Yagra, the network or the receiving service failed.
          * @description A failed row carries the status the receiving service answered with and the start of its
          *     answer, with the channel's URL, host and key replaced by `<redacted>`.
@@ -19083,7 +19083,7 @@ export interface operations {
                 /**
                  * @description Keyset cursor, second half: **the same row's `id`**. Send both. A whole flush of alerts is
                  *     written in one transaction and therefore shares one `recorded_at`, so a timestamp-only
-                 *     cursor lands inside that group and skips its remaining rows. Omitting it is still accepted
+                 *     cursor lands inside that group and skips its remaining rows. Without `sort` it may be omitted
                  *     and means "strictly before that instant", which is what an older client sends.
                  */
                 before_id?: string;
@@ -19174,7 +19174,7 @@ export interface operations {
                     "application/json": components["schemas"]["AlertHistoryView"][];
                 };
             };
-            /** @description A cursor or range bound is not RFC 3339, `severity`/`state`/`phase` is not one of the listed values, or `site` names something that is not a Site folder */
+            /** @description A cursor or range bound is not RFC 3339, `severity`/`state`/`phase` is not one of the listed values, `site` names something that is not a Site folder, `sort` or `dir` is not one of the listed values or `dir` came without `sort`, or a sorted page's cursor is half a pair or names a row that is gone */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -19358,7 +19358,7 @@ export interface operations {
                     "application/json": components["schemas"]["SavedFinding"][];
                 };
             };
-            /** @description A cursor or range bound is not RFC 3339, or the tool/severity is unknown */
+            /** @description A cursor or range bound is not RFC 3339, the tool/severity is unknown, `sort` or `dir` is not one of the listed values or `dir` came without `sort`, or a sorted page's cursor is half a pair or names a row that is gone */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -35392,7 +35392,7 @@ export interface operations {
                     "application/json": components["schemas"]["DeliveryRow"][];
                 };
             };
-            /** @description A cursor or range bound is not RFC 3339, the cursor is half a pair, or a filter names a value that is not listed */
+            /** @description A cursor or range bound is not RFC 3339, the cursor is half a pair or, with `sort`, names a row that is gone, a filter, `sort` or `dir` names a value that is not listed, or `dir` came without `sort` */
             400: {
                 headers: {
                     [name: string]: unknown;

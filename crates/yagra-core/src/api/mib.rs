@@ -310,6 +310,14 @@ mod tests {
 
     const ID: &str = "00000000-0000-0000-0000-000000000001";
 
+    /// The MIB screen offers sorting only while the answer is shorter than the cap: past it the
+    /// list is a part, and a sorted part reads as the whole. It holds the cap as its own number.
+    #[test]
+    fn the_web_knows_the_cap() {
+        let page = include_str!("../../../../web/src/pages/MibRepositoryPage.tsx");
+        assert!(page.contains(&format!("const MIB_MAX = {MIB_MAX};")));
+    }
+
     /// Every write method/path this module serves, so the guard tests cannot silently skip one.
     fn write_routes() -> Vec<(&'static str, String)> {
         vec![

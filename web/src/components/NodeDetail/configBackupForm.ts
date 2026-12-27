@@ -250,8 +250,8 @@ export function saveLine(s: SaveRecord): Line {
   }
 }
 
-/** Whether the save button is offered: the node is backed up with a login that works, its model
- *  can be saved, and no save is already waiting or running. */
+/** Whether the save button is offered: the node is backed up with a login that works and its
+ *  model can be saved. While a save is out it stays and `isSaving` holds it. */
 export function canOfferSave(view: ConfigBackupView): boolean {
   return (
     view.available &&

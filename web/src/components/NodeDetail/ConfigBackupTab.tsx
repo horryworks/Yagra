@@ -223,8 +223,8 @@ export function ConfigBackupTab({ node }: { node: NodeDetail }) {
     const stored = view.data;
     if (stored) act(() => api.putConfigBackup(node.id, stopBodyOf(stored)), t('config.err.save'));
   };
-  /** Save the settings exactly as stored: after the node's address changed, saving is what says the
-   *  logins may go to the new one. */
+  /** Save the settings with nothing edited: after the node's address changed, saving is what says
+   *  the logins may go to the new one. */
   const resave = () => {
     if (form) act(() => api.putConfigBackup(node.id, bodyOf(form, enabled, tryOrder)), t('config.err.save'));
   };

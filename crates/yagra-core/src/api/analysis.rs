@@ -585,7 +585,7 @@ pub(crate) struct SavedFindingsQuery {
     params(SavedFindingsQuery),
     responses(
         (status = 200, description = "Matching findings, newest first unless `sort` names a column; empty when this deployment has no runner", body = Vec<crate::analysis::SavedFinding>),
-        (status = 400, description = "A cursor or range bound is not RFC 3339, or the tool/severity is unknown", body = super::error::ErrorBody),
+        (status = 400, description = "A cursor or range bound is not RFC 3339, the tool/severity is unknown, `sort` or `dir` is not one of the listed values or `dir` came without `sort`, or a sorted page's cursor is half a pair or names a row that is gone", body = super::error::ErrorBody),
         (status = 401, description = "No valid bearer token", body = super::error::ErrorBody),
         (status = 403, description = "Role lacks the read permission", body = super::error::ErrorBody),
         (status = 404, description = "The requested node or group filter is outside the caller's scope", body = super::error::ErrorBody),

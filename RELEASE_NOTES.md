@@ -21,6 +21,7 @@
 ### Bug Fixes
 
 - **The buttons over the config-backup list keep their labels whole.** With devices selected, on a phone or in Japanese, a label broke over two or three lines and spilled out of its button. The row of buttons now wraps instead.
+- **Alert history no longer stops early for an account limited to some folders.** When other folders' alerts filled a page, the list, and the `get_alert_history` MCP tool, came back short or empty and read as the end of the log. The page is now filled with the rows that account can see.
 - **An opened Alert history row lists only its own notifications.** When a filter left out the recovery that followed, the row also listed the notifications of later outages of the same check.
 
 ## v0.3.111 — A faster config-backup list, screens that wait for a slow server instead of asking again, and lighter reads for node names and search

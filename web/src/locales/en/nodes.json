@@ -1361,7 +1361,7 @@
       "login_limit": "{{login}} failed {{count}} times in the last hour",
       "device_limit": "Limit on failed logins to this device",
       "no_answer": "Device did not answer",
-      "cancelled": "Fetch cancelled"
+      "cancelled": "Backup cancelled"
     },
     "tryNow": {
       "button": "Try now",
@@ -1618,13 +1618,13 @@
       "offN_one": "Auto save off {{count}}",
       "offN_other": "Auto save off {{count}}",
       "confirmTitle": "Turn on automatic save for {{what}}?",
-      "confirm": "Sends the save command as soon as each device is backed up (devices: {{count}}). Unsaved changes go into startup too. From then on Yagra saves whenever a fetch finds unsaved changes.",
+      "confirm": "Sends the save command as soon as each device is backed up (devices: {{count}}). Unsaved changes go into startup too. From then on Yagra saves whenever a backup finds unsaved changes.",
       "now": "Saves now with the backup login: {{logins}}",
       "nowCount": "Saves now (devices: {{count}})",
       "noLogin": "No working login yet. Saves once one works.",
       "noLoginCount": "Waits for a working login: {{count}}",
       "noPollerCount": "Waits for a poller: {{count}}",
-      "after": "Unsaved changes go into startup too. From then on Yagra saves whenever a fetch finds unsaved changes.",
+      "after": "Unsaved changes go into startup too. From then on Yagra saves whenever a backup finds unsaved changes.",
       "testAfter": "Unsaved changes go into startup too.",
       "too": "Turn on auto save too: {{on}}/{{total}}",
       "test": "Test",

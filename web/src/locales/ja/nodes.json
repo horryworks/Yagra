@@ -1351,7 +1351,7 @@
       "login_limit": "{{login}} が 1 時間に {{count}} 回失敗",
       "device_limit": "この機器のログイン失敗の上限",
       "no_answer": "機器が応答しない",
-      "cancelled": "取得を中止した"
+      "cancelled": "バックアップを中止した"
     },
     "tryNow": {
       "button": "今すぐ試す",
@@ -1608,13 +1608,13 @@
       "offN_one": "{{count}} 台の自動保存をオフ",
       "offN_other": "{{count}} 台の自動保存をオフ",
       "confirmTitle": "{{what}} の自動保存をオンにしますか？",
-      "confirm": "{{count}} 台に、取得できしだい保存コマンドを送ります。未保存の変更も startup に入ります。以後は、取得で未保存なら Yagra が保存します。",
+      "confirm": "{{count}} 台に、取得できしだい保存コマンドを送ります。未保存の変更も startup に入ります。以後は未保存なら、バックアップ時に保存します。",
       "now": "バックアップのログインで今すぐ保存: {{logins}}",
       "nowCount": "今すぐ保存: {{count}} 台",
       "noLogin": "使えるログインがまだありません。通りしだい保存します。",
       "noLoginCount": "使えるログイン待ち: {{count}} 台",
       "noPollerCount": "ポーラー待ち: {{count}} 台",
-      "after": "未保存の変更も startup に入ります。以後は、取得で未保存なら Yagra が保存します。",
+      "after": "未保存の変更も startup に入ります。以後は未保存なら、バックアップ時に保存します。",
       "testAfter": "未保存の変更も startup に入ります。",
       "too": "自動保存もオンにする（{{total}} 台中 {{on}} 台）",
       "test": "テスト",

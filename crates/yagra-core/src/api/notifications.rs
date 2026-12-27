@@ -676,7 +676,7 @@ pub(crate) struct DeliveryFilterInput<'a> {
     pub dir: Option<&'a str>,
 }
 
-/// The notification delivery log (ADR-195): one row per delivery, newest first, saying whether it
+/// The notification delivery log (ADR-195): one row per delivery, saying whether it
 /// arrived and, when it did not, whether Yagra, the network or the receiving service failed.
 ///
 /// A failed row carries the status the receiving service answered with and the start of its
@@ -686,7 +686,7 @@ pub(crate) struct DeliveryFilterInput<'a> {
     params(DeliveryQuery),
     responses(
         (status = 200, description = "One page of deliveries, newest first unless `sort` names a column", body = Vec<crate::alerts::notification_log::DeliveryRow>),
-        (status = 400, description = "A cursor or range bound is not RFC 3339, the cursor is half a pair, or a filter names a value that is not listed", body = super::error::ErrorBody),
+        (status = 400, description = "A cursor or range bound is not RFC 3339, the cursor is half a pair or, with `sort`, names a row that is gone, a filter, `sort` or `dir` names a value that is not listed, or `dir` came without `sort`", body = super::error::ErrorBody),
         (status = 401, description = "No valid bearer token", body = super::error::ErrorBody),
         (status = 403, description = "Role lacks ManageSystem", body = super::error::ErrorBody),
         (status = 503, description = "This core has no write side (skeleton mode) and keeps no delivery log", body = super::error::ErrorBody),

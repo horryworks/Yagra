@@ -368,7 +368,8 @@ fn history_page_sql() -> String {
 /// last row already held, and `$17`/`$18` the name table a Site or a What order looks its key up in.
 ///
 /// The joined names are the ones the row is drawn with **now**: a renamed node sorts under its new
-/// name, and a deleted one, which has no name to draw, sorts last. The joins expose only `sort_*`
+/// name, and a deleted one, which has no name to draw, sorts last. So does a subject that is neither a
+/// node nor a pool: its name is known to the alert engine and not to this table. The joins expose only `sort_*`
 /// columns, so nothing the filter names becomes ambiguous.
 fn history_sorted_sql(order: PageOrder<HistorySort>) -> String {
     use crate::runtime::keyset_sort::{rank, text, PageParts};

@@ -159,6 +159,7 @@ test('the map is there before the server answers, and its pins wait', async ({ p
   await expect(page.locator('.geopage-loading')).toBeVisible();
   // Not a hollow ring: without its tally a site would read as one with no nodes.
   await expect(page.getByTestId('geo-map-pin')).toHaveCount(0);
+  await expect(page.locator('.geopage-swatch-empty'), 'a state no pin shows yet').toHaveCount(0);
   release();
   await expect(page.getByTestId('geo-map-pin')).toHaveCount(1);
   await expect(page.locator('.geopage-loading')).toHaveCount(0);

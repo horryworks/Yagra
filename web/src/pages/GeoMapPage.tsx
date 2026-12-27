@@ -722,7 +722,7 @@ export function GeoMapPage() {
     [summary, groups.data],
   );
   // The legend names the hollow ring only while one is on the map.
-  const hasEmptyPin = placed.some((g) => pinLook(pins[g.id]) === 'empty');
+  const hasEmptyPin = !busy && placed.some((g) => pinLook(pins[g.id]) === 'empty');
   // Pins that overlap on screen are drawn as one marker (ADR-206). Grouped by scale only, so a
   // drag never moves a site from one marker to another.
   const clusters = useMemo(

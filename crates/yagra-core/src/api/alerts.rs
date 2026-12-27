@@ -300,7 +300,7 @@ pub(crate) struct HistoryQuery {
     pub before: Option<String>,
     /// Keyset cursor, second half: **the same row's `id`**. Send both. A whole flush of alerts is
     /// written in one transaction and therefore shares one `recorded_at`, so a timestamp-only
-    /// cursor lands inside that group and skips its remaining rows. Omitting it is still accepted
+    /// cursor lands inside that group and skips its remaining rows. Without `sort` it may be omitted
     /// and means "strictly before that instant", which is what an older client sends.
     pub before_id: Option<Uuid>,
     /// Only transitions recorded at or after this RFC 3339 timestamp.
@@ -359,7 +359,7 @@ pub(crate) struct HistoryQuery {
     params(HistoryQuery),
     responses(
         (status = 200, description = "A page of history rows, newest first unless `sort` names a column; empty when this deployment keeps no history", body = Vec<AlertHistoryView>),
-        (status = 400, description = "A cursor or range bound is not RFC 3339, `severity`/`state`/`phase` is not one of the listed values, or `site` names something that is not a Site folder", body = super::error::ErrorBody),
+        (status = 400, description = "A cursor or range bound is not RFC 3339, `severity`/`state`/`phase` is not one of the listed values, `site` names something that is not a Site folder, `sort` or `dir` is not one of the listed values or `dir` came without `sort`, or a sorted page's cursor is half a pair or names a row that is gone", body = super::error::ErrorBody),
         (status = 401, description = "No valid bearer token", body = super::error::ErrorBody),
         (status = 403, description = "Role lacks the read permission", body = super::error::ErrorBody),
         (status = 404, description = "The requested `node_id`, `group_id` or `site` is outside the caller's scope, or `outage_row` names no History row that opened an outage of a node the caller can see", body = super::error::ErrorBody),
@@ -579,7 +579,7 @@ pub(crate) async fn history_page(
         PageOrder::By(HistorySort::Site, _) => site_of_folder(st).await?,
         _ => Vec::new(),
     };
-    let filter = crate::alerts::history::HistoryFilter {
+    let mut filter = crate::alerts::history::HistoryFilter {
         before,
         before_id: input.before_id,
         since,
@@ -595,26 +595,57 @@ pub(crate) async fn history_page(
         root_cause,
         order,
         site_of_folder,
-        limit: input.limit.unwrap_or(100),
+        limit: super::util::page_limit(input.limit, 100, HISTORY_BATCH),
     };
-    let rows = history.search(&filter).await.map_err(|e| {
-        super::util::page_error(&e, "list alert history", "failed to list alert history")
-    })?;
+    let wanted = filter.limit as usize;
     // The caller's **scope** stays post-filtered rather than pushed into the query, and that is a
     // decision rather than an omission: `AlertHistoryStore::SCOPE_PREDICATE` fails closed for a
     // non-node subject, while `allows_subject` resolves pools properly — so pushing it in would hide
-    // pool-coverage alerts from exactly the scoped operator whose site had gone dark. A page may
-    // therefore come back short, which is correct: the cursor is the last row returned, so paging
-    // still terminates. The *requested* `group_id` above is a different thing and does go into SQL.
+    // pool-coverage alerts from exactly the scoped operator whose site had gone dark. The
+    // *requested* `group_id` above is a different thing and does go into SQL.
+    //
+    // ⚠️ A client reads a page shorter than it asked for as the end of the log, so rows the caller
+    // may not see have to be read past rather than subtracted: sorted by Site, another folder's
+    // rows can fill page after page before the caller's first. `HISTORY_SCOPED_READS` bounds that.
     //
     // A row whose subject could not be read at all (a newer core's `subject_kind`) is dropped for
     // everyone: `search` already drops those, so `subject()` is `Some` here — but spelling the
     // `None` case as "not visible" keeps the fail-closed direction if that ever changes.
-    Ok(rows
-        .into_iter()
-        .filter(|r| r.subject().is_some_and(|s| scope.allows_subject(st, &s)))
-        .collect())
+    let mut page = Vec::new();
+    for _ in 0..HISTORY_SCOPED_READS {
+        let rows = history.search(&filter).await.map_err(|e| {
+            super::util::page_error(&e, "list alert history", "failed to list alert history")
+        })?;
+        let ended = (rows.len() as i64) < filter.limit;
+        // The next read continues from the last row read, visible or not.
+        let next = rows
+            .last()
+            .map(|r| (super::util::parse_rfc3339(&r.recorded_at), r.id));
+        page.extend(
+            rows.into_iter()
+                .filter(|r| r.subject().is_some_and(|s| scope.allows_subject(st, &s))),
+        );
+        let Some((Some(at), id)) = next else {
+            break;
+        };
+        if ended || page.len() >= wanted || scope.is_all() {
+            break;
+        }
+        (filter.before, filter.before_id) = (Some(at), Some(id));
+        filter.limit = HISTORY_BATCH;
+    }
+    page.truncate(wanted);
+    Ok(page)
 }
+
+/// The most rows one read of the history store answers, and what a folder-scoped caller's page
+/// reads at a time once its first read held rows it had to drop.
+const HISTORY_BATCH: i64 = 1000;
+
+/// How many reads one page may take to find rows a folder-scoped caller can see. Past it the page
+/// is answered short, and a client takes that for the end of the log: a caller who sees almost none
+/// of a very long log is better served by naming a node or a folder, which narrows it in the store.
+const HISTORY_SCOPED_READS: usize = 10;
 
 /// The folders filed under any of `sites` (ADR-248 Inc.2): every folder whose nearest Site is one
 /// of them, narrowed to the folders the caller can see. Each id must be a Site folder the caller's
@@ -1663,6 +1694,89 @@ mod tests {
         )
         .await;
         assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    }
+
+    /// A page short of its limit is how a client knows the log ended, so another folder's rows may
+    /// not shorten one: in every order, a scoped caller's own rows are found behind them.
+    #[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn a_scoped_page_is_filled_past_the_rows_it_may_not_see(pool: sqlx::PgPool) {
+        use crate::alerts::{AlertConfig, NodeMeta};
+        use crate::api::tests_support::{live_state, scoped_token, send};
+        use yagra_base::pgtest;
+        let theirs = pgtest::group(&pool, "site-a").await;
+        let mine = pgtest::group(&pool, "site-b").await;
+        let on_theirs = pgtest::node(&pool, "sw-01", 1, Some(theirs)).await;
+        let on_mine = pgtest::node(&pool, "sw-02", 2, Some(mine)).await;
+        let fire = |node: Uuid| Alert {
+            subject: yagra_alert::Subject::Node(NodeId::from(node)),
+            check: yagra_common::CheckId::from(Uuid::new_v4()),
+            severity: Severity::Critical,
+            state: NodeState::Critical,
+            at_unix_ms: 1_000,
+            root_cause: None,
+            flapping: false,
+            metric: "cpu".to_string(),
+            breach: None,
+            ifindex: None,
+            row: None,
+            row_name: None,
+            notify_held_until: None,
+            snmp_failure: None,
+            grouped: Vec::new(),
+        };
+        // Mine are recorded first, so they are the oldest too: behind the others newest first.
+        let store = crate::alerts::history::AlertHistoryStore::new(pool.clone());
+        for (node, count) in [(on_mine, 5), (on_theirs, 30)] {
+            let batch: Vec<_> = (0..count).map(|_| (fire(node), false)).collect();
+            store.record_batch(&batch).await.expect("record");
+        }
+        let st = live_state(pool).await;
+        let meta = [(on_mine, mine), (on_theirs, theirs)]
+            .into_iter()
+            .map(|(n, g)| {
+                (
+                    NodeId::from(n),
+                    NodeMeta {
+                        folder_group: Some(g),
+                        ..NodeMeta::default()
+                    },
+                )
+            })
+            .collect();
+        st.alerts.set_config(AlertConfig::new(Vec::new(), meta));
+        let scoped = scoped_token(&st, &[mine]);
+
+        for order in ["", "&sort=site", "&sort=node", "&sort=metric&dir=desc"] {
+            let mut seen = Vec::new();
+            let mut cursor = String::new();
+            loop {
+                let (status, rows) = send(
+                    &st,
+                    "GET",
+                    &format!("/api/v1/alerts/history?limit=2{order}{cursor}"),
+                    &scoped,
+                    None,
+                )
+                .await;
+                assert_eq!(status, StatusCode::OK, "{order}: {rows}");
+                let rows = rows.as_array().expect("an array").clone();
+                assert!(rows.iter().all(|r| r["node"] == on_mine.to_string()));
+                seen.extend(rows.iter().map(|r| r["id"].as_str().unwrap().to_owned()));
+                // The client's own rule: a short page is the last one.
+                if rows.len() < 2 {
+                    break;
+                }
+                let last = rows.last().unwrap();
+                cursor = format!(
+                    "&before={}&before_id={}",
+                    last["recorded_at"].as_str().unwrap().replace('+', "%2B"),
+                    last["id"].as_str().unwrap()
+                );
+            }
+            let distinct: std::collections::HashSet<_> = seen.iter().collect();
+            assert_eq!((seen.len(), distinct.len()), (5, 5), "order {order:?}");
+        }
     }
 
     #[tokio::test]
