@@ -17,7 +17,8 @@
 #                (no -f), and that refusal is fine.
 #   build cache  `docker builder prune --max-used-space $CACHE_MAX`: least-recently-used first, so
 #                the cargo cache mounts a release check just used survive. (`--keep-storage` is gone
-#                in Docker 29.)
+#                in Docker 29's buildx; without buildx it is the only spelling there is.)
+#                CACHE_MAX= (empty) leaves the cache alone, for a host whose cache is shared.
 #   target       only when the yagra-flash-target volume exceeds $TARGET_MAX, in three steps that
 #                stop as soon as it fits: incremental dirs untouched for $STALE_DAYS days (a live
 #                crate's dir is rewritten by every compile that touches it, so this keeps the warm
@@ -31,7 +32,7 @@ set -uo pipefail
 
 KEEP_TAG=${1:-}
 KEEP_IMAGES=${KEEP_IMAGES:-3}
-CACHE_MAX=${CACHE_MAX:-20GB}
+CACHE_MAX=${CACHE_MAX-20GB}
 TARGET_MAX_GB=${TARGET_MAX_GB:-80}
 STALE_DAYS=${STALE_DAYS:-7}
 VOLUME=${VOLUME:-yagra-flash-target}
@@ -66,8 +67,15 @@ done
 docker image prune -f >/dev/null 2>&1 || warn "docker image prune failed"
 
 # 2. Build cache, capped rather than emptied.
-docker builder prune -f --max-used-space "$CACHE_MAX" >/dev/null 2>&1 \
-  || warn "docker builder prune failed"
+cache_note="build cache left alone"
+if [ -n "$CACHE_MAX" ]; then
+  if err=$(docker builder prune -f --max-used-space "$CACHE_MAX" 2>&1 >/dev/null); then
+    cache_note="build cache capped at ${CACHE_MAX}"
+  else
+    warn "docker builder prune failed: $(grep -m1 -iE 'unknown|error|cannot' <<<"$err" || head -1 <<<"$err")"
+    cache_note="build cache not capped"
+  fi
+fi
 
 # 3. The target volume, only past its ceiling.
 target_note="target untouched"
@@ -116,5 +124,5 @@ if [ -n "$BEFORE" ] && [ -n "$AFTER" ]; then
 else
   freed="?"
 fi
-echo "flash-cleanup: freed ~${freed} — ${removed_tags} image tags removed (kept newest ${KEEP_IMAGES}/repo), build cache capped at ${CACHE_MAX}, ${target_note}"
+echo "flash-cleanup: freed ~${freed} — ${removed_tags} image tags removed (kept newest ${KEEP_IMAGES}/repo), ${cache_note}, ${target_note}"
 exit 0
