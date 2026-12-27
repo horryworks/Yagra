@@ -650,6 +650,12 @@ pub(crate) struct DeliveryQuery {
     subject: Option<String>,
     /// Only deliveries about this check: with `subject`, one alert's deliveries.
     check_id: Option<Uuid>,
+    /// The column to order by, instead of newest first: `channel`, `route`, `subject`, `event`, `result`, `side`, `status`, `attempts`, `duration`, or `at` for time. Rows with the same
+    /// value stay newest first, and rows with none come last. Page with both halves of the cursor
+    /// from the last row, keeping `sort` and `dir` the same.
+    sort: Option<String>,
+    /// `asc` (the default) or `desc`, with `sort`.
+    dir: Option<String>,
 }
 
 /// The raw, unvalidated filter fields, as either surface receives them.
@@ -666,6 +672,8 @@ pub(crate) struct DeliveryFilterInput<'a> {
     pub event: Option<&'a str>,
     pub subject: Option<&'a str>,
     pub check_id: Option<Uuid>,
+    pub sort: Option<&'a str>,
+    pub dir: Option<&'a str>,
 }
 
 /// The notification delivery log (ADR-195): one row per delivery, newest first, saying whether it
@@ -677,7 +685,7 @@ pub(crate) struct DeliveryFilterInput<'a> {
     get, path = "/api/v1/notification-deliveries", tag = "notifications",
     params(DeliveryQuery),
     responses(
-        (status = 200, description = "One page of deliveries, newest first", body = Vec<crate::alerts::notification_log::DeliveryRow>),
+        (status = 200, description = "One page of deliveries, newest first unless `sort` names a column", body = Vec<crate::alerts::notification_log::DeliveryRow>),
         (status = 400, description = "A cursor or range bound is not RFC 3339, the cursor is half a pair, or a filter names a value that is not listed", body = super::error::ErrorBody),
         (status = 401, description = "No valid bearer token", body = super::error::ErrorBody),
         (status = 403, description = "Role lacks ManageSystem", body = super::error::ErrorBody),
@@ -707,6 +715,8 @@ async fn list_notification_deliveries(
                 event: q.event.as_deref(),
                 subject: q.subject.as_deref(),
                 check_id: q.check_id,
+                sort: q.sort.as_deref(),
+                dir: q.dir.as_deref(),
             },
         )
         .await?,
@@ -727,7 +737,7 @@ pub(crate) async fn delivery_page(
 ) -> Result<Vec<crate::alerts::notification_log::DeliveryRow>, ApiError> {
     use super::util::ts_param as ts;
     use crate::alerts::notification_log::{
-        DeliveryEvent, DeliveryFilter, DeliveryResult, DeliverySide, DEFAULT_LIMIT,
+        DeliveryEvent, DeliveryFilter, DeliveryResult, DeliverySide, DeliverySort, DEFAULT_LIMIT,
     };
     use yagra_base::stored_enum::{filter_token_list, parse_filter_token};
 
@@ -813,6 +823,13 @@ pub(crate) async fn delivery_page(
             .filter(|s| !s.is_empty())
             .map(str::to_owned),
         check_id: input.check_id,
+        order: super::util::page_order(
+            input.sort,
+            input.dir,
+            (input.before.is_some(), input.before_id.is_some()),
+            DeliverySort::TOKENS,
+            DeliverySort::from_token,
+        )?,
         limit: input.limit.unwrap_or(DEFAULT_LIMIT),
     };
     // Availability after the parse - see `list_notification_deliveries`.
@@ -820,8 +837,8 @@ pub(crate) async fn delivery_page(
         return Err(ApiError::admin_unavailable());
     };
     admin.deliveries.list(&filter).await.map_err(|e| {
-        ApiError::from_internal(
-            e.as_ref(),
+        super::util::page_error(
+            &e,
             "list notification deliveries",
             "failed to list the notification delivery log",
         )

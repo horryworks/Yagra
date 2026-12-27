@@ -16,10 +16,11 @@ import { DataTable, type Column } from '../components/ui/DataTable';
 import { Button } from '../components/ui/Button';
 import { columnLabels } from '../lib/listToolbar';
 import { useClientFilters } from '../lib/useClientFilters';
+import { useClientSort } from '../lib/useClientSort';
 import { runColumns } from './runFilters';
 import { useTroubleshootStore } from './store';
 import { useCan } from '../store';
-import { seedAnalysisJobs } from './useTroubleshootStream';
+import { RUNS_SEED, seedAnalysisJobs } from './useTroubleshootStream';
 import { reportPathFor, toolById } from './data';
 import { inputFromJob } from './format';
 import { relativeTimeMs } from '../lib/format';
@@ -168,6 +169,7 @@ export function AnalysisRuns() {
         key: 'time',
         header: t('runs.cols.time'),
         width: '100px',
+        sortValue: (j) => (j.state === 'running' ? j.created_ms : j.finished_ms),
         // A running job's age is how long ago it started; a stopped one's, when it stopped.
         render: (j) => relativeTimeMs(j.state === 'running' ? j.created_ms : j.finished_ms),
       },
@@ -184,6 +186,8 @@ export function AnalysisRuns() {
   }, [t, filterCols]);
   const filtering = useClientFilters(columns, jobs);
   const { filters, setFilters, shown, counts, anyFiltered } = filtering;
+  // The store opens on the newest runs only: a full seed may have older ones behind it.
+  const sorting = useClientSort(columns, shown, { complete: jobs.length < RUNS_SEED });
 
   return (
     <>
@@ -204,8 +208,10 @@ export function AnalysisRuns() {
       )}
       <DataTable
         tableId="troubleshoot.runs"
-        rows={shown}
-        columns={columns}
+        rows={sorting.rows}
+        columns={sorting.columns}
+        sort={sorting.sort}
+        onSortChange={sorting.setSort}
         rowKey={(j) => j.id}
         filters={filters}
         onFiltersChange={setFilters}

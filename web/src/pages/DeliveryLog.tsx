@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // The delivery log (ADR-195): the Notifications view of Alerts ▸ History since ADR-270 (its own page
 // under Monitor from ADR-262 decision 7 until then). One row per
-// notification sent to a channel, newest first, saying whether it arrived and - when it did not -
+// notification sent to a channel, newest first until a header is pressed, saying whether it arrived and - when it did not -
 // whether Yagra, the network or the receiving service failed. A row opens in place to show every
 // attempt and the start of what the receiving service answered.
 //
@@ -25,6 +25,8 @@ import { TimeCell } from '../components/ui/tableCells';
 import { LoadGate } from '../components/ui/LoadGate';
 import { useLoad } from '../lib/useLoad';
 import { useFilterParams } from '../lib/useFilterParams';
+import { useSortParams } from '../lib/useSortParams';
+import { UNSORTED } from '../lib/tableSort';
 import './DeliveryLog.css';
 import { serverToolbarFilters } from '../lib/listToolbar';
 import { isAnyFiltered, specColumns } from '../lib/columnFilter';
@@ -33,6 +35,7 @@ import {
   appendPage,
   channelLabel,
   DELIVERY_FILTER_PREFIX,
+  DELIVERY_SORT_TOKENS,
   deliveryFilters,
   durationText,
   nextCursor,
@@ -114,7 +117,7 @@ function columnsFor(
     {
       key: 'status',
       header: t('routing.log.cols.status'),
-      width: '80px',
+      width: '104px',
       render: (r) => (r.status != null ? <span className="mono">{r.status}</span> : <span className="muted">—</span>),
     },
     {
@@ -132,7 +135,10 @@ function columnsFor(
       render: (r) => <span className="mono">{durationText(r.duration_ms)}</span>,
     },
   ];
-  for (const c of cols) c.filter = specs[c.key];
+  for (const c of cols) {
+    c.filter = specs[c.key];
+    c.sortable = c.key in DELIVERY_SORT_TOKENS;
+  }
   return cols;
 }
 
@@ -223,6 +229,8 @@ export function DeliveryLogView() {
   );
 }
 
+const SORT_KEYS = Object.keys(DELIVERY_SORT_TOKENS);
+
 function DeliveryLog({ channels }: { channels: NotificationChannel[] }) {
   const { t } = useTranslation('alertsConfig');
   const { nodeName } = useEntityNames();
@@ -242,6 +250,7 @@ function DeliveryLog({ channels }: { channels: NotificationChannel[] }) {
   const specs = useMemo(() => deliveryFilters(t, channels), [t, channels]);
   const filterCols = useMemo(() => specColumns(specs), [specs]);
   const { filters, setFilters, nowMs } = useFilterParams(filterCols, DELIVERY_FILTER_PREFIX);
+  const [sort, setSort] = useSortParams(SORT_KEYS, UNSORTED, DELIVERY_FILTER_PREFIX);
   const columns = useMemo(() => columnsFor(t, specs, nodeName), [t, specs, nodeName]);
   const filtered = isAnyFiltered(filterCols, filters);
 
@@ -250,7 +259,7 @@ function DeliveryLog({ channels }: { channels: NotificationChannel[] }) {
     setLoading(true);
     setError(null);
     api
-      .listNotificationDeliveries(queryFor(filterCols, filters, null, nowMs))
+      .listNotificationDeliveries(queryFor(filterCols, filters, sort, null, nowMs))
       .then((page) => {
         if (cancelled) return;
         setRows(page);
@@ -265,13 +274,13 @@ function DeliveryLog({ channels }: { channels: NotificationChannel[] }) {
     return () => {
       cancelled = true;
     };
-  }, [filterCols, filters, nowMs, t, reloadNonce]);
+  }, [filterCols, filters, sort, nowMs, t, reloadNonce]);
 
   const loadMore = useCallback(() => {
     if (loadingMore.current || cursor === null) return;
     loadingMore.current = true;
     api
-      .listNotificationDeliveries(queryFor(filterCols, filters, cursor, nowMs))
+      .listNotificationDeliveries(queryFor(filterCols, filters, sort, cursor, nowMs))
       .then((page) => {
         setRows((cur) => appendPage(cur, page));
         setCursor(nextCursor(page));
@@ -280,7 +289,7 @@ function DeliveryLog({ channels }: { channels: NotificationChannel[] }) {
       .finally(() => {
         loadingMore.current = false;
       });
-  }, [cursor, filterCols, filters, nowMs, t]);
+  }, [cursor, filterCols, filters, sort, nowMs, t]);
 
   const reload = () => setReloadNonce((n) => n + 1);
 
@@ -308,6 +317,8 @@ function DeliveryLog({ channels }: { channels: NotificationChannel[] }) {
             columns={columns}
             filters={filters}
             onFiltersChange={setFilters}
+            sort={sort}
+            onSortChange={setSort}
             rowKey={(r) => String(r.id)}
             onRowClick={(r) => setOpen((cur) => (cur === String(r.id) ? null : String(r.id)))}
             expanded={(r) => (open === String(r.id) ? <DeliveryDetail row={r} /> : null)}

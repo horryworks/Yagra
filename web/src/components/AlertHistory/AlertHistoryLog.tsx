@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // The alert-history log: one row per transition (fire / clear / grouped into an outage, ADR-270),
-// keyset-paged newest first, each row opening to what it was grouped into and what it sent.
+// keyset-paged, newest first until a header is pressed, each row opening to what it was grouped into and what it sent.
 //
 // Drawn in two places (ADR-275 decision 2): Alerts ▸ History, over the whole fleet with the scope
 // picker, and a node's Alerts tab, fixed to that node. Fixed to a node, the Site and Node columns
@@ -35,10 +35,17 @@ import { ListToolbar } from '../ui/ListToolbar';
 import { serverToolbarFilters } from '../../lib/listToolbar';
 import { isAnyFiltered, specColumns } from '../../lib/columnFilter';
 import { useFilterParams } from '../../lib/useFilterParams';
+import { useSortParams } from '../../lib/useSortParams';
+import { UNSORTED } from '../../lib/tableSort';
 import { AlertSubjectName } from '../../widgets/AlertSubjectName';
 import { AlertWhatText } from '../../widgets/AlertWhatText';
 import { appendPage, nextCursor } from '../../pages/historyCursor';
-import { historyFilters, nodeHistoryFilters, queryFor } from '../../pages/historyQuery';
+import {
+  HISTORY_SORT_TOKENS,
+  historyFilters,
+  nodeHistoryFilters,
+  queryFor,
+} from '../../pages/historyQuery';
 // Reused in place rather than moved: ScopePicker already answers "all / this group / this node"
 // with a server-side node typeahead, which is exactly the node_id + group_id pair History filters
 // on. It is mounted on the `troubleshoot` i18n namespace, so moving it to components/ means moving
@@ -99,7 +106,7 @@ export function AlertHistoryLog({
       },
       {
         // ADR-248: the nearest Site folder above the node, as it is filed NOW; blank for none and
-        // for a pool alert. Its filter is the server's `site` (Inc.2); no sort, like every column.
+        // for a pool alert. Its filter is the server's `site` (Inc.2).
         key: 'site',
         header: t('history.cols.site'),
         // The floors here and on Node and What keep the table at 870px, inside a 1152px window
@@ -140,7 +147,7 @@ export function AlertHistoryLog({
       {
         key: 'phase',
         header: t('history.cols.event'),
-        width: '100px',
+        width: '116px',
         render: (r) => phaseBadge(t, r),
       },
       {
@@ -164,7 +171,10 @@ export function AlertHistoryLog({
     // Every column has a filter, so a column with no spec in this view is one this view does not
     // draw: the node's own tab drops Site and Node (`NODE_HISTORY_DROPPED`).
     const shown = cols.filter((c) => c.key in specs);
-    for (const c of shown) c.filter = specs[c.key];
+    for (const c of shown) {
+      c.filter = specs[c.key];
+      c.sortable = c.key in HISTORY_SORT_TOKENS;
+    }
     return shown;
   }, [nodeName, nodeSite, specs, t]);
 
@@ -174,6 +184,9 @@ export function AlertHistoryLog({
   // named after the parameters this screen shipped with, so saved links still resolve.
   const [params] = useSearchParams();
   const { filters, setFilters, nowMs } = useFilterParams(filterCols, prefix);
+  // Every column this view draws has a filter, so these are the columns a link may sort by.
+  const sortKeys = useMemo(() => filterCols.map((c) => c.key), [filterCols]);
+  const [sort, setSort] = useSortParams(sortKeys, UNSORTED, prefix);
   // The two scope ids are not columns, so they ride alongside — read here, written through
   // `setFilters`' `also` callback so a change to both is still ONE write to the query string.
   // Fixed to a node, the URL has no say: `node_id` on `/nodes/:id` is not this log's key.
@@ -195,14 +208,14 @@ export function AlertHistoryLog({
     setFilters(filters, writeScope(scopeFilter(v)));
   };
 
-  // Refetch from the top whenever the filter changes — a cursor is only meaningful within one
-  // filter, so carrying it across a change would page into the previous query's results.
+  // Refetch from the top whenever the filter or the sort changes — a cursor is only meaningful
+  // within one filter and one order, so carrying it across a change would page into the previous query's results.
   //
   // Through useLoad since ADR-184: this read used to swallow every failure, so a 403 and a 500 both
   // looked like an empty log. A refusal now says so instead of the table.
   const firstPage = useLoad(
-    () => api.listAlertHistory(queryFor(filterCols, filters, scopeIds, null, nowMs)),
-    [filterCols, filters, scopeIds, nowMs],
+    () => api.listAlertHistory(queryFor(filterCols, filters, scopeIds, sort, null, nowMs)),
+    [filterCols, filters, scopeIds, sort, nowMs],
     // Wait for the folder list on History, always. A site named in the URL has no option to match
     // until it answers, and `normalizeSets` would drop it — asking for the whole log under a Site
     // filter. And the Site options are part of `filterCols`, so the list arriving changes `filters`
@@ -223,7 +236,7 @@ export function AlertHistoryLog({
   /** Keyset cursor for the next (older) page; `null` once the log is exhausted. */
   const cursor = current ? current.cursor : nextCursor(firstPage.data);
 
-  // Keyset "load older": fetch the next page strictly older than the last loaded row. The log is
+  // Keyset "load older": fetch the page that follows the last loaded row. The log is
   // append-only and can grow without bound, so we page on scroll instead of one capped fetch.
   //
   // The cursor is the (recorded_at, id) pair, not the timestamp alone. A whole flush of alerts is
@@ -235,7 +248,7 @@ export function AlertHistoryLog({
     loadingMore.current = true;
     const under = firstPage.data;
     api
-      .listAlertHistory(queryFor(filterCols, filters, scopeIds, cursor, nowMs))
+      .listAlertHistory(queryFor(filterCols, filters, scopeIds, sort, cursor, nowMs))
       .then((page) => {
         setOlder((prev) => ({
           under,
@@ -247,7 +260,7 @@ export function AlertHistoryLog({
       .finally(() => {
         loadingMore.current = false;
       });
-  }, [cursor, filterCols, filters, scopeIds, nowMs, firstPage.data]);
+  }, [cursor, filterCols, filters, scopeIds, sort, nowMs, firstPage.data]);
 
   // One row open at a time, by its id (ADR-270). A row with nothing to show does not open.
   const [open, setOpen] = useState<string | null>(null);
@@ -260,6 +273,8 @@ export function AlertHistoryLog({
     columns,
     filters,
     onFiltersChange: setFilters,
+    sort,
+    onSortChange: setSort,
     // The row's own id. The composite key this replaces was not unique — two transitions of the
     // same subject and check, in the same millisecond, collided — and a duplicate React key is a
     // silent misrender rather than an error.

@@ -44,6 +44,7 @@ import { TrashIcon } from '../components/ui/icons';
 import { mibEntryReady } from './mibEntryForm';
 import './MibRepositoryPage.css';
 import { useLoad } from '../lib/useLoad';
+import { useClientSort } from '../lib/useClientSort';
 import { LoadGate } from '../components/ui/LoadGate';
 import { done } from '../lib/submitState';
 import { useSubmit } from '../lib/useSubmit';
@@ -171,6 +172,10 @@ function DeleteMibEntryModal({
   );
 }
 
+/** The most entries one answer holds (`MIB_MAX` in `api/mib.rs`). A full answer may be a part of the
+ *  catalog, so its columns are not sortable. */
+const MIB_MAX = 2000;
+
 export function MibRepositoryPage() {
   const { t } = useTranslation('monitoring');
   const canConfig = useCan('manage_config');
@@ -205,6 +210,7 @@ export function MibRepositoryPage() {
         key: 'metric',
         header: t('mib.cols.metric'),
         width: '1.4fr',
+        sortValue: (e) => e.metric_name,
         render: (e) => <ClippedText className="mib-metric" text={e.metric_name} />,
         filter: {
           kind: 'text',
@@ -220,12 +226,14 @@ export function MibRepositoryPage() {
         key: 'oid',
         header: t('mib.cols.oid'),
         width: '2fr',
+        sortValue: (e) => e.oid,
         render: (e) => <ClippedText className="mono" text={e.oid} />,
       },
       {
         key: 'type',
         header: t('mib.cols.type'),
         width: '1fr',
+        sortValue: (e) => `${e.collection} ${e.metric_kind}`,
         render: (e) => (
           <>
             {e.collection} · {e.metric_kind}
@@ -236,6 +244,7 @@ export function MibRepositoryPage() {
         key: 'vendor',
         header: t('mib.cols.vendor'),
         width: '1fr',
+        sortValue: (e) => e.vendor,
         render: (e) =>
           e.vendor ? (
             <Badge tone="neutral">{e.vendor}</Badge>
@@ -264,6 +273,7 @@ export function MibRepositoryPage() {
     ],
     [t, canConfig],
   );
+  const sorting = useClientSort(columns, rows, { complete: rows.length < MIB_MAX });
 
   // The filter row is a *view* of `query`, not a second copy of it. One state, one writer — the
   // shape `one-handler-one-url-write` argues for, and the reason there is no `useClientFilters`
@@ -300,8 +310,10 @@ export function MibRepositoryPage() {
 
         <DataTable
           tableId="nodes.mib"
-          rows={rows}
-          columns={columns}
+          rows={sorting.rows}
+          columns={sorting.columns}
+          sort={sorting.sort}
+          onSortChange={sorting.setSort}
           rowKey={(e) => e.id}
           filters={filters}
           onFiltersChange={onFiltersChange}

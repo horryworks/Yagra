@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import type { TFunction } from 'i18next';
 import { specColumns } from '../lib/columnFilter';
+import { UNSORTED } from '../lib/tableSort';
 import type { DeliveryRow, NotificationChannel } from '../types/api';
 import {
   appendPage,
@@ -52,7 +53,7 @@ const cols = specColumns(deliveryFilters(t, channels));
 
 describe('delivery log query', () => {
   it('sends nothing for a filter nobody set', () => {
-    const q = queryFor(cols, {}, null, 0);
+    const q = queryFor(cols, {}, UNSORTED, null, 0);
     expect(q).toEqual({
       channel: undefined,
       event: undefined,
@@ -69,6 +70,7 @@ describe('delivery log query', () => {
     const q = queryFor(
       cols,
       { channel: `c1,${DEFAULT_ROUTE}`, side: 'remote,network', result: 'failed' },
+      UNSORTED,
       null,
       0,
     );
@@ -78,13 +80,24 @@ describe('delivery log query', () => {
   });
 
   it('drops a token the options do not offer rather than sending it to be refused', () => {
-    const q = queryFor(cols, { side: 'bogus', event: 'unknown' }, null, 0);
+    const q = queryFor(cols, { side: 'bogus', event: 'unknown' }, UNSORTED, null, 0);
     expect(q.side).toBeUndefined();
     expect(q.event).toBeUndefined();
   });
 
+  it('sends the sort under the name the API gives the column', () => {
+    expect(queryFor(cols, {}, { by: 'range', dir: 'asc' }, null, 0)).toMatchObject({
+      sort: 'at',
+      dir: 'asc',
+    });
+    expect(queryFor(cols, {}, { by: 'duration', dir: 'desc' }, null, 0)).toMatchObject({
+      sort: 'duration',
+      dir: 'desc',
+    });
+  });
+
   it('pages on both halves of the cursor', () => {
-    const q = queryFor(cols, {}, { before: '2026-10-04T00:00:00Z', before_id: 9 }, 0);
+    const q = queryFor(cols, {}, UNSORTED, { before: '2026-10-04T00:00:00Z', before_id: 9 }, 0);
     expect(q.before).toBe('2026-10-04T00:00:00Z');
     expect(q.before_id).toBe(9);
   });

@@ -12,10 +12,13 @@
 //
 //   - **Bounded by what an operator configured** (tokens, schedules, templates, channels): sort in
 //     the browser with `sortRows` below. Every row is present, so the order is the real one.
-//   - **Grows with the fleet** (nodes, alerts, history, events, audit, thresholds, flow): the sort
-//     belongs in the query, beside the filters, and the cursor has to page on the same columns it
-//     orders by (`ORDER BY` ⟷ cursor ⟷ index — `history.rs` has the test for that shape). Until an
-//     endpoint offers it, those columns are simply not sortable, which is honest.
+//   - **Grows with the fleet** (alert history, the delivery log, all findings): the sort goes in
+//     the query, beside the filters, and the cursor pages in the same order (`sortQuery` below;
+//     `runtime/keyset_sort.rs` writes the statement). The event log and the audit log are read in
+//     time order and offer no other, by decision (ADR-228 decision 16).
+//
+// A list the server cuts at a row cap (thresholds, the MIB catalog) is the first kind while it is
+// whole and neither once it is cut: `useClientSort`'s `complete` withdraws the sort then.
 //
 // In a `.ts` because Vitest never executes a `.tsx` (testing.md).
 
@@ -100,6 +103,17 @@ export function writeSortParams(
   }
   params.set(prefix + SORT_PARAM, next.by);
   params.set(prefix + DIR_PARAM, next.dir);
+}
+
+/** The `sort` / `dir` a server-sorted list's request carries. `tokens` maps the list's column keys,
+ *  which are its filters' URL keys, to the API's names for them; no column chosen sends neither and
+ *  gets the endpoint's own order. */
+export function sortQuery(
+  sort: SortState,
+  tokens: Readonly<Record<string, string>>,
+): { sort?: string; dir?: SortDir } {
+  const token = tokens[sort.by];
+  return token === undefined ? {} : { sort: token, dir: sort.dir };
 }
 
 /** How one column's value is extracted for comparison, per column key.

@@ -9,7 +9,8 @@
 use super::extract::{RequireView, Scoped};
 use super::util::Ranked;
 use super::{ApiError, ApiResult, ApiState};
-use crate::alerts::history::AlertHistoryRow;
+use crate::alerts::history::{AlertHistoryRow, HistorySort};
+use crate::runtime::keyset_sort::PageOrder;
 use axum::{
     extract::{Query, State},
     response::{
@@ -345,13 +346,19 @@ pub(crate) struct HistoryQuery {
     /// under that row's node while the outage lasted — the nodes the outage held. Narrows the
     /// other filters rather than replacing them.
     pub outage_row: Option<Uuid>,
+    /// The column to order by, instead of newest first: `severity`, `site`, `node`, `metric`, `state`, `phase`, or `at` for time. Rows with the same
+    /// value stay newest first, and rows with none come last. Page with both halves of the cursor
+    /// from the last row, keeping `sort` and `dir` the same.
+    pub sort: Option<String>,
+    /// `asc` (the default) or `desc`, with `sort`.
+    pub dir: Option<String>,
 }
 
 #[utoipa::path(
     get, path = "/api/v1/alerts/history", tag = "alerts",
     params(HistoryQuery),
     responses(
-        (status = 200, description = "A page of history rows, newest first; empty when this deployment keeps no history", body = Vec<AlertHistoryView>),
+        (status = 200, description = "A page of history rows, newest first unless `sort` names a column; empty when this deployment keeps no history", body = Vec<AlertHistoryView>),
         (status = 400, description = "A cursor or range bound is not RFC 3339, `severity`/`state`/`phase` is not one of the listed values, or `site` names something that is not a Site folder", body = super::error::ErrorBody),
         (status = 401, description = "No valid bearer token", body = super::error::ErrorBody),
         (status = 403, description = "Role lacks the read permission", body = super::error::ErrorBody),
@@ -383,6 +390,8 @@ async fn list_alert_history(
             group_id: q.group_id,
             site: q.site.as_deref(),
             outage_row: q.outage_row,
+            sort: q.sort.as_deref(),
+            dir: q.dir.as_deref(),
         },
     )
     .await?;
@@ -441,9 +450,11 @@ pub(crate) struct HistoryFilterInput<'a> {
     pub group_id: Option<Uuid>,
     pub site: Option<&'a str>,
     pub outage_row: Option<Uuid>,
+    pub sort: Option<&'a str>,
+    pub dir: Option<&'a str>,
 }
 
-/// A page of alert history, newest first — shared by `GET /api/v1/alerts/history` and the MCP
+/// A page of alert history, newest first unless `sort` says otherwise — shared by `GET /api/v1/alerts/history` and the MCP
 /// `get_alert_history` tool.
 ///
 /// **The seam is the whole page function, not just a validator.** `parse_event_filter` shares only
@@ -490,6 +501,13 @@ pub(crate) async fn history_page(
                 .map(|p| p.as_str()),
         ),
         crate::alerts::history::HistoryPhase::from_token,
+    )?;
+    let order = super::util::page_order(
+        input.sort,
+        input.dir,
+        (input.before.is_some(), input.before_id.is_some()),
+        HistorySort::TOKENS,
+        HistorySort::from_token,
     )?;
     let metric = super::util::normalize_search(input.metric);
     let node_q = super::util::normalize_search(input.node_q);
@@ -557,6 +575,10 @@ pub(crate) async fn history_page(
             )
         }
     };
+    let site_of_folder = match order {
+        PageOrder::By(HistorySort::Site, _) => site_of_folder(st).await?,
+        _ => Vec::new(),
+    };
     let filter = crate::alerts::history::HistoryFilter {
         before,
         before_id: input.before_id,
@@ -571,14 +593,12 @@ pub(crate) async fn history_page(
         metric: metric.as_deref(),
         node_q: node_q.as_deref(),
         root_cause,
+        order,
+        site_of_folder,
         limit: input.limit.unwrap_or(100),
     };
     let rows = history.search(&filter).await.map_err(|e| {
-        ApiError::from_internal(
-            e.as_ref(),
-            "list alert history",
-            "failed to list alert history",
-        )
+        super::util::page_error(&e, "list alert history", "failed to list alert history")
     })?;
     // The caller's **scope** stays post-filtered rather than pushed into the query, and that is a
     // decision rather than an omission: `AlertHistoryStore::SCOPE_PREDICATE` fails closed for a
@@ -635,6 +655,25 @@ async fn site_folders(
         crate::inventory::sites::folders_of_sites(&groups, &sites.iter().copied().collect());
     folders.retain(|f| scope.allows_group(Some(*f)));
     Ok(folders)
+}
+
+/// Every folder that has a Site at or above it, with that Site's name: what ordering History by its
+/// Site column looks each node's folder up in. The column's own rule, [`site_names`]'.
+async fn site_of_folder(st: &ApiState) -> Result<Vec<(Uuid, String)>, ApiError> {
+    let Some(admin) = st.admin.as_ref() else {
+        return Ok(Vec::new());
+    };
+    let groups = admin.groups.folder_tree().await.map_err(|e| {
+        ApiError::from_internal(e.as_ref(), "list folders", "failed to list folders")
+    })?;
+    let names: HashMap<Uuid, &str> = groups.iter().map(|g| (g.id, g.name.as_str())).collect();
+    Ok(crate::inventory::sites::nearest_site_by_node(
+        &groups,
+        groups.iter().map(|g| (g.id, Some(g.id))),
+    )
+    .into_iter()
+    .filter_map(|(folder, site)| Some((folder, (*names.get(&site?)?).to_owned())))
+    .collect())
 }
 
 // ── History aggregations ─────────────────────────────────────────────────────
@@ -1241,6 +1280,23 @@ mod tests {
             history_error("phase=fired,rolled_up").await.0,
             StatusCode::OK
         );
+    }
+
+    #[tokio::test]
+    async fn a_sort_the_log_does_not_have_is_a_typed_400() {
+        for (query, code) in [
+            ("sort=what", "invalid_filter"),
+            ("sort=node&dir=up", "invalid_filter"),
+            ("dir=asc", "invalid_filter"),
+            (
+                "sort=node&before=2026-01-01T00%3A00%3A00Z",
+                "invalid_cursor",
+            ),
+        ] {
+            let (status, got) = history_error(query).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{query}");
+            assert_eq!(got.as_deref(), Some(code), "{query}");
+        }
     }
 
     #[tokio::test]

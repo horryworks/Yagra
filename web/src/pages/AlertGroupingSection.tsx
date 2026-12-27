@@ -15,6 +15,8 @@ import {
   type NodeTags,
 } from '../types/api';
 import { useLoad } from '../lib/useLoad';
+import { useClientSort } from '../lib/useClientSort';
+import { groupOptions } from '../lib/nodeTree';
 import { DataTable, type Column } from '../components/ui/DataTable';
 import { Button } from '../components/ui/Button';
 import { EmptyState } from '../components/ui/EmptyState';
@@ -47,6 +49,9 @@ const EMPTY = {
   now: { down: 0, notified: [] },
   last_7_days: null,
 };
+/** The exceptions share Notification delivery with the channels and the rules, so their sort has its
+ *  own URL keys. */
+const GROUPING_SORT_PREFIX = 'grouping.';
 const WAIT_OPTIONS = ['now', 'wait'] as const;
 
 export function AlertGroupingSection({
@@ -66,6 +71,7 @@ export function AlertGroupingSection({
   const [editing, setEditing] = useState<GroupingException | 'new' | null>(null);
   const cfg = grouping.data;
   const rows = cfg.exceptions;
+  const paths = useMemo(() => new Map(groupOptions([...groups]).map((o) => [o.id, o.path])), [groups]);
 
   const levelLabel = (l: GroupingLevel) => t(`grouping.level.${l}`);
   const setLevel = (v: string) => {
@@ -100,6 +106,9 @@ export function AlertGroupingSection({
         key: 'target',
         header: t('appliesTo.title'),
         width: '1.6fr',
+        // The names in the order the cell shows them.
+        sortValue: (x) =>
+          [...x.group_ids.map((id) => paths.get(id) ?? ''), ...x.tags].join(' ').trim(),
         render: (x) => (
           <AppliesToCell
             groupIds={x.group_ids}
@@ -115,6 +124,7 @@ export function AlertGroupingSection({
         key: 'level',
         header: t('grouping.cols.level'),
         width: '200px',
+        sortValue: (x) => GROUPING_LEVELS.indexOf(x.level),
         render: (x) => (
           <Select
             value={x.level}
@@ -161,6 +171,7 @@ export function AlertGroupingSection({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [t, canSystem, groups, nodeTags],
   );
+  const sorting = useClientSort(columns, rows, { prefix: GROUPING_SORT_PREFIX });
 
   return (
     <Stack as="section" gap={12}>
@@ -242,8 +253,10 @@ export function AlertGroupingSection({
         />
         <DataTable
           tableId="settings.alertGroupingExceptions"
-          rows={rows}
-          columns={columns}
+          rows={sorting.rows}
+          columns={sorting.columns}
+          sort={sorting.sort}
+          onSortChange={sorting.setSort}
           rowKey={(x) => x.id}
           loading={grouping.loading}
           empty={

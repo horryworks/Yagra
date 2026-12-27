@@ -527,6 +527,78 @@ pub(crate) fn keyset_cursor<I>(
     }
 }
 
+/// The order a keyset-paged list was asked for (ADR-228 Inc.5), shared by its REST route and its MCP
+/// tool. `at` names the list's own time column; every other token is `parse`'s.
+///
+/// `cursor` is whether each half of the cursor was sent. In any order but the list's own the server
+/// looks the row up by its id, so a timestamp alone cannot say where to continue.
+pub(crate) fn page_order<K>(
+    sort: Option<&str>,
+    dir: Option<&str>,
+    cursor: (bool, bool),
+    tokens: &[&'static str],
+    parse: impl Fn(&str) -> Option<K>,
+) -> Result<crate::runtime::keyset_sort::PageOrder<K>, ApiError> {
+    use crate::runtime::keyset_sort::{PageOrder, SortDir};
+    let set = |v: Option<&str>| {
+        v.map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+    };
+    let bad = |what: &str, got: &str, tokens: String| {
+        ApiError::bad_request(
+            "invalid_filter",
+            format!("unknown {what} {got:?}; must be one of: {tokens}"),
+        )
+    };
+    let dir = match set(dir) {
+        None => None,
+        Some(d) => Some(
+            SortDir::from_token(&d)
+                .ok_or_else(|| bad("dir", &d, token_list(SortDir::TOKENS.iter().copied())))?,
+        ),
+    };
+    let order = match set(sort) {
+        None if dir.is_some() => {
+            return Err(ApiError::bad_request(
+                "invalid_filter",
+                "dir needs a sort column",
+            ))
+        }
+        None => PageOrder::Newest,
+        Some(s) if s == "at" => match dir {
+            Some(SortDir::Desc) => PageOrder::Newest,
+            Some(SortDir::Asc) | None => PageOrder::Oldest,
+        },
+        Some(s) => {
+            let key = parse(&s).ok_or_else(|| {
+                bad(
+                    "sort column",
+                    &s,
+                    token_list(tokens.iter().copied().chain(["at"])),
+                )
+            })?;
+            PageOrder::By(key, dir.unwrap_or(SortDir::Asc))
+        }
+    };
+    if !order.is_newest() && cursor.0 != cursor.1 {
+        return Err(ApiError::bad_request(
+            "invalid_cursor",
+            "before and before_id must be given together when a sort is",
+        ));
+    }
+    Ok(order)
+}
+
+/// A failed read of such a page: the caller's cursor naming a row that has been pruned is a 400,
+/// anything else a 500.
+pub(crate) fn page_error(e: &anyhow::Error, what: &'static str, message: &'static str) -> ApiError {
+    if e.is::<crate::runtime::keyset_sort::CursorGone>() {
+        return ApiError::bad_request("invalid_cursor", e.to_string());
+    }
+    ApiError::from_internal(e.as_ref(), what, message)
+}
+
 /// The cursor for the next page, only when this page came back **full**. A short page is the last
 /// one, and handing back a cursor there makes a client fetch an empty page to discover that.
 ///

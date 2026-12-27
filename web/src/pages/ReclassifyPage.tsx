@@ -19,6 +19,7 @@ import { FormError, FormFooter } from '../components/ui/FormFooter';
 import { TableToolbar, TableSpacer } from '../components/ui/TableToolbar';
 import { DataTable, type Column } from '../components/ui/DataTable';
 import { useLoad } from '../lib/useLoad';
+import { useClientSort } from '../lib/useClientSort';
 import { LoadGate } from '../components/ui/LoadGate';
 import { InfoPress } from '../components/ui/InfoTip';
 import { LockIcon } from '../components/ui/icons';
@@ -53,6 +54,7 @@ export function ReclassifyPage() {
         key: 'node',
         header: t('reclassify.cols.node'),
         width: '1fr',
+        sortValue: (r) => r.node_name,
         render: (r) => (
           <Link to={nodeHref(r.node_id)} title={r.node_name}>
             {r.node_name}
@@ -63,6 +65,7 @@ export function ReclassifyPage() {
         key: 'current',
         header: t('reclassify.cols.current'),
         width: '1fr',
+        sortValue: (r) => r.current_profile_name,
         render: (r) => (
           <span title={r.current_profile_name ?? ''}>{r.current_profile_name ?? '—'}</span>
         ),
@@ -71,6 +74,7 @@ export function ReclassifyPage() {
         key: 'suggested',
         header: t('reclassify.cols.suggested'),
         width: '1fr',
+        sortValue: (r) => r.suggested_profile_name,
         render: (r) => (
           <strong title={r.suggested_profile_name ?? ''}>{r.suggested_profile_name ?? '—'}</strong>
         ),
@@ -79,6 +83,7 @@ export function ReclassifyPage() {
         key: 'rule',
         header: t('reclassify.cols.rule'),
         width: '1.3fr',
+        sortValue: (r) => ruleSignature(r),
         render: (r) => {
           const sig = ruleSignature(r);
           return sig ? (
@@ -96,6 +101,7 @@ export function ReclassifyPage() {
         key: 'sysObjectId',
         header: t('reclassify.cols.sysObjectId'),
         width: '1fr',
+        sortValue: (r) => r.sys_object_id,
         render: (r) => (
           <span className="mono" title={r.sys_object_id}>
             {r.sys_object_id}
@@ -106,11 +112,15 @@ export function ReclassifyPage() {
         key: 'sysDescr',
         header: t('reclassify.cols.sysDescr'),
         width: '1.5fr',
+        sortValue: (r) => r.sys_descr,
         render: (r) => <span title={r.sys_descr ?? ''}>{r.sys_descr ?? '—'}</span>,
       },
     );
     return cols;
   }, [t]);
+  const sorting = useClientSort(columns, rows, {
+    complete: view === null || view.total <= rows.length,
+  });
 
   const lock = () => {
     const ids = rows.filter((r) => selected.has(r.node_id)).map((r) => r.node_id);
@@ -199,8 +209,10 @@ export function ReclassifyPage() {
 
         <DataTable
           tableId="nodes.reclassify"
-          rows={rows}
-          columns={columns}
+          rows={sorting.rows}
+          columns={sorting.columns}
+          sort={sorting.sort}
+          onSortChange={sorting.setSort}
           rowKey={(r) => r.node_id}
           selection={
             canConfig

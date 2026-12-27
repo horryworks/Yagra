@@ -80,6 +80,11 @@ pub(crate) struct AlertHistoryParams {
     /// grouped under that row's node while the outage lasted. A row with `grouped_under` set names
     /// such a node by its id; this takes the row's `cursor_id`, never a node id.
     outage_row: Option<Uuid>,
+    /// Order by this column instead of newest first: `severity` | `site` | `node` | `metric` | `state` | `phase` | at. Page with
+    /// the cursor of the last row, keeping `sort` and `dir` the same.
+    sort: Option<String>,
+    /// `asc` (default) | `desc`, with `sort`.
+    dir: Option<String>,
 }
 
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
@@ -204,12 +209,12 @@ impl YagraMcp {
 
     #[tool(
         description = "Recent alert history (fires, clears, and the rows written when an open \
-                       alert was grouped into an outage), newest first. `limit` is 1–1000 \
+                       alert was grouped into an outage), newest first unless `sort` names a column. `limit` is 1–1000 \
                        (default 100). Narrow with `severity` and `state` (each comma-separated for \
                        several values), `resolved` (false=still open, true=clears), `phase` (fired, cleared, rolled_up), `metric` (substring of the metric name or the alert's name), \
                        `node_id`, `node_q` (substring of the node's name), `group_id` (that folder \
                        and everything beneath it), `site` (Site folder ids, comma-separated) and `since`/`until` — the window to search, which \
-                       is separate from the cursor. To page, pass the oldest returned row's \
+                       is separate from the cursor. To page, pass the last returned row's \
                        `cursor_at` as `before` and its `cursor_id` as `before_id` — both, and not \
                        its `at`, which is when the alert fired rather than when the row was \
                        written. Requires live mode."
@@ -256,6 +261,8 @@ impl YagraMcp {
             group_id: p.group_id,
             site: p.site.as_deref(),
             outage_row: p.outage_row,
+            sort: p.sort.as_deref(),
+            dir: p.dir.as_deref(),
         };
         let rows = match crate::api::alerts::history_page(&self.state, scope, input).await {
             Ok(r) => r,

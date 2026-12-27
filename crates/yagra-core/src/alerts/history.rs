@@ -14,6 +14,8 @@ use yagra_alert::action::HistoryEvent;
 use yagra_alert::{Alert, Subject, SubjectKind};
 use yagra_common::{Direction, NodeState, Severity};
 
+use crate::runtime::keyset_sort::{check_cursor, PageOrder};
+
 /// Count a history row dropped on read because its subject could not be reconstructed.
 ///
 /// The only way that happens is a `subject_kind` this binary does not know — i.e. a newer core
@@ -215,6 +217,36 @@ impl HistoryPhase {
     }
 }
 
+/// A column of the history log a page can be ordered by, time aside (ADR-228 Inc.5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HistorySort {
+    Severity,
+    Site,
+    Node,
+    Metric,
+    State,
+    Phase,
+}
+
+yagra_base::stored_enum::token_enum!(HistorySort, [
+    Severity => "severity",
+    Site => "site",
+    Node => "node",
+    Metric => "metric",
+    State => "state",
+    Phase => "phase",
+]);
+
+/// The states as the State filter lists them, worst first (`SEVERITY_ORDER` in the WebUI).
+const STATES_WORST_FIRST: [&str; 6] = [
+    NodeState::Unreachable.as_str(),
+    NodeState::Critical.as_str(),
+    NodeState::Warning.as_str(),
+    NodeState::Unknown.as_str(),
+    NodeState::Maintenance.as_str(),
+    NodeState::Ok.as_str(),
+];
+
 /// A validated alert-history query. Built at the API edge by `api::alerts::history_page`.
 #[derive(Debug, Default, Clone)]
 pub struct HistoryFilter<'a> {
@@ -259,6 +291,10 @@ pub struct HistoryFilter<'a> {
     /// Only the liveness rows of other nodes grouped under this one (ADR-270): what "the nodes in
     /// this border's outage" reads, with `since`/`until` set to the outage.
     pub root_cause: Option<Uuid>,
+    /// The order of the page. The cursor is read in the same order.
+    pub order: PageOrder<HistorySort>,
+    /// `(folder, the name of the nearest Site at or above it)`, for [`HistorySort::Site`] only.
+    pub site_of_folder: Vec<(Uuid, String)>,
     /// Rows per page; clamped to `1..=1000` by [`AlertHistoryStore::search`].
     pub limit: i64,
 }
@@ -326,6 +362,70 @@ fn history_page_sql() -> String {
          WHERE {HISTORY_FILTER_WHERE} \
          ORDER BY recorded_at DESC, id DESC LIMIT $15"
     )
+}
+
+/// The statement behind a page in any other order. `$1..=$15` are [`history_page_sql`]'s, `$16` the
+/// last row already held, and `$17`/`$18` the name table a Site or a What order looks its key up in.
+///
+/// The joined names are the ones the row is drawn with **now**: a renamed node sorts under its new
+/// name, and a deleted one, which has no name to draw, sorts last. The joins expose only `sort_*`
+/// columns, so nothing the filter names becomes ambiguous.
+fn history_sorted_sql(order: PageOrder<HistorySort>) -> String {
+    use crate::runtime::keyset_sort::{rank, text, PageParts};
+    let page = |from: &str, key: Option<(&str, crate::runtime::keyset_sort::SortDir)>| {
+        let parts = PageParts {
+            columns: HISTORY_COLUMNS,
+            from,
+            filters: HISTORY_FILTER_WHERE,
+            at: "recorded_at",
+            id: "id",
+            id_type: "uuid",
+            limit: 15,
+        };
+        match key {
+            Some((key, dir)) => parts.by(key, dir),
+            None => parts.oldest(),
+        }
+    };
+    const LOG: &str = "alert_history";
+    match order {
+        PageOrder::Newest => history_page_sql(),
+        PageOrder::Oldest => page(LOG, None),
+        PageOrder::By(column, dir) => match column {
+            HistorySort::Severity => {
+                let tokens = Severity::ALL.map(|s| s.as_str());
+                page(LOG, Some((&rank("severity", &tokens), dir)))
+            }
+            HistorySort::State => page(LOG, Some((&rank("state", &STATES_WORST_FIRST), dir))),
+            HistorySort::Phase => page(
+                LOG,
+                Some((
+                    "(CASE WHEN resolved THEN 2 WHEN rolled_up THEN 3 ELSE 1 END)",
+                    dir,
+                )),
+            ),
+            HistorySort::Node => page(
+                "alert_history LEFT JOIN \
+                 (SELECT id AS sort_id, name AS sort_name FROM nodes) named \
+                 ON subject_kind = 'node' AND sort_id = node",
+                Some((&text("coalesce(sort_name, subject_ref)"), dir)),
+            ),
+            HistorySort::Site => page(
+                "alert_history LEFT JOIN \
+                 (SELECT n.id AS sort_id, s.name AS sort_name FROM nodes n \
+                  JOIN unnest($17::uuid[], $18::text[]) AS s(folder, name) \
+                    ON s.folder = n.group_id) named \
+                 ON subject_kind = 'node' AND sort_id = node",
+                Some((&text("sort_name"), dir)),
+            ),
+            HistorySort::Metric => page(
+                "alert_history LEFT JOIN \
+                 unnest($17::text[], $18::text[]) AS named(sort_metric, sort_name) \
+                 ON sort_metric = metric",
+                Some((&text("coalesce(sort_name, metric)"), dir)),
+            ),
+        },
+    }
 }
 
 /// The statement behind [`AlertHistoryStore::open_alerts`] and
@@ -452,8 +552,10 @@ fn bind_history_filter<'q>(
     f: &'q HistoryFilter<'_>,
     named: &'q [String],
 ) -> sqlx::query::Query<'q, sqlx::Postgres, sqlx::postgres::PgArguments> {
-    q.bind(f.before)
-        .bind(f.before_id)
+    // `$1`/`$2` are the newest-first cursor. Any other order continues from `$16` instead, and
+    // leaving these set would also cut off every row newer than the last one held.
+    q.bind(f.before.filter(|_| f.order.is_newest()))
+        .bind(f.before_id.filter(|_| f.order.is_newest()))
         .bind(f.since)
         .bind(f.until)
         .bind(set_or_null(f.severity.iter().map(|s| s.as_str())))
@@ -776,21 +878,37 @@ impl AlertHistoryStore {
         Ok(res.rows_affected())
     }
 
-    /// A page of history rows (newest first), narrowed by `filter`.
+    /// A page of history rows (newest first unless `filter.order` says otherwise), narrowed by
+    /// `filter`.
     ///
     /// See [`HISTORY_FILTER_WHERE`] for what each field means in SQL, and for the two things that
     /// are easy to get wrong here: `node` is a *subject* identity rather than a node reference, and
     /// the caller's RBAC scope is deliberately **not** part of this query.
     pub async fn search(&self, filter: &HistoryFilter<'_>) -> anyhow::Result<Vec<AlertHistoryRow>> {
-        let sql = history_page_sql();
+        let sql = history_sorted_sql(filter.order);
         let named = filter
             .metric
             .map(crate::tsdb::metric_meaning::metrics_named_like)
             .unwrap_or_default();
-        let rows = bind_history_filter(sqlx::query(&sql), filter, &named)
-            .bind(filter.limit.clamp(1, 1000))
-            .fetch_all(&self.pool)
-            .await?;
+        let mut query = bind_history_filter(sqlx::query(&sql), filter, &named)
+            .bind(filter.limit.clamp(1, 1000));
+        if !filter.order.is_newest() {
+            query = query.bind(filter.before_id);
+        }
+        if let PageOrder::By(HistorySort::Site, _) = filter.order {
+            let (folders, sites): (Vec<Uuid>, Vec<String>) =
+                filter.site_of_folder.iter().cloned().unzip();
+            query = query.bind(folders).bind(sites);
+        }
+        if let PageOrder::By(HistorySort::Metric, _) = filter.order {
+            let (metrics, names): (Vec<&str>, Vec<&str>) =
+                crate::tsdb::metric_meaning::alert_names().unzip();
+            query = query.bind(metrics).bind(names);
+        }
+        let rows = query.fetch_all(&self.pool).await?;
+        if rows.is_empty() && !filter.order.is_newest() {
+            check_cursor(&self.pool, "alert_history", filter.before_id).await?;
+        }
         Self::read_rows(rows)
     }
 
@@ -1878,6 +1996,111 @@ mod tests {
         assert_eq!(metrics("liveness").await, liveness, "the metric name still");
         assert_eq!(metrics("icmp").await, vec![Some("icmp_rtt_ms".to_owned())]);
         assert!(metrics("no such words").await.is_empty());
+    }
+
+    /// Every order, both ways: following the cursor two rows at a time gives the same rows in the
+    /// same order as one long page. The fixture has ties and rows with no value on purpose, since
+    /// a page boundary inside either is where a keyset cursor loses rows.
+    #[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn every_order_pages_through_every_row_once(pool: sqlx::PgPool) {
+        use crate::runtime::keyset_sort::{CursorGone, SortDir};
+        let site = yagra_base::pgtest::group(&pool, "site-a").await;
+        let b = yagra_base::pgtest::node(&pool, "B-sw", 1, Some(site)).await;
+        let a = yagra_base::pgtest::node(&pool, "a-sw", 2, None).await;
+        let gone = Uuid::from_u128(77);
+        let store = AlertHistoryStore::new(pool.clone());
+        let mut batch = Vec::new();
+        for (i, node) in [b, a, gone, b, a, gone, b].into_iter().enumerate() {
+            let severity = [Severity::Critical, Severity::Info, Severity::Warning][i % 3];
+            let metric = if i % 2 == 0 { "cpu_util" } else { "zz_custom" };
+            batch.push((
+                Alert {
+                    metric: metric.to_owned(),
+                    ..fire(node, severity, i as i64)
+                },
+                i % 4 == 0,
+            ));
+        }
+        // One batch is one transaction, so all seven share one `recorded_at`.
+        store.record_batch(&batch).await.expect("record");
+
+        let ask = |order, before: Option<(DateTime<Utc>, Uuid)>, limit| HistoryFilter {
+            order,
+            site_of_folder: vec![(site, "site-a".to_owned())],
+            before: before.map(|(at, _)| at),
+            before_id: before.map(|(_, id)| id),
+            limit,
+            ..HistoryFilter::default()
+        };
+        let mut orders = vec![PageOrder::Newest, PageOrder::Oldest];
+        for &key in HistorySort::ALL {
+            orders.extend([
+                PageOrder::By(key, SortDir::Asc),
+                PageOrder::By(key, SortDir::Desc),
+            ]);
+        }
+        for order in orders {
+            let whole = store.search(&ask(order, None, 100)).await.expect("whole");
+            assert_eq!(whole.len(), 7, "{order:?}");
+            let mut walked = Vec::new();
+            let mut cursor = None;
+            loop {
+                let page = store.search(&ask(order, cursor, 2)).await.expect("page");
+                let Some(last) = page.last() else { break };
+                let at = DateTime::parse_from_rfc3339(&last.recorded_at).expect("rfc3339");
+                cursor = Some((at.with_timezone(&Utc), last.id));
+                walked.extend(page.into_iter().map(|r| r.id));
+                assert!(walked.len() <= 7, "{order:?} repeats rows");
+            }
+            let ids: Vec<Uuid> = whole.iter().map(|r| r.id).collect();
+            assert_eq!(walked, ids, "{order:?}");
+        }
+
+        let nodes = |rows: Vec<AlertHistoryRow>| -> Vec<Uuid> {
+            rows.iter().map(|r| r.subject_id).collect()
+        };
+        let by = |key, dir| PageOrder::By(key, dir);
+        let asc = store
+            .search(&ask(by(HistorySort::Node, SortDir::Asc), None, 100))
+            .await
+            .expect("by node");
+        assert_eq!(
+            nodes(asc),
+            [a, a, b, b, b, gone, gone],
+            "no case, no name last"
+        );
+        let desc = store
+            .search(&ask(by(HistorySort::Node, SortDir::Desc), None, 100))
+            .await
+            .expect("by node");
+        assert_eq!(
+            nodes(desc),
+            [b, b, b, a, a, gone, gone],
+            "no name still last"
+        );
+        let sites = store
+            .search(&ask(by(HistorySort::Site, SortDir::Desc), None, 100))
+            .await
+            .expect("by site");
+        assert_eq!(nodes(sites)[..3], [b, b, b]);
+        let severe = store
+            .search(&ask(by(HistorySort::Severity, SortDir::Desc), None, 100))
+            .await
+            .expect("by severity");
+        assert_eq!(severe[0].severity, Severity::Critical);
+        assert_eq!(severe[6].severity, Severity::Info);
+
+        // A row the retention sweep took is said to be gone, not read as the end of the list.
+        let err = store
+            .search(&ask(
+                by(HistorySort::Node, SortDir::Asc),
+                Some((Utc::now(), Uuid::from_u128(1))),
+                2,
+            ))
+            .await
+            .expect_err("a cursor that names no row");
+        assert!(err.is::<CursorGone>(), "{err:#}");
     }
 
     /// **A fire is `resolved = false`, at or after the window's start.**

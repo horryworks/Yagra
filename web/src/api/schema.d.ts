@@ -19150,6 +19150,14 @@ export interface operations {
                  *     other filters rather than replacing them.
                  */
                 outage_row?: string;
+                /**
+                 * @description The column to order by, instead of newest first: `severity`, `site`, `node`, `metric`, `state`, `phase`, or `at` for time. Rows with the same
+                 *     value stay newest first, and rows with none come last. Page with both halves of the cursor
+                 *     from the last row, keeping `sort` and `dir` the same.
+                 */
+                sort?: string;
+                /** @description `asc` (the default) or `desc`, with `sort`. */
+                dir?: string;
             };
             header?: never;
             path?: never;
@@ -19157,7 +19165,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description A page of history rows, newest first; empty when this deployment keeps no history */
+            /** @description A page of history rows, newest first unless `sort` names a column; empty when this deployment keeps no history */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -19324,6 +19332,14 @@ export interface operations {
                 min_score?: number;
                 /** @description Inclusive upper bound on the finding's score. */
                 max_score?: number;
+                /**
+                 * @description The column to order by, instead of newest first: `severity`, `score`, `node`, `what`, `tool`, or `at` for time. Rows with the same
+                 *     value stay newest first, and rows with none come last. Page with both halves of the cursor
+                 *     from the last row, keeping `sort` and `dir` the same.
+                 */
+                sort?: string;
+                /** @description `asc` (the default) or `desc`, with `sort`. */
+                dir?: string;
                 /** @description Page size, clamped to 200 (default 100). */
                 limit?: number;
             };
@@ -19333,7 +19349,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Matching findings, newest first; empty when this deployment has no runner */
+            /** @description Matching findings, newest first unless `sort` names a column; empty when this deployment has no runner */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -35352,6 +35368,14 @@ export interface operations {
                 subject?: string;
                 /** @description Only deliveries about this check: with `subject`, one alert's deliveries. */
                 check_id?: string;
+                /**
+                 * @description The column to order by, instead of newest first: `channel`, `route`, `subject`, `event`, `result`, `side`, `status`, `attempts`, `duration`, or `at` for time. Rows with the same
+                 *     value stay newest first, and rows with none come last. Page with both halves of the cursor
+                 *     from the last row, keeping `sort` and `dir` the same.
+                 */
+                sort?: string;
+                /** @description `asc` (the default) or `desc`, with `sort`. */
+                dir?: string;
             };
             header?: never;
             path?: never;
@@ -35359,7 +35383,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description One page of deliveries, newest first */
+            /** @description One page of deliveries, newest first unless `sort` names a column */
             200: {
                 headers: {
                     [name: string]: unknown;

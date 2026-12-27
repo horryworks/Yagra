@@ -23,9 +23,15 @@ export interface ClientSort<T, C> {
 export function useClientSort<T, C extends ClientSortColumn<T>>(
   columns: readonly C[],
   rows: readonly T[],
-  opts?: { prefix?: string },
+  opts?: {
+    prefix?: string;
+    /** Whether `rows` is the whole list. While the server has cut it short no column is offered:
+     *  sorting what arrived would present part of the list as the order of all of it. */
+    complete?: boolean;
+  },
 ): ClientSort<T, C> {
-  const values = useMemo(() => clientSortValues(columns), [columns]);
+  const complete = opts?.complete ?? true;
+  const values = useMemo(() => (complete ? clientSortValues(columns) : {}), [columns, complete]);
   const keys = useMemo(() => Object.keys(values), [values]);
   const [sort, setSort] = useSortParams(keys, UNSORTED, opts?.prefix ?? '');
   const sorted = useMemo(

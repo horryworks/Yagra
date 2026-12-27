@@ -129,6 +129,11 @@ pub(super) struct SearchFindingsParams {
     min_score: Option<f64>,
     /// Highest score to include, inclusive.
     max_score: Option<f64>,
+    /// Order by this column instead of newest first: `severity` | `score` | `node` | `what` | `tool` | at. Page with
+    /// the cursor of the last row, keeping `sort` and `dir` the same.
+    sort: Option<String>,
+    /// `asc` (default) | `desc`, with `sort`.
+    dir: Option<String>,
     /// Page size, 1–200 (default 100).
     limit: Option<i64>,
 }
@@ -271,7 +276,7 @@ impl YagraMcp {
                        | flap), `severity` (crit | warn | info), `q` (substring of the metric name \
                        or the finding kind), and `since` (RFC 3339). `tool` and `severity` each \
                        take several values comma-separated. Page with `before` + `before_id` from \
-                       the last row; `limit` is 1–200 (default 100). Returns [] on a deployment \
+                       the last row; `sort`/`dir` order by a column instead of newest first; `limit` is 1–200 (default 100). Returns [] on a deployment \
                        with no analysis runner."
     )]
     async fn search_analysis_findings(
@@ -307,6 +312,8 @@ impl YagraMcp {
             group_id: p.group_id,
             min_score: p.min_score,
             max_score: p.max_score,
+            sort: p.sort,
+            dir: p.dir,
             limit: p.limit,
         };
         match crate::api::analysis::search_saved_findings(&self.state, scope, q).await {

@@ -26,7 +26,7 @@ import { useSearchParams } from 'react-router-dom';
 import { Trans, useTranslation } from 'react-i18next';
 import { api } from '../services/api';
 import { useCan } from '../store';
-import type { StoredThreshold, ThresholdPage } from '../types/api';
+import { SCOPE_LEVELS, type StoredThreshold, type ThresholdPage } from '../types/api';
 import { LIVENESS_METRIC } from '../lib/format';
 import { metricMeaningKey } from '../lib/metricMeaning';
 import { boundSides } from '../lib/thresholdBounds';
@@ -70,6 +70,7 @@ import { DataTable, type Column } from '../components/ui/DataTable';
 import { TrashIcon } from '../components/ui/icons';
 import './ThresholdsPage.css';
 import { useLoad } from '../lib/useLoad';
+import { useClientSort } from '../lib/useClientSort';
 import { LoadGate } from '../components/ui/LoadGate';
 
 /** Confirm + delete a threshold rule (destructive-consent modal). */
@@ -214,7 +215,8 @@ export function ThresholdsPage() {
         // field names verbatim, so "where do I set this?" is answered by the words matching.
         key: 'scope_level',
         header: t('thresholds.cols.scope'),
-        width: '110px',
+        width: '146px',
+        sortValue: (row) => SCOPE_LEVELS.indexOf(row.scope_level),
         render: (row) => <Badge tone="neutral">{t(`thresholds.scopeLevel.${row.scope_level}`)}</Badge>,
       },
       {
@@ -226,6 +228,7 @@ export function ThresholdsPage() {
         // Wider since Inc.5, taken from the meaning column: stacking makes each line short, and
         // the width is what decides whether a profile name ends in an ellipsis at 1280px.
         width: '1.6fr',
+        sortValue: scopeTitle,
         render: (row) => {
           // Where a narrower rule on the same metric takes over from this one (ADR-200 Inc.14) —
           // the page note "the most specific scope wins", said on the row that loses.
@@ -291,6 +294,10 @@ export function ThresholdsPage() {
         key: 'q',
         header: t('thresholds.cols.metric'),
         width: '1.1fr',
+        sortValue: (row) =>
+          row.metric === LIVENESS_METRIC
+            ? t('format:liveness')
+            : `${row.metric} ${row.row_match ?? ''}`.trim(),
         // The reachability rule carries the engine's internal check name. Every other surface
         // already shows it as "Reachability" (`AlertWhatText`), and this is the one screen where
         // an operator would otherwise meet the raw sentinel.
@@ -321,6 +328,10 @@ export function ThresholdsPage() {
         key: 'meaning',
         header: t('thresholds.cols.meaning'),
         width: '1.6fr',
+        sortValue: (row) => {
+          const key = metricMeaningKey(row.metric);
+          return key ? t(key) : null;
+        },
         render: (row) => {
           const key = metricMeaningKey(row.metric);
           // Rows are a fixed 44px, so the text is one line with an ellipsis. `title` carries the
@@ -340,7 +351,13 @@ export function ThresholdsPage() {
       {
         key: 'direction',
         header: t('thresholds.cols.direction'),
-        width: '92px',
+        width: '112px',
+        sortValue: (row) =>
+          t(
+            boundSides(row) === 'both'
+              ? 'thresholds.direction.range'
+              : `thresholds.direction.${row.direction}`,
+          ),
         // ⚠️ A rule bounding both sides reports `above` — the primary side (ADR-081) — so printing
         // that token would tell the operator the rule watches one direction when it watches two.
         // The cell asks the bounds instead.
@@ -364,6 +381,7 @@ export function ThresholdsPage() {
         key: 'dwell',
         header: t('thresholds.cols.dwell'),
         width: '100px',
+        sortValue: (row) => row.dwell_samples,
         render: (row) => (
           <span className="muted">{t('thresholds.dwellValue', { n: row.dwell_samples })}</span>
         ),
@@ -395,6 +413,8 @@ export function ThresholdsPage() {
     for (const c of cols) c.filter = specs[c.key];
     return cols;
   }, [canConfig, overridden, portNames, scopeName, scopeTitle, specs, t]);
+  // The server answers with 500 rules at most; a cut list offers no order.
+  const sorting = useClientSort(columns, rows, { complete: !page.truncated });
   /** Whether any reachability rule exists **anywhere** — `null` until the question is answered.
    *
    *  It cannot be read off `rows`: that list is the operator's current filter, capped by the
@@ -544,8 +564,10 @@ export function ThresholdsPage() {
 
         <DataTable
           tableId="alerts.thresholds"
-          rows={rows}
-          columns={columns}
+          rows={sorting.rows}
+          columns={sorting.columns}
+          sort={sorting.sort}
+          onSortChange={sorting.setSort}
           // The Scope cell stacks one line per target, so a row is as tall as its rule is broad
           // (ADR-078 Inc.5). This is the only table that asks for it — see the prop's warning.
           autoRowHeight

@@ -31,6 +31,7 @@ import { TrashIcon } from '../components/ui/icons';
 import { CollectionEditor } from '../components/CollectionEditor/CollectionEditor';
 import './CollectionTemplatesPage.css';
 import { useLoad } from '../lib/useLoad';
+import { useClientSort } from '../lib/useClientSort';
 import { LoadGate } from '../components/ui/LoadGate';
 import { done } from '../lib/submitState';
 import { useSubmit } from '../lib/useSubmit';
@@ -76,6 +77,7 @@ export function CollectionTemplatesPage() {
         key: 'metrics',
         header: t('sets.cols.metrics'),
         width: '130px',
+        sortValue: (r) => r.item_count,
         render: (r) => {
           const open = openItems === r.id;
           return (
@@ -103,8 +105,9 @@ export function CollectionTemplatesPage() {
       {
         key: 'profiles',
         header: t('sets.cols.profiles'),
-        width: '100px',
+        width: '128px',
         align: 'right',
+        sortValue: (r) => r.profile_count,
         render: (r) => r.profile_count,
       },
       {
@@ -124,6 +127,7 @@ export function CollectionTemplatesPage() {
     for (const c of cols) c.filter = specs[c.key];
     return cols;
   }, [t, canConfig, openItems]);
+  const sorting = useClientSort(columns, filtered);
 
   // A fragment: the toolbar and the table are Collection setup's own children (ADR-246).
   return (
@@ -150,8 +154,10 @@ export function CollectionTemplatesPage() {
             measured height of a row that has just closed. */}
         <DataTable
           tableId="nodes.collectionTemplates"
-          rows={filtered}
-          columns={columns}
+          rows={sorting.rows}
+          columns={sorting.columns}
+          sort={sorting.sort}
+          onSortChange={sorting.setSort}
           rowKey={(r) => r.id}
           loading={loading}
           expanded={(r) =>

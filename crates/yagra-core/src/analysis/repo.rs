@@ -10,6 +10,7 @@
 //! `guards::the_job_state_sql_is_built_from_the_enum`, which reads this file as text.
 
 use super::*;
+use crate::runtime::keyset_sort::{check_cursor, PageOrder};
 
 /// Columns selected for a job row (timestamps projected to epoch-millis).
 /// What narrows the runs list. Every field optional; all of them ANDed.
@@ -78,13 +79,52 @@ pub(super) const FINDING_SEARCH_WHERE: &str = "\
 /// ever disagree the paging silently drops rows, which is why a test pins them together.
 pub(super) fn finding_search_sql() -> String {
     format!(
-        "SELECT f.id, f.job_id, j.tool, f.score, f.severity, f.node_id, f.node_name, \
-         f.metric, f.kind, f.when_label, f.duration, f.created_at \
-         FROM analysis_findings f JOIN analysis_jobs j ON j.id = f.job_id \
+        "SELECT {FINDING_SEARCH_COLUMNS} FROM {FINDING_SEARCH_FROM} \
          WHERE {FINDING_SEARCH_WHERE} \
          ORDER BY f.created_at DESC, f.id DESC LIMIT ${}",
         FINDING_SEARCH_BINDS + 1
     )
+}
+
+const FINDING_SEARCH_COLUMNS: &str =
+    "f.id, f.job_id, j.tool, f.score, f.severity, f.node_id, f.node_name, \
+     f.metric, f.kind, f.when_label, f.duration, f.created_at";
+
+const FINDING_SEARCH_FROM: &str = "analysis_findings f JOIN analysis_jobs j ON j.id = f.job_id";
+
+/// The search in any other order (ADR-228 Inc.5). The bind after the page size is the last row
+/// already held. A finding about a node sorts by the node's name now, as the column draws it.
+pub(super) fn finding_sorted_sql(order: PageOrder<FindingSort>) -> String {
+    use crate::runtime::keyset_sort::{rank, text, PageParts};
+    let with_nodes = format!("{FINDING_SEARCH_FROM} LEFT JOIN nodes n ON n.id = f.node_id");
+    let parts = |from| PageParts {
+        columns: FINDING_SEARCH_COLUMNS,
+        from,
+        filters: FINDING_SEARCH_WHERE,
+        at: "f.created_at",
+        id: "f.id",
+        id_type: "uuid",
+        limit: FINDING_SEARCH_BINDS + 1,
+    };
+    let (column, dir) = match order {
+        PageOrder::Newest => return finding_search_sql(),
+        PageOrder::Oldest => return parts(FINDING_SEARCH_FROM).oldest(),
+        PageOrder::By(column, dir) => (column, dir),
+    };
+    let key = match column {
+        FindingSort::Severity => rank("f.severity", &FINDING_SEVERITIES),
+        FindingSort::Score => "f.score".to_owned(),
+        FindingSort::Node => {
+            let key = text("COALESCE(n.name, NULLIF(f.node_name, ''))");
+            return parts(&with_nodes).by(&key, dir);
+        }
+        FindingSort::What => text("(f.metric || ' ' || f.kind)"),
+        FindingSort::Tool => {
+            let tools: Vec<&'static str> = AnalysisTool::ALL.iter().map(|t| t.as_str()).collect();
+            rank("j.tool", &tools)
+        }
+    };
+    parts(FINDING_SEARCH_FROM).by(&key, dir)
 }
 
 /// How many placeholders [`FINDING_SEARCH_WHERE`] uses. The page size is the one *after* them.
@@ -344,7 +384,8 @@ impl AnalysisRepo {
             .collect()
     }
 
-    /// Findings across **every** run, newest first — the Saved-findings search.
+    /// Findings across **every** run, newest first unless `q.order` says otherwise — the
+    /// Saved-findings search.
     ///
     /// The join to `analysis_jobs` is what makes `?tool=` possible at all: a finding row records
     /// what was found, never which diagnostic found it.
@@ -358,9 +399,13 @@ impl AnalysisRepo {
             let v: Vec<String> = tokens.map(str::to_owned).collect();
             (!v.is_empty()).then_some(v)
         }
-        let rows = sqlx::query(&finding_search_sql())
-            .bind(q.before)
-            .bind(q.before_id)
+        // `$1`/`$2` are the newest-first cursor; any other order continues from the bind after the
+        // page size instead.
+        let newest = q.order.is_newest();
+        let sql = finding_sorted_sql(q.order);
+        let mut query = sqlx::query(&sql)
+            .bind(q.before.filter(|_| newest))
+            .bind(q.before_id.filter(|_| newest))
             .bind(q.since)
             .bind(set(q.tool.iter().map(|t| t.as_str())))
             .bind(set(q.severity.iter().copied()))
@@ -371,9 +416,14 @@ impl AnalysisRepo {
             .bind(q.node_q)
             .bind(q.min_score)
             .bind(q.max_score)
-            .bind(q.limit)
-            .fetch_all(&self.pool)
-            .await?;
+            .bind(q.limit);
+        if !newest {
+            query = query.bind(q.before_id);
+        }
+        let rows = query.fetch_all(&self.pool).await?;
+        if rows.is_empty() && !newest {
+            check_cursor(&self.pool, "analysis_findings", q.before_id).await?;
+        }
         rows.into_iter()
             .map(|row| {
                 let at: DateTime<Utc> = row.try_get("created_at")?;
@@ -1641,6 +1691,37 @@ mod tests {
         // row-value comparison pages at all: a cursor written as `created_at < $1 AND id < $2`
         // instead of `(created_at, id) < ($1, $2)` drops rows here.
         assert_eq!(seen, ["m4", "m3", "m2", "m1", "m0"]);
+
+        // Every other order pages the same way, the ties and the rows with no node included.
+        let mut orders = vec![PageOrder::Oldest];
+        for &key in FindingSort::ALL {
+            for &dir in crate::runtime::keyset_sort::SortDir::ALL {
+                orders.push(PageOrder::By(key, dir));
+            }
+        }
+        for order in orders {
+            let ask = |before_id, limit| FindingSearch {
+                order,
+                before_id,
+                ..a_search(limit)
+            };
+            let whole = repo.search_findings(&ask(None, 50)).await.expect("search");
+            assert_eq!(whole.len(), 5, "{order:?}");
+            let mut walked = Vec::new();
+            let mut last = None;
+            while let Some(f) = repo
+                .search_findings(&ask(last, 1))
+                .await
+                .expect("search")
+                .pop()
+            {
+                last = Some(f.id);
+                walked.push(f.id);
+                assert!(walked.len() <= 5, "{order:?} repeats rows");
+            }
+            let ids: Vec<Uuid> = whole.iter().map(|f| f.id).collect();
+            assert_eq!(walked, ids, "{order:?}");
+        }
 
         // The cursor with no id reads as "strictly before this instant" — the third row's own
         // timestamp excludes it and everything newer.

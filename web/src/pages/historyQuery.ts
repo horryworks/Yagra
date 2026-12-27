@@ -20,6 +20,7 @@ import {
 } from '../lib/columnFilter';
 import { decodeCondition } from '../lib/filterCondition';
 import { sinceIso, unset } from '../lib/filterQuery';
+import { sortQuery, type SortState } from '../lib/tableSort';
 import { rangePresets, type RangeToken } from '../lib/filterPresets';
 import { localInputToIso, severityLabel, stateLabel } from '../lib/format';
 import { SEVERITY_ORDER } from '../lib/nodeState';
@@ -181,6 +182,17 @@ export function customWindow(
   return { since: localInputToIso(v.from), until: localInputToIso(v.to) };
 }
 
+/** The API's `sort` token for each column (`HistorySort` in `alerts/history.rs`, which reads this). */
+export const HISTORY_SORT_TOKENS: Readonly<Record<string, string>> = {
+  severity: 'severity',
+  site: 'site',
+  node_q: 'node',
+  metric: 'metric',
+  state: 'state',
+  phase: 'phase',
+  range: 'at',
+};
+
 /** The columns this module's functions read (ADR-053 Inc.10, decision AA). */
 export type HistoryColumns = readonly FilterableColumn<AlertHistoryRow>[];
 
@@ -203,6 +215,7 @@ export function queryFor(
   columns: HistoryColumns,
   s: FilterState,
   scope: ScopeIds,
+  sort: SortState,
   cursor: { before: string; before_id: string } | null,
   nowMs: number,
 ) {
@@ -222,6 +235,7 @@ export function queryFor(
     group_id: unset(scope.groupId),
     since: custom ? custom.since : sinceIso(rangeSecondsIn(columns, f), nowMs),
     until: custom?.until,
+    ...sortQuery(sort, HISTORY_SORT_TOKENS),
     before: cursor?.before,
     before_id: cursor?.before_id,
   };

@@ -25,6 +25,7 @@ use yagra_alert::{Attempt, FailureSide};
 use yagra_common::{NotifyEvent, Severity};
 
 use crate::alerts::notifications::ChannelKind;
+use crate::runtime::keyset_sort::{check_cursor, PageOrder};
 
 // The three enums below derive `ToSchema`, so their doc comments are published to API clients.
 // Each is both a column value and a JSON tag; `token_enum!` gives them one token list, and
@@ -270,6 +271,32 @@ pub struct DeliveryRow {
 pub const DEFAULT_LIMIT: i64 = 100;
 pub const MAX_LIMIT: i64 = 500;
 
+/// A column of the delivery log a page can be ordered by, time aside (ADR-228 Inc.5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeliverySort {
+    Channel,
+    Route,
+    Subject,
+    Event,
+    Result,
+    Side,
+    Status,
+    Attempts,
+    Duration,
+}
+
+yagra_base::stored_enum::token_enum!(DeliverySort, [
+    Channel => "channel",
+    Route => "route",
+    Subject => "subject",
+    Event => "event",
+    Result => "result",
+    Side => "side",
+    Status => "status",
+    Attempts => "attempts",
+    Duration => "duration",
+]);
+
 /// A validated page query. Built at the API edge by `api::notifications::delivery_page`.
 #[derive(Debug, Default, Clone)]
 pub struct DeliveryFilter {
@@ -289,6 +316,8 @@ pub struct DeliveryFilter {
     pub subject: Option<String>,
     /// Only deliveries about this check.
     pub check_id: Option<Uuid>,
+    /// The order of the page. The cursor is read in the same order.
+    pub order: PageOrder<DeliverySort>,
     /// Rows per page; clamped to `1..=MAX_LIMIT` by [`DeliveryLogRepo::list`].
     pub limit: i64,
 }
@@ -310,17 +339,59 @@ const DELIVERY_FILTER_WHERE: &str = "($1::timestamptz IS NULL OR (d.at, d.id) < 
      AND ($10::text IS NULL OR d.subject = $10) \
      AND ($11::uuid IS NULL OR d.check_id = $11)";
 
+const DELIVERY_COLUMNS: &str =
+    "d.id, d.at, d.channel_id, COALESCE(c.name, d.channel_name) AS channel_name, \
+     d.channel_kind, d.destination, d.route, d.route_rules, d.event, \
+     d.result, d.side, d.status, d.attempts, d.duration_ms, d.subject, d.node_id, \
+     d.subject_name, d.severity, d.error, d.response, d.attempt_log, d.check_id";
+
+const DELIVERY_FROM: &str = "notification_deliveries d \
+     LEFT JOIN notification_channels c ON c.id = d.channel_id";
+
 fn list_sql() -> String {
     format!(
-        "SELECT d.id, d.at, d.channel_id, COALESCE(c.name, d.channel_name) AS channel_name, \
-                d.channel_kind, d.destination, d.route, d.route_rules, d.event, \
-                d.result, d.side, d.status, d.attempts, d.duration_ms, d.subject, d.node_id, \
-                d.subject_name, d.severity, d.error, d.response, d.attempt_log, d.check_id \
-         FROM notification_deliveries d \
-         LEFT JOIN notification_channels c ON c.id = d.channel_id \
+        "SELECT {DELIVERY_COLUMNS} FROM {DELIVERY_FROM} \
          WHERE {DELIVERY_FILTER_WHERE} \
          ORDER BY d.at DESC, d.id DESC LIMIT $12"
     )
+}
+
+/// The statement behind a page in any other order: `$13` is the last row already held.
+///
+/// Each key is what the column draws. A row sent through several rules sorts by the first it lists,
+/// and a node by its name now, falling back to the name kept with the delivery once it is deleted.
+fn sorted_sql(order: PageOrder<DeliverySort>) -> String {
+    use crate::runtime::keyset_sort::{rank, text, PageParts};
+    let with_nodes = format!("{DELIVERY_FROM} LEFT JOIN nodes n ON n.id = d.node_id");
+    let parts = |from| PageParts {
+        columns: DELIVERY_COLUMNS,
+        from,
+        filters: DELIVERY_FILTER_WHERE,
+        at: "d.at",
+        id: "d.id",
+        id_type: "bigint",
+        limit: 12,
+    };
+    let (column, dir) = match order {
+        PageOrder::Newest => return list_sql(),
+        PageOrder::Oldest => return parts(DELIVERY_FROM).oldest(),
+        PageOrder::By(column, dir) => (column, dir),
+    };
+    let key = match column {
+        DeliverySort::Channel => text("COALESCE(c.name, d.channel_name)"),
+        DeliverySort::Route => text("COALESCE(d.route_rules->0->>'name', d.route)"),
+        DeliverySort::Subject => {
+            let key = text("COALESCE(n.name, d.subject_name, d.subject)");
+            return parts(&with_nodes).by(&key, dir);
+        }
+        DeliverySort::Event => rank("d.event", DeliveryEvent::TOKENS),
+        DeliverySort::Result => rank("d.result", DeliveryResult::TOKENS),
+        DeliverySort::Side => rank("d.side", DeliverySide::TOKENS),
+        DeliverySort::Status => "d.status".to_owned(),
+        DeliverySort::Attempts => "d.attempts".to_owned(),
+        DeliverySort::Duration => "d.duration_ms".to_owned(),
+    };
+    parts(DELIVERY_FROM).by(&key, dir)
 }
 
 /// Bind `$1..=$11` of [`DELIVERY_FILTER_WHERE`], in the one order that matches it.
@@ -332,8 +403,10 @@ fn bind_filter<'q>(
         (!set.is_empty()).then(|| set.iter().map(|v| token(*v)).collect())
     }
     let channels = (!f.channels.is_empty() || f.default_route).then(|| f.channels.clone());
-    q.bind(f.before.map(|(at, _)| at))
-        .bind(f.before.map(|(_, id)| id))
+    // `$1`/`$2` are the newest-first cursor; any other order continues from `$13` instead.
+    let newest = f.before.filter(|_| f.order.is_newest());
+    q.bind(newest.map(|(at, _)| at))
+        .bind(newest.map(|(_, id)| id))
         .bind(f.since)
         .bind(f.until)
         .bind(channels)
@@ -447,14 +520,19 @@ impl DeliveryLogRepo {
         Ok(res.rows_affected())
     }
 
-    /// One newest-first page matching `filter`.
+    /// One page matching `filter`, newest first unless `filter.order` says otherwise.
     pub async fn list(&self, filter: &DeliveryFilter) -> anyhow::Result<Vec<DeliveryRow>> {
         let limit = filter.limit.clamp(1, MAX_LIMIT);
-        let sql = list_sql();
-        let rows = bind_filter(sqlx::query(&sql), filter)
-            .bind(limit)
-            .fetch_all(&self.pool)
-            .await?;
+        let sql = sorted_sql(filter.order);
+        let mut query = bind_filter(sqlx::query(&sql), filter).bind(limit);
+        let last = filter.before.map(|(_, id)| id);
+        if !filter.order.is_newest() {
+            query = query.bind(last);
+        }
+        let rows = query.fetch_all(&self.pool).await?;
+        if rows.is_empty() && !filter.order.is_newest() {
+            check_cursor(&self.pool, "notification_deliveries", last).await?;
+        }
         rows.into_iter().map(|row| read_row(&row)).collect()
     }
 
@@ -824,6 +902,46 @@ mod tests {
             .unwrap();
         assert_eq!(page2.len(), 4);
         assert!(page2.iter().all(|r| !page1.iter().any(|p| p.id == r.id)));
+
+        // Every order, both ways, one row at a time: the same rows as one long page. Several rows
+        // tie on most columns, and some have no value at all.
+        use crate::runtime::keyset_sort::SortDir;
+        let mut orders = vec![PageOrder::Oldest];
+        for &key in DeliverySort::ALL {
+            orders.extend([
+                PageOrder::By(key, SortDir::Asc),
+                PageOrder::By(key, SortDir::Desc),
+            ]);
+        }
+        for order in orders {
+            let ask = |before, limit| DeliveryFilter {
+                order,
+                before,
+                limit,
+                ..DeliveryFilter::default()
+            };
+            let whole: Vec<i64> = repo
+                .list(&ask(None, 100))
+                .await
+                .unwrap()
+                .iter()
+                .map(|r| r.id)
+                .collect();
+            assert_eq!(whole.len(), 6, "{order:?}");
+            let mut walked = Vec::new();
+            let mut at = None;
+            while let Some(r) = repo.list(&ask(at, 1)).await.unwrap().pop() {
+                at = Some((
+                    DateTime::parse_from_rfc3339(&r.at)
+                        .unwrap()
+                        .with_timezone(&Utc),
+                    r.id,
+                ));
+                walked.push(r.id);
+                assert!(walked.len() <= 6, "{order:?} repeats rows");
+            }
+            assert_eq!(walked, whole, "{order:?}");
+        }
 
         // Nothing is older than a day, so a day's window deletes nothing; zero deletes everything.
         assert_eq!(repo.prune_old(86_400).await.unwrap(), 0);

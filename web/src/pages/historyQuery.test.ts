@@ -14,7 +14,9 @@ import {
   type FilterState,
 } from '../lib/columnFilter';
 import { decodeCondition, encodeCondition } from '../lib/filterCondition';
+import { UNSORTED } from '../lib/tableSort';
 import {
+  HISTORY_SORT_TOKENS,
   historyFilters,
   queryFor,
   type HistoryColumns,
@@ -40,7 +42,7 @@ const query = (
   over: Record<string, string> = {},
   scope: ScopeIds = NO_SCOPE,
   cursor: { before: string; before_id: string } | null = null,
-) => queryFor(COLUMNS, { ...DEFAULTS, ...over }, scope, cursor, NOW);
+) => queryFor(COLUMNS, { ...DEFAULTS, ...over }, scope, UNSORTED, cursor, NOW);
 const contains = (term: string) => encodeCondition({ term, mode: 'contains', not: false });
 /** What the page holds after the router hands it a query string. */
 const read = (qs: string) => readFilterParams(COLUMNS, new URLSearchParams(qs));
@@ -97,7 +99,7 @@ describe('queryFor', () => {
     // a site from the URL would be dropped and the whole log asked for.
     expect(query({ site: `${SITE_A},gone` }).site).toBe(SITE_A);
     const bare = specColumns(historyFilters(t, []));
-    expect(queryFor(bare, { ...defaultFilters(bare), site: SITE_A }, NO_SCOPE, null, NOW).site).toBeUndefined();
+    expect(queryFor(bare, { ...defaultFilters(bare), site: SITE_A }, NO_SCOPE, UNSORTED, null, NOW).site).toBeUndefined();
   });
 
   it('sends the ticked phases as a set, so "fired" leaves the roll-ups out (ADR-270 Inc.4)', () => {
@@ -210,7 +212,7 @@ describe('URL round trip', () => {
       state: undefined,
       phase: undefined,
     });
-    expect(queryFor(COLUMNS, read('range=forever'), NO_SCOPE, null, NOW).since).toBeUndefined();
+    expect(queryFor(COLUMNS, read('range=forever'), NO_SCOPE, UNSORTED, null, NOW).since).toBeUndefined();
   });
 
   it('round-trips a search term whose first character means something to the codec', () => {
@@ -222,7 +224,7 @@ describe('URL round trip', () => {
       const state = { ...DEFAULTS, node_q: contains(term) };
       const back = read(write(state).toString());
       expect(decodeCondition(back.node_q ?? '').term, term).toBe(term);
-      expect(queryFor(COLUMNS, back, NO_SCOPE, null, NOW).node_q, term).toBe(term);
+      expect(queryFor(COLUMNS, back, NO_SCOPE, UNSORTED, null, NOW).node_q, term).toBe(term);
     }
   });
 
@@ -231,7 +233,7 @@ describe('URL round trip', () => {
     // spells `?node_q=!core`, which the shared codec now reads as a *negated* `core`. The column
     // offers no NOT and the request carries only the term, so the row is "core" rather than
     // "!core" — a wider search, on a name no fleet actually uses.
-    expect(queryFor(COLUMNS, read('node_q=%21core'), NO_SCOPE, null, NOW).node_q).toBe('core');
+    expect(queryFor(COLUMNS, read('node_q=%21core'), NO_SCOPE, UNSORTED, null, NOW).node_q).toBe('core');
   });
 });
 
@@ -291,11 +293,23 @@ describe("one node's alert history", () => {
     expect(Object.keys(nodeHistoryFilters(t))).toEqual(['severity', 'metric', 'state', 'phase', 'range']);
   });
 
+  it('sends the sort under the names the API gives the columns, and the cursor with it', () => {
+    const cursor = { before: '2026-08-01T00:00:00Z', before_id: 'h1' };
+    const ask = (by: string, dir: 'asc' | 'desc') =>
+      queryFor(COLUMNS, DEFAULTS, NO_SCOPE, { by, dir }, cursor, NOW);
+    expect(ask('node_q', 'desc')).toMatchObject({ sort: 'node', dir: 'desc', ...cursor });
+    expect(ask('range', 'asc')).toMatchObject({ sort: 'at', dir: 'asc' });
+    expect('sort' in queryFor(COLUMNS, DEFAULTS, NO_SCOPE, UNSORTED, null, NOW)).toBe(false);
+    // Every column the screen draws can be asked for.
+    expect(Object.keys(HISTORY_SORT_TOKENS)).toEqual(COLUMNS.map((c) => c.key));
+  });
+
   it('asks for that node only, with no site and no node-name term', () => {
     const q = queryFor(
       NODE_COLUMNS,
       { ...defaultFilters(NODE_COLUMNS), severity: 'critical' },
       { nodeId: NODE, groupId: '' },
+      UNSORTED,
       null,
       NOW,
     );

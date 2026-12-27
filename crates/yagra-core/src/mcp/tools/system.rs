@@ -558,6 +558,11 @@ pub(super) struct DeliveryParams {
     subject: Option<String>,
     /// Only deliveries about this check (an alert's `check_id`); with `subject`, one alert's.
     check_id: Option<Uuid>,
+    /// Order by this column instead of newest first: `channel` | `route` | `subject` | `event` | `result` | `side` | `status` | `attempts` | `duration` | at. Page with
+    /// the cursor of the last row, keeping `sort` and `dir` the same.
+    sort: Option<String>,
+    /// `asc` (default) | `desc`, with `sort`.
+    dir: Option<String>,
 }
 
 #[tool_router(router = system_router, vis = "pub(super)")]
@@ -864,7 +869,7 @@ impl YagraMcp {
 
     #[tool(
         description = "The notification delivery log: one row per notification Yagra sent to a \
-                       channel (PagerDuty, JSM, webhook, email), newest first. Says whether it \
+                       channel (PagerDuty, JSM, webhook, email), newest first unless `sort` names a column. Says whether it \
                        arrived and, when it did not, which side failed — `yagra` (stopped before \
                        sending), `network` (no answer: timeout, refused connection, DNS, TLS) or \
                        `remote` (the receiving service answered and refused; `status` and \
@@ -908,6 +913,8 @@ impl YagraMcp {
             event: p.event.as_deref(),
             subject: p.subject.as_deref(),
             check_id: p.check_id,
+            sort: p.sort.as_deref(),
+            dir: p.dir.as_deref(),
         };
         match crate::api::notifications::delivery_page(&self.state, input).await {
             Ok(rows) => ok_json(TOOL, &rows),

@@ -8,6 +8,9 @@ import { api } from '../services/api';
 import { subscribeAnalysis } from '../services/sse';
 import { useTroubleshootStore } from './store';
 
+/** How many of the newest runs the store opens with. */
+export const RUNS_SEED = 50;
+
 /** Fetch the recent jobs into the store. Exported so the runs list can offer a retry.
  *
  *  🚨 A failure is recorded, not swallowed. SSE does deliver later updates, but it never delivers
@@ -17,7 +20,7 @@ export function seedAnalysisJobs(): void {
   const { setJobs, setLoadFailed } = useTroubleshootStore.getState();
   setLoadFailed(false);
   api
-    .listAnalysisJobs(50)
+    .listAnalysisJobs(RUNS_SEED)
     .then(setJobs)
     .catch(() => setLoadFailed(true));
 }

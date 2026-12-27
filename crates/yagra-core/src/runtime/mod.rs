@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! What the process needs to run: leadership, cadence, admission limits, retention and its sweep,
-//! CSV, and the display-state rule.
+//! CSV, the display-state rule, and the order of a keyset-paged list.
 
 pub(crate) mod cadence;
 pub(crate) mod csv;
+pub(crate) mod keyset_sort;
 pub(crate) mod leader;
 pub(crate) mod node_display;
 pub(crate) mod ratelimit;

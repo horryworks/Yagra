@@ -38,6 +38,8 @@ import { ListToolbar } from '../components/ui/ListToolbar';
 import { serverToolbarFilters } from '../lib/listToolbar';
 import { isAnyFiltered, specColumns } from '../lib/columnFilter';
 import { useFilterParams } from '../lib/useFilterParams';
+import { useSortParams } from '../lib/useSortParams';
+import { UNSORTED } from '../lib/tableSort';
 import { TimeCell } from '../components/ui/tableCells';
 import { EntityName } from '../components/ui/EntityName';
 import { useEntityNames } from '../components/ui/entityNames';
@@ -48,6 +50,7 @@ import { sevOf } from './report/format';
 import { toneColor } from './report/findingTone';
 import {
   appendPage,
+  FINDING_SORT_TOKENS,
   findingFilters,
   nextCursor,
   queryFor,
@@ -85,7 +88,7 @@ function findingColumns(
     {
       key: 'score',
       header: t('findings.cols.score'),
-      width: '78px',
+      width: '96px',
       align: 'right',
       render: (f) => <span className="mono">{Math.round(f.score)}</span>,
     },
@@ -137,9 +140,14 @@ function findingColumns(
       render: (f) => <TimeCell iso={f.at} />,
     },
   ];
-  for (const c of cols) c.filter = specs[c.key];
+  for (const c of cols) {
+    c.filter = specs[c.key];
+    c.sortable = c.key in FINDING_SORT_TOKENS;
+  }
   return cols;
 }
+
+const SORT_KEYS = Object.keys(FINDING_SORT_TOKENS);
 
 export function SavedFindingsPage() {
   const { t } = useTranslation('troubleshoot');
@@ -171,6 +179,7 @@ export function SavedFindingsPage() {
     setFilters: setRowFilters,
     nowMs,
   } = useFilterParams(filterCols);
+  const [sort, setSort] = useSortParams(SORT_KEYS, UNSORTED);
   // The scope is not a column: its ids ride beside the columns in the URL (`node_id` / `group_id`),
   // written through `setFilters`' `also` so a change to both is ONE write. The picker's value is
   // derived for display — seeded from the URL on arrival, then owned by the picker's own label.
@@ -193,8 +202,8 @@ export function SavedFindingsPage() {
     setRowFilters(rowFilters, writeScope(scopeFilter(v)));
   };
 
-  // First page — refetched whenever a filter changes, because filtering happens server-side (the
-  // table is keyset-paged, so a client-side filter would only ever narrow the pages already
+  // First page — refetched whenever a filter or the sort changes, because both happen server-side (the
+  // table is keyset-paged, so a client-side one would only ever cover the pages already
   // loaded and quietly hide older matches).
   useEffect(() => {
     if (!authed) return;
@@ -202,7 +211,7 @@ export function SavedFindingsPage() {
     setLoading(true);
     setError(null);
     api
-      .searchFindings(queryFor(filterCols, rowFilters, scopeIds, null, nowMs))
+      .searchFindings(queryFor(filterCols, rowFilters, scopeIds, sort, null, nowMs))
       .then((page) => {
         if (cancelled) return;
         setRows(page);
@@ -218,13 +227,13 @@ export function SavedFindingsPage() {
     return () => {
       cancelled = true;
     };
-  }, [authed, filterCols, rowFilters, scopeIds, nowMs, t]);
+  }, [authed, filterCols, rowFilters, scopeIds, sort, nowMs, t]);
 
   const loadMore = useCallback(() => {
     if (loadingMore.current || exhausted || !cursor) return;
     loadingMore.current = true;
     api
-      .searchFindings(queryFor(filterCols, rowFilters, scopeIds, cursor, nowMs))
+      .searchFindings(queryFor(filterCols, rowFilters, scopeIds, sort, cursor, nowMs))
       .then((page) => {
         setRows((cur) => appendPage(cur, page));
         const next = nextCursor(page);
@@ -235,7 +244,7 @@ export function SavedFindingsPage() {
       .finally(() => {
         loadingMore.current = false;
       });
-  }, [cursor, exhausted, filterCols, rowFilters, scopeIds, nowMs, t]);
+  }, [cursor, exhausted, filterCols, rowFilters, scopeIds, sort, nowMs, t]);
 
   const open = (f: SavedFinding) => {
     const tool = toolById(f.tool);
@@ -286,6 +295,8 @@ export function SavedFindingsPage() {
           columns={columns}
           filters={rowFilters}
           onFiltersChange={setRowFilters}
+          sort={sort}
+          onSortChange={setSort}
           rowKey={(f) => f.id}
           onRowClick={open}
           onReachEnd={exhausted ? undefined : loadMore}

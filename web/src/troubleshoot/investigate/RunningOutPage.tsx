@@ -6,8 +6,13 @@
 import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../../services/api';
-import type { FolderInvestigateReport, InvestigateReport } from '../../types/api';
+import type {
+  FolderInvestigateReport,
+  InvestigateReport,
+  InvestigateVerdict,
+} from '../../types/api';
 import { useLoad } from '../../lib/useLoad';
+import { useClientSort } from '../../lib/useClientSort';
 import { nodeHref } from '../../lib/entityHref';
 import { Page, Inline } from '../../components/ui/Page';
 import { PageHeader } from '../../components/ui/PageHeader';
@@ -42,6 +47,9 @@ import {
 
 const QUESTION = 'running_out' as const;
 
+/** What the Verdict column sorts by: a hit first, then what could not be told. */
+const VERDICTS: readonly InvestigateVerdict[] = ['hit', 'unknown', 'miss'];
+
 /** The columns both answers share, after their own first ones. */
 function useSeriesColumns<R extends { evidence: InvestigateRow['evidence'] }>(
   nodeOf: (r: R) => string,
@@ -52,6 +60,7 @@ function useSeriesColumns<R extends { evidence: InvestigateRow['evidence'] }>(
       key: 'series',
       header: t('investigate.cols.series'),
       width: '1.4fr',
+      sortValue: (r) => (r.evidence ? seriesName(r.evidence) : null),
       render: (r) =>
         r.evidence ? (
           <DrillLink to={seriesHref(nodeOf(r), r.evidence)}>
@@ -65,24 +74,28 @@ function useSeriesColumns<R extends { evidence: InvestigateRow['evidence'] }>(
       key: 'current',
       header: t('investigate.cols.current'),
       width: '90px',
+      sortValue: (r) => r.evidence?.current,
       render: (r) => formatPct(r.evidence?.current),
     },
     {
       key: 'target',
       header: t('investigate.cols.target'),
       width: '90px',
+      sortValue: (r) => r.evidence?.target,
       render: (r) => (r.evidence ? formatPct(r.evidence.target) : ''),
     },
     {
       key: 'days',
       header: t('investigate.cols.days'),
       width: '110px',
+      sortValue: (r) => r.evidence?.days_to_target,
       render: (r) => formatDays(r.evidence?.days_to_target),
     },
     {
       key: 'reason',
       header: t('investigate.cols.reason'),
       width: '1fr',
+      sortValue: (r) => (r.evidence ? t(`investigate.reason.${r.evidence.reason}`) : null),
       render: (r) => (r.evidence ? t(`investigate.reason.${r.evidence.reason}`) : ''),
     },
   ];
@@ -103,18 +116,21 @@ function NodeAnswer({ nodeId }: { nodeId: string }) {
       key: 'hypothesis',
       header: t('investigate.cols.hypothesis'),
       width: '140px',
+      sortValue: (r) => t(`investigate.hypothesis.${r.hypothesis}`),
       render: (r) => t(`investigate.hypothesis.${r.hypothesis}`),
     },
     {
       key: 'verdict',
       header: t('investigate.cols.verdict'),
       width: '130px',
+      sortValue: (r) => VERDICTS.indexOf(r.verdict),
       render: (r) => (
         <Badge tone={VERDICT_TONE[r.verdict]}>{t(`investigate.verdict.${r.verdict}`)}</Badge>
       ),
     },
     ...series,
   ];
+  const sorting = useClientSort(columns, rows);
   return (
     <LoadGate load={load}>
       <SectionHead
@@ -139,8 +155,10 @@ function NodeAnswer({ nodeId }: { nodeId: string }) {
       )}
       <DataTable
         tableId="troubleshoot.investigate"
-        rows={rows}
-        columns={columns}
+        rows={sorting.rows}
+        columns={sorting.columns}
+        sort={sorting.sort}
+        onSortChange={sorting.setSort}
         rowKey={(r) => r.key}
         loading={load.loading}
         empty={<EmptyState text={t('investigate.empty')} />}
@@ -166,6 +184,7 @@ function FolderAnswer({ groupId }: { groupId: string }) {
       key: 'node',
       header: t('investigate.cols.node'),
       width: '1.2fr',
+      sortValue: (r) => nodeName(r.nodeId),
       render: (r) => (
         <Link to={questionHref(QUESTION, { kind: 'node', id: r.nodeId })}>
           <EntityName name={nodeName(r.nodeId)} id={r.nodeId} />
@@ -176,10 +195,12 @@ function FolderAnswer({ groupId }: { groupId: string }) {
       key: 'hypothesis',
       header: t('investigate.cols.hypothesis'),
       width: '140px',
+      sortValue: (r) => t(`investigate.hypothesis.${r.hypothesis}`),
       render: (r) => t(`investigate.hypothesis.${r.hypothesis}`),
     },
     ...series,
   ];
+  const sorting = useClientSort(columns, rows);
   return (
     <LoadGate load={load}>
       {report && counts && (
@@ -207,8 +228,10 @@ function FolderAnswer({ groupId }: { groupId: string }) {
       )}
       <DataTable
         tableId="troubleshoot.investigateFolder"
-        rows={rows}
-        columns={columns}
+        rows={sorting.rows}
+        columns={sorting.columns}
+        sort={sorting.sort}
+        onSortChange={sorting.setSort}
         rowKey={(r) => r.key}
         loading={load.loading}
         empty={<EmptyState text={t('investigate.folder.empty')} />}

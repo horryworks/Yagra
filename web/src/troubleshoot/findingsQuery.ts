@@ -25,6 +25,7 @@ import {
 } from '../lib/columnFilter';
 import { decodeCondition } from '../lib/filterCondition';
 import { sinceIso, unset } from '../lib/filterQuery';
+import { sortQuery, type SortState } from '../lib/tableSort';
 import { rangePresets, type RangeToken } from '../lib/filterPresets';
 import { FINDING_SEVERITIES } from '../types/api';
 import { TOOLS } from './data';
@@ -57,6 +58,17 @@ export interface ScopeIds {
   groupId: string;
 }
 
+/** The API's `sort` token for each column (`FindingSort` in `analysis/types.rs`, which a Rust test
+ *  reads this against). */
+export const FINDING_SORT_TOKENS: Readonly<Record<string, string>> = {
+  severity: 'severity',
+  score: 'score',
+  node_q: 'node',
+  q: 'what',
+  tool: 'tool',
+  range: 'at',
+};
+
 /** Keyset cursor: the `at`/`id` of the last row already held. */
 export interface FindingCursor {
   before: string;
@@ -78,6 +90,7 @@ export function queryFor(
   columns: FindingColumns,
   s: FilterState,
   scope: ScopeIds,
+  sort: SortState,
   cursor: FindingCursor | null,
   nowMs: number,
 ): SavedFindingsQuery {
@@ -97,6 +110,7 @@ export function queryFor(
     min_score: score.min ?? undefined,
     max_score: score.max ?? undefined,
     since: sinceIso(rangeSecondsIn(columns, f), nowMs),
+    ...sortQuery(sort, FINDING_SORT_TOKENS),
     before: cursor?.before,
     before_id: cursor?.before_id,
     limit: PAGE_SIZE,

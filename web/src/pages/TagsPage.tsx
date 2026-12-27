@@ -31,6 +31,7 @@ import { TableToolbar, TableSpacer } from '../components/ui/TableToolbar';
 import { Button } from '../components/ui/Button';
 import { EditIcon, TrashIcon } from '../components/ui/icons';
 import { useLoad } from '../lib/useLoad';
+import { useClientSort } from '../lib/useClientSort';
 import { useSubmit } from '../lib/useSubmit';
 import { done } from '../lib/submitState';
 import { isImeComposing } from '../lib/ime';
@@ -55,6 +56,7 @@ export function TagsPage() {
       header,
       width,
       align: 'right',
+      sortValue: (r) => Number(r[key]),
       render: (r) => (r[key] === 0 ? <span className="muted">0</span> : r[key]),
     });
     return [
@@ -62,18 +64,20 @@ export function TagsPage() {
         key: 'tag',
         header: t('tags.cols.tag'),
         width: '2fr',
+        sortValue: (r) => r.tag,
         render: (r) => <span title={r.tag}>{r.tag}</span>,
       },
       count('nodes', t('tags.cols.nodes')),
       count('own', t('tags.cols.own')),
       count('folders', t('tags.cols.folders')),
-      count('rules', t('tags.cols.rules')),
+      count('rules', t('tags.cols.rules'), '140px'),
       count('exceptions', t('tags.cols.exceptions'), '170px'),
       {
         key: 'registered',
         header: t('tags.cols.registered'),
         width: '110px',
         align: 'right',
+        sortValue: (r) => (r.registered ? 1 : 0),
         render: (r) => (r.registered ? '✓' : <span className="muted">—</span>),
       },
       {
@@ -101,6 +105,7 @@ export function TagsPage() {
       },
     ];
   }, [t, canSystem]);
+  const sorting = useClientSort(columns, rows);
 
   return (
     <Page layout="list">
@@ -117,8 +122,10 @@ export function TagsPage() {
         )}
         <DataTable
           tableId="nodes.tags"
-          rows={rows}
-          columns={columns}
+          rows={sorting.rows}
+          columns={sorting.columns}
+          sort={sorting.sort}
+          onSortChange={sorting.setSort}
           rowKey={(r) => r.tag}
           loading={loading}
           empty={t('tags.empty')}

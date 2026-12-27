@@ -561,6 +561,12 @@ pub(crate) struct SavedFindingsQuery {
     pub(crate) min_score: Option<f64>,
     /// Inclusive upper bound on the finding's score.
     pub(crate) max_score: Option<f64>,
+    /// The column to order by, instead of newest first: `severity`, `score`, `node`, `what`, `tool`, or `at` for time. Rows with the same
+    /// value stay newest first, and rows with none come last. Page with both halves of the cursor
+    /// from the last row, keeping `sort` and `dir` the same.
+    pub(crate) sort: Option<String>,
+    /// `asc` (the default) or `desc`, with `sort`.
+    pub(crate) dir: Option<String>,
     /// Page size, clamped to 200 (default 100).
     pub(crate) limit: Option<i64>,
 }
@@ -578,7 +584,7 @@ pub(crate) struct SavedFindingsQuery {
     get, path = "/api/v1/analysis/findings", tag = "analysis",
     params(SavedFindingsQuery),
     responses(
-        (status = 200, description = "Matching findings, newest first; empty when this deployment has no runner", body = Vec<crate::analysis::SavedFinding>),
+        (status = 200, description = "Matching findings, newest first unless `sort` names a column; empty when this deployment has no runner", body = Vec<crate::analysis::SavedFinding>),
         (status = 400, description = "A cursor or range bound is not RFC 3339, or the tool/severity is unknown", body = super::error::ErrorBody),
         (status = 401, description = "No valid bearer token", body = super::error::ErrorBody),
         (status = 403, description = "Role lacks the read permission", body = super::error::ErrorBody),
@@ -658,6 +664,13 @@ pub(crate) async fn search_saved_findings(
     };
     let before = bound(q.before.as_deref(), "before")?;
     let since = bound(q.since.as_deref(), "since")?;
+    let order = super::util::page_order(
+        q.sort.as_deref(),
+        q.dir.as_deref(),
+        (q.before.is_some(), q.before_id.is_some()),
+        crate::analysis::FindingSort::TOKENS,
+        crate::analysis::FindingSort::from_token,
+    )?;
     // Skeleton mode has no job store, so there is nothing to search — and "nothing found" is a
     // truthful answer to a search, unlike the 503 an unconfigured subsystem owes a reader.
     let Some(admin) = st.admin.as_ref() else {
@@ -668,6 +681,7 @@ pub(crate) async fn search_saved_findings(
     let filter = crate::analysis::FindingSearch {
         before,
         before_id: q.before_id,
+        order,
         since,
         tool: &tool,
         severity: &severity,
@@ -684,9 +698,11 @@ pub(crate) async fn search_saved_findings(
         max_score: q.max_score,
         limit: super::util::page_limit(q.limit, 100, FINDINGS_PAGE_MAX),
     };
-    admin.analysis.search_findings(&filter).await.map_err(|e| {
-        ApiError::from_internal(e.as_ref(), "search findings", "failed to search findings")
-    })
+    admin
+        .analysis
+        .search_findings(&filter)
+        .await
+        .map_err(|e| super::util::page_error(&e, "search findings", "failed to search findings"))
 }
 
 /// Parse an optional RFC 3339 bound, rejecting rather than dropping an unparseable one.

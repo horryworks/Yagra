@@ -17,6 +17,7 @@ import {
   type FilterableColumn,
 } from '../lib/columnFilter';
 import { sinceIso, unset } from '../lib/filterQuery';
+import { sortQuery, type SortState } from '../lib/tableSort';
 import { rangePresets, type RangeToken } from '../lib/filterPresets';
 import { channelKindLabel } from '../lib/channelKinds';
 import {
@@ -109,6 +110,21 @@ export function deliveryFilters(
   };
 }
 
+/** The API's `sort` token for each column (`DeliverySort` in `alerts/notification_log.rs`, which
+ *  reads this). */
+export const DELIVERY_SORT_TOKENS: Readonly<Record<string, string>> = {
+  range: 'at',
+  channel: 'channel',
+  route: 'route',
+  subject: 'subject',
+  event: 'event',
+  result: 'result',
+  side: 'side',
+  status: 'status',
+  attempts: 'attempts',
+  duration: 'duration',
+};
+
 /** The keyset cursor for the page after `rows`, or `null` when there is no next page. */
 export interface DeliveryCursor {
   before: string;
@@ -127,6 +143,7 @@ export function nextCursor(rows: readonly DeliveryRow[]): DeliveryCursor | null 
 export function queryFor(
   columns: DeliveryColumns,
   s: FilterState,
+  sort: SortState,
   cursor: DeliveryCursor | null,
   nowMs: number,
 ): DeliveryQuery {
@@ -137,6 +154,7 @@ export function queryFor(
     result: unset(f.result),
     side: unset(f.side),
     since: sinceIso(rangeSecondsIn(columns, f), nowMs),
+    ...sortQuery(sort, DELIVERY_SORT_TOKENS),
     before: cursor?.before,
     before_id: cursor?.before_id,
     limit: PAGE_SIZE,

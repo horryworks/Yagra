@@ -643,11 +643,29 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "description": "The column to order by, instead of newest first: `severity`, `site`, `node`, `metric`, `state`, `phase`, or `at` for time. Rows with the same\nvalue stay newest first, and rows with none come last. Page with both halves of the cursor\nfrom the last row, keeping `sort` and `dir` the same.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "dir",
+            "in": "query",
+            "description": "`asc` (the default) or `desc`, with `sort`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "A page of history rows, newest first; empty when this deployment keeps no history",
+            "description": "A page of history rows, newest first unless `sort` names a column; empty when this deployment keeps no history",
             "content": {
               "application/json": {
                 "schema": {
@@ -934,6 +952,24 @@
             }
           },
           {
+            "name": "sort",
+            "in": "query",
+            "description": "The column to order by, instead of newest first: `severity`, `score`, `node`, `what`, `tool`, or `at` for time. Rows with the same\nvalue stay newest first, and rows with none come last. Page with both halves of the cursor\nfrom the last row, keeping `sort` and `dir` the same.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "dir",
+            "in": "query",
+            "description": "`asc` (the default) or `desc`, with `sort`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "limit",
             "in": "query",
             "description": "Page size, clamped to 200 (default 100).",
@@ -946,7 +982,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Matching findings, newest first; empty when this deployment has no runner",
+            "description": "Matching findings, newest first unless `sort` names a column; empty when this deployment has no runner",
             "content": {
               "application/json": {
                 "schema": {
@@ -21388,11 +21424,29 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "description": "The column to order by, instead of newest first: `channel`, `route`, `subject`, `event`, `result`, `side`, `status`, `attempts`, `duration`, or `at` for time. Rows with the same\nvalue stay newest first, and rows with none come last. Page with both halves of the cursor\nfrom the last row, keeping `sort` and `dir` the same.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "dir",
+            "in": "query",
+            "description": "`asc` (the default) or `desc`, with `sort`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "One page of deliveries, newest first",
+            "description": "One page of deliveries, newest first unless `sort` names a column",
             "content": {
               "application/json": {
                 "schema": {

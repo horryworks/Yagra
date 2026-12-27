@@ -385,6 +385,15 @@ static JA_ALERT_NAMES: std::sync::LazyLock<Vec<(String, String)>> =
             .collect()
     });
 
+/// Every metric that has an alert name, with its English one: what Alerts ▸ History orders its What
+/// column by (ADR-228 Inc.5). A metric absent here is shown, and ordered, as its own string.
+pub fn alert_names() -> impl Iterator<Item = (&'static str, &'static str)> {
+    METRIC_MEANINGS
+        .iter()
+        .map(|(metric, _, _, name)| (*metric, name.text()))
+        .chain(NON_RULE_ALERT_NAMES.iter().map(|(m, n)| (*m, n.text())))
+}
+
 /// Every metric whose alert name — English or Japanese — contains `term`, case-insensitively
 /// (ADR-196 decision 7). What a "What" search adds to matching the metric name itself, so that
 /// `Node` finds `__liveness__` ("Node not responding") and so does a word of its Japanese name. Both languages
@@ -398,10 +407,7 @@ pub fn metrics_named_like(term: &str) -> Vec<String> {
     if term.is_empty() {
         return Vec::new();
     }
-    let english = METRIC_MEANINGS
-        .iter()
-        .map(|(metric, _, _, name)| (*metric, name.text()))
-        .chain(NON_RULE_ALERT_NAMES.iter().map(|(m, n)| (*m, n.text())))
+    let english = alert_names()
         .filter(|(_, name)| name.to_lowercase().contains(&term))
         .map(|(metric, _)| metric.to_owned());
     let japanese = JA_ALERT_NAMES

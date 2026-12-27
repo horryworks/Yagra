@@ -12,6 +12,7 @@ import { api } from '../../services/api';
 import { useCan } from '../../store';
 import type { StoredThreshold } from '../../types/api';
 import { useLoad } from '../../lib/useLoad';
+import { useClientSort } from '../../lib/useClientSort';
 import { LoadGate } from '../ui/LoadGate';
 import { DataTable, type Column } from '../ui/DataTable';
 import { EmptyState } from '../ui/EmptyState';
@@ -53,6 +54,7 @@ export function NodeRulesView({ nodeId }: { nodeId: string }) {
       key: 'metric',
       header: t('rules.colMetric'),
       width: '1.2fr',
+      sortValue: (row) => row.metric,
       render: (row) => <span className="mono">{row.metric}</span>,
     },
     {
@@ -71,6 +73,7 @@ export function NodeRulesView({ nodeId }: { nodeId: string }) {
       key: 'decided',
       header: t('rules.colDecided'),
       width: '1.6fr',
+      sortValue: (row) => (row.inForce[0] ? decidedAt(row.inForce[0]) : null),
       render: (row) => (
         <span className="nd-rules-stack">
           {row.inForce.map((r) => (
@@ -85,7 +88,8 @@ export function NodeRulesView({ nodeId }: { nodeId: string }) {
     {
       key: 'overridden',
       header: t('rules.colOverridden'),
-      width: '110px',
+      width: '164px',
+      sortValue: (row) => row.overridden.length,
       render: (row) =>
         row.overridden.length > 0 ? (
           <Badge tone="neutral">{t('rules.overridden', { count: row.overridden.length })}</Badge>
@@ -119,14 +123,18 @@ export function NodeRulesView({ nodeId }: { nodeId: string }) {
     },
   ];
 
+  const sorting = useClientSort(columns, rows, { prefix: 'nodeRules.' });
+
   return (
     <LoadGate load={load} permission="manage_config">
       <div className="nd-rules-table">
         <DataTable
           tableId="alerts.nodeRules"
           autoRowHeight
-          rows={rows}
-          columns={columns}
+          rows={sorting.rows}
+          columns={sorting.columns}
+          sort={sorting.sort}
+          onSortChange={sorting.setSort}
           rowKey={(row) => row.metric}
           loading={load.loading}
           empty={<EmptyState text={t('rules.empty')} />}

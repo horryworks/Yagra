@@ -438,6 +438,24 @@ pub struct ScheduleInput {
     pub enabled: bool,
 }
 
+/// A column of the saved findings a page can be ordered by, time aside (ADR-228 Inc.5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FindingSort {
+    Severity,
+    Score,
+    Node,
+    What,
+    Tool,
+}
+
+yagra_base::stored_enum::token_enum!(FindingSort, [
+    Severity => "severity",
+    Score => "score",
+    Node => "node",
+    What => "what",
+    Tool => "tool",
+]);
+
 /// One page of the cross-run findings search.
 ///
 /// The cursor is `(before, before_id)` and not `before` alone. A run writes its findings in a tight
@@ -450,6 +468,8 @@ pub struct FindingSearch<'a> {
     /// which reads as "strictly before this instant" rather than "before this row".
     pub before: Option<DateTime<Utc>>,
     pub before_id: Option<Uuid>,
+    /// The order of the page. The cursor is read in the same order.
+    pub order: crate::runtime::keyset_sort::PageOrder<FindingSort>,
     /// Inclusive lower bound on the finding's own timestamp (the range filter, not the cursor).
     pub since: Option<DateTime<Utc>>,
     /// Any of these diagnostics. Empty means unfiltered — never an empty array in SQL, which

@@ -39,6 +39,7 @@ import { ClippedText } from '../components/ui/ClippedText';
 import { rowActionsWidth } from '../lib/rowActions';
 
 import { useFilterParams } from '../lib/useFilterParams';
+import { useClientSort } from '../lib/useClientSort';
 import { facetCounts } from '../lib/filterCounts';
 import { buildPredicate } from '../lib/filterPredicate';
 import { userColumns } from './userFilters';
@@ -179,7 +180,8 @@ export function UsersPage() {
       {
         key: 'last_login',
         header: t('users.cols.lastLogin'),
-        width: '100px',
+        width: '120px',
+        sortValue: (u) => (u.last_login_at ? Date.parse(u.last_login_at) : null),
         render: (u) => (
           <span title={u.last_login_at ?? undefined}>{relativeTime(u.last_login_at ?? null)}</span>
         ),
@@ -188,6 +190,7 @@ export function UsersPage() {
         key: 'created',
         header: t('users.cols.created'),
         width: '100px',
+        sortValue: (u) => Date.parse(u.created_at),
         render: (u) => dateOnly(u.created_at),
       },
       {
@@ -245,6 +248,7 @@ export function UsersPage() {
     for (const c of cols) c.filter = filterCols.find((f) => f.key === c.key)?.filter;
     return cols;
   }, [t, me, canUsers, filterCols, changeRole, toggleEnabled]);
+  const sorting = useClientSort(columns, list);
 
   return (
     <Page layout="list">
@@ -279,8 +283,10 @@ export function UsersPage() {
 
         <DataTable
           tableId="settings.users"
-          rows={list}
-          columns={columns}
+          rows={sorting.rows}
+          columns={sorting.columns}
+          sort={sorting.sort}
+          onSortChange={sorting.setSort}
           rowKey={(u) => u.id}
           rowClass={(u) => (u.enabled ? undefined : 'is-muted')}
           filters={filters}

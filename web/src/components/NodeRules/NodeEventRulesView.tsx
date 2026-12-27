@@ -6,8 +6,9 @@
 
 import { useTranslation } from 'react-i18next';
 import { api } from '../../services/api';
-import type { EventRule } from '../../types/api';
+import { SEVERITIES, type EventRule } from '../../types/api';
 import { useLoad } from '../../lib/useLoad';
+import { useClientSort } from '../../lib/useClientSort';
 import { SEVERITY_TONE, severityLabel } from '../../lib/format';
 import { eventTargetId, eventTargetOf } from '../../pages/eventRuleView';
 import { LoadGate } from '../ui/LoadGate';
@@ -45,24 +46,28 @@ export function NodeEventRulesView({ nodeId }: { nodeId: string }) {
       key: 'name',
       header: t('eventRules.cols.name'),
       width: '1.2fr',
+      sortValue: (r) => r.name,
       render: (r) => <ClippedText text={r.name} />,
     },
     {
       key: 'target',
       header: t('eventRules.cols.target'),
       width: '1.2fr',
+      sortValue: decidedAt,
       render: (r) => <ClippedText text={decidedAt(r)} />,
     },
     {
       key: 'severity',
       header: t('eventRules.cols.severity'),
       width: '130px',
+      sortValue: (r) => SEVERITIES.indexOf(r.severity),
       render: (r) => <Badge tone={SEVERITY_TONE[r.severity]}>{severityLabel(r.severity)}</Badge>,
     },
     {
       key: 'status',
       header: t('eventRules.cols.status'),
       width: '110px',
+      sortValue: (r) => (r.enabled ? 0 : 1),
       render: (r) => (
         <Badge tone={r.enabled ? 'up' : 'neutral'}>
           {r.enabled ? t('status.enabled') : t('status.disabled')}
@@ -71,6 +76,8 @@ export function NodeEventRulesView({ nodeId }: { nodeId: string }) {
     },
   ];
 
+  const sorting = useClientSort(columns, load.data, { prefix: 'nodeEvents.' });
+
   return (
     <section className="nd-rules-events">
       <h3 className="nd-rules-heading">{t('eventRules.check.title')}</h3>
@@ -78,8 +85,10 @@ export function NodeEventRulesView({ nodeId }: { nodeId: string }) {
         <div className="nd-rules-table nd-rules-table-short">
           <DataTable
             tableId="alerts.nodeEventRules"
-            rows={load.data}
-            columns={columns}
+            rows={sorting.rows}
+            columns={sorting.columns}
+            sort={sorting.sort}
+            onSortChange={sorting.setSort}
             rowKey={(r) => r.id}
             loading={load.loading}
             empty={<EmptyState text={t('eventRules.check.empty')} />}

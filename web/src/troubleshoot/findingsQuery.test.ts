@@ -3,7 +3,9 @@ import { describe, expect, it } from 'vitest';
 import type { TFunction } from 'i18next';
 import { defaultFilters, isAnyFiltered, specColumns } from '../lib/columnFilter';
 import { encodeCondition } from '../lib/filterCondition';
+import { UNSORTED } from '../lib/tableSort';
 import {
+  FINDING_SORT_TOKENS,
   PAGE_SIZE,
   appendPage,
   findingFilters,
@@ -26,8 +28,17 @@ const query = (
   over: Record<string, string> = {},
   scope: ScopeIds = NO_SCOPE,
   cursor: { before: string; before_id: string } | null = null,
-) => queryFor(COLUMNS, { ...DEFAULTS, ...over }, scope, cursor, NOW);
+) => queryFor(COLUMNS, { ...DEFAULTS, ...over }, scope, UNSORTED, cursor, NOW);
 const contains = (term: string) => encodeCondition({ term, mode: 'contains', not: false });
+
+describe('the sort', () => {
+  it('is sent under the names the API gives the columns', () => {
+    const ask = (by: string) => queryFor(COLUMNS, DEFAULTS, NO_SCOPE, { by, dir: 'asc' }, null, NOW);
+    expect(ask('q').sort).toBe('what');
+    expect(ask('node_q').sort).toBe('node');
+    expect(Object.keys(FINDING_SORT_TOKENS)).toEqual(COLUMNS.map((c) => c.key));
+  });
+});
 
 function row(over: Partial<SavedFinding> = {}): SavedFinding {
   return {
