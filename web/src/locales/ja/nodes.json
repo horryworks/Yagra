@@ -1543,6 +1543,9 @@
     },
     "start": "バックアップを始める",
     "stop": "バックアップを止める",
+    "loginPick": "ログインを選ぶ",
+    "advanced": "詳細",
+    "saveAndTry": "保存してログインを試す",
     "rescan": "ログインを探し直す",
     "addLogin": "CLI ログインを追加",
     "cancelFetch": "取得をやめる",
@@ -1659,11 +1662,12 @@
       "versions_one": "版 {{count}} 個",
       "versions_other": "版 {{count}} 個",
       "saveAndFetch": "保存して取得",
-      "tryAgain": "もう一度試す",
+      "changeLogins": "ログインを変える",
       "saveAgain": "保存し直す"
     },
     "settings": {
-      "title": "接続の設定",
+      "title": "接続",
+      "edit": "接続を編集",
       "noModel": "機種なし"
     },
     "history": {

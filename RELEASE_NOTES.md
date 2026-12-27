@@ -10,6 +10,10 @@
 
 ## Unreleased
 
+### Improvements
+
+- **A node's Config tab says what to do next.** The status card at the top holds every action: one button stands out (Try now, Change logins, Search logins again or Save to startup, whichever the state calls for), and the rest are behind the "…" menu. "Try again" is gone, because it did the same as "Search logins again". Before a backup is started the settings are three numbered steps - model, logins, start - and Start waits until a model and a login are picked. Once it runs, the settings are one line with an Edit button, and "Save and try logins" says when a save also tries the logins again.
+
 ## v0.3.111 — A faster config-backup list, screens that wait for a slow server instead of asking again, and lighter reads for node names and search
 
 ### Improvements

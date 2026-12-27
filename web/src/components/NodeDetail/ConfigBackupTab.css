@@ -29,10 +29,6 @@
   font-weight: var(--weight-medium);
 }
 
-.cfgb-logins {
-  max-width: 520px;
-}
-
 /* Running beside the saved file, opened under the line that says the node is unsaved (ADR-222
    Inc.9). Two equal columns; a long line wraps inside its own column rather than pushing the
    other off the pane. */
@@ -120,21 +116,26 @@
 }
 
 .cfgb-add-login {
-  align-self: flex-start;
+  font-size: var(--font-sm);
   color: var(--accent-color);
 }
 
-/* The status card (ADR-240 decision 1): a mark, what is true, the facts behind it, the switch; a
-   problem adds its one fix on a row of its own. */
-.cfgb-card {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--space-3);
+/* The status card (ADR-240 decisions 1 and 22): a mark, what is true, and what to press at the
+   right, which drops under the text when the pane is narrow. The settings share its frame. */
+.cfgb-card,
+.cfgb-panel {
   padding: var(--space-3) var(--space-4);
   border-radius: var(--radius);
   border: var(--border-width) solid var(--border-color);
   background: var(--bg-primary);
+}
+
+.cfgb-card {
+  --cfgb-mark: 36px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
 }
 
 .cfgb-card-ok {
@@ -151,15 +152,22 @@
 }
 
 .cfgb-card-mark {
-  width: 36px;
-  height: 36px;
+  flex: none;
+  width: var(--cfgb-mark);
+  height: var(--cfgb-mark);
   border-radius: 50%;
   display: grid;
   place-items: center;
-  font-weight: var(--weight-semibold);
-  font-size: var(--font-lg);
   color: var(--text-secondary);
   background: var(--bg-tertiary);
+}
+
+.cfgb-card-mark svg {
+  width: 20px;
+  height: 20px;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .cfgb-card-ok .cfgb-card-mark {
@@ -178,6 +186,7 @@
 }
 
 .cfgb-card-text {
+  flex: 1 1 200px;
   min-width: 0;
 }
 
@@ -195,60 +204,50 @@
   font-size: var(--font-sm);
 }
 
-.cfgb-card-right {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--space-2);
-}
-
-/* How many logins are ticked, beside "Start backup" (ADR-240 Inc.2 and decision 14). */
-.cfgb-picked {
-  margin: 0;
-}
-
-/* The fix sits under the sentence that names the problem, not under the mark. */
-.cfgb-card-fixes {
-  grid-column: 2 / -1;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-}
+.cfgb-card-right,
+.cfgb-card-auto,
 .cfgb-fix-model {
-  display: inline-flex;
+  display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-2);
 }
 
-@media (max-width: 560px) {
-  .cfgb-card {
-    grid-template-columns: auto minmax(0, 1fr);
-  }
-
-  .cfgb-card-right,
-  .cfgb-card-fixes {
-    grid-column: 1 / -1;
-  }
+.cfgb-card-right {
+  margin-left: auto;
+  justify-content: flex-end;
 }
 
-/* The settings, folded into the line that summarises them (decision 3): the name, then the summary. */
-.cfgb-settings-t {
-  font-weight: var(--weight-medium);
+/* Under the text, not under the mark. */
+.cfgb-card-auto {
+  flex: 1 1 100%;
+  padding-left: calc(var(--cfgb-mark) + var(--space-3));
 }
 
-.cfgb-settings-sum {
+.cfgb-logins .field-head {
+  align-items: baseline;
+}
+
+/* Japanese may break anywhere, so a two-letter name breaks before the text beside it does. */
+.cfgb-advanced > summary > :first-child,
+.cfgb-history .ts-seg button {
+  white-space: nowrap;
+}
+
+.cfgb-short {
+  max-width: 260px;
+}
+
+.cfgb-logins,
+.cfgb-conn .ui-item-list {
+  max-width: 520px;
+}
+
+/* The settings of a node being backed up, as one line with Edit at its end (decision 25). */
+.cfgb-conn-sum {
+  flex: 1 1 200px;
   min-width: 0;
-}
-
-/* Short choices side by side at a width that fits their values; the tops line up so the labels
-   sit on one line. */
-.cfgb-settings-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(200px, 260px));
-  gap: 0 var(--space-4);
-  align-items: start;
+  overflow-wrap: anywhere;
 }
 
 /* The history (decision 4): one list, newest first. */

@@ -144,9 +144,22 @@ export function loginsEmptyText(
   return load.error ?? t('config.noLogins');
 }
 
-/** Whether the backup can be started from this form: something is ticked to try. */
-export function canStartWith(form: ConfigBackupForm, view: ConfigBackupView): boolean {
-  return pickedLogins(form, view).length > 0;
+/** What still has to be picked before the form can be saved or started: a model when the profile
+ *  names none, then at least one login. Null when nothing is missing (ADR-240 decision 24). */
+export function missingIn(form: ConfigBackupForm, view: ConfigBackupView): 'model' | 'login' | null {
+  if (form.model === '' && !view.profile_model) return 'model';
+  return pickedLogins(form, view).length === 0 ? 'login' : null;
+}
+
+/** Whether saving the form also tries the logins (ADR-240 decision 26): core starts the search over
+ *  whenever the stored order changes, and a node whose every login failed is only waiting for a
+ *  change to be tried again. Anything else is saved and keeps the login that works. */
+export function saveTriesLogins(
+  form: ConfigBackupForm,
+  view: ConfigBackupView,
+  tryOrder: readonly string[],
+): boolean {
+  return view.exhausted || !sameOrder(orderToSend(form.order, tryOrder), view.login_order ?? null);
 }
 
 /** What a login shows at the right of its row (ADR-240 decisions 10 and 19): being tried, how its
@@ -307,29 +320,45 @@ export function isQuietFetchRefusal(status: number, code: string): boolean {
 /** What the status card at the top of the tab is (ADR-240 decision 1). */
 export type CardKind = 'off' | 'busy' | 'ok' | 'fix';
 
-/** The one way out the card offers for a problem (decision 2). `fetch` asks for a fetch now;
- *  `rescan` starts the login search again; `resave` saves the settings as they are. */
-export const CARD_FIXES = ['pickModel', 'addLogin', 'rescan', 'fetch', 'settings', 'resave', 'pollers'] as const;
-export type CardFix = (typeof CARD_FIXES)[number];
+/** Everything the card can offer to do (ADR-240 decision 22). `search` starts the login search
+ *  again; `resave` saves the settings as they are; `changeLogins` and `settings` both open the
+ *  editor and differ in what the button says. */
+export type CardAction =
+  | 'pickModel'
+  | 'addLogin'
+  | 'changeLogins'
+  | 'settings'
+  | 'resave'
+  | 'pollers'
+  | 'search'
+  | 'tryNow'
+  | 'fetch'
+  | 'save'
+  | 'cancelFetch'
+  | 'stop';
 
+/** What the card says and offers: one action that stands out, the ones beside it, and the rest
+ *  behind the "more" button. No action is offered in two of the three. */
 export interface Card {
   kind: CardKind;
   line: Line;
-  fixes: CardFix[];
+  main: CardAction | null;
+  also: CardAction[];
+  menu: CardAction[];
 }
 
 /** The fix each reason the node is not fetched points at. Keyed by every readiness so a new one
  *  cannot compile without an answer; `ready` and `off` never reach it. */
-const READINESS_FIX: Record<ConfigBackupView['readiness'], CardFix[]> = {
-  ready: [],
-  off: [],
-  no_model: ['pickModel'],
-  no_credential: ['addLogin'],
-  unknown_input: ['settings'],
-  address_changed: ['resave'],
-  no_poller: ['pollers'],
-  poller_too_old: ['pollers'],
-  relay_refused: ['pollers'],
+const READINESS_FIX: Record<ConfigBackupView['readiness'], CardAction | null> = {
+  ready: null,
+  off: null,
+  no_model: 'pickModel',
+  no_credential: 'addLogin',
+  unknown_input: 'settings',
+  address_changed: 'resave',
+  no_poller: 'pollers',
+  poller_too_old: 'pollers',
+  relay_refused: 'pollers',
 };
 
 /** When the node was last fetched: core's answer, read from every attempt. A core older than that
@@ -340,46 +369,79 @@ export function lastSuccessAt(view: ConfigBackupView, versions: readonly ConfigV
   return view.last_success_at ?? ok?.at ?? versions[0]?.stored_at ?? null;
 }
 
-/** The status card for a node. Whether it is stale is core's verdict (`view.stale`), the one that
- *  opens its "config backup not fetched" alert, so the card, the tab's dot and the alert agree —
- *  a node still looking for a login included. */
-export function cardOf(view: ConfigBackupView): Card {
-  if (!view.enabled) return { kind: 'off', line: { key: 'config.card.off', tone: 'none' }, fixes: [] };
+/** Where the node stands, and the way out of it. */
+function verdictOf(view: ConfigBackupView): Omit<Card, 'menu'> {
+  if (!view.enabled) return { kind: 'off', line: { key: 'config.card.off', tone: 'none' }, main: null, also: [] };
   if (view.readiness !== 'ready') {
-    return { kind: 'fix', line: stateLine(view), fixes: READINESS_FIX[view.readiness] };
+    return { kind: 'fix', line: stateLine(view), main: READINESS_FIX[view.readiness], also: [] };
   }
-  if (view.pending) return { kind: 'busy', line: stateLine(view), fixes: [] };
+  if (view.pending) return { kind: 'busy', line: stateLine(view), main: null, also: ['cancelFetch'] };
   if (view.exhausted) {
     const line = stateLine(view);
-    const fixes: CardFix[] = line.key === 'config.state.gaveUp' ? ['rescan'] : ['addLogin', 'rescan'];
-    return { kind: 'fix', line, fixes };
+    // A device that went quiet says nothing against its logins, so only a new search is offered.
+    return line.key === 'config.state.gaveUp'
+      ? { kind: 'fix', line, main: 'search', also: [] }
+      : { kind: 'fix', line, main: 'changeLogins', also: ['search'] };
   }
+  // The next login is held back until a time, which a person may skip (decision 18).
+  const held = !view.login_confirmed && !!view.try_after && !!view.due_credential_id;
   if (view.stale) {
     // A working login is fetched again; a search that has gone on this long is started again.
-    const fixes: CardFix[] = view.login_confirmed ? ['fetch'] : ['rescan'];
-    return { kind: 'fix', line: { key: 'config.card.stale', tone: 'bad' }, fixes };
+    const line: Line = { key: 'config.card.stale', tone: 'bad' };
+    if (view.login_confirmed) return { kind: 'fix', line, main: 'fetch', also: [] };
+    return held
+      ? { kind: 'fix', line, main: 'tryNow', also: ['search'] }
+      : { kind: 'fix', line, main: 'search', also: [] };
   }
   if (!view.login_confirmed) {
+    const main = held ? 'tryNow' : null;
     // Between two tries the card names the login that is next (ADR-240 decision 17).
     const next = view.due_credential_id ? view.candidates.indexOf(view.due_credential_id) + 1 : 0;
     if (next > 0) {
       const params = { n: next, total: view.candidates.length };
       const line: Line = { key: 'config.card.nextLogin', login: view.due_credential_id, params, tone: 'busy' };
-      return { kind: 'busy', line, fixes: [] };
+      return { kind: 'busy', line, main, also: [] };
     }
     const n = view.credential_id ? view.candidates.indexOf(view.credential_id) + 1 : 0;
     const line: Line =
       n > 0
         ? { key: 'config.card.searchingN', params: { n, total: view.candidates.length }, tone: 'busy' }
         : { key: 'config.card.searching', tone: 'busy' };
-    return { kind: 'busy', line, fixes: [] };
+    return { kind: 'busy', line, main, also: [] };
   }
   // The backup works but Yagra's own save of the device did not (ADR-222 Inc.11 decision 20). It is
-  // tried again after the next fetch; the unsaved callout below offers the save by hand.
-  if (view.auto_save && lastAutoSave(view.saves)?.state === 'failed') {
-    return { kind: 'fix', line: { key: 'config.card.autoSaveFailed', tone: 'bad' }, fixes: [] };
+  // tried again after the next fetch; saving by hand is the way out until then.
+  if (autoSaveFailed(view)) {
+    return { kind: 'fix', line: { key: 'config.card.autoSaveFailed', tone: 'bad' }, main: null, also: ['fetch'] };
   }
-  return { kind: 'ok', line: { key: 'config.card.ok', tone: 'ok' }, fixes: [] };
+  return { kind: 'ok', line: { key: 'config.card.ok', tone: 'ok' }, main: null, also: ['fetch'] };
+}
+
+const autoSaveFailed = (view: ConfigBackupView): boolean =>
+  view.auto_save && lastAutoSave(view.saves)?.state === 'failed';
+
+/** The status card for a node. Whether it is stale is core's verdict (`view.stale`), the one that
+ *  opens its "config backup not fetched" alert, so the card, the tab's dot and the alert agree -
+ *  a node still looking for a login included.
+ *
+ *  Saving to startup stands out while something is unsaved or Yagra's own save failed; otherwise it
+ *  waits in the menu, for a device never read as unsaved (ADR-222 Inc.16). Stopping always does. */
+export function cardOf(view: ConfigBackupView): Card {
+  const { kind, line, main, also } = verdictOf(view);
+  const canSave = canOfferSave(view);
+  const urgent = canSave && (!!view.unsaved || autoSaveFailed(view));
+  const shown: Pick<Card, 'main' | 'also'> = !urgent
+    ? { main, also }
+    : main === null
+      ? { main: 'save', also }
+      : { main, also: [...also, 'save'] };
+  const menu: CardAction[] = [];
+  if (canSave && !urgent) menu.push('save');
+  // Never while a fetch is out: a search started then would file its result under the wrong login.
+  const canSearch = view.enabled && view.readiness === 'ready' && !view.pending;
+  if (canSearch && main !== 'search' && !also.includes('search')) menu.push('search');
+  if (view.enabled) menu.push('stop');
+  return { kind, line, ...shown, menu };
 }
 
 /** Whether the Config tab wears the attention dot (decision 5): the card asks for a fix, or the

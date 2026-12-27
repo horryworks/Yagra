@@ -99,6 +99,8 @@ describe('a dialog saves through useSubmit and draws its footer through FormFoot
       'two steps — the probe, then the confirmation of what it found — each with its own buttons',
     'components/MoveByPrefixModal/MoveByPrefixModal.tsx':
       'runs a loop over prefixes and ends on a summary of what moved, not on closing',
+    'components/NodeDetail/ConfigBackupTab.tsx':
+      'not a dialog — an editor in the tab, its buttons at the left with the main one first (ADR-240 decision 14)',
   };
 
   const sources = readSources().map(([p, src]) => [p, codeOnly(src)] as const);

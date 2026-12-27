@@ -1553,6 +1553,9 @@
     },
     "start": "Start backup",
     "stop": "Stop backup",
+    "loginPick": "Pick a login",
+    "advanced": "Advanced",
+    "saveAndTry": "Save and try logins",
     "rescan": "Search logins again",
     "addLogin": "Add a CLI login",
     "cancelFetch": "Cancel fetch",
@@ -1669,11 +1672,12 @@
       "versions_one": "{{count}} version",
       "versions_other": "{{count}} versions",
       "saveAndFetch": "Save and fetch",
-      "tryAgain": "Try again",
+      "changeLogins": "Change logins",
       "saveAgain": "Save again"
     },
     "settings": {
-      "title": "Connection settings",
+      "title": "Connection",
+      "edit": "Edit connection",
       "noModel": "No model"
     },
     "history": {

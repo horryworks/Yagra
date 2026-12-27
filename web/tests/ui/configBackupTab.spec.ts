@@ -140,7 +140,18 @@ const isPost = (path: string) => (r: { method(): string; url(): string }) =>
 /** The attention dot on the Config tab alone; the mock node's other tabs may wear their own. */
 const configTabDot = (page: Page) => page.getByRole('tab', { name: /^Config/ }).locator('.ui-tab-warn');
 
-// ADR-222 Inc.13: the save that shows automatic save works, asked for again from the node itself.
+/** Press one of the actions kept behind the card's "more" button. */
+async function fromMenu(page: Page, name: string): Promise<void> {
+  await page.locator('.cfgb-card').getByRole('button', { name: 'More actions' }).click();
+  await page.getByRole('menuitem', { name, exact: true }).click();
+}
+
+/** Open the settings of a node already backed up; `advanced` unfolds the speed and "SSH only". */
+async function openEditor(page: Page, advanced = false): Promise<void> {
+  await page.locator('.cfgb-conn').getByRole('button', { name: 'Edit', exact: true }).click();
+  if (advanced) await page.locator('.cfgb-edit .cfgb-advanced summary').click();
+}
+
 /** The config-backup writes the page sends from here on, in order. */
 function writesOf(page: Page): string[] {
   const sent: string[] = [];
@@ -153,6 +164,7 @@ function writesOf(page: Page): string[] {
   return sent;
 }
 
+// ADR-222 Inc.13: the save that shows automatic save works, asked for again from the node itself.
 test.describe('a node with automatic save on', () => {
   test.use({ mockConfig: { overrides: overrides({ ...working, auto_save: true }) } });
 
@@ -185,10 +197,12 @@ test.describe('a node not backed up yet', () => {
   test('opens its settings with no login ticked, and starts with the one picked', async ({ page, errors }) => {
     await page.goto(`/nodes/${NODE_ID}?tab=config`);
     await expect(page.locator('.cfgb-card-off .cfgb-state')).toHaveText('Not backed up');
-    // Nothing starts from the card any more: the settings are open and Start is their own button
-    // (ADR-240 Inc.2 decisions 8 and 9).
+    // Three numbered steps, Start the last of them (ADR-240 decisions 9 and 24).
+    await expect(page.locator('.cfgb-steps .ui-step-n')).toHaveText(['1', '2', '3']);
+    await expect(page.locator('.cfgb-steps')).toContainText('Pick a login');
+    await expect(page.locator('.cfgb-card').getByRole('button')).toHaveCount(0);
     await expect(page.getByRole('switch')).toHaveCount(0);
-    const picker = page.locator('.cfgb-settings .cred-picker');
+    const picker = page.locator('.cfgb-steps .cred-picker');
     await expect(picker).toBeVisible();
     await expect(picker.getByRole('checkbox', { checked: true })).toHaveCount(0);
     const start = page.getByRole('button', { name: 'Start backup' });
@@ -196,6 +210,7 @@ test.describe('a node not backed up yet', () => {
 
     await picker.getByRole('checkbox', { name: /ymock-second-login/ }).check();
     await expect(page.locator('.cfgb-picked')).toHaveText('1 selected');
+    await page.screenshot({ path: 'test-results/config-start.png', fullPage: true });
     // Under the settings and at their left edge, not out at the right (ADR-240 decision 14).
     const box = await start.boundingBox();
     const list = await picker.boundingBox();
@@ -218,7 +233,7 @@ test.describe('a node not backed up yet', () => {
 
   test('the logins can be put in order before any is ticked, and start in that order', async ({ page }) => {
     await page.goto(`/nodes/${NODE_ID}?tab=config`);
-    const picker = page.locator('.cfgb-settings .cred-picker');
+    const picker = page.locator('.cfgb-steps .cred-picker');
     const names = picker.locator('.cred-picker-row-name');
     await expect(names).toHaveText(['ymock-ops-login', 'ymock-second-login']);
     // Nothing is ticked, and every row can still be moved (ADR-205 Inc.7).
@@ -240,11 +255,11 @@ test.describe('a node not backed up yet', () => {
     // box. Ticked in the try order it is sent as null (ADR-240 decision 15).
     await page.goto(`/nodes/${NODE_ID}?tab=config`);
     await expect(page.getByRole('button', { name: 'Select all' })).toHaveCount(0);
-    const all = page.locator('.cfgb-settings .cred-picker-head').getByRole('checkbox');
-    const head = page.locator('.cfgb-settings .cred-picker-head');
+    const all = page.locator('.cfgb-steps .cred-picker-head').getByRole('checkbox');
+    const head = page.locator('.cfgb-steps .cred-picker-head');
     // The box sits over the rows' boxes, not at the edge of the list.
     const headX = (await all.boundingBox())!.x;
-    const rowX = (await page.locator('.cfgb-settings .cred-picker-row').first().getByRole('checkbox').boundingBox())!.x;
+    const rowX = (await page.locator('.cfgb-steps .cred-picker-row').first().getByRole('checkbox').boundingBox())!.x;
     expect(Math.abs(headX - rowX)).toBeLessThanOrEqual(1);
     await all.click();
     await expect(head).toContainText('2 / 2');
@@ -253,7 +268,8 @@ test.describe('a node not backed up yet', () => {
     await expect(head).toContainText('0 / 2');
     await all.click();
     await expect(page.locator('.cfgb-picked')).toHaveText('2 selected');
-    await page.locator('.cfgb-settings').getByRole('checkbox', { name: 'SSH only' }).check();
+    await page.locator('.cfgb-steps .cfgb-advanced summary').click();
+    await page.locator('.cfgb-steps').getByRole('checkbox', { name: 'SSH only' }).check();
     const put = page.waitForRequest(isPut('/config-backup'));
     await page.getByRole('button', { name: 'Start backup' }).click();
     expect((await put).postDataJSON()).toMatchObject({ enabled: true, login_order: null, input: 'ssh' });
@@ -273,15 +289,14 @@ test.describe('a node still looking for its login', () => {
     await expect(card.locator('.cfgb-facts')).toContainText('at the earliest');
     await expect(page.locator('.cfgb-h')).toContainText('ymock-ops-login was refused');
     await expect(page.locator('.cfgb-h .cfgb-h-proto').first()).toHaveText('SSH');
-    // While a login is still being looked for, the settings stay open and each login says where
-    // it stands (ADR-240 Inc.2 decision 10).
-    const rows = page.locator('.cfgb-settings .cred-picker-row');
-    await expect(rows.filter({ hasText: 'ymock-ops-login' }).locator('.cred-picker-row-status')).toHaveText(
-      'Refused',
-    );
-    await expect(rows.filter({ hasText: 'ymock-second-login' }).locator('.cred-picker-row-status')).toHaveText(
-      'Waiting',
-    );
+    // While a login is still being looked for, each one says where it stands (decision 25).
+    const rows = page.locator('.cfgb-conn .ui-item-row');
+    await expect(rows.filter({ hasText: 'ymock-ops-login' })).toContainText('Refused');
+    await expect(rows.filter({ hasText: 'ymock-second-login' })).toContainText('Waiting');
+    // One action stands out, and searching again waits in the menu (decision 22).
+    await expect(card.locator('.btn-primary')).toHaveText(['Try now']);
+    await expect(page.getByRole('button', { name: 'Search logins again' })).toHaveCount(0);
+    await page.screenshot({ path: 'test-results/config-searching.png', fullPage: true });
     // Looking is not a problem: no dot on the tab.
     await expect(configTabDot(page)).toHaveCount(0);
   });
@@ -303,9 +318,10 @@ test.describe('a node still looking for its login', () => {
   test('Stop backup switches it off with the settings as stored', async ({ page }) => {
     await page.goto(`/nodes/${NODE_ID}?tab=config`);
     // An edit not saved is not saved by stopping.
-    await page.locator('.cfgb-settings').getByRole('checkbox', { name: 'SSH only' }).check();
+    await openEditor(page, true);
+    await page.locator('.cfgb-edit').getByRole('checkbox', { name: 'SSH only' }).check();
     const put = page.waitForRequest(isPut('/config-backup'));
-    await page.getByRole('button', { name: 'Stop backup' }).click();
+    await fromMenu(page, 'Stop backup');
     expect((await put).postDataJSON()).toEqual({
       enabled: false,
       login_order: null,
@@ -337,28 +353,33 @@ test.describe('a node still looking for its login', () => {
 test.describe('a node whose login works', () => {
   test.use({ mockConfig: { overrides: overrides(working) } });
 
-  test('the settings fold into one line naming the login, and open to the order', async ({
-    page,
-  }) => {
+  test('the settings are one line naming the login, and Edit opens the order', async ({ page }) => {
     await page.goto(`/nodes/${NODE_ID}?tab=config`);
     await expect(page.locator('.cfgb-card-ok .cfgb-state')).toHaveText('Backed up');
     // The protocol the login works over is one of the card's facts (ADR-242).
     await expect(page.locator('.cfgb-card-ok .cfgb-facts')).toContainText('Telnet');
-    const summary = page.locator('.cfgb-settings summary');
-    await expect(summary).toContainText('ymock-ops-login');
-    await expect(page.locator('.cred-picker')).toBeHidden();
+    await expect(page.locator('.cfgb-conn-sum')).toContainText('ymock-ops-login');
+    await expect(page.locator('.cred-picker')).toHaveCount(0);
+    await page.screenshot({ path: 'test-results/config-ok.png', fullPage: true });
 
-    await summary.click();
+    await openEditor(page);
     await expect(page.locator('.cred-picker')).toContainText('ymock-second-login');
     await expect(page.locator('.cred-picker')).not.toContainText('ymock-community');
     await expect(page.getByRole('link', { name: 'Add a CLI login' })).toHaveAttribute(
       'href',
       '/nodes/credentials?tab=cli',
     );
+    // While it is open the card offers no search: that would try the stored logins (decision 25).
+    await expect(page.getByRole('button', { name: 'Fetch now' })).toHaveCount(0);
+    await page.locator('.cfgb-card').getByRole('button', { name: 'More actions' }).click();
+    await expect(page.getByRole('menuitem', { name: 'Stop backup' })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: 'Search logins again' })).toHaveCount(0);
+  });
 
-    // Nothing was edited, so nothing is saved; the search restarts and the first login is tried now.
+  test('Search logins again is in the menu, restarts the search and tries the first login now', async ({ page }) => {
+    await page.goto(`/nodes/${NODE_ID}?tab=config`);
     const sent = writesOf(page);
-    await page.getByRole('button', { name: 'Search logins again' }).click();
+    await fromMenu(page, 'Search logins again');
     await expect.poll(() => sent).toEqual(['POST rescan', 'POST fetch']);
   });
 
@@ -367,43 +388,72 @@ test.describe('a node whose login works', () => {
       r.fulfill({ status: 409, json: { error: { code: 'config_backup_busy', message: 'another fetch is out' } } }),
     );
     await page.goto(`/nodes/${NODE_ID}?tab=config`);
-    await page.locator('.cfgb-settings summary').click();
     const refused = page.waitForResponse((r) => r.url().endsWith('/config-backup/fetch'));
-    await page.getByRole('button', { name: 'Search logins again' }).click();
+    await fromMenu(page, 'Search logins again');
     await refused;
-    await expect(page.getByRole('button', { name: 'Search logins again' })).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Fetch now' })).toBeEnabled();
     await expect(page.getByRole('alert')).toHaveCount(0);
     // A fetch asked for on its own still says why it could not start.
     await page.getByRole('button', { name: 'Fetch now' }).click();
     await expect(page.getByText('another fetch is out')).toBeVisible();
   });
 
-  test('Search logins again saves the logins as picked, then tries them now', async ({ page }) => {
+  test('changing the logins saves them, then tries them now, and closes the editor', async ({ page }) => {
     await page.goto(`/nodes/${NODE_ID}?tab=config`);
-    await page.locator('.cfgb-settings summary').click();
+    await openEditor(page);
     await page.locator('.cred-picker').getByRole('checkbox', { name: /ymock-ops-login/ }).uncheck();
+    await page.screenshot({ path: 'test-results/config-edit.png', fullPage: true });
     const sent = writesOf(page);
     const put = page.waitForRequest(isPut('/config-backup'));
-    await page.getByRole('button', { name: 'Search logins again' }).click();
+    await page.getByRole('button', { name: 'Save and try logins' }).click();
     expect((await put).postDataJSON()).toMatchObject({ enabled: true, login_order: [SECOND] });
     await expect.poll(() => sent).toEqual(['PUT config-backup', 'POST rescan', 'POST fetch']);
+    await expect(page.locator('.cfgb-edit')).toHaveCount(0);
   });
 
-  test('Save sends the order and "SSH only" as edited', async ({ page }) => {
+  test('changing only the speed and "SSH only" saves them and tries nothing', async ({ page }) => {
     await page.goto(`/nodes/${NODE_ID}?tab=config`);
-    await page.locator('.cfgb-settings summary').click();
-    await page.locator('.cred-picker').getByRole('checkbox', { name: /ymock-second-login/ }).uncheck();
-    await page.locator('.cfgb-settings').getByRole('checkbox', { name: 'SSH only' }).check();
+    await openEditor(page, true);
+    const save = page.locator('.cfgb-edit').getByRole('button', { name: 'Save', exact: true });
+    await expect(save).toBeDisabled();
+    await page.locator('.cfgb-edit').getByRole('checkbox', { name: 'SSH only' }).check();
     await page.locator('#cfgb-speed').selectOption('rapid');
+    const sent = writesOf(page);
     const put = page.waitForRequest(isPut('/config-backup'));
-    await page.locator('.cfgb-settings').getByRole('button', { name: 'Save', exact: true }).click();
+    await save.click();
     expect((await put).postDataJSON()).toEqual({
       enabled: true,
-      login_order: [LOGIN],
+      login_order: null,
       input: 'ssh',
       model_override: null,
       scan_mode: 'rapid',
     });
+    await expect(page.locator('.cfgb-edit')).toHaveCount(0);
+    expect(sent).toEqual(['PUT config-backup']);
+  });
+
+  test('a save that fails keeps the editor and what was picked', async ({ page }) => {
+    await page.route('**/config-backup', (r) =>
+      r.request().method() === 'PUT'
+        ? r.fulfill({ status: 500, json: { error: { code: 'internal', message: 'could not store it' } } })
+        : r.fallback(),
+    );
+    await page.goto(`/nodes/${NODE_ID}?tab=config`);
+    await openEditor(page, true);
+    const box = page.locator('.cfgb-edit').getByRole('checkbox', { name: 'SSH only' });
+    await box.check();
+    await page.locator('.cfgb-edit').getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByRole('alert')).toBeVisible();
+    await expect(box).toBeChecked();
+  });
+
+  test('Cancel drops the edit', async ({ page }) => {
+    await page.goto(`/nodes/${NODE_ID}?tab=config`);
+    await openEditor(page);
+    await page.locator('.cred-picker').getByRole('checkbox', { name: /ymock-ops-login/ }).uncheck();
+    await page.locator('.cfgb-edit').getByRole('button', { name: 'Cancel' }).click();
+    await openEditor(page);
+    await expect(page.locator('.cred-picker').getByRole('checkbox', { name: /ymock-ops-login/ })).toBeChecked();
   });
 });
 
@@ -412,8 +462,15 @@ test.describe('a node with a fetch out', () => {
 
   test('does not offer to search again until the fetch has answered', async ({ page }) => {
     await page.goto(`/nodes/${NODE_ID}?tab=config`);
-    await page.locator('.cfgb-settings summary').click();
-    await expect(page.getByRole('button', { name: 'Search logins again' })).toBeDisabled();
+    await page.locator('.cfgb-card').getByRole('button', { name: 'More actions' }).click();
+    await expect(page.getByRole('menuitem', { name: 'Stop backup' })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: 'Search logins again' })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    // Nor to try newly picked ones.
+    await openEditor(page);
+    await page.locator('.cred-picker').getByRole('checkbox', { name: /ymock-ops-login/ }).uncheck();
+    await expect(page.getByRole('button', { name: 'Save and try logins' })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Cancel fetch' })).toBeVisible();
   });
 
   test('offers Cancel fetch instead of Fetch now, and cancelling posts it', async ({ page }) => {
@@ -460,25 +517,29 @@ test.describe('a node whose profile names no model', () => {
 test.describe('a node no login gets into', () => {
   test.use({ mockConfig: { overrides: overrides(everyLoginRefused) } });
 
-  test('the card offers a new login and another try', async ({ page }) => {
+  test('the card offers other logins first, and another search beside them', async ({ page }) => {
     await page.goto(`/nodes/${NODE_ID}?tab=config`);
     const card = page.locator('.cfgb-card-fix');
     await expect(card.locator('.cfgb-state')).toHaveText('No login worked.');
-    await expect(card.getByRole('link', { name: 'Add a CLI login' })).toHaveAttribute(
-      'href',
-      '/nodes/credentials?tab=cli',
-    );
-    // It saves the logins as picked, so with none picked it cannot be pressed.
-    const again = card.getByRole('button', { name: 'Try again' });
-    const all = page.locator('.cred-picker').getByRole('checkbox', { name: 'Select all' });
-    if (!(await all.isVisible())) await page.locator('.cfgb-settings summary').click();
-    await all.uncheck();
-    await expect(again).toBeDisabled();
-    await all.check();
-    const rescan = page.waitForRequest(isPost('/config-backup/rescan'));
-    await card.getByRole('button', { name: 'Try again' }).click();
-    await rescan;
+    await expect(card.locator('.btn-primary')).toHaveText(['Change logins']);
+    // One search button on the whole tab, where there were two of different names (decision 23).
+    await expect(page.getByRole('button', { name: /Search logins again|Try again/ })).toHaveCount(1);
     await page.screenshot({ path: 'test-results/config-card-fix.png', fullPage: true });
+    const rescan = page.waitForRequest(isPost('/config-backup/rescan'));
+    await card.getByRole('button', { name: 'Search logins again' }).click();
+    await rescan;
+  });
+
+  test('Change logins opens the editor, which needs at least one login', async ({ page }) => {
+    await page.goto(`/nodes/${NODE_ID}?tab=config`);
+    await page.getByRole('button', { name: 'Change logins' }).click();
+    const all = page.locator('.cfgb-edit .cred-picker').getByRole('checkbox', { name: 'Select all' });
+    await all.uncheck();
+    await expect(page.locator('.cfgb-edit')).toContainText('Pick a login');
+    const go = page.getByRole('button', { name: 'Save and try logins' });
+    await expect(go).toBeDisabled();
+    await page.locator('.cred-picker').getByRole('checkbox', { name: /ymock-second-login/ }).check();
+    await expect(go).toBeEnabled();
   });
 });
 
@@ -493,12 +554,12 @@ test.describe('a node Yagra has saved (ADR-222)', () => {
     await page.screenshot({ path: 'test-results/config-history.png', fullPage: true });
   });
 
-  // ADR-222 Inc.16: a Cisco IOS is never marked unsaved here, so the button cannot wait for that.
+  // ADR-222 Inc.16: a Cisco IOS is never marked unsaved here, so the action cannot wait for that.
   test('is saved again though nothing reads as unsaved, after the confirmation', async ({ page }) => {
     await page.goto(`/nodes/${NODE_ID}?tab=config`);
     await expect(page.locator('.cfgb-unsaved')).toHaveCount(0);
     const posted = page.waitForRequest(isPost('/config-backup/save'));
-    await page.locator('.cfgb-card').getByRole('button', { name: 'Save to startup' }).click();
+    await fromMenu(page, 'Save to startup');
     const dialog = page.getByRole('dialog');
     await expect(dialog).toContainText('Yagra keeps a copy');
     await dialog.getByRole('button', { name: 'Save', exact: true }).click();
@@ -548,7 +609,7 @@ test.describe('a node read as unsaved (ADR-222 Inc.9)', () => {
     // It opens directly under the line, above the settings, not at the bottom of the tab.
     const lineBox = await line.boundingBox();
     const panelBox = await panel.boundingBox();
-    const settingsBox = await page.locator('.cfgb-settings').boundingBox();
+    const settingsBox = await page.locator('.cfgb-conn').boundingBox();
     expect(lineBox && panelBox && settingsBox).toBeTruthy();
     if (lineBox && panelBox && settingsBox) {
       expect(panelBox.y).toBeGreaterThan(lineBox.y);
@@ -565,6 +626,7 @@ test.describe('a node read as unsaved (ADR-222 Inc.9)', () => {
     const posted = page.waitForRequest(isPost('/config-backup/save'));
     const save = page.getByRole('button', { name: 'Save to startup' });
     await expect(save).toHaveCount(1);
+    await expect(save).toHaveClass(/btn-primary/);
     await page.locator('.cfgb-card').getByRole('button', { name: 'Save to startup' }).click();
     const dialog = page.getByRole('dialog');
     await expect(dialog).toContainText('Yagra keeps a copy');
@@ -582,9 +644,8 @@ test.describe('an edit in progress', () => {
   test('is kept when the tab reads itself again', async ({ page }) => {
     await page.clock.install();
     await page.goto(`/nodes/${NODE_ID}?tab=config`);
-    const settings = page.locator('.cfgb-settings');
-    await settings.locator('summary').click();
-    const sshOnly = settings.getByRole('checkbox', { name: 'SSH only' });
+    await openEditor(page, true);
+    const sshOnly = page.locator('.cfgb-edit').getByRole('checkbox', { name: 'SSH only' });
     await sshOnly.check();
     const again = page.waitForResponse((r) => new URL(r.url()).pathname.endsWith('/config-backup'));
     await page.clock.runFor(11_000);

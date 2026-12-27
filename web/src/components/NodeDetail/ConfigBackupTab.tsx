@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // NodeDetail ▸ Config (ADR-210 stages 2 and 3, ADR-240): the node's configuration as the bundled
-// oxidized fetches it. A status card at the top says whether the backup works, and when it does not,
-// offers the one thing that fixes it; the settings are folded into one line; the stored versions,
-// the saves to startup and the failed fetches are one history, newest first.
+// oxidized fetches it. A status card at the top says whether the backup works and holds everything
+// there is to press: one action that stands out, what goes beside it, the rest behind "more"
+// (decision 22). Before it is started the settings are three numbered steps; after, they are one
+// line and an editor. The stored versions, the saves to startup and the failed fetches are one
+// history, newest first.
 //
 // The text and the comparison need `manage_config` (the server's `remove_secret` is model by model
 // and can miss one), so a Viewer sees the card, the settings line and the history and nothing of
@@ -11,8 +13,8 @@
 // list credentials. The judgement - the card, the history, the form - is `configBackupForm.ts`.
 //
 // "Save to startup" (ADR-222) is the one control here that writes to the device: it takes
-// `save_device_config` (Admin), confirms, and sits beside "Fetch now" whether or not the device is
-// read as unsaved: a Cisco IOS is never marked unsaved here (ADR-222 Inc.16).
+// `save_device_config` (Admin), confirms, stands out while something is unsaved, and is in the
+// card's menu otherwise: a Cisco IOS is never marked unsaved here (ADR-222 Inc.16).
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -21,13 +23,17 @@ import { api, ApiError, errMsg } from '../../services/api';
 import { useCan, useScope } from '../../store';
 import { useLoad } from '../../lib/useLoad';
 import { LoadGate } from '../ui/LoadGate';
+import { ActionMenu } from '../ui/ActionMenu';
 import { Button } from '../ui/Button';
+import { IconButton } from '../ui/IconButton';
+import { MoreIcon } from '../ui/icons';
 import { Segmented } from '../ui/Segmented';
 import { Field, Select } from '../ui/Field';
 import { CheckField, FieldGroup } from '../ui/FormLayout';
 import { EmptyState } from '../ui/EmptyState';
 import { Inline, Stack } from '../ui/Page';
-import { Callout, Disclosure, SectionHead } from '../ui/Section';
+import { Callout, Disclosure, ItemList, ItemRow, SectionHead } from '../ui/Section';
+import { Steps } from '../ui/Steps';
 import { ScreenLink } from '../ui/ScreenLink';
 import { CredentialPicker } from '../ui/CredentialPicker';
 import { ConfirmDeleteModal } from '../ui/ConfirmDeleteModal';
@@ -56,8 +62,6 @@ import {
   HISTORY_FILTERS,
   attemptLine,
   bodyOf,
-  canOfferSave,
-  canStartWith,
   cardOf,
   stopBodyOf,
   historyRows,
@@ -70,12 +74,14 @@ import {
   isDirty,
   isQuietFetchRefusal,
   lastSuccessAt,
+  missingIn,
+  saveTriesLogins,
   loginLabel,
   pickedLogins,
   refreshMs,
   saveLine,
   shortOid,
-  type CardFix,
+  type CardAction,
   type ConfigBackupForm,
   type HistoryFilter,
   type HistoryRow,
@@ -90,7 +96,14 @@ type Shown =
   | { kind: 'diff'; from: string; to: string }
   | { kind: 'startup'; save: string };
 
-const CARD_MARK = { off: '–', busy: '…', ok: '✓', fix: '!' } as const;
+// Drawn, not typed: a dash, dots, a tick and an exclamation mark each sit at a height of the font's
+// own, and only a drawing is centred in the disc.
+const CARD_MARK = {
+  off: 'M7 12h10',
+  busy: 'M6 12h.01M12 12h.01M18 12h.01',
+  ok: 'M6 12.5l4 4 8-9',
+  fix: 'M12 6v7M12 18h.01',
+} as const;
 
 export function ConfigBackupTab({ node }: { node: NodeDetail }) {
   const { t } = useTranslation('nodes');
@@ -148,6 +161,7 @@ export function ConfigBackupTab({ node }: { node: NodeDetail }) {
     if (from === openedAs.current) return;
     openedAs.current = from;
     setForm(openingFormOf(view.data));
+    setEditing(false);
   }, [node.id, view.data]);
   const [busy, setBusy] = useState(false);
   // "Try now" is asked first (ADR-240 decision 18).
@@ -155,9 +169,8 @@ export function ConfigBackupTab({ node }: { node: NodeDetail }) {
   const [error, setError] = useState<string | null>(null);
   const [shown, setShown] = useState<Shown | null>(null);
   const [filter, setFilter] = useState<HistoryFilter>('changes');
-  // Null until a person folds or opens it: then the settings are open while the backup is off or
-  // still looking for a login, and folded once one works (ADR-240 Inc.2 decision 10).
-  const [settingsOpen, setSettingsOpen] = useState<boolean | null>(null);
+  // The settings of a node already backed up are read as one line until a person edits them.
+  const [editing, setEditing] = useState(false);
   const [pickedModel, setPickedModel] = useState('');
   // Which unsaved spell the comparison was opened for: a node saved and then changed again starts
   // a new one, so the panel does not reopen on its own.
@@ -174,11 +187,12 @@ export function ConfigBackupTab({ node }: { node: NodeDetail }) {
     [names, candidates, t],
   );
 
-  /** Run one change, then read the view again whatever happened. */
-  const act = (work: () => Promise<unknown>, fallback: string) => {
+  /** Run one change, then read the view again whatever happened. `done` runs only if it worked. */
+  const act = (work: () => Promise<unknown>, fallback: string, done?: () => void) => {
     setBusy(true);
     setError(null);
     work()
+      .then(done)
       .catch((e: unknown) => setError(errMsg(e, fallback)))
       .finally(() => {
         setBusy(false);
@@ -208,25 +222,40 @@ export function ConfigBackupTab({ node }: { node: NodeDetail }) {
     const stored = view.data;
     if (stored) act(() => api.putConfigBackup(node.id, stopBodyOf(stored)), t('config.err.save'));
   };
-  const save = () => {
+  /** Save the settings exactly as stored: after the node's address changed, saving is what says the
+   *  logins may go to the new one. */
+  const resave = () => {
     if (form) act(() => api.putConfigBackup(node.id, bodyOf(form, enabled, tryOrder)), t('config.err.save'));
   };
   const fetchNow = () => act(fetchQuietly, t('config.err.fetch'));
   const cancelFetch = () => act(() => api.cancelConfigFetch(node.id), t('config.err.cancel'));
-  /** Search again with the logins as picked on screen, and try the first one now (ADR-240 decision
-   *  16). Nothing is sent while a fetch is out, read afresh because the view can be 30 s old:
+  /** Search again with the logins as stored, and try the first one now (ADR-240 decision 16).
+   *  Nothing is sent while a fetch is out, read afresh because the view can be 30 s old:
    *  restarting the search then would start a second fetch and record its result against the wrong
    *  login. */
-  const rescan = () =>
-    act(async () => {
-      const current = await api.getConfigBackup(node.id);
-      if (current.pending) return;
-      if (form && isDirty(form, current, tryOrder)) {
-        await api.putConfigBackup(node.id, bodyOf(form, enabled, tryOrder));
-      }
-      await api.rescanConfigLogins(node.id);
-      await fetchFirst();
-    }, t('config.err.rescan'));
+  const searchAgain = async (change?: () => Promise<unknown>) => {
+    const current = await api.getConfigBackup(node.id);
+    // Refused aloud rather than dropped: with an edit in hand, silence would read as saved.
+    if (current.pending) throw new Error('a fetch is out');
+    await change?.();
+    await api.rescanConfigLogins(node.id);
+    await fetchFirst();
+  };
+  const search = () => act(() => searchAgain(), t('config.err.rescan'));
+  const openEditor = () => {
+    if (view.data) setForm(openingFormOf(view.data));
+    setEditing(true);
+  };
+  const closeEditor = () => {
+    if (view.data) setForm(openingFormOf(view.data));
+    setEditing(false);
+  };
+  /** Save the editor, trying the logins when the button said so (decision 26). */
+  const saveEdit = (tries: boolean) => {
+    if (!form) return;
+    const put = () => api.putConfigBackup(node.id, bodyOf(form, true, tryOrder));
+    act(tries ? () => searchAgain(put) : put, t('config.err.save'), () => setEditing(false));
+  };
 
   const v = view.data;
   const vers = versions.data;
@@ -235,13 +264,25 @@ export function ConfigBackupTab({ node }: { node: NodeDetail }) {
   const rows = useMemo(() => (v ? historyRows(vers, v.saves, v.attempts, filter) : []), [v, vers, filter]);
   const canStart = canConfig && canCreds;
 
-  /** The control behind one of the card's fixes, or nothing for a caller who may not use it. */
-  const fixControl = (fix: CardFix): ReactNode => {
+  /** How a login did when it was last tried, in its colour. */
+  function loginMarkText(id: string): ReactNode {
+    const m = v && loginMark(v, id);
+    return m && <span className={`cfgb-tone-${m.tone}`}>{t(m.key)}</span>;
+  }
+
+  /** One of the card's actions as a control, or nothing for a caller who may not use it. */
+  const cardControl = (action: CardAction, main: boolean): ReactNode => {
     if (!v || !form) return null;
-    switch (fix) {
+    const button = (label: string, onClick: () => void, allowed: boolean): ReactNode =>
+      allowed ? (
+        <Button key={action} variant={main ? 'primary' : 'outline'} onClick={onClick} disabled={busy}>
+          {label}
+        </Button>
+      ) : null;
+    switch (action) {
       case 'pickModel':
         return canStart ? (
-          <span key={fix} className="cfgb-fix-model">
+          <span key={action} className="cfgb-fix-model">
             <Select
               id="cfgb-fix-model"
               aria-label={t('config.model')}
@@ -266,39 +307,128 @@ export function ConfigBackupTab({ node }: { node: NodeDetail }) {
         ) : null;
       case 'addLogin':
         return canCreds ? (
-          <Link key={fix} className="btn btn-primary" to="/nodes/credentials?tab=cli">
+          <Link key={action} className="btn btn-primary" to="/nodes/credentials?tab=cli">
             {t('config.addLogin')}
           </Link>
         ) : null;
-      // Rescanning hands the logins out again, so it takes what switching on takes.
-      case 'rescan':
-        return canStart ? (
-          <Button key={fix} onClick={rescan} disabled={busy || !canStartWith(form, v)}>
-            {t('config.card.tryAgain')}
-          </Button>
-        ) : null;
-      case 'fetch':
-        return canConfig ? (
-          <Button key={fix} variant="primary" onClick={fetchNow} disabled={busy}>
-            {t('config.fetchNow')}
-          </Button>
-        ) : null;
+      case 'changeLogins':
+        return button(t('config.card.changeLogins'), openEditor, canStart);
       case 'settings':
-        return (
-          <Button key={fix} onClick={() => setSettingsOpen(true)}>
-            {t('config.settings.title')}
-          </Button>
-        );
+        return button(t('common:actions.edit'), openEditor, canStart);
       case 'resave':
-        return canStart ? (
-          <Button key={fix} variant="primary" onClick={save} disabled={busy}>
-            {t('config.card.saveAgain')}
-          </Button>
-        ) : null;
+        return button(t('config.card.saveAgain'), resave, canStart);
       case 'pollers':
-        return <ScreenLink key={fix} to="/settings/pollers" />;
+        return <ScreenLink key={action} to="/settings/pollers" />;
+      // Searching hands the logins out again, so it takes what switching on takes.
+      case 'search':
+        return button(t('config.rescan'), search, canStart);
+      case 'tryNow':
+        return button(t('config.tryNow.button'), () => setTrying(true), canStart && fleetWide);
+      case 'fetch':
+        return button(t('config.fetchNow'), fetchNow, canConfig);
+      case 'save':
+        return button(t('config.saves.button'), () => setConfirmSave(true), canSave);
+      case 'cancelFetch':
+        return button(t('config.cancelFetch'), cancelFetch, canConfig);
+      // Stopping hands nothing out, so it takes what editing the node takes.
+      case 'stop':
+        return button(t('config.stop'), stop, canConfig);
     }
   };
+  /** The actions kept behind "more". A search waits while the editor is open: it would try the
+   *  stored logins, not the ones being picked (decision 25). */
+  const menuItems = !card
+    ? []
+    : [
+        { key: 'save' as const, label: t('config.saves.button'), onSelect: () => setConfirmSave(true), allowed: canSave },
+        { key: 'search' as const, label: t('config.rescan'), onSelect: search, allowed: canStart && !editing },
+        { key: 'stop' as const, label: t('config.stop'), onSelect: stop, allowed: canConfig },
+      ]
+        .filter((i) => i.allowed && card.menu.includes(i.key))
+        .map(({ key, label, onSelect }) => ({ key, label, onSelect, disabled: busy }));
+
+  // The three groups of settings, drawn as steps before the start and as an editor after it.
+  const missing = v && form ? missingIn(form, v) : null;
+  const tries = v && form ? saveTriesLogins(form, v, tryOrder) : false;
+  const modelField = v && form && (
+    <Field label={t('config.model')}>
+      <Select
+        id="cfgb-model"
+        className="cfgb-short"
+        value={form.model}
+        disabled={busy}
+        onChange={(e) => setForm({ ...form, model: e.target.value })}
+      >
+        <option value="">
+          {v.profile_model ? t('config.modelFromProfile', { model: v.profile_model }) : t('config.modelPick')}
+        </option>
+        {v.models.map((m) => (
+          <option key={m} value={m}>
+            {m}
+          </option>
+        ))}
+      </Select>
+    </Field>
+  );
+  const loginsField = v && form && (
+    // Every login at once is the picker's own "select all" row (ADR-256 decision 9). A node stored
+    // with `null` (every CLI login, the try order) shows all ticked.
+    <div className="cfgb-logins">
+      <FieldGroup
+        label={t('config.logins')}
+        action={
+          <Link className="cfgb-add-login" to="/nodes/credentials?tab=cli">
+            {t('config.addLogin')}
+          </Link>
+        }
+      >
+        <CredentialPicker
+          options={logins}
+          selected={pickedLogins(form, v)}
+          onChange={(ids) => setForm({ ...form, order: ids })}
+          disabled={busy}
+          emptyText={loginsEmptyText(creds, t)}
+          rowStatus={loginMarkText}
+        />
+      </FieldGroup>
+    </div>
+  );
+  const advanced = form && (
+    <Disclosure
+      className="cfgb-advanced"
+      summary={
+        <>
+          <span>{t('config.advanced')}</span>
+          <span>{[t(`config.scanModes.${form.scanMode}`), t(`config.input.${form.input}`)].join(' · ')}</span>
+        </>
+      }
+    >
+      <Field label={t('config.scanMode')}>
+        <Select
+          id="cfgb-speed"
+          className="cfgb-short"
+          value={form.scanMode}
+          disabled={busy}
+          onChange={(e) => setForm({ ...form, scanMode: e.target.value as ScanMode })}
+        >
+          {SCAN_MODES.map((m) => (
+            <option key={m} value={m}>
+              {t(`config.scanModes.${m}`)}
+            </option>
+          ))}
+        </Select>
+      </Field>
+      <CheckField
+        checked={sshOnly(form)}
+        disabled={busy}
+        onChange={(on) => setForm(withSshOnly(form, on))}
+        label={t('config.input.ssh')}
+      />
+    </Disclosure>
+  );
+  const missingText = missing && (
+    <p className="form-status">{t(missing === 'model' ? 'config.modelPick' : 'config.loginPick')}</p>
+  );
 
   /** Whether the viewer is open under this row. */
   const opensUnder = (r: HistoryRow): boolean => {
@@ -396,7 +526,9 @@ export function ConfigBackupTab({ node }: { node: NodeDetail }) {
           {v.available && (
             <section className={`cfgb-card cfgb-card-${card.kind}`} aria-label={t('config.switch.label')}>
               <span className="cfgb-card-mark" aria-hidden="true">
-                {CARD_MARK[card.kind]}
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                  <path d={CARD_MARK[card.kind]} />
+                </svg>
               </span>
               <div className="cfgb-card-text">
                 <p className="cfgb-state" role="status">
@@ -418,7 +550,7 @@ export function ConfigBackupTab({ node }: { node: NodeDetail }) {
                     ) : (
                       // A problem the run cannot fix (no model, every login refused) is not
                       // waiting for the next run, so the card does not promise one.
-                      (card.kind !== 'fix' || card.fixes.includes('fetch')) &&
+                      (card.kind !== 'fix' || [card.main, ...card.also].includes('fetch')) &&
                       schedule.data?.upcoming_start_at && (
                         <span>{t('config.card.next', { time: formatExactTime(schedule.data.upcoming_start_at) })}</span>
                       )
@@ -430,44 +562,24 @@ export function ConfigBackupTab({ node }: { node: NodeDetail }) {
                 )}
               </div>
               <div className="cfgb-card-right">
-                {canConfig && v.enabled && v.pending && (
-                  <Button onClick={cancelFetch} disabled={busy}>
-                    {t('config.cancelFetch')}
-                  </Button>
+                {/* One thing at a time: while the editor is open its own buttons are the next step. */}
+                {!editing && card.main && cardControl(card.main, true)}
+                {(editing ? card.also.filter((a) => a === 'cancelFetch') : card.also).map((a) =>
+                  cardControl(a, false),
                 )}
-                {canStart && fleetWide && v.try_after && v.due_credential_id && (
-                  <Button onClick={() => setTrying(true)} disabled={busy}>
-                    {t('config.tryNow.button')}
-                  </Button>
-                )}
-                {canConfig && card.kind === 'ok' && (
-                  <Button variant="ghost" onClick={fetchNow} disabled={busy}>
-                    {t('config.fetchNow')}
-                  </Button>
-                )}
-                {canSave && canOfferSave(v) && (
-                  <Button
-                    variant={v.unsaved ? 'primary' : 'ghost'}
-                    onClick={() => setConfirmSave(true)}
-                    disabled={busy}
-                  >
-                    {t('config.saves.button')}
-                  </Button>
-                )}
-                {/* Starting is the settings' own button, below them (ADR-240 Inc.2 decision 8);
-                    stopping hands nothing out, so it takes what editing the node takes. */}
-                {canConfig && v.enabled && (
-                  <Button variant="ghost" onClick={stop} disabled={busy}>
-                    {t('config.stop')}
-                  </Button>
-                )}
+                <ActionMenu
+                  label={t('common:actions.more')}
+                  items={menuItems}
+                  trigger={(props) => (
+                    <IconButton title={t('common:actions.more')} {...props}>
+                      <MoreIcon />
+                    </IconButton>
+                  )}
+                />
               </div>
-              {card.kind === 'fix' && card.fixes.length > 0 && (
-                <div className="cfgb-card-fixes">{card.fixes.map(fixControl)}</div>
-              )}
               {canSave && canAutoSave(v) && (
-                // The fixes' row shape, one row lower: the name, the switch, the last result.
-                <div className="cfgb-card-fixes">
+                // A row of its own under the text: the name, the switch, the last result.
+                <div className="cfgb-card-auto">
                   <span>{t('config.autoSave.label')}</span>
                   <Switch
                     checked={v.auto_save}
@@ -496,7 +608,7 @@ export function ConfigBackupTab({ node }: { node: NodeDetail }) {
           )}
           {v.enabled && v.unsaved && (
             <Callout tone="warning">
-              <Inline gap={12} className="cfgb-unsaved">
+              <Inline gap={12} align="baseline" className="cfgb-unsaved">
                 <span className="cfgb-unsaved-t">
                   {t('config.unsaved.since', { time: formatExactTime(v.unsaved.since) })}
                 </span>
@@ -520,120 +632,82 @@ export function ConfigBackupTab({ node }: { node: NodeDetail }) {
             </p>
           )}
 
-          {v.available && (
-            <Disclosure
-              className="cfgb-settings"
-              open={settingsOpen ?? (!v.enabled || !v.login_confirmed)}
-              onToggle={setSettingsOpen}
-              summary={
-                <>
-                  <span className="cfgb-settings-t">{t('config.settings.title')}</span>
-                  <span className="cfgb-settings-sum">
-                    {[
-                      t(`config.input.${form.input}`),
-                      v.model_override ?? v.profile_model ?? t('config.settings.noModel'),
-                      v.login_confirmed && v.credential_id ? loginText(v.credential_id) : null,
-                    ]
-                      .filter(Boolean)
-                      .join(' · ')}
-                  </span>
-                </>
-              }
-            >
-              <div className="cfgb-settings-grid">
-                <Field label={t('config.model')}>
-                  <Select
-                    id="cfgb-model"
-                    value={form.model}
-                    disabled={!canStart}
-                    onChange={(e) => setForm({ ...form, model: e.target.value })}
-                  >
-                    <option value="">
-                      {v.profile_model
-                        ? t('config.modelFromProfile', { model: v.profile_model })
-                        : t('config.modelPick')}
-                    </option>
-                    {v.models.map((m) => (
-                      <option key={m} value={m}>
-                        {m}
-                      </option>
-                    ))}
-                  </Select>
-                </Field>
-                <Field label={t('config.scanMode')}>
-                  <Select
-                    id="cfgb-speed"
-                    value={form.scanMode}
-                    disabled={!canStart}
-                    onChange={(e) => setForm({ ...form, scanMode: e.target.value as ScanMode })}
-                  >
-                    {SCAN_MODES.map((m) => (
-                      <option key={m} value={m}>
-                        {t(`config.scanModes.${m}`)}
-                      </option>
-                    ))}
-                  </Select>
-                </Field>
-              </div>
-              <CheckField
-                checked={sshOnly(form)}
-                disabled={!canStart}
-                onChange={(on) => setForm(withSshOnly(form, on))}
-                label={t('config.input.ssh')}
-              />
-              {canStart && (
-                <div className="cfgb-logins">
-                  {/* Every login at once is the picker's own "select all" row (ADR-256 decision 9). A
-                      node stored with `null` (every CLI login, the try order) shows all ticked. */}
-                  <FieldGroup label={t('config.logins')}>
-                    <CredentialPicker
-                      options={logins}
-                      selected={pickedLogins(form, v)}
-                      onChange={(ids) => setForm({ ...form, order: ids })}
-                      disabled={busy}
-                      emptyText={loginsEmptyText(creds, t)}
-                      rowStatus={(id) => {
-                        const m = loginMark(v, id);
-                        return m && <span className={`cfgb-tone-${m.tone}`}>{t(m.key)}</span>;
-                      }}
-                    />
-                    <Link className="cfgb-add-login" to="/nodes/credentials?tab=cli">
-                      {t('config.addLogin')}
-                    </Link>
-                  </FieldGroup>
-                </div>
-              )}
-              {/* Under the settings, at the left, the main button first: read top to bottom and
-                  press at the end (ADR-240 decision 14), as Discovery's Scan (ADR-244 Inc.2). */}
-              {canStart && !v.enabled && (
-                <Inline gap={8}>
-                  <Button variant="primary" onClick={() => start(form)} disabled={busy || !canStartWith(form, v)}>
-                    {t('config.start')}
-                  </Button>
+          {v.available && !v.enabled && canStart && (
+            <Steps className="cfgb-panel cfgb-steps">
+              {modelField}
+              <>
+                {loginsField}
+                {advanced}
+              </>
+              {/* The button comes last and at the left: read top to bottom and press at the end
+                  (ADR-240 decision 14), as Discovery's Scan (ADR-244 Inc.2). */}
+              <Inline gap={8}>
+                <Button variant="primary" onClick={() => start(form)} disabled={busy || missing !== null}>
+                  {t('config.start')}
+                </Button>
+                {missingText || (
                   <p className="form-status cfgb-picked">
                     {t('config.picked', { count: pickedLogins(form, v).length })}
                   </p>
-                </Inline>
-              )}
-              {canStart && v.enabled && (
-                <Inline gap={8}>
-                  <Button
-                    variant="primary"
-                    onClick={save}
-                    disabled={busy || !isDirty(form, v, tryOrder) || !canStartWith(form, v)}
-                  >
-                    {t('common:actions.save')}
+                )}
+              </Inline>
+            </Steps>
+          )}
+          {v.available && v.enabled && !editing && (
+            <Stack as="section" gap={8} className="cfgb-panel cfgb-conn">
+              <Inline gap={12} align="baseline">
+                <h3 className="ui-section-title">{t('config.settings.title')}</h3>
+                <span className="cfgb-conn-sum">
+                  {[
+                    t(`config.input.${v.input}`, { defaultValue: v.input }),
+                    v.model_override ?? v.profile_model ?? t('config.settings.noModel'),
+                    v.login_confirmed && v.credential_id
+                      ? loginText(v.credential_id)
+                      : t(`config.scanModes.${openingFormOf(v).scanMode}`),
+                  ].join(' · ')}
+                </span>
+                {/* Not beside a card button that opens the same editor. */}
+                {canStart && card.main !== 'changeLogins' && card.main !== 'settings' && (
+                  <Button onClick={openEditor} disabled={busy}>
+                    {t('common:actions.edit')}
                   </Button>
-                  <Button onClick={rescan} disabled={busy || v.pending || !canStartWith(form, v)}>
-                    {t('config.rescan')}
-                  </Button>
-                </Inline>
+                )}
+              </Inline>
+              {/* While a login is still being looked for, each one says where it stands. */}
+              {!v.login_confirmed && v.candidates.length > 0 && (
+                <ItemList>
+                  {v.candidates.map((id, i) => (
+                    <ItemRow key={id} title={`${i + 1}. ${loginText(id)}`} actions={loginMarkText(id)} />
+                  ))}
+                </ItemList>
               )}
-            </Disclosure>
+            </Stack>
+          )}
+          {v.available && v.enabled && editing && canStart && (
+            <Stack as="section" gap={12} className="cfgb-panel cfgb-edit">
+              <h3 className="ui-section-title">{t('config.settings.edit')}</h3>
+              {modelField}
+              {loginsField}
+              {advanced}
+              <Inline gap={8}>
+                <Button
+                  variant="primary"
+                  onClick={() => saveEdit(tries)}
+                  // Trying waits for the fetch that is out; the card above offers to cancel it.
+                  disabled={busy || missing !== null || !isDirty(form, v, tryOrder) || (tries && v.pending)}
+                >
+                  {tries ? t('config.saveAndTry') : t('common:actions.save')}
+                </Button>
+                <Button onClick={closeEditor} disabled={busy}>
+                  {t('common:actions.cancel')}
+                </Button>
+                {missingText}
+              </Inline>
+            </Stack>
           )}
 
           {v.available && (v.enabled || vers.length > 0) && (
-            <Stack as="section" gap={8}>
+            <Stack as="section" gap={8} className="cfgb-history">
               <SectionHead
                 title={t('config.history.title')}
                 actions={

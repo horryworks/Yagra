@@ -7,10 +7,11 @@ import {
   orderToSend,
   stopBodyOf,
   canOfferSave,
-  canStartWith,
   cardOf,
   historyRows,
   lastSuccessAt,
+  missingIn,
+  saveTriesLogins,
   needsAttention,
   formOf,
   sshOnly,
@@ -171,11 +172,32 @@ describe('starting from picked logins (ADR-240 Inc.2)', () => {
     const v = view();
     const form = openingFormOf(v);
     expect(form.order).toEqual([]);
-    expect(canStartWith(form, v)).toBe(false);
-    expect(canStartWith({ ...form, order: ['b'] }, v)).toBe(true);
+    expect(missingIn(form, v)).toBe('login');
+    expect(missingIn({ ...form, order: ['b'] }, v)).toBeNull();
     // A node stored with null (every CLI login) can still start, and is sent as stored.
-    expect(canStartWith({ ...form, order: null }, v)).toBe(true);
+    expect(missingIn({ ...form, order: null }, v)).toBeNull();
     expect(bodyOf({ ...form, order: null }, true, ['a', 'b', 'c']).login_order).toBeNull();
+  });
+
+  it('asks for the model first when neither the profile nor the form names one (decision 24)', () => {
+    const v = view({ profile_model: null });
+    const form = openingFormOf(v);
+    expect(missingIn(form, v)).toBe('model');
+    expect(missingIn({ ...form, model: 'nxos' }, v)).toBe('login');
+    expect(missingIn({ ...form, model: 'nxos', order: ['a'] }, v)).toBeNull();
+  });
+
+  it('says a save tries the logins when their order changes or every one had failed (decision 26)', () => {
+    const tryOrder = ['a', 'b', 'c'];
+    const on = view({ enabled: true, readiness: 'ready', login_confirmed: true, login_order: ['a', 'b'] });
+    const form = formOf(on);
+    expect(saveTriesLogins(form, on, tryOrder)).toBe(false);
+    expect(saveTriesLogins({ ...form, scanMode: 'rapid', model: 'nxos' }, on, tryOrder)).toBe(false);
+    expect(saveTriesLogins({ ...form, order: ['b', 'a'] }, on, tryOrder)).toBe(true);
+    // Every login ticked in the try order is what null already means, so nothing is tried again.
+    const all = { ...on, login_order: null };
+    expect(saveTriesLogins({ ...form, order: ['a', 'b', 'c'] }, all, tryOrder)).toBe(false);
+    expect(saveTriesLogins(form, { ...on, login_confirmed: false, exhausted: true }, tryOrder)).toBe(true);
   });
 
   // ADR-240 decision 15: every login ticked in the try order follows Credentials & secrets.
@@ -409,10 +431,10 @@ describe('the status card (ADR-240)', () => {
   it('is off, then a problem with its one fix, before anything about fetching', () => {
     expect(cardOf(view()).kind).toBe('off');
     const noModel = cardOf(view({ enabled: true, readiness: 'no_model' }));
-    expect(noModel).toMatchObject({ kind: 'fix', fixes: ['pickModel'], line: { key: 'config.readiness.no_model' } });
-    expect(cardOf(view({ enabled: true, readiness: 'no_credential' })).fixes).toEqual(['addLogin']);
-    expect(cardOf(view({ enabled: true, readiness: 'address_changed' })).fixes).toEqual(['resave']);
-    expect(cardOf(view({ enabled: true, readiness: 'relay_refused' })).fixes).toEqual(['pollers']);
+    expect(noModel).toMatchObject({ kind: 'fix', main: 'pickModel', line: { key: 'config.readiness.no_model' } });
+    expect(cardOf(view({ enabled: true, readiness: 'no_credential' })).main).toBe('addLogin');
+    expect(cardOf(view({ enabled: true, readiness: 'address_changed' })).main).toBe('resave');
+    expect(cardOf(view({ enabled: true, readiness: 'relay_refused' })).main).toBe('pollers');
   });
 
   it('is busy while a fetch is out or a login is still being looked for', () => {
@@ -436,18 +458,72 @@ describe('the status card (ADR-240)', () => {
 
   it('offers a new login only when every login was refused, not when the device went quiet', () => {
     const refused = { ...working, login_confirmed: false, exhausted: true, attempts: [attempt({ outcome: 'auth_failed' })] };
-    expect(cardOf(refused).fixes).toEqual(['addLogin', 'rescan']);
+    expect(cardOf(refused)).toMatchObject({ main: 'changeLogins', also: ['search'], menu: ['stop'] });
     const quiet = { ...refused, attempts: [attempt({ outcome: 'unreachable' })] };
-    expect(cardOf(quiet)).toMatchObject({ kind: 'fix', fixes: ['rescan'], line: { key: 'config.state.gaveUp' } });
+    expect(cardOf(quiet)).toMatchObject({ kind: 'fix', main: 'search', also: [], line: { key: 'config.state.gaveUp' } });
   });
 
   it("is stale on core's verdict, offering a fetch for a working login and a new search otherwise", () => {
     expect(cardOf(working).kind).toBe('ok');
-    expect(cardOf({ ...working, stale: true })).toMatchObject({ kind: 'fix', fixes: ['fetch'], line: { key: 'config.card.stale' } });
+    expect(cardOf({ ...working, stale: true })).toMatchObject({ kind: 'fix', main: 'fetch', line: { key: 'config.card.stale' } });
     // The alert is open for a node still looking for a login too, so the card says so rather than "searching".
-    expect(cardOf({ ...working, login_confirmed: false, stale: true })).toMatchObject({ kind: 'fix', fixes: ['rescan'] });
+    expect(cardOf({ ...working, login_confirmed: false, stale: true })).toMatchObject({ kind: 'fix', main: 'search' });
     // A fetch out is said first.
     expect(cardOf({ ...working, pending: true, stale: true }).kind).toBe('busy');
+  });
+
+  it('makes Try now the main action only while the next login is held back', () => {
+    const looking = { ...working, login_confirmed: false };
+    expect(cardOf(looking).main).toBeNull();
+    const held = { ...looking, try_after: hoursAgo(-1), due_credential_id: 'b' };
+    expect(cardOf(held)).toMatchObject({ kind: 'busy', main: 'tryNow', menu: ['search', 'stop'] });
+    expect(cardOf({ ...held, stale: true })).toMatchObject({ kind: 'fix', main: 'tryNow', also: ['search'], menu: ['stop'] });
+  });
+
+  it('makes saving stand out while unsaved or after a failed automatic save, and keeps it in the menu otherwise', () => {
+    const savable = { ...working, save_supported: true };
+    const unsaved = { since: hoursAgo(3), checked_at: hoursAgo(1), has_output: true };
+    expect(cardOf(savable)).toMatchObject({ main: null, also: ['fetch'], menu: ['save', 'search', 'stop'] });
+    expect(cardOf({ ...savable, unsaved })).toMatchObject({ main: 'save', also: ['fetch'], menu: ['search', 'stop'] });
+    // A problem keeps its own way out in front; the save goes beside it.
+    expect(cardOf({ ...savable, unsaved, stale: true })).toMatchObject({ main: 'fetch', also: ['save'] });
+    expect(cardOf({ ...savable, auto_save: true, saves: [save({ origin: 'auto', state: 'failed' })] })).toMatchObject({
+      main: 'save',
+      also: ['fetch'],
+    });
+    expect(cardOf({ ...savable, save_supported: false, unsaved }).main).toBeNull();
+  });
+
+  it('offers no new search while a fetch is out, and no action in two places', () => {
+    expect(cardOf({ ...working, pending: true })).toMatchObject({ main: null, also: ['cancelFetch'] });
+    expect(cardOf({ ...working, pending: true }).menu).not.toContain('search');
+    expect(cardOf(view()).menu).toEqual([]);
+    const unsaved = { since: hoursAgo(3), checked_at: hoursAgo(1), has_output: true };
+    const bools = [false, true];
+    let seen = 0;
+    for (const pending of bools)
+      for (const exhausted of bools)
+        for (const stale of bools)
+          for (const login_confirmed of bools)
+            for (const held of bools)
+              for (const dirty of bools) {
+                const c = cardOf({
+                  ...working,
+                  save_supported: true,
+                  pending,
+                  exhausted,
+                  stale,
+                  login_confirmed,
+                  try_after: held ? hoursAgo(-1) : null,
+                  due_credential_id: held ? 'b' : null,
+                  unsaved: dirty ? unsaved : undefined,
+                });
+                const all = [c.main, ...c.also, ...c.menu].filter((a) => a !== null);
+                expect(new Set(all).size).toBe(all.length);
+                expect(all).toContain('stop');
+                seen += 1;
+              }
+    expect(seen).toBe(64);
   });
 
   it('reads the last success from core first, then from the attempts, then from the newest version', () => {
