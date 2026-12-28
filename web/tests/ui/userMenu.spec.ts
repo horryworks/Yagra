@@ -131,7 +131,11 @@ test('Settings no longer lists Preferences anywhere in its sidebar', async ({ pa
   expect(items.length).toBeGreaterThan(5);
   expect(items.map((s) => s.trim())).not.toContain('Preferences');
   // The group header went with it — it held that one item.
-  expect(await page.locator('.sidebar-group-head').allTextContents()).toEqual(['System', 'Access']);
+  expect(await page.locator('.sidebar-group-head').allTextContents()).toEqual([
+    'Monitoring',
+    'System',
+    'Access',
+  ]);
 });
 
 // The three things the plan listed as "check by hand on the box". Two of them turned out to be
