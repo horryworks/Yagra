@@ -10,6 +10,8 @@
 
 ## Unreleased
 
+## v0.3.115 — Alert rules filtered from the column headers, one word for one thing across the WebUI, and no new config backup version when only a date changed
+
 ### Improvements
 
 - **The Settings menu has three headings instead of two.** The eleven items under System are split into Monitoring (Yagra health, Pollers, Monitoring settings, Integrations, AI analysis) and System (Upgrade, TLS certificate, Configuration bundle, Support bundle, Move to another server, About). "Monitoring defaults" is now "Monitoring settings", because only the polling interval in it is a default. The addresses are unchanged.
