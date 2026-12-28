@@ -560,6 +560,7 @@ test.describe('the two state columns', () => {
     const box = async (l: Locator) => (await l.boundingBox())!;
     const cols = page.locator('.dt-head > .dt-h');
     for (const [label, first, last] of [
+      ['Device', 'Node', 'Login'],
       ['Backup', 'Backup: On', 'Backup: Last success'],
       ['Save', 'Save: Auto', 'Save: Last success'],
     ]) {
@@ -577,7 +578,7 @@ test.describe('the two state columns', () => {
       const r = row.getBoundingClientRect();
       return { x: band.x, width: band.width, short: r.height - band.height };
     });
-    const heading = await box(page.locator('.dt-group-h').first());
+    const heading = await box(page.locator('.dt-group-h').filter({ hasText: 'Backup' }));
     expect(Math.abs(tinted.x - heading.x)).toBeLessThan(1);
     expect(Math.abs(tinted.width - heading.width)).toBeLessThan(1);
     expect(tinted.short).toBeLessThan(2);

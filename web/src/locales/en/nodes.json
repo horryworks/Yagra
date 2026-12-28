@@ -1453,6 +1453,7 @@
         "saved": "Last save"
       },
       "groups": {
+        "device": "Device",
         "backup": "Backup",
         "save": "Save"
       },

@@ -236,12 +236,14 @@ export function ConfigBackupsPage() {
       return l.kind === 'name' ? l.name : '—';
     };
     const folderOf = (r: ConfigBackupRow) => (r.group_id ? (paths.get(r.group_id) ?? []).join(' / ') : '');
+    const deviceGroup = { key: 'device', label: t('config.list.groups.device') };
     const backupGroup = { key: 'backup', label: t('config.list.groups.backup'), shaded: true };
     const saveGroup = { key: 'save', label: t('config.list.groups.save') };
     const cols: Column<ConfigBackupRow>[] = [
       {
         key: 'node',
         header: t('config.list.cols.node'),
+        group: deviceGroup,
         width: '1fr',
         render: (r) => (
           <EntityName name={r.name} id={r.node_id} to={`${nodeHref(r.node_id)}?tab=config`} />
@@ -250,12 +252,14 @@ export function ConfigBackupsPage() {
       {
         key: 'folder',
         header: t('config.list.cols.folder'),
+        group: deviceGroup,
         width: '1fr',
         render: (r) => folderOf(r) || '—',
       },
       {
         key: 'model',
         header: t('config.model'),
+        group: deviceGroup,
         width: '120px',
         render: (r) => r.model ?? '—',
       },
@@ -264,6 +268,7 @@ export function ConfigBackupsPage() {
             {
               key: 'login',
               header: t('config.list.cols.login'),
+              group: deviceGroup,
               width: '160px',
               // While one is looked for, the login tried next: "Last backup attempt" names the one before.
               sortValue: (r: ConfigBackupRow) => names.get(r.due_credential_id ?? r.credential_id ?? ''),
