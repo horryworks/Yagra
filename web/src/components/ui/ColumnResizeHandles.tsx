@@ -39,6 +39,8 @@ interface Props {
   columns: readonly LabelledColumn[];
   /** Accessible names per column key, for the headers that are not plain strings. */
   labels?: Record<string, string>;
+  /** The grid row the column headers sit in; 2 under a row of group headings. */
+  row?: number;
 }
 
 /**
@@ -49,7 +51,7 @@ interface Props {
  * alternative — taking the width back off the neighbour — was rejected because it moves the
  * truncated text one column along instead of revealing it, which is the whole point of the feature.
  */
-export function ColumnResizeHandles({ control, columns, labels }: Props) {
+export function ColumnResizeHandles({ control, columns, labels, row = 1 }: Props) {
   const { t } = useTranslation();
   // Every column, in header order. A gesture freezes them all so the width it takes comes from the
   // pane rather than from a flexible neighbour — see `freezeTracks`.
@@ -87,7 +89,7 @@ export function ColumnResizeHandles({ control, columns, labels }: Props) {
             className="colresize"
             // Explicit placement: see this file's header. `gridRow` matters as much as the column —
             // a header row that later grows a second row would otherwise drop the grips into it.
-            style={{ gridColumn: i + 1, gridRow: 1 }}
+            style={{ gridColumn: i + 1, gridRow: row }}
             role="slider"
             tabIndex={0}
             aria-label={t('column.resize', { column: name })}
@@ -127,9 +129,11 @@ export function ColumnResizeHandles({ control, columns, labels }: Props) {
 export function ColumnWidthReset({
   control,
   columnCount,
+  row = 1,
 }: {
   control: ColumnResizeControl;
   columnCount: number;
+  row?: number;
 }) {
   const { t } = useTranslation();
   if (!control.overridden || columnCount === 0) return null;
@@ -137,7 +141,7 @@ export function ColumnWidthReset({
     <button
       type="button"
       className="colresize-reset"
-      style={{ gridColumn: columnCount, gridRow: 1 }}
+      style={{ gridColumn: columnCount, gridRow: row }}
       title={t('column.resetWidths')}
       aria-label={t('column.resetWidthsAria')}
       onClick={control.resetAll}

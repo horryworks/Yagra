@@ -161,6 +161,11 @@
      yellow on the light ground, where #ffd400 all but disappears against white. */
   --pin-color: #d09c00;
 
+  /* ---- table band (ADR-224 Inc.5) — the tint behind a group of columns ----
+     A wash rather than a surface, so a hovered or picked row still shows through it. It carries no
+     meaning beyond "these columns belong together". */
+  --table-band: color-mix(in srgb, var(--text-tertiary) 10%, transparent);
+
   /* ---- world clock (ADR-237) — the sun and moon beside a zone's time ----
      Their own hues, NOT --status-warning / --series-1: a clock's daylight says nothing about any
      device, and the warning orange beside a status badge on the same board reads as one. */

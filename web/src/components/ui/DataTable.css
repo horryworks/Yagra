@@ -44,6 +44,51 @@
   justify-content: flex-end;
 }
 
+/* A header with group headings (ADR-224 Inc.5): the headings, then the column headers. */
+.dt-head-grouped {
+  position: relative;
+  isolation: isolate;
+  height: 60px;
+  grid-template-rows: 28px 32px;
+}
+
+.dt-group-h {
+  grid-row: 1;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  padding: 0 var(--space-3);
+  font-size: var(--font-sm);
+  line-height: 16px;
+  font-weight: var(--weight-semibold);
+  color: var(--text-primary);
+}
+
+.dt-group-h > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The tint behind a shaded group. Out of the flow, so it takes its columns from `grid-column` and
+   the row's whole height, padding included; behind the cells, over the row's own hover colour.
+   Whatever holds one is its own stacking context, or -1 would put it under the table. */
+.dt-band {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--table-band);
+}
+
+.dt-row:has(> .dt-band) {
+  isolation: isolate;
+}
+
+.dt-group > .dt-row:has(> .dt-band),
+.dt-row.dt-pinned:has(> .dt-band) {
+  position: relative;
+}
+
 .dt-scroll {
   position: relative;
 }

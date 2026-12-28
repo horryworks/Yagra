@@ -1441,6 +1441,19 @@
         "success": "最後のバックアップ",
         "saved": "最後の保存"
       },
+      "groups": {
+        "backup": "バックアップ",
+        "save": "保存"
+      },
+      "short": {
+        "backup": "オン",
+        "state": "状態",
+        "last": "最後の結果",
+        "success": "最後の成功",
+        "autoSave": "自動",
+        "saveState": "状態",
+        "saved": "最後の成功"
+      },
       "stands": {
         "none_worked_one": "唯一のログインで取得できない",
         "none_worked_other": "使えるログインなし（{{count}} 個試行）",

@@ -8,7 +8,7 @@
 // `configBackupPlan.test.ts`'s.
 
 import type { components } from '../../src/api/schema';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { expect, test } from '../support/app';
 import { BOOTSTRAP_OVERRIDES, TREE_SIBLING_IDS } from '../support/bootstrap';
 import { defaultBodyFor, type Json } from '../support/openapi';
@@ -546,22 +546,48 @@ test.describe('the two state columns', () => {
       'Node',
       'Folder',
       'Model',
-      'Backup',
-      'Backup state',
-      'Last backup attempt',
       'Login',
-      'Last backup',
-      'Auto save',
-      /^Save state/,
-      'Last save',
+      'On',
+      'State',
+      'Last result',
+      'Last success',
+      'Auto',
+      'State',
+      'Last success',
     ]);
+    // Each run of columns sits under its own heading (ADR-224 Inc.5): the heading starts where its
+    // first column does and ends where its last one does.
+    const box = async (l: Locator) => (await l.boundingBox())!;
+    const cols = page.locator('.dt-head > .dt-h');
+    for (const [label, first, last] of [
+      ['Backup', 'Backup: On', 'Backup: Last success'],
+      ['Save', 'Save: Auto', 'Save: Last success'],
+    ]) {
+      const heading = await box(page.locator('.dt-group-h').filter({ hasText: label }));
+      const column = (name: string) =>
+        box(cols.filter({ has: page.getByRole('button', { name, exact: true }) }));
+      const [a, z] = [await column(first), await column(last)];
+      expect(Math.abs(heading.x - a.x), label).toBeLessThan(1);
+      expect(Math.abs(heading.x + heading.width - (z.x + z.width)), label).toBeLessThan(1);
+      expect(heading.y + heading.height, label).toBeLessThanOrEqual(a.y + 1);
+    }
+    // The tint runs behind the backup's columns, in the header and over the whole of every row.
+    const tinted = await page.locator('.dt-row').first().evaluate((row) => {
+      const band = row.querySelector(':scope > .dt-band')!.getBoundingClientRect();
+      const r = row.getBoundingClientRect();
+      return { x: band.x, width: band.width, short: r.height - band.height };
+    });
+    const heading = await box(page.locator('.dt-group-h').first());
+    expect(Math.abs(tinted.x - heading.x)).toBeLessThan(1);
+    expect(Math.abs(tinted.width - heading.width)).toBeLessThan(1);
+    expect(tinted.short).toBeLessThan(2);
     await expect(page.getByText('at the earliest')).toHaveCount(1);
     // A failed save keeps the time of the one that worked.
     await expect(rows.filter({ hasText: 'ymock-d1' })).toContainText('2026-12-20');
 
     // Every column sorts; the worst comes first.
     await expect(page.locator('.dt-head .dt-h-sort')).toHaveCount(11);
-    const state = page.locator('.dt-head .dt-h-sort', { hasText: 'Backup state' });
+    const state = page.locator('.dt-head').getByRole('button', { name: 'Backup: State', exact: true });
     await state.click();
     await expect(rows.first()).toContainText('ymock-d2');
     await state.click();

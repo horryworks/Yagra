@@ -236,6 +236,8 @@ export function ConfigBackupsPage() {
       return l.kind === 'name' ? l.name : '—';
     };
     const folderOf = (r: ConfigBackupRow) => (r.group_id ? (paths.get(r.group_id) ?? []).join(' / ') : '');
+    const backupGroup = { key: 'backup', label: t('config.list.groups.backup'), shaded: true };
+    const saveGroup = { key: 'save', label: t('config.list.groups.save') };
     const cols: Column<ConfigBackupRow>[] = [
       {
         key: 'node',
@@ -257,10 +259,24 @@ export function ConfigBackupsPage() {
         width: '120px',
         render: (r) => r.model ?? '—',
       },
+      ...(canCreds
+        ? [
+            {
+              key: 'login',
+              header: t('config.list.cols.login'),
+              width: '160px',
+              // While one is looked for, the login tried next: "Last backup attempt" names the one before.
+              sortValue: (r: ConfigBackupRow) => names.get(r.due_credential_id ?? r.credential_id ?? ''),
+              render: (r: ConfigBackupRow) => login(r.due_credential_id ?? r.credential_id),
+            },
+          ]
+        : []),
       {
         key: 'backup',
         header: t('config.switch.label'),
-        width: '134px',
+        group: backupGroup,
+        groupedHeader: t('config.list.short.backup'),
+        width: '90px',
         render: (r) => {
           // A switch is drawn only where this caller can move it (ADR-056).
           const movable = r.enabled ? canOff : canOn && canSwitchOn(r);
@@ -278,6 +294,8 @@ export function ConfigBackupsPage() {
       {
         key: 'state',
         header: t('config.list.cols.state'),
+        group: backupGroup,
+        groupedHeader: t('config.list.short.state'),
         width: '250px',
         render: (r) => {
           const state = stateOf(r);
@@ -305,6 +323,8 @@ export function ConfigBackupsPage() {
       {
         key: 'last',
         header: t('config.list.cols.last'),
+        group: backupGroup,
+        groupedHeader: t('config.list.short.last'),
         width: '1.4fr',
         sortValue: (r) => {
           if (!r.last) return null;
@@ -317,21 +337,11 @@ export function ConfigBackupsPage() {
           return t(line.key, { login: login(line.login) });
         },
       },
-      ...(canCreds
-        ? [
-            {
-              key: 'login',
-              header: t('config.list.cols.login'),
-              width: '160px',
-              // While one is looked for, the login tried next: "Last backup attempt" names the one before.
-              sortValue: (r: ConfigBackupRow) => names.get(r.due_credential_id ?? r.credential_id ?? ''),
-              render: (r: ConfigBackupRow) => login(r.due_credential_id ?? r.credential_id),
-            },
-          ]
-        : []),
       {
         key: 'success',
         header: t('config.list.cols.success'),
+        group: backupGroup,
+        groupedHeader: t('config.list.short.success'),
         width: '170px',
         sortValue: (r) => r.last_success_at,
         render: (r) => (r.last_success_at ? <TimeCell iso={r.last_success_at} /> : '—'),
@@ -339,7 +349,9 @@ export function ConfigBackupsPage() {
       {
         key: 'autoSave',
         header: t('config.autoSave.label'),
-        width: '118px',
+        group: saveGroup,
+        groupedHeader: t('config.list.short.autoSave'),
+        width: '96px',
         render: (r) => {
           if (!canAutoSave(r)) return '—';
           if (!canSave) return t(r.auto_save ? 'config.switch.on' : 'config.switch.off');
@@ -356,6 +368,8 @@ export function ConfigBackupsPage() {
       {
         key: 'saveState',
         header: t('config.list.cols.saveState'),
+        group: saveGroup,
+        groupedHeader: t('config.list.short.saveState'),
         width: '230px',
         render: (r) => {
           const result = saveStanding(r);
@@ -386,6 +400,8 @@ export function ConfigBackupsPage() {
       {
         key: 'saved',
         header: t('config.list.cols.saved'),
+        group: saveGroup,
+        groupedHeader: t('config.list.short.saved'),
         width: '170px',
         sortValue: (r) => r.last_saved_at,
         render: (r) => (r.last_saved_at ? <TimeCell iso={r.last_saved_at} /> : '—'),

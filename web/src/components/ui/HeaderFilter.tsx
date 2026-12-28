@@ -164,16 +164,20 @@ export function FilterHeaderCell<T>({
 export function SortHeaderButton({
   active,
   onClick,
+  name,
   children,
 }: {
   /** The direction when this column is the sort, `null` otherwise. */
   active: SortDir | null;
   onClick: () => void;
+  /** The accessible name, when the text alone does not say which column it is. */
+  name?: string;
   children: ReactNode;
 }) {
   return (
     <button
       type="button"
+      aria-label={name}
       className={active ? 'dt-h-sort active' : 'dt-h-sort'}
       onClick={onClick}
       aria-sort={active === null ? 'none' : active === 'asc' ? 'ascending' : 'descending'}

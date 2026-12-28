@@ -16,6 +16,7 @@ import { HeaderFilter, SortHeaderButton } from './HeaderFilter';
 import type { ColumnFilterSpec, FilterState } from '../../lib/columnFilter';
 import { minTableWidth } from '../../lib/tableWidth';
 import { resolveWidths } from '../../lib/columnWidths';
+import { columnGroupSpans, type ColumnGroup } from '../../lib/columnGroups';
 import type { TableId } from '../../lib/tableIds';
 import { ColumnResizeHandles, ColumnWidthReset } from './ColumnResizeHandles';
 import { useColumnWidths } from './useColumnWidths';
@@ -51,6 +52,13 @@ export interface Column<T> {
   /** What this column orders by on a browser-held list, when its `filter` does not say (ADR-228
    *  Inc.2, `lib/clientSort.ts`). Read by `useClientSort`, never by this component. */
   sortValue?: (row: T) => string | number | null | undefined;
+  /** Draw this column under a heading it shares with its neighbours (ADR-224 Inc.5). One grouped
+   *  column gives the whole header a second row. */
+  group?: ColumnGroup;
+  /** What the header says under a group's heading, where `header` would repeat the group's name.
+   *  `header` stays the full name, for every place that has no heading: a card, the phone's filter
+   *  sheet, a funnel. */
+  groupedHeader?: string;
 }
 
 interface Props<T> {
@@ -283,6 +291,21 @@ export function DataTable<T>({
   // that already fit are untouched.
   const minWidth = minTableWidth(sized);
   const widthStyle = minWidth > 0 ? { minWidth: `${minWidth}px` } : undefined;
+  const groups = useMemo(() => columnGroupSpans(columns), [columns]);
+  // The row the column headers, their grips and the reset control share: under the group headings.
+  const headRow = groups.length > 0 ? 2 : 1;
+  // One element per shaded group, in the header and in every row: it lies behind the cells and
+  // takes no grid cell of its own, so the cells still place themselves.
+  const bands = groups
+    .filter((g) => g.shaded)
+    .map((g) => (
+      <div
+        key={`band-${g.from}`}
+        className="dt-band"
+        style={{ gridColumn: `${g.from} / ${g.to}` }}
+        aria-hidden="true"
+      />
+    ));
   // Heights are measured whenever they can vary — mobile cards always, an expandable table because
   // the open row is several times a closed one, and an `autoRowHeight` table because one of its
   // cells stacks. Elsewhere the fixed 44px estimate stands, so the existing tables keep the cheaper
@@ -365,7 +388,20 @@ export function DataTable<T>({
   return (
     <div className="dt">
       {!cardMode && (
-        <div className="dt-head" style={{ gridTemplateColumns: template, ...widthStyle }}>
+        <div
+          className={groups.length > 0 ? 'dt-head dt-head-grouped' : 'dt-head'}
+          style={{ gridTemplateColumns: template, ...widthStyle }}
+        >
+          {bands}
+          {groups.map((g) => (
+            <div
+              key={`group-${g.from}`}
+              className="dt-group-h"
+              style={{ gridColumn: `${g.from} / ${g.to}` }}
+            >
+              <span>{g.label}</span>
+            </div>
+          ))}
           {columns.map((c, i) => {
             const cls = c.align === 'right' ? 'dt-h right' : 'dt-h';
             // ⚠️ **Both axes, and the row is the half that bites.** The resize grips below are
@@ -374,17 +410,19 @@ export function DataTable<T>({
             // which is row 2, because the grip has row 1. The whole header then renders one band
             // lower. Shipped that way once (ADR-129); the data rows still auto-place, because
             // they carry no grips.
-            const at = { gridColumn: i + 1, gridRow: 1 };
+            const at = { gridColumn: i + 1, gridRow: headRow };
+            const short = c.group && c.groupedHeader;
             const sortable = !!(c.sortable && sort && onSortChange);
             const label = sortable ? (
               <SortHeaderButton
                 active={sort!.by === c.key ? sort!.dir : null}
                 onClick={() => onSortChange!(nextSort(sort!, c.key))}
+                name={short ? `${c.group!.label}: ${short}` : undefined}
               >
-                {c.header}
+                {short || c.header}
               </SortHeaderButton>
             ) : (
-              c.header
+              short || c.header
             );
             const filter = filtering && c.filter;
             if (!filter) {
@@ -414,8 +452,8 @@ export function DataTable<T>({
               </div>
             );
           })}
-          <ColumnResizeHandles control={resize} columns={columns} labels={filterLabels} />
-          <ColumnWidthReset control={resize} columnCount={columns.length} />
+          <ColumnResizeHandles control={resize} columns={columns} labels={filterLabels} row={headRow} />
+          <ColumnWidthReset control={resize} columnCount={columns.length} row={headRow} />
         </div>
       )}
       {selection && cardMode && rows.length > 0 && (
@@ -512,7 +550,7 @@ export function DataTable<T>({
                 <div key={c.key} className={c.align === 'right' ? 'dt-cell right' : 'dt-cell'}>
                   {c.render(row)}
                 </div>
-              ));
+              )).concat(bands);
               const rowCls = [
                 'dt-row',
                 // 🚨 The 44px in `.dt-row` is the virtualizer's position arithmetic, not a
@@ -618,6 +656,7 @@ export function DataTable<T>({
                 {pinnedRow.cells[c.key]}
               </div>
             ))}
+            {bands}
           </div>
         ))}
     </div>

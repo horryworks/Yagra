@@ -1452,6 +1452,19 @@
         "success": "Last backup",
         "saved": "Last save"
       },
+      "groups": {
+        "backup": "Backup",
+        "save": "Save"
+      },
+      "short": {
+        "backup": "On",
+        "state": "State",
+        "last": "Last result",
+        "success": "Last success",
+        "autoSave": "Auto",
+        "saveState": "State",
+        "saved": "Last success"
+      },
       "stands": {
         "none_worked_one": "The only login did not work",
         "none_worked_other": "No login worked ({{count}} tried)",
