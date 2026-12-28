@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Flow reception, as Settings ▸ Monitoring defaults shows it (ADR-278): one switch for sFlow
+//! Flow reception, as Settings ▸ Monitoring settings shows it (ADR-278): one switch for sFlow
 //! (UDP 6343) and one for NetFlow / IPFIX (UDP 2055).
 //!
 //! Each switch opens or closes two things at once: the co-located poller's listener (`*_BIND`) and

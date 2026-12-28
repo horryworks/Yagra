@@ -12,6 +12,7 @@
 
 ### Improvements
 
+- **The Settings menu has three headings instead of two.** The eleven items under System are split into Monitoring (Yagra health, Pollers, Monitoring settings, Integrations, AI analysis) and System (Upgrade, TLS certificate, Configuration bundle, Support bundle, Move to another server, About). "Monitoring defaults" is now "Monitoring settings", because only the polling interval in it is a default. The addresses are unchanged.
 - **One word for one thing across the WebUI.** The boxes in the node tree are called folders everywhere; some screens said group, node group or folder group. A node outside any folder is under **No folder** (it said Ungrouped or No group). In the same pass, a discovery sweep is now a scan, an IP prefix filed on a folder is an IP range, and neighbour is spelled neighbor. The API's error messages use the same words. Paths, field names, error codes, MCP tools and the notification template variable `{{ group }}` are unchanged (ADR-294).
 - Nodes ▸ Config backups groups its columns under three headings, Device, Backup and Save, and tints the backup ones. Login moved next to Model, because backups and saves both use it. The column names under the headings are shorter: "Last backup attempt" is now "Last result", and "Last backup" and "Last save" are both "Last success".
 - Settings ▸ About has a new look and links to the website (yagra.dev) and the documentation, beside GitHub.

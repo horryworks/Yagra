@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Settings ▸ Monitoring defaults ▸ Flow reception (ADR-278): the judgement behind the card, kept
+// Settings ▸ Monitoring settings ▸ Flow reception (ADR-278): the judgement behind the card, kept
 // out of the .tsx so a test can reach it.
 
 import type { ReceptionSettings } from '../types/api';

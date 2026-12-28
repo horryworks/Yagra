@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Pure logic behind the Settings ▸ System settings retention card (ADR-040).
+// Pure logic behind the Settings ▸ Monitoring settings retention card (ADR-040).
 //
 // It lives in a `.ts` and not in the page because Vitest runs with `include: ['src/**/*.test.ts']`
 // — a test written in a `.tsx` is a file nothing runs (testing.md). The page keeps layout; the

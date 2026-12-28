@@ -279,7 +279,7 @@
         },
         "yagra_url": {
           "label": "Yagra address",
-          "desc": "The WebUI address set in Monitoring defaults"
+          "desc": "The WebUI address set in Monitoring settings"
         },
         "node_id": {
           "label": "Node ID",

@@ -29,6 +29,9 @@ const RETIRED: Retired[] = [
   { lang: 'en', word: /\bIP prefix(es)?\b/i, use: 'IP range' },
   { lang: 'en', word: /neighbour/i, use: 'neighbor' },
   { lang: 'ja', word: /拠点/, use: 'サイト' },
+  // The Settings page, renamed because only one of its five cards is a default (ADR-055 Inc.13).
+  { lang: 'en', word: /\bmonitoring defaults\b/i, use: 'Monitoring settings' },
+  { lang: 'ja', word: /監視の?既定値/, use: '監視の設定' },
 ];
 
 /** `<namespace>:<key or key prefix>` → what the retired word names there. */

@@ -1048,7 +1048,7 @@ export const api = {
   // ── Endpoints seen on the network (ADR-043 Increment 3) ───────────────────────────
   /** Addresses monitored routers have resolved on the wire that Yagra does **not** monitor.
    *
-   *  Empty unless ARP discovery is enabled (Settings ▸ System settings ▸ Discovery walks). Check
+   *  Empty unless ARP discovery is enabled (Settings ▸ Monitoring settings ▸ Discovery walks). Check
    *  `summary.truncated_nodes`: above zero, at least one router's cache exceeded its row budget and
    *  the list is a sample rather than the whole segment. */
   listDiscoveredEndpoints: (

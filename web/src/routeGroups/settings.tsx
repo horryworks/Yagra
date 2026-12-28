@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Lazy route group: Settings — eighteen administration screens (Yagra health, pollers,
-// integrations, AI, users/roles/auth/TLS/tokens, audit, monitoring defaults, config bundle,
+// integrations, AI, users/roles/auth/TLS/tokens, audit, monitoring settings, config bundle,
 // support bundle, relocation, upgrade, preferences, about). Mounted by `routes.tsx` at
 // `settings/*` through `React.lazy`: this is the largest group by far and almost none of it is on
 // an operator's daily path.

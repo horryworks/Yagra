@@ -276,7 +276,7 @@
         },
         "yagra_url": {
           "label": "Yagra のアドレス",
-          "desc": "監視の既定値の画面で入れた WebUI のアドレス"
+          "desc": "「監視の設定」画面で入れた WebUI のアドレス"
         },
         "node_id": {
           "label": "ノード ID",

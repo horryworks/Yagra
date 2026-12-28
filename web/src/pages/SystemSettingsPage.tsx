@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// System settings (Settings ▸ System settings). System-wide monitoring defaults persisted
+// Settings ▸ Monitoring settings. System-wide monitoring defaults persisted
 // server-side via /config. Currently: the global default polling interval (seconds), and the data
 // retention policy (ADR-040). Per-profile overrides (Nodes ▸ Device profiles) take precedence over
 // the polling default. ManageConfig for the polling and discovery cards, ManageSystem for
@@ -177,7 +177,7 @@ export function SystemSettingsPage() {
   );
 }
 
-/** Settings ▸ Monitoring defaults ▸ Notification links (ADR-260): the address notifications link to.
+/** Settings ▸ Monitoring settings ▸ Notification links (ADR-260): the address notifications link to.
  *  An empty field clears it, and then no notification carries a link. Judgement in `webuiUrl.ts`. */
 function WebuiUrlCard({ canConfig }: { canConfig: boolean }) {
   const { t } = useTranslation('system');
@@ -257,7 +257,7 @@ function WebuiUrlCard({ canConfig }: { canConfig: boolean }) {
   );
 }
 
-/** Settings ▸ Monitoring defaults ▸ Flow reception (ADR-278): one switch per protocol, each
+/** Settings ▸ Monitoring settings ▸ Flow reception (ADR-278): one switch per protocol, each
  *  opening the poller's listener and publishing its UDP port. */
 function FlowReceptionCard({ canSystem }: { canSystem: boolean }) {
   const { t } = useTranslation('system');
@@ -385,7 +385,7 @@ function ReceptionRow({
   );
 }
 
-/** Settings ▸ System settings ▸ Discovery walks (ADR-038 / ADR-043).
+/** Settings ▸ Monitoring settings ▸ Discovery walks (ADR-038 / ADR-043).
  *
  *  Deployment-wide rather than per node or per profile: every OID involved is a fixed standard
  *  (LLDP-MIB / CISCO-CDP-MIB, RFC 1213 / RFC 4293), so there is nothing to tune per device — only
@@ -556,7 +556,7 @@ function NeighborCard({ canConfig }: { canConfig: boolean }) {
   );
 }
 
-/** Settings ▸ System settings ▸ Data retention (ADR-040). */
+/** Settings ▸ Monitoring settings ▸ Data retention (ADR-040). */
 function RetentionCard({ canSystem }: { canSystem: boolean }) {
   const { t } = useTranslation('system');
   const [policy, setPolicy] = useState<RetentionPolicy | null>(null);

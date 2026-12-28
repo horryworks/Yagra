@@ -171,7 +171,13 @@ describe('nav IA', () => {
     const settings = NAV.find((s) => s.key === 'settings')!;
     const system = settings.groups.find((g) => g.labelKey === 'groups.system')!;
     expect(system.items[system.items.length - 1].path).toBe('/settings/about');
-    expect(settings.groups.map((g) => g.labelKey)).toEqual(['groups.system', 'groups.access']);
+    // Inc.13 split System's eleven items in two; the menu opens on Yagra health, its first item.
+    expect(settings.groups.map((g) => g.labelKey)).toEqual([
+      'groups.monitoring',
+      'groups.system',
+      'groups.access',
+    ]);
+    expect(settings.groups[0].items[0].path).toBe(settings.path);
     // The screen has no nav entry anywhere — asserted fleet-wide, not just under Settings, so
     // re-filing it somewhere else is a deliberate act rather than a quiet one.
     expect(NAV.flatMap(sectionItems).some((i) => i.path === '/settings/preferences')).toBe(false);

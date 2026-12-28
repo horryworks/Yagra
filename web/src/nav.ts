@@ -367,8 +367,10 @@ export const NAV: NavSection[] = [
     labelKey: 'sections.settings',
     path: '/settings/system-health',
     groups: [
+      // What Yagra monitors with and how, apart from the server it runs on: eleven items under one
+      // heading said neither (ADR-055 Inc.13).
       {
-        labelKey: 'groups.system',
+        labelKey: 'groups.monitoring',
         items: [
           {
             labelKey: 'settings.systemHealth',
@@ -383,6 +385,12 @@ export const NAV: NavSection[] = [
             implemented: true,
           },
           {
+            labelKey: 'settings.system',
+            descKey: 'descriptions.settingsSystem',
+            path: '/settings/system',
+            implemented: true,
+          },
+          {
             labelKey: 'settings.integrations',
             descKey: 'descriptions.settingsIntegrations',
             path: '/settings/integrations',
@@ -394,10 +402,15 @@ export const NAV: NavSection[] = [
             path: '/settings/ai',
             implemented: true,
           },
+        ],
+      },
+      {
+        labelKey: 'groups.system',
+        items: [
           {
-            labelKey: 'settings.system',
-            descKey: 'descriptions.settingsSystem',
-            path: '/settings/system',
+            labelKey: 'settings.upgrade',
+            descKey: 'descriptions.settingsUpgrade',
+            path: '/settings/upgrade',
             implemented: true,
           },
           {
@@ -427,12 +440,6 @@ export const NAV: NavSection[] = [
             labelKey: 'settings.relocation',
             descKey: 'descriptions.settingsRelocation',
             path: '/settings/relocation',
-            implemented: true,
-          },
-          {
-            labelKey: 'settings.upgrade',
-            descKey: 'descriptions.settingsUpgrade',
-            path: '/settings/upgrade',
             implemented: true,
           },
           // About sits at the end of System, not in Personal. It describes the deployment (build,

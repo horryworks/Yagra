@@ -96,7 +96,7 @@ pub enum Enforcement {
 /// Where an operator changes this row, if anywhere.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tunable {
-    /// Editable from Settings ▸ System settings.
+    /// Editable from Settings ▸ Monitoring settings.
     Settings,
     /// Set on the store container's command line; shown read-only with the knob named.
     StoreFlagReadOnly,

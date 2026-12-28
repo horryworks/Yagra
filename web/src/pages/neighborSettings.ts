@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Validation for the Settings ▸ System settings ▸ Discovery walks card (ADR-038 / ADR-043).
+// Validation for the Settings ▸ Monitoring settings ▸ Discovery walks card (ADR-038 / ADR-043).
 //
 // Lives beside `retentionSettings.ts` and for the same reason: Vitest only runs
 // `src/**/*.test.ts`, so judgement written inside a .tsx is untested by construction (testing.md).

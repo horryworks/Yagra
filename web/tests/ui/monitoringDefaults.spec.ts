@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Settings ▸ Monitoring defaults after ADR-200 Inc.5: what the screen does in place of the
+// Settings ▸ Monitoring settings after ADR-200 Inc.5: what the screen does in place of the
 // sentences it lost.
 //
 // 🚨 The first test is the one that matters. The retention card used to say, above its rows, that
