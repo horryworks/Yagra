@@ -17,6 +17,7 @@
 - Settings ▸ About has a new look and links to the website (yagra.dev) and the documentation, beside GitHub.
 - The active-alerts button in the top bar is a bell, and the public dashboard button is a screen with a graph. They were a filled dial and two rings, which said neither.
 - **Threshold rules are filtered from the column headers.** Scope type, Scope, What it measures and Breaches have a filter beside the ones Metric and Direction had, and the row of level tabs above the list is gone. Scope type takes several at once. A link from a profile or a folder shows its target as a chip you can take off. `GET /api/v1/thresholds` and the MCP tool `get_config` (`kind=thresholds`) take `scope_name`, `meaning`, `dwell_min` and `dwell_max`.
+- **Event rules are filtered the same way.** Alert rules ▸ Events shows the target in two columns, Scope type and Scope, each with a filter, in place of the Target column and the row of tabs above the list.
 
 ### Bug Fixes
 

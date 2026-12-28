@@ -33,9 +33,9 @@ export function NodeEventRulesView({ nodeId }: { nodeId: string }) {
     const id = eventTargetId(r);
     switch (eventTargetOf(r)) {
       case 'global':
-        return t('eventRules.tabs.global');
+        return t('eventRules.scopeType.global');
       case 'folder':
-        return `${t('eventRules.tabs.folder')}: ${id ? groupName(id) : ''}`;
+        return `${t('eventRules.scopeType.folder')}: ${id ? groupName(id) : ''}`;
       case 'node':
         return tn('rules.thisNode');
     }
@@ -51,7 +51,7 @@ export function NodeEventRulesView({ nodeId }: { nodeId: string }) {
     },
     {
       key: 'target',
-      header: t('eventRules.cols.target'),
+      header: t('eventRules.cols.scopeName'),
       width: '1.2fr',
       sortValue: decidedAt,
       render: (r) => <ClippedText text={decidedAt(r)} />,

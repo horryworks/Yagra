@@ -9,23 +9,17 @@ import {
   type EventSource,
   type Severity,
 } from '../types/api';
-import { Tabs } from '../components/ui/Tabs';
-import { Inline } from '../components/ui/Page';
 import { GroupPicker } from '../components/ui/GroupPicker';
 import { NodePicker } from '../components/NodePicker/NodePicker';
+import { EntityName } from '../components/ui/EntityName';
 import { useEntityNames } from '../components/ui/entityNames';
 import { groupOptions } from '../lib/nodeTree';
-import { useSearchParams } from 'react-router-dom';
 import {
   EVENT_TARGET_KINDS,
-  EVENT_TARGET_TABS,
-  eventRuleViewFrom,
   eventTargetId,
   eventTargetOf,
-  inEventRuleView,
+  startTargetKind,
   targetFields,
-  writeEventRuleView,
-  type EventRuleView,
   type EventTargetKind,
 } from './eventRuleView';
 import { ClippedText } from '../components/ui/ClippedText';
@@ -70,19 +64,7 @@ export function EventRulesPage() {
   const [error, setError] = useState<string | null>(null);
 
   const rules = useLoad(() => api.listEventRules(), [], { initial: [] as EventRule[] });
-  const { groupName, nodeName, groups } = useEntityNames();
-  const folderItems = useMemo(() => groupOptions(groups), [groups]);
-  // The target tab and the chosen folder or node live in the URL, as on the threshold tab.
-  const [searchParams, setSearchParams] = useSearchParams();
-  const view = useMemo(() => eventRuleViewFrom(searchParams), [searchParams]);
-  const setView = useCallback(
-    (next: EventRuleView) => {
-      const params = new URLSearchParams(searchParams);
-      writeEventRuleView(params, next);
-      setSearchParams(params, { replace: true });
-    },
-    [searchParams, setSearchParams],
-  );
+  const { groupName, nodeName } = useEntityNames();
   const { data: sources, reload: sourcesReload } = useLoad(() => api.listEventSources(), [], {
     initial: [] as EventSource[],
   });
@@ -102,18 +84,19 @@ export function EventRulesPage() {
 
   const columns = useMemo<Column<EventRule>[]>(() => {
     const scopeLabel = (r: EventRule) => r.source_kind ?? t('eventRules.any');
-    const targetLabel = (r: EventRule) => {
+    /** The folder or node a rule names; a rule on every node names nothing. */
+    const targetName = (r: EventRule) => {
       const id = eventTargetId(r);
       switch (eventTargetOf(r)) {
         case 'global':
-          return t('eventRules.tabs.global');
+          return null;
         case 'folder':
-          return `${t('eventRules.tabs.folder')}: ${id ? groupName(id) : ''}`;
+          return id && groupName(id);
         case 'node':
-          return `${t('eventRules.tabs.node')}: ${id ? nodeName(id) : ''}`;
+          return id && nodeName(id);
       }
     };
-    const specs = eventRuleFilters(t, EVENT_RULE_SEVERITIES, scopeLabel);
+    const specs = eventRuleFilters(t, EVENT_RULE_SEVERITIES, scopeLabel, targetName);
     const cols: Column<EventRule>[] = [
       { key: 'name', header: t('eventRules.cols.name'), width: '1.4fr', render: (r) => <ClippedText text={r.name} /> },
       {
@@ -148,10 +131,27 @@ export function EventRulesPage() {
         ),
       },
       {
-        key: 'target',
-        header: t('eventRules.cols.target'),
+        key: 'target_level',
+        header: t('eventRules.cols.scopeType'),
+        width: '146px',
+        sortValue: (r) => EVENT_TARGET_KINDS.indexOf(eventTargetOf(r)),
+        render: (r) => (
+          <Badge tone="neutral">{t(`eventRules.scopeType.${eventTargetOf(r)}`)}</Badge>
+        ),
+      },
+      {
+        key: 'target_name',
+        header: t('eventRules.cols.scopeName'),
         width: '1fr',
-        render: (r) => <ClippedText text={targetLabel(r)} />,
+        sortValue: targetName,
+        render: (r) => {
+          const id = eventTargetId(r);
+          return id ? (
+            <EntityName name={targetName(r) ?? id} id={id} />
+          ) : (
+            <span className="muted">—</span>
+          );
+        },
       },
       {
         key: 'scope',
@@ -211,8 +211,7 @@ export function EventRulesPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [t, canConfig, groupName, nodeName]);
 
-  const viewRows = useMemo(() => rows.filter((r) => inEventRuleView(r, view)), [rows, view]);
-  const filtering = useClientFilters(columns, viewRows);
+  const filtering = useClientFilters(columns, rows);
   const { filters, setFilters, shown, counts, anyFiltered } = filtering;
   const sorting = useClientSort(columns, filtering.shown);
 
@@ -220,38 +219,13 @@ export function EventRulesPage() {
   // children and the table fills the height (ADR-246).
   return (
     <>
-      <Tabs
-        tabs={EVENT_TARGET_TABS.map((key) => ({ key, label: t(`eventRules.tabs.${key}`) }))}
-        active={view.tab}
-        onChange={(tab) => setView({ tab, target: null })}
-      />
-      {(view.tab === 'folder' || view.tab === 'node') && (
-        <Inline gap={8} className="eventrules-target">
-          <span className="muted">{t(`eventRules.tabs.${view.tab}`)}</span>
-          {view.tab === 'folder' ? (
-            <GroupPicker
-              options={folderItems}
-              value={view.target ?? ''}
-              emptyOption={t('eventRules.target.any')}
-              onChange={(id) => setView({ ...view, target: id || null })}
-            />
-          ) : (
-            <NodePicker
-              value={view.target}
-              valueLabel={view.target ? nodeName(view.target) : undefined}
-              placeholder={t('eventRules.target.any')}
-              onChange={(n) => setView({ ...view, target: n?.id ?? null })}
-            />
-          )}
-        </Inline>
-      )}
       <LoadGate load={rules} permission="manage_config">
         <ListToolbar
           list={filtering}
           labels={columnLabels(columns)}
           count={{
             shown: shown.length,
-            total: viewRows.length,
+            total: rows.length,
             noun: (n) => t('common:noun.rule', { count: n }),
           }}
         >
@@ -279,7 +253,7 @@ export function EventRulesPage() {
       {adding && (
         <RuleModal
           mode="add"
-          start={view}
+          startKind={startTargetKind(filters)}
           sources={sources}
           onClose={() => setAdding(false)}
           onDone={() => {
@@ -325,15 +299,15 @@ const NUMBER_FIELD_LABEL_KEY = {
 function RuleModal({
   mode,
   rule,
-  start,
+  startKind = 'global',
   sources,
   onClose,
   onDone,
 }: {
   mode: 'add' | 'edit';
   rule?: EventRule;
-  /** The tab the dialog was opened from: a new rule starts on its target. */
-  start?: EventRuleView;
+  /** What a new rule starts on: the one kind of target the list is narrowed to. */
+  startKind?: EventTargetKind;
   sources: EventSource[];
   onClose: () => void;
   onDone: () => void;
@@ -342,11 +316,9 @@ function RuleModal({
   const { nodeName, groups } = useEntityNames();
   const folderItems = useMemo(() => groupOptions(groups), [groups]);
   const [targetKind, setTargetKind] = useState<EventTargetKind>(
-    rule ? eventTargetOf(rule) : start && start.tab !== 'all' ? start.tab : 'global',
+    rule ? eventTargetOf(rule) : startKind,
   );
-  const [targetId, setTargetId] = useState<string>(
-    rule ? (eventTargetId(rule) ?? '') : (start?.target ?? ''),
-  );
+  const [targetId, setTargetId] = useState<string>(rule ? (eventTargetId(rule) ?? '') : '');
   const [name, setName] = useState(rule?.name ?? '');
   // `match_kind` is a `String` on the wire too; the DB CHECK admits only these two.
   const [matchKind, setMatchKind] = useState<'substring' | 'regex'>(
@@ -484,7 +456,7 @@ function RuleModal({
           />
         </Field>
         <FieldRow>
-          <Field label={t('eventRules.modal.target')}>
+          <Field label={t('eventRules.modal.scopeType')}>
             <Select
               id="event-rule-target"
               value={targetKind}
@@ -495,25 +467,25 @@ function RuleModal({
             >
               {EVENT_TARGET_KINDS.map((k) => (
                 <option key={k} value={k}>
-                  {t(`eventRules.tabs.${k}`)}
+                  {t(`eventRules.scopeType.${k}`)}
                 </option>
               ))}
             </Select>
           </Field>
           {targetKind !== 'global' && (
-            <Field label={t(`eventRules.tabs.${targetKind}`)} required>
+            <Field label={t(`eventRules.scopeType.${targetKind}`)} required>
               {targetKind === 'folder' ? (
                 <GroupPicker
                   options={folderItems}
                   value={targetId}
-                  emptyOption={t('eventRules.modal.pickTarget')}
+                  emptyOption={t('eventRules.modal.pickScope')}
                   onChange={(id) => setTargetId(id)}
                 />
               ) : (
                 <NodePicker
                   value={targetId || null}
                   valueLabel={targetId ? nodeName(targetId) : undefined}
-                  placeholder={t('eventRules.modal.pickTarget')}
+                  placeholder={t('eventRules.modal.pickScope')}
                   onChange={(n) => setTargetId(n?.id ?? '')}
                 />
               )}

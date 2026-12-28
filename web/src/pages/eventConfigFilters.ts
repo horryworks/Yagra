@@ -14,6 +14,7 @@ import type { TFunction } from 'i18next';
 import type { ColumnFilterSpec } from '../lib/columnFilter';
 import { severityLabel } from '../lib/format';
 import type { EventRule, EventSource, Severity } from '../types/api';
+import { EVENT_TARGET_KINDS, eventTargetOf } from './eventRuleView';
 
 /** The severities an event rule may carry, low to high: every one but `unreachable`, which only a
  *  node's liveness check can say (ADR-277 decision 8; core refuses it with a 400 and the column's
@@ -83,6 +84,7 @@ export function eventRuleFilters(
   t: TFunction,
   severities: readonly Severity[],
   scopeLabel: (r: EventRule) => string,
+  targetName: (r: EventRule) => string | null,
 ): Record<string, ColumnFilterSpec<EventRule>> {
   return {
     name: {
@@ -114,6 +116,22 @@ export function eventRuleFilters(
       readText: (r) => [r.pattern, r.clear_pattern ?? ''],
       containsSemantics: 'substring',
       placeholder: t('eventRules.cols.pattern'),
+    },
+    // The two the threshold tab has under the same headings: what kind of thing the rule is aimed
+    // at, and that thing by name. A rule on every node has no name, so no term finds it.
+    target_level: {
+      kind: 'enum',
+      options: EVENT_TARGET_KINDS.map((k) => ({ value: k, label: t(`eventRules.scopeType.${k}`) })),
+      readValue: eventTargetOf,
+      allLabel: t('thresholds.filter.allLevels'),
+      counts: 'client',
+    },
+    target_name: {
+      kind: 'text',
+      modes: ['contains', 'regex'],
+      readText: (r) => [targetName(r)],
+      containsSemantics: 'substring',
+      placeholder: t('eventRules.cols.scopeName'),
     },
     scope: {
       kind: 'text',

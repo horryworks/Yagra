@@ -45,8 +45,11 @@ const rule = (over: Partial<EventRule> = {}): EventRule => ({
 });
 
 const sourceSpecs = eventSourceFilters(t, ['syslog', 'trap']);
-const ruleSpecs = eventRuleFilters(t, EVENT_RULE_SEVERITIES, (r) =>
-  r.node_id ? `node ${r.node_id}` : 'All nodes',
+const ruleSpecs = eventRuleFilters(
+  t,
+  EVENT_RULE_SEVERITIES,
+  (r) => r.source_kind ?? 'any',
+  (r) => (r.node_id ? `sw-${r.node_id}` : r.group_id ? `site-${r.group_id}` : null),
 );
 
 function keeps<T>(specs: Record<string, ColumnFilterSpec<T>>, row: T, state: FilterState): boolean {
@@ -130,13 +133,24 @@ describe('event rules', () => {
     expect(keeps(ruleSpecs, rule(), {})).toBe(true);
   });
 
-  it('filters by name, severity and scope', () => {
+  it('filters by name, severity and source', () => {
     expect(keeps(ruleSpecs, rule(), { name: term('LINK') })).toBe(true);
     expect(keeps(ruleSpecs, rule(), { severity: 'critical' })).toBe(true);
     expect(keeps(ruleSpecs, rule(), { severity: 'info,warning' })).toBe(false);
-    expect(keeps(ruleSpecs, rule(), { scope: term('all nodes') })).toBe(true);
-    expect(keeps(ruleSpecs, rule({ node_id: 'n-7' }), { scope: term('all nodes') })).toBe(false);
-    expect(keeps(ruleSpecs, rule({ node_id: 'n-7' }), { scope: term('n-7') })).toBe(true);
+    expect(keeps(ruleSpecs, rule({ source_kind: 'trap' }), { scope: term('trap') })).toBe(true);
+    expect(keeps(ruleSpecs, rule(), { scope: term('trap') })).toBe(false);
+  });
+
+  it('filters by what a rule is aimed at: several kinds at once, and the thing by name', () => {
+    const [every, folder, node] = [rule(), rule({ group_id: 'a' }), rule({ node_id: '01' })];
+    const shown = (state: FilterState) =>
+      [every, folder, node].filter((r) => keeps(ruleSpecs, r, state));
+    expect(shown({ target_level: 'global' })).toEqual([every]);
+    expect(shown({ target_level: 'folder,node' })).toEqual([folder, node]);
+    expect(shown({ target_name: term('SITE') })).toEqual([folder]);
+    expect(shown({ target_name: term('sw-01') })).toEqual([node]);
+    // A rule on every node names nothing, so no name finds it.
+    expect(shown({ target_name: term('all') })).toEqual([]);
   });
 
   it('searches the clear pattern as well as the fire pattern', () => {

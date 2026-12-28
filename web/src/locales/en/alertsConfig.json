@@ -698,7 +698,8 @@
       "scope": "Source",
       "status": "Status",
       "actions": "Actions",
-      "target": "Target"
+      "scopeType": "Scope type",
+      "scopeName": "Scope"
     },
     "empty": "No event rules",
     "emptyMatch": "No rules match",
@@ -736,8 +737,8 @@
       "patternCase": {
         "info": "Matching is case-sensitive. In a regex, start with (?i) to ignore case."
       },
-      "target": "Target",
-      "pickTarget": "Pick one"
+      "scopeType": "Scope type",
+      "pickScope": "Pick one"
     },
     "test": {
       "error": "error: {{msg}}",
@@ -759,14 +760,10 @@
       "allSeverities": "All severities",
       "allStatuses": "Enabled and disabled"
     },
-    "tabs": {
-      "all": "All",
+    "scopeType": {
       "global": "All nodes",
       "folder": "Folder",
       "node": "Node"
-    },
-    "target": {
-      "any": "Any"
     },
     "check": {
       "title": "Event rules",

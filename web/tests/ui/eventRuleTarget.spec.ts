@@ -28,3 +28,22 @@ test('a folder rule waits for its folder and is sent with it alone', async ({ pa
   expect(body.group_id).toMatch(/^[0-9a-f-]{36}$/);
   expect(errors.uncaught).toEqual([]);
 });
+
+test('the header filters replace the target tabs, and a new rule starts on the kind chosen', async ({
+  page,
+}) => {
+  await page.goto('/alerts/rules/events');
+  const head = page.locator('.dt-head');
+  await expect(page.locator('.dt-row').first()).toBeVisible();
+  // Name, Severity, Pattern, Scope type, Scope, Source, Status - everything but Actions.
+  await expect(head.locator('.hf-trigger')).toHaveCount(7);
+  await expect(page.getByRole('tablist')).toHaveCount(1);
+
+  await head.getByRole('button', { name: /Filter by Scope type/ }).click();
+  await page.getByRole('dialog').getByText('Folder', { exact: true }).click();
+  await expect(page).toHaveURL(/target_level=folder/);
+  await page.keyboard.press('Escape');
+
+  await page.getByRole('button', { name: '+ Add rule' }).click();
+  await expect(page.getByRole('dialog').locator('#event-rule-target')).toHaveValue('folder');
+});

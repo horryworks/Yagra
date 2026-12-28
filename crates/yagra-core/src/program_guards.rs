@@ -310,6 +310,11 @@ const SCOPE_PREDICATE_COPIES: &[(&str, &str)] = &[
         "the module refuses `format!` so every statement stays a literal, and a test holds it to that",
     ),
     (
+        "alerts/thresholds.rs",
+        "its predicates sit inside the `EXISTS` of one const filter the count and the page share; \
+         `a_rule_is_found_by_its_targets_name_its_sentence_and_its_breaches` holds both halves",
+    ),
+    (
         "topology/wireless.rs",
         "its predicates sit inside `EXISTS` and `CASE`, where the NULL guard is written one level up",
     ),

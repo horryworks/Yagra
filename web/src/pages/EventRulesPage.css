@@ -41,13 +41,3 @@
   padding-top: var(--space-3);
   border-top: var(--border-width) solid var(--border-color);
 }
-
-/* The row under the target tabs that names the folder or node (ADR-232), as on the threshold tab.
-   An `Inline`; the page spaces it. */
-.eventrules-target {
-  font-size: var(--font-sm);
-}
-
-.eventrules-target .field {
-  min-width: 220px;
-}
