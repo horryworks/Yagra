@@ -54,8 +54,6 @@ import { ScopePicker } from '../ScopePicker/ScopePicker';
 import { allScope, scopeFromUrl, scopeLabelOf, type ScopeValue } from '../ScopePicker/scope';
 import { readScope, scopeFilter, writeScope } from '../../troubleshoot/findingsQuery';
 
-/** The badge a row carries in the Event column: a fire and a clear in the lifecycle's colours
- *  (`eventTone.ts`), and a roll-up as one more thing that was suppressed. */
 /** The newest page, with the question it answers. */
 interface FirstPage {
   ask: object | null;
@@ -63,6 +61,8 @@ interface FirstPage {
 }
 const NO_PAGE: FirstPage = { ask: null, rows: [] };
 
+/** The badge a row carries in the Event column: a fire and a clear in the lifecycle's colours
+ *  (`eventTone.ts`), and a roll-up as one more thing that was suppressed. */
 function phaseBadge(t: TFunction, r: AlertHistoryRow) {
   const p: HistoryPhase = phaseOf(r);
   const tone = ACTION_TONE[p === 'rolledUp' ? 'suppressed' : p];
