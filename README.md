@@ -28,7 +28,7 @@ polling**. Users access it through the WebUI.
 > smaller the deployment the worse it is, so a first installation is hit hardest. v0.2.6 fixed it;
 > see [RELEASE_NOTES.md](RELEASE_NOTES.md) for the full explanation.
 
-> Status: **v0.3.113 — Config backup tries telnet when SSH refuses every login, Huawei wireless controllers can be saved to startup, and searches take % and _ as typed**
+> Status: **v0.3.114 — SSH and telnet picked per login for a config backup, every login attempt logged, and a warning when a Cisco access point leaves its static IP address**
 > A functional stack (ICMP / SNMP v2c+v3 / URL monitoring / DNS monitoring / Cisco Meraki via
 > the read-only Dashboard API, a folder tree pulled read-only from NetBox or Yagra Census, passive event
 > monitoring, discovery & classification, alerting, dashboards, and reports) over PostgreSQL,
