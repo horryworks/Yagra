@@ -1250,7 +1250,7 @@ export interface paths {
          *     neighbour caches, LLDP and CDP neighbours that advertise a management address (phones and end
          *     stations left out), OSPF neighbours and BGP peers, and syslog/trap senders that match no node.
          *     `evidence` says which of those saw each one. The ARP half needs the ARP walk enabled (Settings ▸
-         *     System settings ▸ Discovery walks); the others are collected by default.
+         *     Monitoring settings ▸ Discovery walks); the others are collected by default.
          *
          *     An endpoint only a syslog or trap sender vouches for has no observing node, so it is listed only
          *     to a caller whose scope is unrestricted.

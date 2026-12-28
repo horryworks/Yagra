@@ -4,7 +4,7 @@
 //
 // Controls the caller cannot use are *not drawn* — that is the rule, and it needs no text. This is
 // for the other case: a `Card` whose entire body is the action (Configuration bundle's export and
-// import panels, System settings' three forms). An empty card reads as a broken screen, so it says
+// import panels, Monitoring settings' cards). An empty card reads as a broken screen, so it says
 // which of the two reasons applies instead:
 //
 //   - not signed in     → "Sign in to continue." (`common:loadBlock.signIn`), or the screen's own

@@ -743,7 +743,7 @@ function DirectoryCard({ canUsers }: { canUsers: boolean }) {
 
 /** Serve one board to people with no account (ADR-123).
  *
- *  Here rather than under System settings because this is a question about *signing in* — whether
+ *  Here rather than under Monitoring settings because this is a question about *signing in* — whether
  *  it is required at all — and that shelf is where the answers to that question live (ADR-055 R8).
  *
  *  `manage_system`, not the `manage_users` its neighbours take: removing authentication changes the
