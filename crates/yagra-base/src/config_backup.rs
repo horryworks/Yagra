@@ -340,10 +340,17 @@ pub struct BackupOverview {
     /// The node's address no longer matches the one its settings were saved for, so its login is
     /// withheld; `false` for a node with no settings.
     pub address_changed: bool,
-    /// The logins that have failed in the current pass, in no particular order.
-    pub failed_logins: Vec<Uuid>,
-    /// Those among them that failed other than by being refused: the login may be right.
-    pub failed_otherwise: Vec<Uuid>,
+    /// How logins have failed in the current pass, each distinct way once, in no particular order.
+    pub failures: Vec<LoginFailure>,
+}
+
+/// One way a login failed at a node ([`AttemptOutcome::is_login_failure`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LoginFailure {
+    pub credential_id: Uuid,
+    pub outcome: AttemptOutcome,
+    /// The protocol it went over; `None` for an attempt recorded without one.
+    pub input: Option<Protocol>,
 }
 
 /// Where one node stands before it is switched on with others
@@ -432,6 +439,23 @@ where
     .execute(exec)
     .await?;
     Ok(())
+}
+
+/// A node's distinct login failures, from the three parallel arrays `overview` reads.
+fn failures_of(r: &sqlx::postgres::PgRow) -> Result<Vec<LoginFailure>, sqlx::Error> {
+    let logins: Vec<Uuid> = r.try_get("f_logins")?;
+    let outcomes: Vec<String> = r.try_get("f_outcomes")?;
+    let inputs: Vec<Option<String>> = r.try_get("f_inputs")?;
+    Ok(logins
+        .into_iter()
+        .zip(outcomes)
+        .zip(inputs)
+        .map(|((credential_id, outcome), input)| LoginFailure {
+            credential_id,
+            outcome: AttemptOutcome::from_stored(&outcome),
+            input: protocol_of(input),
+        })
+        .collect())
 }
 
 fn attempt_of(r: &sqlx::postgres::PgRow) -> Result<Attempt, sqlx::Error> {
@@ -1213,16 +1237,9 @@ impl ConfigBackupRepo {
                     COALESCE({FETCH_WAITING}, false) AS fetch_waiting, \
                     (b.node_id IS NOT NULL AND b.bound_address IS DISTINCT FROM n.address) \
                       AS address_changed, \
-                    ARRAY(SELECT DISTINCT t.credential_id FROM config_backup_attempts t \
-                          WHERE t.node_id = b.node_id AND t.credential_id IS NOT NULL \
-                            AND t.outcome <> ALL($8) \
-                            AND (b.round_started_at IS NULL OR t.at >= b.round_started_at)) \
-                      AS failed_logins, \
-                    ARRAY(SELECT DISTINCT t.credential_id FROM config_backup_attempts t \
-                          WHERE t.node_id = b.node_id AND t.credential_id IS NOT NULL \
-                            AND t.outcome <> ALL($8) AND t.outcome <> 'auth_failed' \
-                            AND (b.round_started_at IS NULL OR t.at >= b.round_started_at)) \
-                      AS failed_otherwise \
+                    COALESCE(f.logins, '{{}}') AS f_logins, \
+                    COALESCE(f.outcomes, '{{}}') AS f_outcomes, \
+                    COALESCE(f.inputs, '{{}}') AS f_inputs \
              FROM nodes n \
              LEFT JOIN node_config_backup b ON b.node_id = n.id \
              LEFT JOIN profiles p ON p.id = n.profile_id \
@@ -1232,6 +1249,16 @@ impl ConfigBackupRepo {
              LEFT JOIN LATERAL (SELECT at FROM config_backup_attempts \
                                 WHERE node_id = n.id AND outcome = 'success' \
                                 ORDER BY at DESC, id DESC LIMIT 1) s ON true \
+             LEFT JOIN LATERAL (SELECT array_agg(d.credential_id) AS logins, \
+                                       array_agg(d.outcome) AS outcomes, \
+                                       array_agg(d.input) AS inputs \
+                                FROM (SELECT DISTINCT t.credential_id, t.outcome, t.input \
+                                      FROM config_backup_attempts t \
+                                      WHERE t.node_id = b.node_id \
+                                        AND t.credential_id IS NOT NULL \
+                                        AND t.outcome <> ALL($8) \
+                                        AND (b.round_started_at IS NULL \
+                                             OR t.at >= b.round_started_at)) d) f ON true \
              WHERE {} AND (($2 AND b.enabled) \
                            OR ($3 AND b.node_id IS NOT NULL AND NOT b.enabled) \
                            OR ($4 AND b.node_id IS NULL AND {})) \
@@ -1282,8 +1309,7 @@ impl ConfigBackupRepo {
                     auto_save_testing: r.try_get("auto_save_testing")?,
                     fetch_waiting: r.try_get("fetch_waiting")?,
                     address_changed: r.try_get("address_changed")?,
-                    failed_logins: r.try_get("failed_logins")?,
-                    failed_otherwise: r.try_get("failed_otherwise")?,
+                    failures: failures_of(r)?,
                 })
             })
             .collect()
@@ -2715,7 +2741,14 @@ mod tests {
             Some(AttemptOutcome::AuthFailed)
         );
         assert_eq!(overview[0].last_success_at, Some(same.at));
-        assert_eq!(overview[0].failed_logins, vec![login]);
+        assert_eq!(
+            overview[0].failures,
+            vec![LoginFailure {
+                credential_id: login,
+                outcome: AttemptOutcome::AuthFailed,
+                input: Some(Protocol::Ssh),
+            }]
+        );
         assert!(!overview[0].address_changed);
         // A folder the node is not in sees nothing.
         assert!(repo

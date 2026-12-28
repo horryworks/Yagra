@@ -354,6 +354,15 @@ describe('the state line', () => {
         view({ ...on, exhausted: true, attempts: [attempt({ outcome: 'unreachable' })] }),
       ).key,
     ).toBe('config.state.gaveUp');
+    // Telnet that does not connect once SSH refused every login is a closed port, not silence.
+    const closed = [
+      attempt({ outcome: 'unreachable', input: 'telnet' }),
+      attempt({ outcome: 'auth_failed', input: 'ssh' }),
+    ];
+    expect(stateLine(view({ ...on, exhausted: true, attempts: closed })).key).toBe('config.state.exhausted');
+    // Silent over both, whatever came before, is still a device that stopped answering.
+    const silent = [closed[0], attempt({ outcome: 'unreachable', input: 'ssh' }), closed[1]];
+    expect(stateLine(view({ ...on, exhausted: true, attempts: silent })).key).toBe('config.state.gaveUp');
     expect(stateLine(view({ ...on, attempts: [attempt({ new_version: true })] })).key).toBe(
       'config.result.newVersion',
     );

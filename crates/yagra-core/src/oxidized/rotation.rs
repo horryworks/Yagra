@@ -43,8 +43,8 @@ use std::time::Duration;
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
 use yagra_base::config_backup::{
-    Attempt, AttemptOutcome, BackupInput, BackupTarget, ConfigBackupRepo, Protocol, Rotation,
-    ScanMode,
+    Attempt, AttemptOutcome, BackupInput, BackupTarget, ConfigBackupRepo, LoginFailure, Protocol,
+    Rotation, ScanMode,
 };
 use yagra_base::secrets::{CredentialStore, KIND_CLI_LOGIN};
 
@@ -335,19 +335,6 @@ pub(crate) async fn login_holds(
         .collect())
 }
 
-/// The login a node still looking for one tries next: the first that has not failed in the pass.
-#[must_use]
-pub(crate) fn next_login(
-    rotation: &Rotation,
-    candidates: &[Uuid],
-    failed: &[Uuid],
-) -> Option<Uuid> {
-    if settled(rotation, candidates) {
-        return None;
-    }
-    first_untried(candidates, |c| failed.contains(c))
-}
-
 /// One node's side of [`next_step`]: what it may try, how, and what it has tried.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct NodeSearch<'a> {
@@ -375,12 +362,73 @@ fn first_untried(candidates: &[Uuid], failed: impl Fn(&Uuid) -> bool) -> Option<
     candidates.iter().copied().find(|c| !failed(c))
 }
 
-/// Whether a node looking for its login still has one to try in the current pass, so a refusal is
-/// a step of the search rather than its end. `failed` is the logins that failed in the pass.
-/// `false` for a node whose login works: nothing is being looked for.
+/// The protocol a pass starts on. A token a newer core wrote is never sent to oxidized
+/// (`source.rs`); SSH is the harmless answer for a step nothing will act on.
+fn first_protocol(input: BackupInput) -> Protocol {
+    input.protocol(None).unwrap_or(Protocol::Ssh)
+}
+
+/// The login a pass tries next and the protocol it goes over; `None` when the pass is over.
+/// `failures` is what failed in the pass, `last` how the node's newest attempt ended.
+///
+/// The automatic search goes through every login over SSH, then through every login over telnet
+/// (ADR-242 decision 9). It is on telnet as soon as telnet has reached the device, whether or not
+/// SSH got through the list. A telnet that does not connect once SSH has failed every login is a
+/// closed port, not a silent device, and ends the pass.
+fn untried(
+    input: BackupInput,
+    candidates: &[Uuid],
+    failures: &[LoginFailure],
+    last: Option<(Option<Protocol>, AttemptOutcome)>,
+) -> Option<(Uuid, Protocol)> {
+    let first = first_protocol(input);
+    // An attempt recorded before ADR-242 went over the node's own protocol.
+    let telnet = |p: Option<Protocol>| p.unwrap_or(first) == Protocol::Telnet;
+    // Only an outcome the device itself gave counts; a fetch nobody heard back from (`Lost`), or
+    // one a newer core named (`Unknown`), says nothing about whether telnet answers.
+    let telnet_answers = failures
+        .iter()
+        .any(|f| telnet(f.input) && device_answered(f.outcome));
+    if !(input.searches_protocols() && telnet_answers) {
+        let next = first_untried(candidates, |c| {
+            failures.iter().any(|f| f.credential_id == *c)
+        });
+        if let Some(c) = next {
+            return Some((c, first));
+        }
+        let closed = last.is_some_and(|(p, o)| telnet(p) && o == AttemptOutcome::Unreachable);
+        if !input.searches_protocols() || closed {
+            return None;
+        }
+    }
+    first_untried(candidates, |c| {
+        failures
+            .iter()
+            .any(|f| f.credential_id == *c && telnet(f.input))
+    })
+    .map(|c| (c, Protocol::Telnet))
+}
+
+/// The login a node still looking for one tries next, and over which protocol. `None` for a node
+/// whose login works, where nothing is being looked for, and once the pass is over: while it is
+/// `Some`, a refusal is a step of the search rather than its end.
 #[must_use]
-pub(crate) fn logins_left(rotation: &Rotation, candidates: &[Uuid], failed: &[Uuid]) -> bool {
-    next_login(rotation, candidates, failed).is_some()
+pub(crate) fn next_login(
+    rotation: &Rotation,
+    input: BackupInput,
+    candidates: &[Uuid],
+    failures: &[LoginFailure],
+    last: Option<&Attempt>,
+) -> Option<(Uuid, Protocol)> {
+    if settled(rotation, candidates) {
+        return None;
+    }
+    untried(
+        input,
+        candidates,
+        failures,
+        last.map(|a| (a.input, a.outcome)),
+    )
 }
 
 /// How far a node's search for its login has got in the current pass.
@@ -388,24 +436,43 @@ pub(crate) fn logins_left(rotation: &Rotation, candidates: &[Uuid], failed: &[Uu
 pub(crate) struct LoginTally {
     /// The logins it tries.
     pub total: usize,
-    /// Those that have failed.
+    /// Those that have failed. While the search goes through them again over telnet, those that
+    /// have failed over telnet.
     pub failed: usize,
     /// Every one was tried and the device refused each. `false` when one of them failed another
-    /// way, because that one may be right.
+    /// way, because that one may be right, and while there is one left to try.
     pub all_refused: bool,
 }
 
-/// `failed` is the logins that failed in the pass, `otherwise` those of them that were not simply
-/// refused. A login no longer among the candidates counts for nothing.
+/// `failures` is what failed in the pass, `next` what [`next_login`] answered. A login no longer
+/// among the candidates counts for nothing.
 #[must_use]
-pub(crate) fn tally(candidates: &[Uuid], failed: &[Uuid], otherwise: &[Uuid]) -> LoginTally {
-    let count = candidates.iter().filter(|c| failed.contains(c)).count();
+pub(crate) fn tally(
+    input: BackupInput,
+    candidates: &[Uuid],
+    failures: &[LoginFailure],
+    next: Option<(Uuid, Protocol)>,
+) -> LoginTally {
+    let first = first_protocol(input);
+    let on_telnet = next.is_some_and(|(_, p)| p == Protocol::Telnet);
+    let count = candidates
+        .iter()
+        .filter(|c| {
+            failures.iter().any(|f| {
+                f.credential_id == **c
+                    && (!on_telnet || f.input.unwrap_or(first) == Protocol::Telnet)
+            })
+        })
+        .count();
     LoginTally {
         total: candidates.len(),
         failed: count,
-        all_refused: count > 0
+        all_refused: next.is_none()
+            && count > 0
             && count == candidates.len()
-            && !candidates.iter().any(|c| otherwise.contains(c)),
+            && !failures.iter().any(|f| {
+                candidates.contains(&f.credential_id) && f.outcome != AttemptOutcome::AuthFailed
+            }),
     }
 }
 
@@ -429,9 +496,9 @@ pub(crate) fn tally(candidates: &[Uuid], failed: &[Uuid], otherwise: &[Uuid]) ->
 /// The automatic search starts a pass over SSH. When SSH does not connect, the same login is tried
 /// over telnet next, with no extra wait: nothing was refused, so nothing is spent. When telnet does
 /// not connect either, the device is treated as silent and the next try is SSH again. A login SSH
-/// refused moves on to the next login over SSH — never the same login over telnet, which would
-/// double the failures one device sees. Once telnet has reached the device in this pass, the rest
-/// of the pass stays on telnet.
+/// refused moves on to the next login over SSH; once SSH has failed every login, the pass goes
+/// through them again over telnet ([`untried`]), inside the same limits. Once telnet has reached
+/// the device in this pass, the rest of the pass stays on telnet.
 #[must_use]
 pub(crate) fn next_step(
     node: &NodeSearch<'_>,
@@ -449,9 +516,7 @@ pub(crate) fn next_step(
     if candidates.is_empty() {
         return Step::NoCandidate;
     }
-    // A token a newer core wrote is never sent to oxidized (`source.rs`); SSH is the harmless
-    // answer for a step nothing will act on.
-    let first = input.protocol(None).unwrap_or(Protocol::Ssh);
+    let first = first_protocol(input);
     let lifted = lifted_at(rotation, candidates);
     let decide = |credential: Uuid, protocol: Protocol, not_before: Option<DateTime<Utc>>| {
         if lifted.is_some() && first_try_due(rotation, node_attempts.first()) {
@@ -486,6 +551,23 @@ pub(crate) fn next_step(
         .collect();
     // The protocol an attempt went over; one recorded before ADR-242 went over the node's own.
     let over = |a: &Attempt| a.input.unwrap_or(first);
+    let failures: Vec<LoginFailure> = in_round
+        .iter()
+        .filter(|a| a.outcome.is_login_failure())
+        .filter_map(|a| {
+            Some(LoginFailure {
+                credential_id: a.credential_id?,
+                outcome: a.outcome,
+                input: a.input,
+            })
+        })
+        .collect();
+    let next = untried(
+        input,
+        candidates,
+        &failures,
+        in_round.first().map(|a| (a.input, a.outcome)),
+    );
     if let Some(last) = in_round.first() {
         // A person cancelled the last fetch (stage 5 decision 56): the same login again, after the
         // interval a silent device gets, so a cancel is not undone a minute later by the rotation.
@@ -513,29 +595,17 @@ pub(crate) fn next_step(
                     // SSH did not connect: telnet next, as soon as the limits allow.
                     return decide(c, Protocol::Telnet, None);
                 }
-                return decide(c, first, Some(last.at + limits.unreachable_retry));
+                return match next {
+                    Some((_, protocol)) => {
+                        decide(c, protocol, Some(last.at + limits.unreachable_retry))
+                    }
+                    None => Step::Exhausted,
+                };
             }
         }
     }
-    // Telnet has reached the device in this pass: the rest of the pass stays on it. Only an
-    // outcome the device itself gave counts; a fetch nobody heard back from (`Lost`), or one a
-    // newer core named (`Unknown`), says nothing about whether telnet answers.
-    let protocol = if input.searches_protocols()
-        && in_round
-            .iter()
-            .any(|a| over(a) == Protocol::Telnet && device_answered(a.outcome))
-    {
-        Protocol::Telnet
-    } else {
-        first
-    };
-    let tried: HashSet<Uuid> = in_round
-        .iter()
-        .filter(|a| a.outcome.is_login_failure())
-        .filter_map(|a| a.credential_id)
-        .collect();
-    match first_untried(candidates, |c| tried.contains(c)) {
-        Some(c) => decide(c, protocol, None),
+    match next {
+        Some((c, protocol)) => decide(c, protocol, None),
         None => Step::Exhausted,
     }
 }
@@ -683,8 +753,9 @@ pub(crate) async fn may_reload(
 }
 
 /// How many of a node's own attempts are read to find what its pass has tried and what its window
-/// holds. More than a day of the fastest mode's ten failures an hour.
-const ATTEMPTS_PER_NODE: i64 = 300;
+/// holds. More than two days of the fastest mode's ten failures an hour, since a pass may go
+/// through every login twice (SSH, then telnet).
+const ATTEMPTS_PER_NODE: i64 = 600;
 
 /// A login due at a node that no fleet-wide cap holds back: a person sent the node on, or the device
 /// checks the login itself.
@@ -1241,15 +1312,19 @@ mod tests {
     #[test]
     fn the_next_login_is_the_first_not_failed_and_none_once_one_works() {
         let rot = fresh(t0());
-        assert_eq!(next_login(&rot, &[A, B], &[]), Some(A));
-        assert_eq!(next_login(&rot, &[A, B], &[A]), Some(B));
-        assert_eq!(next_login(&rot, &[A, B], &[A, B]), None);
+        let refused = |c| failure(c, Protocol::Ssh, AttemptOutcome::AuthFailed);
+        let next = |rot: &Rotation, failed: &[LoginFailure]| {
+            next_login(rot, BackupInput::Ssh, &[A, B], failed, None)
+        };
+        assert_eq!(next(&rot, &[]), Some((A, Protocol::Ssh)));
+        assert_eq!(next(&rot, &[refused(A)]), Some((B, Protocol::Ssh)));
+        assert_eq!(next(&rot, &[refused(A), refused(B)]), None);
         let works = Rotation {
             credential_id: Some(A),
             login_confirmed: true,
             ..fresh(t0())
         };
-        assert_eq!(next_login(&works, &[A, B], &[]), None);
+        assert_eq!(next(&works, &[]), None);
     }
 
     /// Wrong, wrong, right: ten minutes apart, then the third is fetched — and once it is
@@ -1514,8 +1589,126 @@ mod tests {
         );
     }
 
-    /// A login SSH refused moves on to the next login over SSH, never the same login over telnet:
-    /// that would double the failures the device sees.
+    fn failure(cred: Uuid, protocol: Protocol, outcome: AttemptOutcome) -> LoginFailure {
+        LoginFailure {
+            credential_id: cred,
+            outcome,
+            input: Some(protocol),
+        }
+    }
+
+    /// Once SSH has failed every login, the pass goes through them again over telnet, inside the
+    /// same limits, and ends when telnet has failed them too (ADR-242 decision 9).
+    #[test]
+    fn telnet_goes_through_every_login_once_ssh_has_failed_them_all() {
+        use Protocol::{Ssh, Telnet};
+        let start = t0();
+        let rot = fresh(start);
+        let mut tried = vec![
+            over(A, Ssh, AttemptOutcome::AuthFailed, start),
+            // Failed another way: SSH did not let it in either.
+            over(B, Ssh, AttemptOutcome::Other, start + minutes(10)),
+        ];
+        let at = |tried: &[Attempt], m: i64| {
+            auto(
+                &[A, B],
+                &rot,
+                &newest_first(tried.to_vec()),
+                start + minutes(m),
+            )
+        };
+        assert_eq!(
+            at(&tried, 11),
+            Step::Wait {
+                credential: A,
+                protocol: Telnet,
+                until: start + minutes(20)
+            },
+            "the device's gap holds between the two"
+        );
+        assert_eq!(at(&tried, 20), Step::Fetch(A, Telnet));
+        tried.push(over(A, Telnet, AttemptOutcome::Other, start + minutes(20)));
+        assert_eq!(at(&tried, 90), Step::Fetch(B, Telnet));
+        tried.push(over(B, Telnet, AttemptOutcome::Lost, start + minutes(90)));
+        assert_eq!(at(&tried, 200), Step::Exhausted);
+    }
+
+    /// Telnet that does not connect after SSH refused every login is a closed port: the pass ends
+    /// there. Telnet that answered before and then falls silent is waited for, over telnet.
+    #[test]
+    fn a_closed_telnet_ends_the_pass_and_a_silent_one_is_waited_for() {
+        use Protocol::{Ssh, Telnet};
+        let start = t0();
+        let rot = fresh(start);
+        let mut tried = vec![
+            over(A, Ssh, AttemptOutcome::AuthFailed, start),
+            over(B, Ssh, AttemptOutcome::AuthFailed, start + minutes(10)),
+        ];
+        let mut closed = tried.clone();
+        closed.push(over(
+            A,
+            Telnet,
+            AttemptOutcome::Unreachable,
+            start + minutes(20),
+        ));
+        assert_eq!(
+            auto(&[A, B], &rot, &newest_first(closed), start + minutes(21)),
+            Step::Exhausted
+        );
+        tried.push(over(A, Telnet, AttemptOutcome::Other, start + minutes(20)));
+        tried.push(over(
+            B,
+            Telnet,
+            AttemptOutcome::Unreachable,
+            start + minutes(30),
+        ));
+        assert_eq!(
+            auto(&[A, B], &rot, &newest_first(tried), start + minutes(31)),
+            Step::Wait {
+                credential: B,
+                protocol: Telnet,
+                until: start + minutes(90)
+            }
+        );
+    }
+
+    /// "SSH only" ends when SSH has failed every login.
+    #[test]
+    fn ssh_only_ends_without_telnet_when_every_login_is_refused() {
+        let start = t0();
+        let refused = vec![over(A, Protocol::Ssh, AttemptOutcome::AuthFailed, start)];
+        assert_eq!(
+            step(&[A], &fresh(start), &refused, &refused, start + minutes(20)),
+            Step::Exhausted
+        );
+    }
+
+    /// The list counts from zero again on telnet, and says "refused by all" only at the end.
+    #[test]
+    fn the_tally_starts_again_on_telnet() {
+        use Protocol::{Ssh, Telnet};
+        let input = BackupInput::SshThenTelnet;
+        let rot = fresh(t0());
+        let read = |failures: &[LoginFailure], last: Option<&Attempt>| {
+            let next = next_login(&rot, input, &[A, B], failures, last);
+            let t = tally(input, &[A, B], failures, next);
+            (next, t.failed, t.all_refused)
+        };
+        let mut failures = vec![
+            failure(A, Ssh, AttemptOutcome::AuthFailed),
+            failure(B, Ssh, AttemptOutcome::AuthFailed),
+        ];
+        assert_eq!(read(&failures, None), (Some((A, Telnet)), 0, false));
+        let closed = over(A, Telnet, AttemptOutcome::Unreachable, t0());
+        assert_eq!(read(&failures, Some(&closed)), (None, 2, true));
+        failures.push(failure(A, Telnet, AttemptOutcome::Other));
+        assert_eq!(read(&failures, None), (Some((B, Telnet)), 1, false));
+        failures.push(failure(B, Telnet, AttemptOutcome::Other));
+        assert_eq!(read(&failures, None), (None, 2, false));
+    }
+
+    /// A login SSH refused moves on to the next login over SSH; telnet waits until SSH has been
+    /// through them all.
     #[test]
     fn a_login_ssh_refused_moves_on_over_ssh() {
         use Protocol::Ssh;

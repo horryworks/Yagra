@@ -50,6 +50,9 @@ describe('where a backup stands', () => {
     expect(stands({ ...left, ...last('cancelled') })).toBe('next_login');
     expect(stands({ ...last('auth_failed'), logins_failed: 5, logins_all_refused: true })).toBe('none_worked');
     expect(stands({ ...last('other'), logins_failed: 5 })).toBe('none_worked');
+    // Telnet did not connect after SSH refused them all: the logins, not a silent device.
+    expect(stands({ ...last('unreachable'), logins_failed: 5 })).toBe('none_worked');
+    expect(stands({ ...left, ...last('unreachable') })).toBe('unreachable');
     // The last of them is being tried: not over yet.
     expect(stands({ ...last('auth_failed'), logins_failed: 4, pending: true })).toBe('trying');
   });

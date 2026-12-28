@@ -1220,8 +1220,10 @@ pub(crate) struct ConfigBackupRow {
     logins_left: bool,
     /// How many logins it tries, in order, until one works.
     logins_total: usize,
-    /// How many of them have failed in the current search. Read it while `login_confirmed` is
-    /// `false`; once a login works, it still counts the ones that failed before it.
+    /// How many of them have failed in the current search. When SSH has failed every one, the
+    /// search goes through them again over telnet and this counts from zero again; once nothing is
+    /// left to try it is every one that failed. Read it while `login_confirmed` is `false`; once a
+    /// login works, it still counts the ones that failed before it.
     logins_failed: usize,
     /// Every login was tried and the device refused each one. `false` when any of them failed
     /// another way (a timeout after login, a fetch that did not report back), since that login may
@@ -1355,17 +1357,22 @@ pub(crate) async fn config_backup_rows(
                 r.config.as_ref().and_then(|c| c.login_order.as_deref()),
                 &logins,
             );
-            let tally = rotation::tally(&cands, &r.failed_logins, &r.failed_otherwise);
+            let input = r
+                .config
+                .as_ref()
+                .map_or(BackupInput::SshThenTelnet, |c| c.input);
+            let next =
+                rotation::next_login(&r.rotation, input, &cands, &r.failures, r.last.as_ref());
+            let tally = rotation::tally(input, &cands, &r.failures, next);
             let logins_left = r.config.as_ref().is_some_and(|c| {
                 c.enabled
                     && !r.address_changed
                     && c.input != BackupInput::Unknown
                     && model.is_some()
-                    && rotation::logins_left(&r.rotation, &cands, &r.failed_logins)
+                    && next.is_some()
             });
             let pending = rotation::in_flight(r.rotation.requested_at, now);
-            let due_credential_id = rotation::next_login(&r.rotation, &cands, &r.failed_logins)
-                .filter(|_| logins_left && !pending);
+            let due_credential_id = next.map(|(c, _)| c).filter(|_| logins_left && !pending);
             let try_after = r.rotation.next_try_at.filter(|t| *t > now);
             let wait_reason = try_after.map(|until| {
                 let hold = due_credential_id

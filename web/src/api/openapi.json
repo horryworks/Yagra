@@ -34695,7 +34695,7 @@
           },
           "logins_failed": {
             "type": "integer",
-            "description": "How many of them have failed in the current search. Read it while `login_confirmed` is\n`false`; once a login works, it still counts the ones that failed before it.",
+            "description": "How many of them have failed in the current search. When SSH has failed every one, the\nsearch goes through them again over telnet and this counts from zero again; once nothing is\nleft to try it is every one that failed. Read it while `login_confirmed` is `false`; once a\nlogin works, it still counts the ones that failed before it.",
             "minimum": 0
           },
           "logins_left": {

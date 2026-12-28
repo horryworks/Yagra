@@ -8187,8 +8187,10 @@ export interface components {
              */
             logins_all_refused: boolean;
             /**
-             * @description How many of them have failed in the current search. Read it while `login_confirmed` is
-             *     `false`; once a login works, it still counts the ones that failed before it.
+             * @description How many of them have failed in the current search. When SSH has failed every one, the
+             *     search goes through them again over telnet and this counts from zero again; once nothing is
+             *     left to try it is every one that failed. Read it while `login_confirmed` is `false`; once a
+             *     login works, it still counts the ones that failed before it.
              */
             logins_failed: number;
             /**

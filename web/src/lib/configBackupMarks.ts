@@ -38,7 +38,9 @@ export function backupStanding(row: ConfigBackupRow): BackupStanding {
   if (row.fetch_waiting) return 'queued';
   const outcome = row.last?.outcome;
   // A silent device is said even while a login is left: it is the device that needs looking at.
-  if (outcome === 'unreachable') return 'unreachable';
+  // With every login failed, it is only telnet that did not connect after SSH refused them all.
+  const allFailed = !row.login_confirmed && !row.logins_left && row.logins_total > 0 && row.logins_failed >= row.logins_total;
+  if (outcome === 'unreachable' && !allFailed) return 'unreachable';
   if (row.login_confirmed) {
     // A refusal makes the server forget the login, so a node that still has one was fetched, was
     // cancelled by a person (it stands where it stood), or did not report back.
