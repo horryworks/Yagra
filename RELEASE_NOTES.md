@@ -14,6 +14,10 @@
 
 - **Yagra warns when a Cisco access point leaves its static IP address.** An access point that cannot join its wireless controller from its static address restarts as a DHCP client and then works normally, so nothing showed it. The new "AP IP address changed" warning opens on the access point after two polls and closes when it is back on its static address. Changing one static address for another raises nothing. If the static address was switched off, the warning closes by itself after 24 hours. The address on the access point's Overview and in the controller's APs tab reads `192.0.2.10 → 198.51.100.23` meanwhile, and the API and MCP carry the first one as `static_ip_moved_from`. The rule is an ordinary threshold (`wlan_ap_address_changed`) you can edit or delete. An access point already away from its static address when you upgrade is reported too. Huawei controllers and Meraki do not report this.
 
+### Bug Fixes
+
+- **The settings card on a wireless controller's APs tab no longer overlaps itself.** Save sat on the folder field, and on a phone the fields were drawn over the list of access points.
+
 ## v0.3.113 — Config backup tries telnet when SSH refuses every login, Huawei wireless controllers can be saved to startup, and searches take % and _ as typed
 
 ### Improvements
