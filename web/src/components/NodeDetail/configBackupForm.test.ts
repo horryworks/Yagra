@@ -360,6 +360,9 @@ describe('the state line', () => {
       attempt({ outcome: 'auth_failed', input: 'ssh' }),
     ];
     expect(stateLine(view({ ...on, exhausted: true, attempts: closed })).key).toBe('config.state.exhausted');
+    // Core counts a fetch that never reported back as a failed login, so the pass ends the same way.
+    const lost = [closed[0], attempt({ outcome: 'lost', input: 'ssh' })];
+    expect(stateLine(view({ ...on, exhausted: true, attempts: lost })).key).toBe('config.state.exhausted');
     // Silent over both, whatever came before, is still a device that stopped answering.
     const silent = [closed[0], attempt({ outcome: 'unreachable', input: 'ssh' }), closed[1]];
     expect(stateLine(view({ ...on, exhausted: true, attempts: silent })).key).toBe('config.state.gaveUp');

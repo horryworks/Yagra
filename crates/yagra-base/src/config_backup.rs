@@ -1187,7 +1187,16 @@ impl ConfigBackupRepo {
     }
 
     /// How each login's newest try on `node` ended in its current pass, one per login tried.
+    ///
+    /// A try the device did not answer is passed over when the login had already failed: it says
+    /// nothing about the login, and the one telnet try that ends a pass after SSH refused every
+    /// login (ADR-242 decision 9) would otherwise hide the refusal.
     pub async fn login_results(&self, node: Uuid) -> anyhow::Result<Vec<Attempt>> {
+        let not_failures: Vec<&str> = AttemptOutcome::ALL
+            .iter()
+            .filter(|o| !o.is_login_failure())
+            .map(|o| o.as_str())
+            .collect();
         let rows = sqlx::query(
             "SELECT DISTINCT ON (a.credential_id) \
                     a.node_id, a.credential_id, a.outcome, a.new_version, a.at, a.input \
@@ -1195,9 +1204,22 @@ impl ConfigBackupRepo {
              JOIN node_config_backup b ON b.node_id = a.node_id \
              WHERE a.node_id = $1 AND a.credential_id IS NOT NULL \
                AND (b.round_started_at IS NULL OR a.at >= b.round_started_at) \
+               AND (a.outcome <> $2 OR COALESCE(( \
+                     SELECT e.outcome = ANY($3) FROM config_backup_attempts e \
+                     WHERE e.node_id = a.node_id AND e.credential_id = a.credential_id \
+                       AND (b.round_started_at IS NULL OR e.at >= b.round_started_at) \
+                       AND (e.at, e.id) < (a.at, a.id) \
+                       AND e.outcome <> ALL($4) \
+                     ORDER BY e.at DESC, e.id DESC LIMIT 1), true)) \
              ORDER BY a.credential_id, a.at DESC, a.id DESC",
         )
         .bind(node)
+        .bind(AttemptOutcome::Unreachable.as_str())
+        .bind(not_failures)
+        .bind(vec![
+            AttemptOutcome::Unreachable.as_str(),
+            AttemptOutcome::Cancelled.as_str(),
+        ])
         .fetch_all(&self.pool)
         .await?;
         Ok(rows.iter().map(attempt_of).collect::<Result<_, _>>()?)
@@ -3039,6 +3061,79 @@ mod tests {
             ]
         );
         assert!(repo.login_results(looking).await.expect("none").is_empty());
+    }
+
+    /// A device that stops answering does not hide that it had refused a login, in this pass only;
+    /// after a success, and for a login with nothing else on record, "no answer" is the news.
+    #[sqlx::test(migrator = "crate::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn no_answer_does_not_hide_how_a_login_had_failed(pool: PgPool) {
+        let repo = ConfigBackupRepo::new(pool.clone());
+        let node = crate::pgtest::node(&pool, "sw-10", 10, None).await;
+        repo.put(node, &on(BackupInput::SshThenTelnet, Some("ios")), true)
+            .await
+            .expect("put");
+        sqlx::query("UPDATE node_config_backup SET round_started_at = now() - interval '1 hour'")
+            .execute(&pool)
+            .await
+            .expect("round");
+        // Minutes ago, oldest first. The pass started 60 minutes ago.
+        let cases: [(&str, &[(&str, i32)], AttemptOutcome); 6] = [
+            (
+                "refused",
+                &[("auth_failed", 30), ("unreachable", 10)],
+                AttemptOutcome::AuthFailed,
+            ),
+            (
+                "silent-twice",
+                &[("other", 30), ("unreachable", 20), ("unreachable", 10)],
+                AttemptOutcome::Other,
+            ),
+            (
+                "last-pass",
+                &[("auth_failed", 90), ("unreachable", 10)],
+                AttemptOutcome::Unreachable,
+            ),
+            (
+                "worked",
+                &[("auth_failed", 30), ("success", 20), ("unreachable", 10)],
+                AttemptOutcome::Unreachable,
+            ),
+            (
+                "silent",
+                &[("unreachable", 10)],
+                AttemptOutcome::Unreachable,
+            ),
+            (
+                "refused-after",
+                &[("unreachable", 30), ("auth_failed", 10)],
+                AttemptOutcome::AuthFailed,
+            ),
+        ];
+        let mut want = Vec::new();
+        for (name, attempts, shown) in cases {
+            let login = crate::pgtest::credential(&pool, name, "cli_login").await;
+            want.push((name, login, shown));
+            for (outcome, minutes) in attempts {
+                sqlx::query(
+                    "INSERT INTO config_backup_attempts (node_id, credential_id, outcome, at) \
+                     VALUES ($1, $2, $3, now() - make_interval(mins => $4))",
+                )
+                .bind(node)
+                .bind(login)
+                .bind(outcome)
+                .bind(minutes)
+                .execute(&pool)
+                .await
+                .expect("attempt");
+            }
+        }
+        let results = repo.login_results(node).await.expect("results");
+        assert_eq!(results.len(), want.len(), "one per login");
+        for (name, login, shown) in want {
+            let got = results.iter().find(|a| a.credential_id == Some(login));
+            assert_eq!(got.map(|a| a.outcome), Some(shown), "{name}");
+        }
     }
 
     /// A second dispatch while one is out changes nothing, and the one out counts as an attempt
