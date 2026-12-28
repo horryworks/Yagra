@@ -9,6 +9,9 @@ import {
   canOfferSave,
   cardOf,
   historyRows,
+  protocolFact,
+  protocolMark,
+  protocolsTried,
   lastSuccessAt,
   missingIn,
   saveTriesLogins,
@@ -288,6 +291,44 @@ describe('starting from picked logins (ADR-240 Inc.2)', () => {
     expect(ended('unreachable')?.tone).toBe('none');
   });
 
+  it('reads one word out of a login tried over SSH and telnet: the newest that says something', () => {
+    const both = view({
+      enabled: true,
+      login_results: [
+        attempt({ credential_id: 'a', outcome: 'auth_failed', input: 'ssh' }),
+        attempt({ credential_id: 'a', outcome: 'unreachable', input: 'telnet', at: '2026-10-22T11:00:00Z' }),
+        attempt({ credential_id: 'b', outcome: 'auth_failed', input: 'ssh' }),
+        attempt({ credential_id: 'b', outcome: 'success', input: 'telnet', at: '2026-10-22T11:00:00Z' }),
+      ],
+    });
+    expect(loginMark(both, 'a')?.key).toBe('config.loginMark.auth_failed');
+    expect(loginMark(both, 'b')?.key).toBe('config.loginMark.success');
+  });
+
+  it('says per protocol how each login ended, and only the protocol in turn has logins waiting', () => {
+    const telnet = view({
+      enabled: true,
+      input: 'ssh_then_telnet',
+      protocol: 'telnet',
+      credential_id: 'a',
+      pending: true,
+      login_results: [
+        attempt({ credential_id: 'a', outcome: 'auth_failed', input: 'ssh' }),
+        attempt({ credential_id: 'b', outcome: 'auth_failed', input: 'ssh' }),
+      ],
+    });
+    const said = (v: ConfigBackupView, id: string) =>
+      protocolsTried(v.input).map((p) => protocolMark(v, id, p).key.split('.').at(-1));
+    expect(said(telnet, 'a')).toEqual(['auth_failed', 'trying']);
+    expect(said(telnet, 'b')).toEqual(['auth_failed', 'waiting']);
+    expect(said(telnet, 'c')).toEqual(['untried', 'waiting']);
+    // On SSH the telnet column promises nothing: it is used only if every login fails first.
+    expect(said({ ...telnet, protocol: 'ssh', pending: false, login_results: [] }, 'c')).toEqual(['waiting', 'untried']);
+    expect(said({ ...telnet, exhausted: true, pending: false }, 'c')).toEqual(['untried', 'untried']);
+    expect(protocolsTried('ssh')).toEqual(['ssh']);
+    expect(protocolsTried('unknown')).toEqual(['ssh', 'telnet']);
+  });
+
   it('says nothing while off, or for a login the node does not try', () => {
     expect(loginMark(view({ login_results: [attempt({ credential_id: 'a' })] }), 'a')).toBeNull();
     expect(loginMark(view({ enabled: true }), 'z')).toBeNull();
@@ -495,7 +536,21 @@ describe('the status card (ADR-240)', () => {
     expect(cardOf(looking).main).toBeNull();
     const held = { ...looking, try_after: hoursAgo(-1), due_credential_id: 'b' };
     expect(cardOf(held)).toMatchObject({ kind: 'busy', main: 'tryNow', menu: ['search', 'stop'] });
-    expect(cardOf({ ...held, stale: true })).toMatchObject({ kind: 'fix', main: 'tryNow', also: ['search'], menu: ['stop'] });
+    expect(cardOf({ ...held, stale: true })).toMatchObject({ kind: 'fix', main: 'tryNow', also: [], menu: ['search', 'stop'] });
+    // Due and only waiting its turn: a new search would start over from SSH, so it stays in the menu.
+    expect(cardOf({ ...held, try_after: null, stale: true })).toMatchObject({ main: null, menu: ['search', 'stop'] });
+  });
+
+  it('names SSH or telnet with the login it is next for, and alone only once it is in use', () => {
+    const next = { ...working, login_confirmed: false, protocol: 'telnet' as const, due_credential_id: 'b' };
+    const fact = (v: ConfigBackupView) => protocolFact(v, cardOf(v).line);
+    // The card's own line already says which login is next, over what.
+    expect(cardOf(next).line.key).toBe('config.card.nextLogin');
+    expect(fact(next)).toBeNull();
+    expect(fact({ ...next, stale: true })).toBe('next');
+    expect(fact({ ...next, pending: true })).toBe('inUse');
+    expect(fact({ ...next, login_confirmed: true })).toBe('inUse');
+    expect(fact({ ...next, exhausted: true })).toBeNull();
   });
 
   it('makes saving stand out while unsaved or after a failed automatic save, and keeps it beside otherwise', () => {
@@ -581,11 +636,11 @@ describe('the history (ADR-240)', () => {
   ];
   const saves = [save({ requested_at: '2026-11-05T03:01:00Z' })];
 
-  it('merges the three records newest first, a new version standing for its own fetch', () => {
+  it('merges the three records newest first, every attempt in a row of its own', () => {
     const rows = historyRows(versions, saves, attempts, 'all');
-    expect(rows.map((r) => r.kind)).toEqual(['same', 'save', 'version', 'same', 'same', 'attempt', 'version']);
+    expect(rows.map((r) => r.kind)).toEqual(['attempt', 'save', 'version', 'attempt', 'attempt', 'attempt', 'attempt', 'version']);
     expect(rows[2]).toMatchObject({ oid: 'v2', prev: 'v1' });
-    expect(rows[6]).toMatchObject({ oid: 'v1', prev: null });
+    expect(rows[7]).toMatchObject({ oid: 'v1', prev: null });
   });
 
   it('folds each run of unchanged fetches into one row under "changes"', () => {
@@ -598,8 +653,26 @@ describe('the history (ADR-240)', () => {
       'attempt',
       'version',
     ]);
-    // Folding builds new rows: the "all" list is not changed by asking for the folded one.
-    expect(historyRows(versions, saves, attempts, 'all').filter((r) => r.kind === 'same')).toHaveLength(3);
+    // Folding builds new rows: asking again gives the same counts.
+    expect(historyRows(versions, saves, attempts, 'changes')).toEqual(rows);
+  });
+
+  it('folds a run of failures under "changes" and lists every try under "login attempts"', () => {
+    const tries = [6, 5, 4, 3].map((h) => attempt({ outcome: 'auth_failed', at: `2026-11-06T0${h}:00:00Z` }));
+    expect(historyRows([], [], tries, 'changes')).toEqual([
+      { kind: 'failed', at: '2026-11-06T06:00:00Z', count: 4, open: false },
+    ]);
+    // Older failures not read yet: the count is a floor, and says so.
+    expect(historyRows([], [], tries, 'changes', true)).toMatchObject([{ count: 4, open: true }]);
+    expect(historyRows([], [], tries.slice(0, 1), 'changes').map((r) => r.kind)).toEqual(['attempt']);
+    // A save between two runs keeps them apart, and so does a backup someone cancelled.
+    const cut = [...tries.slice(0, 2), attempt({ outcome: 'cancelled', at: '2026-11-06T04:30:00Z' }), ...tries.slice(2)];
+    expect(historyRows([], [], cut, 'changes', true)).toMatchObject([
+      { kind: 'failed', count: 2, open: false },
+      { kind: 'attempt' },
+      { kind: 'failed', count: 2, open: true },
+    ]);
+    expect(historyRows(versions, saves, tries, 'logins').map((r) => r.at)).toEqual(tries.map((a) => a.at));
   });
 
   it('puts a version whose time could not be read last, in its own order', () => {

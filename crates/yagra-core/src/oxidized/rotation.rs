@@ -293,6 +293,8 @@ pub(crate) enum WaitReason {
     NoAnswer,
     /// A person cancelled the last fetch.
     Cancelled,
+    /// The try is due, and starts once the fetches of other devices have ended.
+    OtherBackup,
 }
 
 /// How far a stored "next try" may lie past the moment worked out afresh and still be the same one:

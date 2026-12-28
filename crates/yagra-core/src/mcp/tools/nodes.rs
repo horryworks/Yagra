@@ -19,8 +19,9 @@ use super::YagraMcp;
 use crate::api::scope::NodeScope;
 use crate::mcp::config_text;
 use crate::mcp::dto::{
-    AlertDto, ConfigLineDto, ConfigVersionDto, FleetSummaryDto, InterfaceDto, NodeConfigTextDto,
-    NodeConfigVersionsDto, NodeGroupDto, NodeStatusDto, NodeSummaryDto,
+    AlertDto, ConfigLineDto, ConfigVersionDto, FleetSummaryDto, InterfaceDto,
+    NodeConfigAttemptsDto, NodeConfigTextDto, NodeConfigVersionsDto, NodeGroupDto, NodeStatusDto,
+    NodeSummaryDto,
 };
 
 // The shared scope: the helpers in `support.rs` and the types the other domain modules declare,
@@ -170,11 +171,18 @@ pub(super) enum ConfigView {
     Text,
     Diff,
     Unsaved,
+    Attempts,
 }
 
 impl ConfigView {
     /// Every view, so a token is spelt once, in [`Self::as_str`].
-    const ALL: [Self; 4] = [Self::Versions, Self::Text, Self::Diff, Self::Unsaved];
+    const ALL: [Self; 5] = [
+        Self::Versions,
+        Self::Text,
+        Self::Diff,
+        Self::Unsaved,
+        Self::Attempts,
+    ];
 
     /// Omitted means `text`: the latest configuration is what a caller asking for one wants.
     pub(super) fn from_token(view: Option<&str>) -> Option<Self> {
@@ -190,21 +198,26 @@ impl ConfigView {
             Self::Text => "text",
             Self::Diff => "diff",
             Self::Unsaved => "unsaved",
+            Self::Attempts => "attempts",
         }
     }
 
-    /// What the view demands: the list of versions is `View`, as `GET …/versions` is; text is
+    /// What the view demands: the lists of versions and of attempts are `View`, as their REST
+    /// routes are; text is
     /// `ManageConfig`, as the REST routes that serve it are (ADR-210 decision 10).
     pub(super) fn permission(self) -> Permission {
         match self {
-            Self::Versions => Permission::View,
+            Self::Versions | Self::Attempts => Permission::View,
             Self::Text | Self::Diff | Self::Unsaved => Permission::ManageConfig,
         }
     }
 
     /// Whether the view carries configuration text, and so needs the switch and an audit row.
     pub(super) fn carries_text(self) -> bool {
-        self != Self::Versions
+        match self {
+            Self::Versions | Self::Attempts => false,
+            Self::Text | Self::Diff | Self::Unsaved => true,
+        }
     }
 }
 
@@ -216,7 +229,8 @@ pub(super) struct NodeConfigParams {
     /// The node's UUID.
     node_id: Uuid,
     /// `text` (default) for one version, `diff` for two compared, `unsaved` for how the running
-    /// configuration differs from startup, or `versions` for the list of stored versions.
+    /// configuration differs from startup, `versions` for the list of stored versions, or
+    /// `attempts` for every login tried.
     view: Option<String>,
     /// `text`: the version to show (default the latest).
     version: Option<String>,
@@ -230,7 +244,7 @@ pub(super) struct NodeConfigParams {
     pattern: Option<String>,
     /// Matched lines to skip, for the next page (default 0).
     offset: Option<usize>,
-    /// Lines to return (1-2000, default 500).
+    /// Lines to return (1-2000, default 500). `attempts`: the newest ones (1-500, default 100).
     limit: Option<usize>,
 }
 
@@ -1168,8 +1182,12 @@ impl YagraMcp {
     #[tool(
         description = "A device configuration backed up by Yagra's config backup: `view=text` \
                        (default) for one stored version, `diff` for two versions compared, \
-                       `unsaved` for how the running configuration differs from startup, or \
-                       `versions` for the list of stored versions and their times. Text comes as \
+                       `unsaved` for how the running configuration differs from startup, \
+                       `versions` for the list of stored versions and their times, or `attempts` \
+                       for the login attempts of the last 30 days, newest first: which login \
+                       (`credential_id`), over `ssh` or `telnet` (`input`), and how it ended \
+                       (`outcome`; a login refused over telnet usually reads `other`, because the \
+                       device only asks again). Text comes as \
                        numbered lines with secrets replaced by `<redacted>`: a line naming a \
                        password, secret, community, key, cipher or similar loses everything after \
                        that word, and stored hashes and the credentials inside a URL are blanked \
@@ -1178,7 +1196,7 @@ impl YagraMcp {
                        sensitive. A diff shows changed lines with 3 lines of context. Pages: \
                        `limit` lines (default 500) from `offset`; `match` keeps only lines \
                        matching a regular expression; `truncated` true means more lines follow. \
-                       `versions` needs view permission; the text views need manage-config, are \
+                       `versions` and `attempts` need view permission; the text views need manage-config, are \
                        audited per read, and answer only when an Admin has switched configuration \
                        text for AI clients on (shown as `mcp_config_text` in \
                        get_system_health(section=config_schedule)). Whether a node is backed up at \
@@ -1194,7 +1212,7 @@ impl YagraMcp {
             return tool_bad_params(
                 TOOL,
                 &format!(
-                    "unknown view {:?}; must be text, diff, unsaved or versions",
+                    "unknown view {:?}; must be text, diff, unsaved, versions or attempts",
                     p.view.as_deref().unwrap_or_default()
                 ),
             );
@@ -1288,6 +1306,25 @@ impl YagraMcp {
                 Err(e) => fail(&e),
             };
         }
+        if view == ConfigView::Attempts {
+            let limit = p.limit.map(|l| i64::try_from(l).unwrap_or(i64::MAX));
+            return match crate::api::config_backup::attempts_page(admin, p.node_id, None, limit)
+                .await
+            {
+                Ok(page) => (
+                    ok_json(
+                        TOOL,
+                        &NodeConfigAttemptsDto {
+                            node_id: p.node_id,
+                            truncated: page.next.is_some(),
+                            attempts: page.attempts,
+                        },
+                    ),
+                    200,
+                ),
+                Err(e) => fail(&e),
+            };
+        }
         // Decision 84: the text views answer only while an Admin has switched them on.
         match admin.config_saves.mcp_config_text().await {
             Ok(s) if s.enabled => {}
@@ -1330,7 +1367,7 @@ impl YagraMcp {
         };
         let lines: Vec<(ConfigLineDto, bool)> = match view {
             // Answered above, before the switch: the list carries no text.
-            ConfigView::Versions => return (no_versions(), 404),
+            ConfigView::Versions | ConfigView::Attempts => return (no_versions(), 404),
             ConfigView::Text => {
                 let oid = match p.version {
                     Some(v) => v,
@@ -1576,6 +1613,7 @@ mod tests {
             ConfigView::Text,
             ConfigView::Diff,
             ConfigView::Unsaved,
+            ConfigView::Attempts,
         ] {
             assert_eq!(ConfigView::from_token(Some(v.as_str())), Some(v));
             // Text needs manage-config, as the REST routes that serve it do; the list does not.
@@ -1699,6 +1737,13 @@ mod tests {
             .node_config_in(params("versions"), ConfigView::Versions)
             .await;
         assert_ne!(status, 403, "versions is not behind the switch");
+        let (r, status) = mcp
+            .node_config_in(params("attempts"), ConfigView::Attempts)
+            .await;
+        assert_eq!(status, 200, "nor are the attempts");
+        let body = json_of(&r.expect("answered"));
+        assert_eq!(body["attempts"], serde_json::json!([]));
+        assert_eq!(body["truncated"], false);
 
         admin
             .config_saves

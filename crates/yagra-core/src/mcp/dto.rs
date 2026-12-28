@@ -1071,6 +1071,15 @@ pub struct NodeConfigVersionsDto {
     pub versions: Vec<ConfigVersionDto>,
 }
 
+/// `get_node_config(view=attempts)`: the node's login attempts, newest first (ADR-242 decision 10).
+#[derive(Debug, Serialize)]
+pub struct NodeConfigAttemptsDto {
+    pub node_id: Uuid,
+    pub(crate) attempts: Vec<crate::api::config_backup::AttemptView>,
+    /// Older attempts are on record than the ones returned.
+    pub truncated: bool,
+}
+
 /// One line of configuration text, as `get_node_config` returns it.
 #[derive(Debug, Clone, Serialize)]
 pub struct ConfigLineDto {
@@ -1836,6 +1845,15 @@ mod tests {
             &serde_json::to_value(&versions).unwrap(),
             "NodeConfigVersions",
         );
+        let attempts = NodeConfigAttemptsDto {
+            node_id: node.id.0,
+            attempts: vec![crate::api::config_backup::AttemptView::sample()],
+            truncated: true,
+        };
+        assert_no_forbidden_keys(
+            &serde_json::to_value(&attempts).unwrap(),
+            "NodeConfigAttempts",
+        );
         // Every optional field filled, so the canary sees every key the type can carry.
         let text = NodeConfigTextDto {
             node_id: node.id.0,
@@ -1947,6 +1965,7 @@ mod tests {
         ("list_suppressions", "Suppressions"),
         ("get_node_config", "NodeConfigVersions"),
         ("get_node_config", "NodeConfigText"),
+        ("get_node_config", "NodeConfigAttempts"),
     ];
 
     /// Tools whose result is a `serde_json::json!` object built in the tool body. There is no

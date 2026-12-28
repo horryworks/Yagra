@@ -1,0 +1,52 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* NodeDetail ▸ Config: each login's result over SSH and telnet, and a row of the log of tries
+   (ADR-242 decision 10). Colours and the history's own row come from ConfigBackupTab.css. */
+
+.cfgl-grid {
+  max-width: 680px;
+}
+
+.cfgl-row {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+  align-items: baseline;
+  padding: var(--space-1-5) 0;
+}
+
+.cfgl-of-1 .cfgl-row {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+}
+
+.cfgl-row + .cfgl-row {
+  border-top: var(--border-width) solid var(--border-color);
+}
+
+.cfgl-head {
+  color: var(--text-secondary);
+  font-size: var(--font-sm);
+}
+
+.cfgl-name {
+  font-weight: var(--weight-medium);
+  overflow-wrap: anywhere;
+}
+
+.cfgb-h-row.cfgl-try {
+  grid-template-columns: 170px 10px minmax(0, 2fr) 60px minmax(0, 1fr);
+}
+
+/* On a phone the time takes a line of its own over the login, the protocol and the result. */
+@media (max-width: 560px) {
+  .cfgb-h-row.cfgl-try {
+    grid-template-columns: 10px minmax(0, 1fr) 52px 88px;
+  }
+
+  .cfgl-try .cfgb-h-at {
+    grid-column: 2 / -1;
+  }
+
+  .cfgl-try .cfgb-h-mark {
+    grid-column: 1;
+  }
+}

@@ -1351,7 +1351,8 @@
       "login_limit": "{{login}} が 1 時間に {{count}} 回失敗",
       "device_limit": "この機器のログイン失敗の上限",
       "no_answer": "機器が応答しない",
-      "cancelled": "バックアップを中止した"
+      "cancelled": "バックアップを中止した",
+      "other_backup": "別の機器のバックアップを待っています"
     },
     "tryNow": {
       "button": "今すぐ試す",
@@ -1425,8 +1426,8 @@
       "untried": "未試行",
       "success": "成功",
       "auth_failed": "拒否",
-      "other": "失敗（理由不明）",
-      "unknown": "失敗（理由不明）",
+      "other": "失敗",
+      "unknown": "失敗",
       "lost": "結果なし",
       "unreachable": "応答なし",
       "cancelled": "中止"
@@ -1531,6 +1532,7 @@
       "fetch": "バックアップを始められません。",
       "text": "版を読めませんでした。",
       "list": "config バックアップの一覧を読めませんでした。",
+      "attempts": "ログインの試行を読み込めませんでした",
       "logins": "ログインを読み込めませんでした",
       "cancel": "バックアップを中止できません。",
       "rescan": "探し直しを始められませんでした。",
@@ -1653,7 +1655,8 @@
     "card": {
       "off": "バックアップしていません",
       "searching": "使えるログインを探しています",
-      "nextLogin": "{{login}} の試行待ち（{{n}}/{{total}}）",
+      "nextLogin": "{{login}}（{{protocol}}）の試行待ち（{{n}}/{{total}}）",
+      "nextTry": "次は {{login}}（{{protocol}}）",
       "searchingN": "使えるログインを探しています（{{total}} 個中 {{n}} 個目）",
       "stale": "2 日以上取れていません",
       "ok": "バックアップできています",
@@ -1669,19 +1672,25 @@
     "settings": {
       "title": "接続",
       "edit": "接続を編集",
-      "noModel": "機種なし"
+      "noModel": "機種なし",
+      "login": "ログイン",
+      "results": "ログインごとの結果"
     },
     "history": {
       "title": "履歴",
       "filter": {
         "changes": "変更だけ",
+        "logins": "ログイン試行",
         "all": "すべて"
       },
       "version": "新しい版",
       "first": "最初の版",
       "save": "startup への保存（{{who}}）:",
       "sameN_one": "変更なし（{{count}} 回）",
-      "sameN_other": "変更なし（{{count}} 回）"
+      "sameN_other": "変更なし（{{count}} 回）",
+      "failedN_one": "ログインの試行に {{n}} 回失敗",
+      "failedN_other": "ログインの試行に {{n}} 回失敗",
+      "older": "もっと前を表示"
     }
   },
   "rules": {

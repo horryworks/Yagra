@@ -3460,6 +3460,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/nodes/{node_id}/config-backup/attempts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_attempts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/nodes/{node_id}/config-backup/cancel": {
         parameters: {
             query?: never;
@@ -7098,6 +7114,13 @@ export interface components {
             /** Format: int64 */
             size_bytes: number;
         };
+        /** @description Where the next page of attempts starts. */
+        AttemptCursor: {
+            /** Format: date-time */
+            before_at: string;
+            /** Format: int64 */
+            before_id: number;
+        };
         /**
          * @description How one login attempt ended.
          * @enum {string}
@@ -7116,6 +7139,11 @@ export interface components {
             /** @description For a success: whether a new version was stored. `null` otherwise. */
             new_version?: boolean | null;
             outcome: components["schemas"]["AttemptOutcome"];
+        };
+        /** @description A page of a node's login attempts, newest first. */
+        AttemptsPage: {
+            attempts: components["schemas"]["AttemptView"][];
+            next?: null | components["schemas"]["AttemptCursor"];
         };
         /**
          * @description What an audit entry was, as the log's filterable vocabulary.
@@ -8358,8 +8386,9 @@ export interface components {
             /** @description The node's own order of CLI logins; `null` means every CLI login in the try order. */
             login_order?: string[] | null;
             /**
-             * @description How each login's newest try ended since the search last started over, one per login tried
-             *     (`attempts` is too short to say it for a node with many logins).
+             * @description How each login's newest try ended since the search last started over, one per login and
+             *     protocol tried, so a login tried over SSH and telnet is listed twice (`attempts` is too short
+             *     to say it for a node with many logins).
              */
             login_results: components["schemas"]["AttemptView"][];
             /** @description The model a person picked; `null` means "from the profile". */
@@ -18353,7 +18382,7 @@ export interface components {
          *     waits for another device's failures otherwise reads as one that has stopped.
          * @enum {string}
          */
-        WaitReason: "login_limit" | "device_limit" | "no_answer" | "cancelled";
+        WaitReason: "login_limit" | "device_limit" | "no_answer" | "cancelled" | "other_backup";
         /** @description A certificate chain and its private key, in PEM. */
         WebTlsImport: {
             /**
@@ -31843,6 +31872,72 @@ export interface operations {
                 };
             };
             /** @description This deployment has no write side (skeleton mode) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    list_attempts: {
+        parameters: {
+            query?: {
+                /** @description Attempts to return (1-500, default 100). */
+                limit?: number;
+                /** @description `next.before_at` of the page before, together with `before_id`. */
+                before_at?: string;
+                /** @description `next.before_id` of the page before, together with `before_at`. */
+                before_id?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Node id */
+                node_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every login attempt still on record, newest first: the login, the protocol it went over and how it ended. Attempts are kept 30 days, and for a node whose login works the last one of each login and protocol is kept longer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AttemptsPage"];
+                };
+            };
+            /** @description Half a cursor, or one that is not a time (`invalid_cursor`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description No valid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description No such node the caller can see */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Inventory storage is unavailable (skeleton mode) */
             503: {
                 headers: {
                     [name: string]: unknown;

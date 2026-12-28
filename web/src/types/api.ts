@@ -449,7 +449,7 @@ export const SCAN_MODES = ['rapid', 'normal', 'slow'] as const;
 export type ScanMode = (typeof SCAN_MODES)[number];
 
 /** What a node's next login waits for (ADR-240 decision 17). Pinned to `schemas.WaitReason`. */
-export const WAIT_REASONS = ['login_limit', 'device_limit', 'no_answer', 'cancelled'] as const;
+export const WAIT_REASONS = ['login_limit', 'device_limit', 'no_answer', 'cancelled', 'other_backup'] as const;
 export type WaitReason = (typeof WAIT_REASONS)[number];
 
 /** One save Yagra made or was asked to make (ADR-222). */
@@ -520,6 +520,11 @@ export type PushStatusView = components['schemas']['PushStatusView'];
 
 /** One config-backup login attempt. */
 export type AttemptView = components['schemas']['AttemptView'];
+/** A node's login attempts read so far, newest first, and whether older ones are on record. */
+export interface ConfigAttemptLog {
+  attempts: AttemptView[];
+  more: boolean;
+}
 /** One node in Nodes ▸ Config backups. */
 export type ConfigBackupRow = components['schemas']['ConfigBackupRow'];
 export type ConfigBackupListState = components['schemas']['ListState'];

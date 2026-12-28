@@ -16601,6 +16601,107 @@
         }
       }
     },
+    "/api/v1/nodes/{node_id}/config-backup/attempts": {
+      "get": {
+        "tags": [
+          "nodes"
+        ],
+        "operationId": "list_attempts",
+        "parameters": [
+          {
+            "name": "node_id",
+            "in": "path",
+            "description": "Node id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Attempts to return (1-500, default 100).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "before_at",
+            "in": "query",
+            "description": "`next.before_at` of the page before, together with `before_id`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "before_id",
+            "in": "query",
+            "description": "`next.before_id` of the page before, together with `before_at`.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Every login attempt still on record, newest first: the login, the protocol it went over and how it ended. Attempts are kept 30 days, and for a node whose login works the last one of each login and protocol is kept longer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttemptsPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Half a cursor, or one that is not a time (`invalid_cursor`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such node the caller can see",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Inventory storage is unavailable (skeleton mode)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/nodes/{node_id}/config-backup/cancel": {
       "post": {
         "tags": [
@@ -32427,6 +32528,24 @@
           }
         }
       },
+      "AttemptCursor": {
+        "type": "object",
+        "description": "Where the next page of attempts starts.",
+        "required": [
+          "before_at",
+          "before_id"
+        ],
+        "properties": {
+          "before_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "before_id": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "AttemptOutcome": {
         "type": "string",
         "description": "How one login attempt ended.",
@@ -32480,6 +32599,32 @@
           },
           "outcome": {
             "$ref": "#/components/schemas/AttemptOutcome"
+          }
+        }
+      },
+      "AttemptsPage": {
+        "type": "object",
+        "description": "A page of a node's login attempts, newest first.",
+        "required": [
+          "attempts"
+        ],
+        "properties": {
+          "attempts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AttemptView"
+            }
+          },
+          "next": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AttemptCursor",
+                "description": "Pass both fields back to read the next page; `null` when this is the last one."
+              }
+            ]
           }
         }
       },
@@ -34999,7 +35144,7 @@
             "items": {
               "$ref": "#/components/schemas/AttemptView"
             },
-            "description": "How each login's newest try ended since the search last started over, one per login tried\n(`attempts` is too short to say it for a node with many logins)."
+            "description": "How each login's newest try ended since the search last started over, one per login and\nprotocol tried, so a login tried over SSH and telnet is listed twice (`attempts` is too short\nto say it for a node with many logins)."
           },
           "model_override": {
             "type": [
@@ -55498,7 +55643,8 @@
           "login_limit",
           "device_limit",
           "no_answer",
-          "cancelled"
+          "cancelled",
+          "other_backup"
         ]
       },
       "WebTlsImport": {

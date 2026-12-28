@@ -32,7 +32,7 @@ import { Field, Select } from '../ui/Field';
 import { CheckField, FieldGroup } from '../ui/FormLayout';
 import { EmptyState } from '../ui/EmptyState';
 import { Inline, Stack } from '../ui/Page';
-import { Callout, Disclosure, ItemList, ItemRow, SectionHead } from '../ui/Section';
+import { Callout, Disclosure, SectionHead } from '../ui/Section';
 import { Steps } from '../ui/Steps';
 import { ScreenLink } from '../ui/ScreenLink';
 import { CredentialPicker } from '../ui/CredentialPicker';
@@ -52,6 +52,7 @@ import { formatExactTime, relativeTime } from '../../lib/format';
 import { isCliCredentialKind } from '../../lib/credentialKinds';
 import {
   SCAN_MODES,
+  type ConfigAttemptLog,
   type ConfigBackupView,
   type ConfigDiff,
   type ConfigVersion,
@@ -60,7 +61,6 @@ import {
 } from '../../types/api';
 import {
   HISTORY_FILTERS,
-  attemptLine,
   bodyOf,
   cardOf,
   stopBodyOf,
@@ -69,6 +69,7 @@ import {
   loginsEmptyText,
   openedFrom,
   openingFormOf,
+  protocolFact,
   sshOnly,
   withSshOnly,
   isDirty,
@@ -88,6 +89,7 @@ import {
   type HistoryRow,
 } from './configBackupForm';
 import { compareColumns, compareRows } from './compareOutput';
+import { AttemptRow, LoginResults } from './ConfigLogins';
 import './ConfigBackupTab.css';
 
 /** What the viewer under a history row shows: one version's text, a version beside the one before
@@ -134,6 +136,19 @@ export function ConfigBackupTab({ node }: { node: NodeDetail }) {
       initial: [] as ConfigVersion[],
       enabled: available,
       errorFallback: t('config.err.versions'),
+    },
+  );
+  // The log of login attempts, a page more at each "Show older" and every page read again when a new
+  // attempt lands. Until it answers, the newest few the view carries stand in.
+  const [pages, setPages] = useState(1);
+  useEffect(() => setPages(1), [node.id]);
+  const log = useLoad(
+    () => api.listConfigAttempts(node.id, pages),
+    [node.id, pages, view.data?.attempts[0]?.at],
+    {
+      initial: null as ConfigAttemptLog | null,
+      enabled: available,
+      errorFallback: t('config.err.attempts'),
     },
   );
   // When the next daily run starts. Its failure is not worth a line: the card simply leaves it out.
@@ -262,7 +277,13 @@ export function ConfigBackupTab({ node }: { node: NodeDetail }) {
   const vers = versions.data;
   const lastOk = useMemo(() => (v ? lastSuccessAt(v, vers) : null), [v, vers]);
   const card = useMemo(() => (v ? cardOf(v) : null), [v]);
-  const rows = useMemo(() => (v ? historyRows(vers, v.saves, v.attempts, filter) : []), [v, vers, filter]);
+  const more = log.data?.more ?? false;
+  const rows = useMemo(
+    () => (v ? historyRows(vers, v.saves, log.data?.attempts ?? v.attempts, filter, more) : []),
+    [v, vers, log.data, filter, more],
+  );
+  const fact = v && card && protocolFact(v, card.line);
+  const protocolText = v?.protocol ? t(`config.protocol.${v.protocol}`) : '';
   const canStart = canConfig && canCreds;
 
   /** How a login did when it was last tried, in its colour. */
@@ -487,20 +508,23 @@ export function ConfigBackupTab({ node }: { node: NodeDetail }) {
           </li>
         );
       }
-      case 'attempt': {
-        const line = attemptLine(r.attempt);
+      case 'attempt':
         return (
-          <li key={`a:${r.at}:${i}`} className="cfgb-h-row">
+          <AttemptRow key={`a:${r.at}:${i}`} attempt={r.attempt} login={loginText(r.attempt.credential_id)} />
+        );
+      case 'failed':
+        return (
+          <li key={`f:${r.at}:${i}`} className="cfgb-h-row">
             {at}
-            <span className={`cfgb-h-mark cfgb-h-${line.tone === 'bad' ? 'fail' : 'quiet'}`} aria-hidden="true" />
-            <span className={`cfgb-h-what cfgb-tone-${line.tone}`}>
-              {t(line.key, { login: loginText(line.login) })}
-              {r.attempt.input && <span className="cfgb-h-proto">{t(`config.protocol.${r.attempt.input}`)}</span>}
+            <span className="cfgb-h-mark cfgb-h-fail" aria-hidden="true" />
+            <span className="cfgb-h-what cfgb-tone-bad">
+              {t('config.history.failedN', { count: r.count, n: r.open ? `${r.count}+` : r.count })}
             </span>
-            <span className="cfgb-h-acts" />
+            <span className="cfgb-h-acts">
+              <Button onClick={() => setFilter('logins')}>{t('config.view')}</Button>
+            </span>
           </li>
         );
-      }
       case 'same':
         return (
           <li key={`n:${r.at}:${i}`} className="cfgb-h-row cfgb-h-same">
@@ -534,11 +558,20 @@ export function ConfigBackupTab({ node }: { node: NodeDetail }) {
               </span>
               <div className="cfgb-card-text">
                 <p className="cfgb-state" role="status">
-                  {t(card.line.key, { ...card.line.params, login: loginText(card.line.login) })}
+                  {t(card.line.key, {
+                    ...card.line.params,
+                    login: loginText(card.line.login),
+                    protocol: protocolText,
+                  })}
                 </p>
                 {v.enabled && (
                   <p className="cfgb-facts">
                     {lastOk && <span>{t('config.card.last', { ago: relativeTime(lastOk) })}</span>}
+                    {fact === 'next' && (
+                      <span>
+                        {t('config.card.nextTry', { login: loginText(v.due_credential_id), protocol: protocolText })}
+                      </span>
+                    )}
                     {v.wait_reason && (
                       <span>
                         {t(`config.wait.${v.wait_reason}`, {
@@ -558,7 +591,7 @@ export function ConfigBackupTab({ node }: { node: NodeDetail }) {
                       )
                     )}
                     {vers.length > 0 && <span>{t('config.card.versions', { count: vers.length })}</span>}
-                    {v.protocol && <span>{t(`config.protocol.${v.protocol}`)}</span>}
+                    {fact === 'inUse' && <span>{protocolText}</span>}
                     {!canSave && canAutoSave(v) && v.auto_save && <span>{t('config.autoSave.factOn')}</span>}
                   </p>
                 )}
@@ -677,13 +710,13 @@ export function ConfigBackupTab({ node }: { node: NodeDetail }) {
                   </Button>
                 )}
               </Inline>
-              {/* While a login is still being looked for, each one says where it stands. */}
-              {!v.login_confirmed && v.candidates.length > 0 && (
-                <ItemList>
-                  {v.candidates.map((id, i) => (
-                    <ItemRow key={id} title={`${i + 1}. ${loginText(id)}`} actions={loginMarkText(id)} />
-                  ))}
-                </ItemList>
+              {/* While a login is still being looked for, each one says how it did over SSH and
+                  over telnet. Once one works that is a thing of the past, so it folds. */}
+              {!v.login_confirmed && v.candidates.length > 0 && <LoginResults view={v} nameOf={loginText} />}
+              {v.login_confirmed && v.login_results.length > 0 && (
+                <Disclosure summary={<span>{t('config.settings.results')}</span>}>
+                  <LoginResults view={v} nameOf={loginText} />
+                </Disclosure>
               )}
             </Stack>
           )}
@@ -728,6 +761,11 @@ export function ConfigBackupTab({ node }: { node: NodeDetail }) {
                   {versions.error}
                 </p>
               )}
+              {log.error && (
+                <p className="form-error" role="alert">
+                  {log.error}
+                </p>
+              )}
               {rows.length === 0 ? (
                 <EmptyState text={t('config.noVersions')} />
               ) : (
@@ -741,6 +779,13 @@ export function ConfigBackupTab({ node }: { node: NodeDetail }) {
                     ) : null,
                   ])}
                 </ol>
+              )}
+              {more && (
+                <Inline>
+                  <Button onClick={() => setPages((n) => n + 1)} disabled={log.loading}>
+                    {t('config.history.older')}
+                  </Button>
+                </Inline>
               )}
             </Stack>
           )}

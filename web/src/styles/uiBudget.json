@@ -67,6 +67,10 @@
       "lines": 346,
       "why": "before ADR-246"
     },
+    "components/NodeDetail/ConfigLogins.css": {
+      "lines": 52,
+      "why": "a small table of logins by protocol, and a history row in five aligned columns (ADR-242 decision 10)"
+    },
     "components/NodeDetail/DnsHealth.css": {
       "lines": 137,
       "why": "before ADR-246"

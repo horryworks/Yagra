@@ -1628,6 +1628,12 @@ pub(crate) const ROUTES: &[(&str, &str, Scoping, Mcp)] = &[
     ),
     (
         "GET",
+        "/api/v1/nodes/:node_id/config-backup/attempts",
+        NodeScoped,
+        Tool("get_node_config"),
+    ),
+    (
+        "GET",
         "/api/v1/nodes/:node_id/config-backup/versions/:oid",
         NodeScoped,
         Tool("get_node_config"),

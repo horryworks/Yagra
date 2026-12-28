@@ -55,6 +55,8 @@ import type {
   RemoteTestResult,
   RemoteView,
   ConfigBackupView,
+  AttemptView,
+  ConfigAttemptLog,
   ConfigVersion,
   ConfigText,
   ConfigDiff,
@@ -1373,6 +1375,21 @@ export const api = {
   /** The stored versions of a node's configuration, newest first. */
   listConfigVersions: (id: string): Promise<ConfigVersion[]> =>
     apiGet('/api/v1/nodes/{node_id}/config-backup/versions', { path: { node_id: id } }),
+
+  /** The newest `pages` pages of a node's login attempts, read as one list. */
+  listConfigAttempts: async (id: string, pages: number): Promise<ConfigAttemptLog> => {
+    const attempts: AttemptView[] = [];
+    let next: { before_at: string; before_id: number } | null | undefined;
+    for (let i = 0; i < pages && next !== null; i += 1) {
+      const page = await apiGet('/api/v1/nodes/{node_id}/config-backup/attempts', {
+        path: { node_id: id },
+        query: { ...next },
+      });
+      attempts.push(...page.attempts);
+      next = page.next ?? null;
+    }
+    return { attempts, more: !!next };
+  },
 
   /** One version's text (ManageConfig). */
   getConfigVersion: (id: string, oid: string): Promise<ConfigText> =>

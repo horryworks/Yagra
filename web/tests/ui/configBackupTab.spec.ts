@@ -109,6 +109,7 @@ const credentials = (() => {
 })();
 
 const overrides = (view: Schemas['ConfigBackupView']) => ({
+  '/api/v1/nodes/{node_id}/config-backup/attempts': { attempts: view.attempts, next: null } as unknown as Json,
   ...BOOTSTRAP_OVERRIDES,
   '/api/v1/nodes/{node_id}': () => deviceNode(NODE_ID),
   '/api/v1/nodes/{node_id}/config-backup': view as unknown as Json,
@@ -284,15 +285,17 @@ test.describe('a node still looking for its login', () => {
   }) => {
     await page.goto(`/nodes/${NODE_ID}?tab=config`);
     const card = page.locator('.cfgb-card-busy');
-    await expect(card.locator('.cfgb-state')).toHaveText('Waiting to try ymock-second-login (2 of 2)');
+    await expect(card.locator('.cfgb-state')).toHaveText('Waiting to try ymock-second-login over SSH (2 of 2)');
     await expect(card.locator('.cfgb-facts')).toContainText('ymock-second-login failed 5 times in the last hour');
     await expect(card.locator('.cfgb-facts')).toContainText('at the earliest');
-    await expect(page.locator('.cfgb-h')).toContainText('ymock-ops-login was refused');
-    await expect(page.locator('.cfgb-h .cfgb-h-proto').first()).toHaveText('SSH');
+    const tried = page.locator('.cfgb-h li').filter({ hasText: 'ymock-ops-login' });
+    await expect(tried).toContainText('SSH');
+    await expect(tried).toContainText('Refused');
     // While a login is still being looked for, each one says where it stands (decision 25).
-    const rows = page.locator('.cfgb-conn .ui-item-row');
-    await expect(rows.filter({ hasText: 'ymock-ops-login' })).toContainText('Refused');
-    await expect(rows.filter({ hasText: 'ymock-second-login' })).toContainText('Waiting');
+    const rows = page.locator('.cfgb-conn').getByRole('table').getByRole('row');
+    await expect(rows.nth(0).getByRole('columnheader')).toHaveText(['Login', 'SSH', 'Telnet']);
+    await expect(rows.nth(1).getByRole('cell')).toHaveText(['1. ymock-ops-login', 'Refused', 'Not tried']);
+    await expect(rows.nth(2).getByRole('cell')).toHaveText(['2. ymock-second-login', 'Waiting', 'Not tried']);
     // One action stands out, and searching again waits in the menu (decision 22).
     await expect(card.locator('.btn-primary')).toHaveText(['Try now']);
     await expect(page.getByRole('button', { name: 'Search logins again' })).toHaveCount(0);
@@ -350,6 +353,61 @@ test.describe('a node still looking for its login', () => {
   });
 });
 
+// ADR-242 decision 10: SSH refused every login, telnet's turn has come and waits for another device.
+const FAILED = [50, 40, 30, 20].map((m, i) => ({
+  at: `2026-10-22T09:${m}:00Z`,
+  credential_id: i % 2 ? LOGIN : SECOND,
+  outcome: 'auth_failed',
+  new_version: null,
+  input: 'ssh',
+})) satisfies Schemas['AttemptView'][];
+const telnetNext = {
+  ...refused,
+  stale: true,
+  try_after: null,
+  login_failures: null,
+  wait_reason: 'other_backup',
+  protocol: 'telnet',
+  due_credential_id: LOGIN,
+  login_results: FAILED.slice(0, 2),
+  attempts: FAILED.slice(0, 2),
+} satisfies Schemas['ConfigBackupView'];
+
+test.describe('a node about to be tried over telnet', () => {
+  test.use({ mockConfig: { overrides: overrides(telnetNext) } });
+
+  test('says what is next and why it waits, and the log pages back through every try', async ({ page, errors }) => {
+    const asked: string[] = [];
+    await page.route('**/config-backup/attempts*', (r) => {
+      const q = new URL(r.request().url()).searchParams;
+      asked.push(q.get('before_id') ?? '');
+      return r.fulfill({
+        json: q.has('before_id')
+          ? { attempts: FAILED.slice(2), next: null }
+          : { attempts: FAILED.slice(0, 2), next: { before_at: FAILED[1]!.at, before_id: 7 } },
+      });
+    });
+    await page.goto(`/nodes/${NODE_ID}?tab=config`);
+    const card = page.locator('.cfgb-card');
+    await expect(card.locator('.cfgb-facts')).toContainText('Next: ymock-ops-login over Telnet');
+    await expect(card.locator('.cfgb-facts')).toContainText("Waiting for another device's backup");
+    // Searching again would start over from SSH: it is not offered in front.
+    await expect(page.getByRole('button', { name: 'Search logins again' })).toHaveCount(0);
+
+    const history = page.locator('.cfgb-h');
+    await expect(history).toContainText('2+ login attempts failed');
+    await page.getByRole('button', { name: 'Show older' }).click();
+    await expect(history).toContainText('4 login attempts failed');
+    await expect(page.getByRole('button', { name: 'Show older' })).toHaveCount(0);
+    expect(asked).toContain('7');
+    await history.locator('li').filter({ hasText: 'login attempts failed' }).getByRole('button').click();
+    await expect(history.locator('.cfgl-try')).toHaveCount(4);
+    await expect(history.locator('.cfgl-try').first()).toContainText('ymock-second-login');
+    await page.screenshot({ path: 'test-results/config-attempts.png', fullPage: true });
+    expect(errors.uncaught).toEqual([]);
+  });
+});
+
 test.describe('a node whose login works', () => {
   test.use({ mockConfig: { overrides: overrides(working) } });
 
@@ -359,6 +417,10 @@ test.describe('a node whose login works', () => {
     // The protocol the login works over is one of the card's facts (ADR-242).
     await expect(page.locator('.cfgb-card-ok .cfgb-facts')).toContainText('Telnet');
     await expect(page.locator('.cfgb-conn-sum')).toContainText('ymock-ops-login');
+    // How each login did is folded once one works.
+    await expect(page.getByRole('table', { name: 'Login results' })).toBeHidden();
+    await page.getByText('Login results', { exact: true }).click();
+    await expect(page.getByRole('table', { name: 'Login results' })).toContainText('Worked');
     await expect(page.locator('.cred-picker')).toHaveCount(0);
     await page.screenshot({ path: 'test-results/config-ok.png', fullPage: true });
 

@@ -81,6 +81,7 @@ use crate::oxidized::{
         get_config_backup,
         put_config_backup,
         list_versions,
+        list_attempts,
         get_version,
         get_diff,
         fetch_now,
@@ -110,6 +111,10 @@ pub(super) fn routes() -> Router<ApiState> {
         .route(
             "/api/v1/nodes/:node_id/config-backup/versions",
             get(list_versions),
+        )
+        .route(
+            "/api/v1/nodes/:node_id/config-backup/attempts",
+            get(list_attempts),
         )
         .route(
             "/api/v1/nodes/:node_id/config-backup/versions/:oid",
@@ -316,6 +321,20 @@ pub(crate) struct AttemptView {
     input: Option<Protocol>,
 }
 
+#[cfg(test)]
+impl AttemptView {
+    /// Every field filled, for the MCP canary.
+    pub(crate) fn sample() -> Self {
+        Self {
+            at: Utc::now(),
+            credential_id: Some(Uuid::nil()),
+            outcome: AttemptOutcome::Success,
+            new_version: Some(true),
+            input: Some(Protocol::Ssh),
+        }
+    }
+}
+
 impl From<Attempt> for AttemptView {
     fn from(a: Attempt) -> Self {
         Self {
@@ -361,8 +380,9 @@ pub(crate) struct ConfigBackupView {
     exhausted: bool,
     /// The newest attempts, newest first.
     attempts: Vec<AttemptView>,
-    /// How each login's newest try ended since the search last started over, one per login tried
-    /// (`attempts` is too short to say it for a node with many logins).
+    /// How each login's newest try ended since the search last started over, one per login and
+    /// protocol tried, so a login tried over SSH and telnet is listed twice (`attempts` is too short
+    /// to say it for a node with many logins).
     login_results: Vec<AttemptView>,
     /// When a fetch last worked, from every attempt rather than the newest few; `null` when none
     /// has or the backup is switched off.
@@ -508,6 +528,14 @@ async fn get_config_backup(
             };
             let last = attempts.first().map(|a| a.outcome);
             Some((rotation::wait_reason(until, hold, last), hold))
+        }
+        // Due now, and the search starts nothing while another device's fetch is out.
+        Some(Step::Fetch(..))
+            if !rotation::may_reload(repo, now)
+                .await
+                .map_err(|e| read_failed(&e))? =>
+        {
+            Some((rotation::WaitReason::OtherBackup, None))
         }
         _ => None,
     };
@@ -788,6 +816,78 @@ async fn list_versions(
     Path(node_id): Path<Uuid>,
 ) -> ApiResult<Json<Vec<ConfigVersion>>> {
     Ok(Json(versions_of(&admin, node_id).await?))
+}
+
+/// Where the next page of attempts starts.
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+pub(crate) struct AttemptCursor {
+    before_at: DateTime<Utc>,
+    before_id: i64,
+}
+
+/// A page of a node's login attempts, newest first.
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+pub(crate) struct AttemptsPage {
+    pub(crate) attempts: Vec<AttemptView>,
+    /// Pass both fields back to read the next page; `null` when this is the last one.
+    pub(crate) next: Option<AttemptCursor>,
+}
+
+#[derive(Debug, Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
+struct AttemptsQuery {
+    /// Attempts to return (1-500, default 100).
+    limit: Option<i64>,
+    /// `next.before_at` of the page before, together with `before_id`.
+    before_at: Option<String>,
+    /// `next.before_id` of the page before, together with `before_at`.
+    before_id: Option<i64>,
+}
+
+#[utoipa::path(
+    get, path = "/api/v1/nodes/{node_id}/config-backup/attempts", tag = "nodes",
+    params(("node_id" = Uuid, Path, description = "Node id"), AttemptsQuery),
+    responses(
+        (status = 200, description = "Every login attempt still on record, newest first: the login, the protocol it went over and how it ended. Attempts are kept 30 days, and for a node whose login works the last one of each login and protocol is kept longer", body = AttemptsPage),
+        (status = 400, description = "Half a cursor, or one that is not a time (`invalid_cursor`)", body = super::error::ErrorBody),
+        (status = 401, description = "No valid bearer token", body = super::error::ErrorBody),
+        (status = 404, description = "No such node the caller can see", body = super::error::ErrorBody),
+        (status = 503, description = "Inventory storage is unavailable (skeleton mode)", body = super::error::ErrorBody),
+    ),
+)]
+async fn list_attempts(
+    _perm: RequireView,
+    _visible: VisibleNode,
+    admin: Admin,
+    Path(node_id): Path<Uuid>,
+    Query(q): Query<AttemptsQuery>,
+) -> ApiResult<Json<AttemptsPage>> {
+    let before = super::util::keyset_cursor(q.before_at.as_deref(), q.before_id, "before_at")?;
+    Ok(Json(attempts_page(&admin, node_id, before, q.limit).await?))
+}
+
+/// One page of a node's attempts, shared with `/mcp`'s `get_node_config(view=attempts)`. The caller
+/// has already checked the node's visibility.
+pub(crate) async fn attempts_page(
+    admin: &super::AdminState,
+    node_id: Uuid,
+    before: Option<(DateTime<Utc>, i64)>,
+    limit: Option<i64>,
+) -> ApiResult<AttemptsPage> {
+    let limit = super::util::page_limit(limit, 100, 500);
+    let rows = admin
+        .config_backup
+        .attempts_page(node_id, before, limit)
+        .await
+        .map_err(|e| read_failed(&e))?;
+    let next = super::util::cursor_if_full(&rows, limit, |(id, a)| AttemptCursor {
+        before_at: a.at,
+        before_id: *id,
+    });
+    Ok(AttemptsPage {
+        attempts: rows.into_iter().map(|(_, a)| a.into()).collect(),
+        next,
+    })
 }
 
 /// A node's stored versions, newest first — what `GET …/versions` answers, shared with `/mcp`'s
@@ -2964,6 +3064,20 @@ mod tests {
         assert!(view["try_after"].is_null(), "{view}");
         assert!(view["wait_reason"].is_null(), "{view}");
         assert_eq!(view["due_credential_id"], login.to_string(), "{view}");
+        // Due, and another device's fetch is out: said, with no time to wait for.
+        repo.dispatch(
+            works,
+            login,
+            yagra_base::config_backup::Protocol::Ssh,
+            Utc::now(),
+            Utc::now(),
+        )
+        .await
+        .expect("dispatch");
+        let (_, view) = send(&st, "GET", &one, &operator, None).await;
+        assert_eq!(view["wait_reason"], "other_backup", "{view}");
+        assert!(view["try_after"].is_null(), "{view}");
+        repo.clear_request(works).await.expect("withdrawn");
         let (_, list) = send(&st, "GET", "/api/v1/config-backups", &operator, None).await;
         assert_eq!(row_of(list)["fetch_waiting"], true);
 
@@ -3018,6 +3132,28 @@ mod tests {
                 (text("credential_id"), text("outcome"))
             })
             .collect();
+        // The log pages through what the view's newest ten leave out.
+        let log = format!("/api/v1/nodes/{works}/config-backup/attempts");
+        let (status, page) = send(&st, "GET", &format!("{log}?limit=12"), &operator, None).await;
+        assert_eq!(status, StatusCode::OK, "{page}");
+        let (at, id) = (&page["next"]["before_at"], &page["next"]["before_id"]);
+        let more = format!(
+            "{log}?before_at={}&before_id={id}",
+            at.as_str().expect("at")
+        );
+        let (_, rest) = send(&st, "GET", &more, &operator, None).await;
+        let ended: Vec<_> = rest["attempts"]
+            .as_array()
+            .expect("attempts")
+            .iter()
+            .map(|a| a["outcome"].as_str().unwrap_or_default())
+            .collect();
+        assert_eq!(ended, ["other", "success"], "{rest}");
+        assert!(rest["next"].is_null(), "{rest}");
+        let half = format!("{log}?before_id={id}");
+        let (status, _) = send(&st, "GET", &half, &operator, None).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+
         results.sort();
         let mut want = vec![
             (login.to_string(), "success".to_owned()),

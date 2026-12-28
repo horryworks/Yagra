@@ -10,10 +10,11 @@ import type {
   BackupInput,
   ConfigBackupView,
   ConfigVersion,
+  Protocol,
   SaveRecord,
   ScanMode,
 } from '../../types/api';
-import { BACKUP_INPUTS, SCAN_MODES } from '../../types/api';
+import { BACKUP_INPUTS, PROTOCOLS, SCAN_MODES } from '../../types/api';
 import { lastAutoSave } from '../../pages/configAutoSave';
 
 /** The settings a person edits. `order` is the node's own order of CLI logins, or null for "every
@@ -168,10 +169,45 @@ export function saveTriesLogins(
 export function loginMark(view: ConfigBackupView, id: string): Line | null {
   if (!view.enabled || !view.candidates.includes(id)) return null;
   if (id === view.credential_id && view.pending) return { key: 'config.loginMark.trying', tone: 'busy' };
-  const last = view.login_results.find((a) => a.credential_id === id);
-  if (last) return { key: `config.loginMark.${last.outcome}`, tone: MARK_TONE[last.outcome] };
+  // One result per protocol: the newest, unless it says nothing about the login and another does.
+  const results = view.login_results
+    .filter((a) => a.credential_id === id)
+    .sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+  const last = results.find((a) => MARK_TONE[a.outcome] !== 'none') ?? results[0];
+  if (last) return attemptMark(last);
   const searching = !view.login_confirmed && !view.exhausted;
   return { key: searching ? 'config.loginMark.waiting' : 'config.loginMark.untried', tone: 'none' };
+}
+
+/** How one attempt ended, in the word its colour goes with. */
+export const attemptMark = (a: AttemptView): Line => ({
+  key: `config.loginMark.${a.outcome}`,
+  tone: MARK_TONE[a.outcome],
+});
+
+/** The protocols a node may be reached over, a column each (ADR-242 decision 10). */
+export function protocolsTried(input: ConfigBackupView['input']): readonly Protocol[] {
+  return input === 'ssh' || input === 'telnet' ? [input] : PROTOCOLS;
+}
+
+/** What a login shows under one protocol. Only the protocol the search is on now has logins waiting
+ *  their turn: whether the other one is used at all depends on how this one ends. */
+export function protocolMark(view: ConfigBackupView, id: string, protocol: Protocol): Line {
+  const now = view.protocol === protocol;
+  if (now && view.pending && id === view.credential_id) return { key: 'config.loginMark.trying', tone: 'busy' };
+  const last = view.login_results.find((a) => a.credential_id === id && a.input === protocol);
+  if (last) return attemptMark(last);
+  const waits = now && !view.login_confirmed && !view.exhausted;
+  return { key: waits ? 'config.loginMark.waiting' : 'config.loginMark.untried', tone: 'none' };
+}
+
+/** What the card says about SSH or telnet: the one in use, or the one the next try goes over, which
+ *  is named with its login so it does not read as how the last try failed (ADR-242 decision 10).
+ *  Null where the card's own line says it, and where nothing will be tried. */
+export function protocolFact(view: ConfigBackupView, line: Line): 'inUse' | 'next' | null {
+  if (!view.protocol || view.exhausted) return null;
+  if (view.login_confirmed || view.pending) return 'inUse';
+  return view.due_credential_id && line.key !== 'config.card.nextLogin' ? 'next' : null;
 }
 
 /** A device that did not answer, or a fetch cut short, says nothing against the login. */
@@ -398,9 +434,10 @@ function verdictOf(view: ConfigBackupView): Omit<Card, 'menu'> {
     // A working login is fetched again; a search that has gone on this long is started again.
     const line: Line = { key: 'config.card.stale', tone: 'bad' };
     if (view.login_confirmed) return { kind: 'fix', line, main: 'fetch', also: [] };
-    return held
-      ? { kind: 'fix', line, main: 'tryNow', also: ['search'] }
-      : { kind: 'fix', line, main: 'search', also: [] };
+    // While a login is still to be tried the search stays in the menu: it starts over from SSH, and
+    // the telnet tries about to be made would be lost (ADR-242 decision 10).
+    if (held) return { kind: 'fix', line, main: 'tryNow', also: [] };
+    return { kind: 'fix', line, main: view.due_credential_id ? null : 'search', also: [] };
   }
   if (!view.login_confirmed) {
     const main = held ? 'tryNow' : null;
@@ -459,35 +496,40 @@ export function needsAttention(view: ConfigBackupView | null): boolean {
   return cardOf(view).kind === 'fix' || !!view.unsaved;
 }
 
-/** Which rows the history shows: what changed (failures included), or everything. */
-export const HISTORY_FILTERS = ['changes', 'all'] as const;
+/** Which rows the history shows: what changed (failures included), every login tried, or both. */
+export const HISTORY_FILTERS = ['changes', 'logins', 'all'] as const;
 export type HistoryFilter = (typeof HISTORY_FILTERS)[number];
 
-/** One row of the history (decision 4). A fetch that stored a new version is its version's row;
- *  one that found no change is `same`, folded into a run under `changes`. */
+/** One row of the history (decision 4). Under `changes` a fetch that stored a new version is its
+ *  version's row, and each run of unchanged fetches or of failed ones is folded into one row
+ *  (ADR-242 decision 10). `open`: older failures of the run have not been read yet. */
 export type HistoryRow =
   | { kind: 'version'; at: string | null; oid: string; prev: string | null }
   | { kind: 'save'; at: string; save: SaveRecord }
   | { kind: 'attempt'; at: string; attempt: AttemptView }
-  | { kind: 'same'; at: string | null; count: number };
+  | { kind: 'same'; at: string | null; count: number }
+  | { kind: 'failed'; at: string; count: number; open: boolean };
 
 const timeOf = (at: string | null): number => (at === null ? Number.NEGATIVE_INFINITY : Date.parse(at));
 
 /** The stored versions, the saves and the attempts as one list, newest first. A version whose time
- *  could not be read sorts after everything timed and keeps its place among the others. */
+ *  could not be read sorts after everything timed and keeps its place among the others. `more` says
+ *  older attempts exist than the ones given. */
 export function historyRows(
   versions: readonly ConfigVersion[],
   saves: readonly SaveRecord[],
   attempts: readonly AttemptView[],
   filter: HistoryFilter,
+  more = false,
 ): HistoryRow[] {
+  if (filter === 'logins') return attempts.map((a) => ({ kind: 'attempt', at: a.at, attempt: a }));
   const rows: HistoryRow[] = [
     ...versions.map(
       (v): HistoryRow => ({ kind: 'version', at: v.stored_at ?? null, oid: v.oid, prev: previousOf(versions, v.oid) }),
     ),
     ...saves.map((s): HistoryRow => ({ kind: 'save', at: s.requested_at, save: s })),
     ...attempts.flatMap((a): HistoryRow[] => {
-      if (a.outcome !== 'success') return [{ kind: 'attempt', at: a.at, attempt: a }];
+      if (filter === 'all' || a.outcome !== 'success') return [{ kind: 'attempt', at: a.at, attempt: a }];
       // A new version is already its version's row.
       return a.new_version === true ? [] : [{ kind: 'same', at: a.at, count: 1 }];
     }),
@@ -501,7 +543,13 @@ export function historyRows(
   for (const r of sorted) {
     const last = folded.at(-1);
     if (r.kind === 'same' && last?.kind === 'same') last.count += 1;
-    else folded.push(r.kind === 'same' ? { ...r } : r);
+    else if (r.kind === 'attempt' && r.attempt.outcome !== 'cancelled') {
+      const open = more && r.attempt === attempts.at(-1);
+      if (last?.kind === 'failed') Object.assign(last, { count: last.count + 1, open });
+      else if (last?.kind === 'attempt' && last.attempt.outcome !== 'cancelled') {
+        folded[folded.length - 1] = { kind: 'failed', at: last.at, count: 2, open };
+      } else folded.push(r);
+    } else folded.push(r.kind === 'same' ? { ...r } : r);
   }
   return folded;
 }

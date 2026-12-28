@@ -1361,7 +1361,8 @@
       "login_limit": "{{login}} failed {{count}} times in the last hour",
       "device_limit": "Limit on failed logins to this device",
       "no_answer": "Device did not answer",
-      "cancelled": "Backup cancelled"
+      "cancelled": "Backup cancelled",
+      "other_backup": "Waiting for another device's backup"
     },
     "tryNow": {
       "button": "Try now",
@@ -1435,8 +1436,8 @@
       "untried": "Not tried",
       "success": "Worked",
       "auth_failed": "Refused",
-      "other": "Failed, reason unclear",
-      "unknown": "Failed, reason unclear",
+      "other": "Failed",
+      "unknown": "Failed",
       "lost": "No result",
       "unreachable": "No answer",
       "cancelled": "Cancelled"
@@ -1541,6 +1542,7 @@
       "fetch": "Could not start the backup.",
       "text": "Could not read the version.",
       "list": "Could not list config backups.",
+      "attempts": "Login attempts could not load",
       "logins": "Logins could not load",
       "cancel": "Could not cancel the backup.",
       "rescan": "Could not start the search again.",
@@ -1663,7 +1665,8 @@
     "card": {
       "off": "Not backed up",
       "searching": "Looking for a login that works",
-      "nextLogin": "Waiting to try {{login}} ({{n}} of {{total}})",
+      "nextLogin": "Waiting to try {{login}} over {{protocol}} ({{n}} of {{total}})",
+      "nextTry": "Next: {{login}} over {{protocol}}",
       "searchingN": "Looking for a login that works ({{n}} of {{total}})",
       "stale": "No backup for over 2 days",
       "ok": "Backed up",
@@ -1679,19 +1682,25 @@
     "settings": {
       "title": "Connection",
       "edit": "Edit connection",
-      "noModel": "No model"
+      "noModel": "No model",
+      "login": "Login",
+      "results": "Login results"
     },
     "history": {
       "title": "History",
       "filter": {
         "changes": "Changes",
+        "logins": "Login attempts",
         "all": "All"
       },
       "version": "New version",
       "first": "First version",
       "save": "Save to startup ({{who}}):",
       "sameN_one": "No change, {{count}} backup",
-      "sameN_other": "No change, {{count}} backups"
+      "sameN_other": "No change, {{count}} backups",
+      "failedN_one": "{{n}} login attempt failed",
+      "failedN_other": "{{n}} login attempts failed",
+      "older": "Show older"
     }
   },
   "rules": {

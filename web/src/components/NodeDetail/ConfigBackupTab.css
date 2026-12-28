@@ -238,8 +238,7 @@
   max-width: 260px;
 }
 
-.cfgb-logins,
-.cfgb-conn .ui-item-list {
+.cfgb-logins {
   max-width: 520px;
 }
 
@@ -336,10 +335,4 @@
   .cfgb-h-acts {
     grid-column: 2;
   }
-}
-
-/* The protocol an attempt went over (ADR-242), after what happened. */
-.cfgb-h-proto {
-  margin-left: var(--space-2);
-  color: var(--text-tertiary);
 }

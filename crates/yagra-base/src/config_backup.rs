@@ -1186,11 +1186,39 @@ impl ConfigBackupRepo {
         Ok(rows.iter().map(attempt_of).collect::<Result<_, _>>()?)
     }
 
-    /// How each login's newest try on `node` ended in its current pass, one per login tried.
+    /// One page of a node's attempts, newest first, each with the id that continues from it
+    /// (ADR-242 decision 10). `before` is the last row of the page before.
+    pub async fn attempts_page(
+        &self,
+        node: Uuid,
+        before: Option<(DateTime<Utc>, i64)>,
+        limit: i64,
+    ) -> anyhow::Result<Vec<(i64, Attempt)>> {
+        let (at, id) = before.unzip();
+        let rows = sqlx::query(
+            "SELECT id, node_id, credential_id, outcome, new_version, at, input \
+             FROM config_backup_attempts \
+             WHERE node_id = $1 AND ($2::timestamptz IS NULL OR (at, id) < ($2, $3::bigint)) \
+             ORDER BY at DESC, id DESC LIMIT $4",
+        )
+        .bind(node)
+        .bind(at)
+        .bind(id)
+        .bind(limit)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .iter()
+            .map(|r| Ok((r.try_get("id")?, attempt_of(r)?)))
+            .collect::<Result<_, sqlx::Error>>()?)
+    }
+
+    /// How each login's newest try on `node` ended in its current pass, one per login and protocol
+    /// tried (ADR-242 decision 10). A try recorded without a protocol counts for the one a pass
+    /// starts on, as the rotation counts it.
     ///
-    /// A try the device did not answer is passed over when the login had already failed: it says
-    /// nothing about the login, and the one telnet try that ends a pass after SSH refused every
-    /// login (ADR-242 decision 9) would otherwise hide the refusal.
+    /// A try the device did not answer is passed over when the login had already failed over that
+    /// protocol: it says nothing about the login.
     pub async fn login_results(&self, node: Uuid) -> anyhow::Result<Vec<Attempt>> {
         let not_failures: Vec<&str> = AttemptOutcome::ALL
             .iter()
@@ -1198,20 +1226,24 @@ impl ConfigBackupRepo {
             .map(|o| o.as_str())
             .collect();
         let rows = sqlx::query(
-            "SELECT DISTINCT ON (a.credential_id) \
-                    a.node_id, a.credential_id, a.outcome, a.new_version, a.at, a.input \
+            "SELECT DISTINCT ON (a.credential_id, p.input) \
+                    a.node_id, a.credential_id, a.outcome, a.new_version, a.at, p.input \
              FROM config_backup_attempts a \
              JOIN node_config_backup b ON b.node_id = a.node_id \
+             CROSS JOIN LATERAL (SELECT \
+                 CASE WHEN b.input = 'telnet' THEN 'telnet' ELSE 'ssh' END AS first) f \
+             CROSS JOIN LATERAL (SELECT COALESCE(a.input, f.first) AS input) p \
              WHERE a.node_id = $1 AND a.credential_id IS NOT NULL \
                AND (b.round_started_at IS NULL OR a.at >= b.round_started_at) \
                AND (a.outcome <> $2 OR COALESCE(( \
                      SELECT e.outcome = ANY($3) FROM config_backup_attempts e \
                      WHERE e.node_id = a.node_id AND e.credential_id = a.credential_id \
+                       AND COALESCE(e.input, f.first) = p.input \
                        AND (b.round_started_at IS NULL OR e.at >= b.round_started_at) \
                        AND (e.at, e.id) < (a.at, a.id) \
                        AND e.outcome <> ALL($4) \
                      ORDER BY e.at DESC, e.id DESC LIMIT 1), true)) \
-             ORDER BY a.credential_id, a.at DESC, a.id DESC",
+             ORDER BY a.credential_id, p.input, a.at DESC, a.id DESC",
         )
         .bind(node)
         .bind(AttemptOutcome::Unreachable.as_str())
@@ -1628,8 +1660,8 @@ impl ConfigBackupRepo {
             .collect()
     }
 
-    /// Delete attempts older than [`ATTEMPT_RETENTION_DAYS`], except how each login last ended in
-    /// the search that found a node's working one: the Config tab still says it.
+    /// Delete attempts older than [`ATTEMPT_RETENTION_DAYS`], except how each login last ended
+    /// over each protocol in the search that found a node's working one: the Config tab still says it.
     pub async fn prune_attempts(&self) -> anyhow::Result<u64> {
         let done = sqlx::query(
             "DELETE FROM config_backup_attempts a \
@@ -1641,6 +1673,7 @@ impl ConfigBackupRepo {
                  AND NOT EXISTS (SELECT 1 FROM config_backup_attempts later \
                                  WHERE later.node_id = a.node_id \
                                    AND later.credential_id = a.credential_id \
+                                   AND later.input IS NOT DISTINCT FROM a.input \
                                    AND (later.at, later.id) > (a.at, a.id)))",
         )
         .bind(ATTEMPT_RETENTION_DAYS)
@@ -3134,6 +3167,95 @@ mod tests {
             let got = results.iter().find(|a| a.credential_id == Some(login));
             assert_eq!(got.map(|a| a.outcome), Some(shown), "{name}");
         }
+    }
+
+    /// Each login says how it ended over SSH and over telnet, a try recorded without a protocol
+    /// counts for SSH, pruning keeps both, and the log pages through every try once (ADR-242
+    /// decision 10).
+    #[sqlx::test(migrator = "crate::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn each_login_says_how_it_ended_over_each_protocol(pool: PgPool) {
+        let repo = ConfigBackupRepo::new(pool.clone());
+        let node = crate::pgtest::node(&pool, "sw-11", 11, None).await;
+        let login = crate::pgtest::credential(&pool, "ops", "cli_login").await;
+        repo.put(node, &on(BackupInput::SshThenTelnet, Some("ios")), true)
+            .await
+            .expect("put");
+        sqlx::query(
+            "UPDATE node_config_backup SET round_started_at = now() - interval '90 days', \
+               login_confirmed = true, credential_id = $1",
+        )
+        .bind(login)
+        .execute(&pool)
+        .await
+        .expect("round");
+        for (outcome, input, days) in [
+            ("other", None, 50),
+            ("auth_failed", Some("ssh"), 45),
+            ("unreachable", Some("ssh"), 44),
+            ("other", Some("telnet"), 43),
+            ("success", Some("telnet"), 42),
+            ("success", Some("telnet"), 1),
+        ] {
+            sqlx::query(
+                "INSERT INTO config_backup_attempts (node_id, credential_id, outcome, input, at) \
+                 VALUES ($1, $2, $3, $4, date_trunc('day', now()) - make_interval(days => $5))",
+            )
+            .bind(node)
+            .bind(login)
+            .bind(outcome)
+            .bind(input)
+            .bind(days)
+            .execute(&pool)
+            .await
+            .expect("attempt");
+        }
+        let results = || async {
+            repo.login_results(node)
+                .await
+                .expect("results")
+                .into_iter()
+                .map(|a| (a.input, a.outcome))
+                .collect::<Vec<_>>()
+        };
+        let want = [
+            (Some(Protocol::Ssh), AttemptOutcome::AuthFailed),
+            (Some(Protocol::Telnet), AttemptOutcome::Success),
+        ];
+        assert_eq!(results().await, want);
+
+        let mut seen = Vec::new();
+        let mut before = None;
+        loop {
+            let page = repo.attempts_page(node, before, 4).await.expect("page");
+            let Some((id, last)) = page.last() else { break };
+            before = Some((last.at, *id));
+            seen.extend(page.into_iter().map(|(_, a)| a.outcome.as_str()));
+        }
+        assert_eq!(
+            seen,
+            [
+                "success",
+                "success",
+                "other",
+                "unreachable",
+                "auth_failed",
+                "other"
+            ]
+        );
+
+        repo.prune_attempts().await.expect("prune");
+        assert_eq!(
+            results().await.last(),
+            Some(&(Some(Protocol::Telnet), AttemptOutcome::Success))
+        );
+        assert!(
+            results()
+                .await
+                .iter()
+                .any(|(p, _)| *p == Some(Protocol::Ssh)),
+            "how SSH ended is kept beside a newer telnet try"
+        );
     }
 
     /// A second dispatch while one is out changes nothing, and the one out counts as an attempt
