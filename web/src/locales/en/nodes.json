@@ -1379,11 +1379,6 @@
       "normal": "Normal (10 min apart)",
       "slow": "Slow (1 hour apart)"
     },
-    "input": {
-      "ssh_then_telnet": "SSH, then telnet",
-      "ssh": "SSH only",
-      "telnet": "Telnet only"
-    },
     "protocol": {
       "ssh": "SSH",
       "telnet": "Telnet"
@@ -1405,8 +1400,8 @@
     },
     "logins": "Logins, in the order tried",
     "noLogins": "No stored CLI logins yet.",
-    "picked_one": "{{count}} selected",
-    "picked_other": "{{count}} selected",
+    "tries_one": "Up to {{count}} try",
+    "tries_other": "Up to {{count}} tries",
     "loginIndex": "Login {{n}}",
     "loginGone": "A deleted login",
     "state": {
@@ -1431,6 +1426,7 @@
       "cancelled": "Backup cancelled"
     },
     "loginMark": {
+      "unused": "Not used",
       "trying": "Trying",
       "waiting": "Waiting",
       "untried": "Not tried",
@@ -1556,7 +1552,6 @@
     "start": "Start backup",
     "stop": "Turn off backup",
     "loginPick": "Pick a login",
-    "advanced": "Advanced",
     "saveAndTry": "Save and try logins",
     "rescan": "Search logins again",
     "addLogin": "Add a CLI login",

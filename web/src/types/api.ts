@@ -418,11 +418,14 @@ export type ConfigText = components['schemas']['ConfigText'];
 /** Two versions compared line by line. */
 export type ConfigDiff = components['schemas']['ConfigDiff'];
 
-/** How oxidized reaches a node's command line, in the order the connection select lists them. The
+/** How oxidized reaches a node's command line, for the node as a whole. The
  *  server's `unknown` (a token a newer core wrote) is never offered. Pinned to `schemas.BackupInput`
  *  minus `unknown`. */
 export const BACKUP_INPUTS = ['ssh', 'ssh_then_telnet', 'telnet'] as const;
 export type BackupInput = (typeof BACKUP_INPUTS)[number];
+
+/** A login tried over one protocol alone (ADR-242 decision 11). */
+export type LoginProtocol = components['schemas']['LoginProtocol'];
 
 /** The one protocol a login attempt goes over (ADR-242). Pinned to `schemas.Protocol`. */
 export const PROTOCOLS = ['ssh', 'telnet'] as const;

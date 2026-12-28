@@ -9,21 +9,19 @@ import {
   canOfferSave,
   cardOf,
   historyRows,
-  protocolFact,
+  boxMark,
+  namesNextLogin,
   protocolMark,
-  protocolsTried,
   lastSuccessAt,
   missingIn,
   saveTriesLogins,
   needsAttention,
   formOf,
-  sshOnly,
-  withSshOnly,
+  withPicks,
   isDirty,
   isQuietFetchRefusal,
   isSaving,
   loginLabel,
-  loginMark,
   loginsEmptyText,
   openedFrom,
   openingFormOf,
@@ -49,6 +47,7 @@ const view = (over: Partial<ConfigBackupView> = {}): ConfigBackupView => ({
   login_results: [],
   stale: false,
   input: 'ssh',
+  login_protocols: [],
   scan_mode: 'normal',
   model_override: null,
   profile_model: 'ios',
@@ -118,11 +117,12 @@ const attempt = (over: Partial<AttemptView>): AttemptView => ({
 describe('config backup form (ADR-210)', () => {
   it('opens as what is stored and sends the default order and "from the profile" as null', () => {
     const form = formOf(view());
-    expect(form).toEqual({ order: null, input: 'ssh', model: '', scanMode: 'normal' });
+    expect(form).toEqual({ order: null, reach: { input: 'ssh', only: [] }, model: '', scanMode: 'normal' });
     expect(bodyOf(form, true, [])).toEqual({
       enabled: true,
       login_order: null,
       input: 'ssh',
+      login_protocols: [],
       model_override: null,
       scan_mode: 'normal',
     });
@@ -131,6 +131,7 @@ describe('config backup form (ADR-210)', () => {
       enabled: false,
       login_order: ['c', 'a'],
       input: 'ssh',
+      login_protocols: [],
       model_override: 'nxos',
       scan_mode: 'rapid',
     });
@@ -138,21 +139,7 @@ describe('config backup form (ADR-210)', () => {
 
   it('opens a stored unknown input as the default, which is then a change', () => {
     const v = view({ input: 'unknown' });
-    expect(formOf(v).input).toBe('ssh_then_telnet');
-  });
-
-  it('the SSH-only box keeps a node off telnet, and unticking it lets Yagra search (ADR-242)', () => {
-    const auto = formOf(view({ input: 'ssh_then_telnet' }));
-    expect(sshOnly(auto)).toBe(false);
-    const on = withSshOnly(auto, true);
-    expect(on.input).toBe('ssh');
-    expect(sshOnly(on)).toBe(true);
-    expect(withSshOnly(on, false).input).toBe('ssh_then_telnet');
-    // telnet only (an API client set it) shows unticked and stays telnet only.
-    const telnet = formOf(view({ input: 'telnet' }));
-    expect(sshOnly(telnet)).toBe(false);
-    expect(withSshOnly(telnet, false).input).toBe('telnet');
-    expect(bodyOf(on, true, []).input).toBe('ssh');
+    expect(formOf(v).reach.input).toBe('ssh_then_telnet');
   });
 
   it('opens a mode it does not know as the most careful one', () => {
@@ -164,15 +151,26 @@ describe('config backup form (ADR-210)', () => {
   it('is dirty only when something differs, the order included', () => {
     const v = view({ enabled: true, login_order: ['a', 'b'] });
     expect(isDirty(formOf(v), v, [])).toBe(false);
-    expect(isDirty({ ...formOf(v), input: 'telnet' }, v, [])).toBe(true);
+    expect(isDirty({ ...formOf(v), reach: { input: 'telnet', only: [] } }, v, [])).toBe(true);
     expect(isDirty({ ...formOf(v), order: ['b', 'a'] }, v, [])).toBe(true);
     expect(isDirty({ ...formOf(v), order: null }, v, [])).toBe(true);
   });
 
   it('ticks every candidate until the node has an order of its own', () => {
     const v = view();
-    expect(pickedLogins(formOf(v), v)).toEqual(['a', 'b', 'c']);
-    expect(pickedLogins({ ...formOf(v), order: ['c'] }, v)).toEqual(['c']);
+    expect(pickedLogins(formOf(v), v).map((l) => l.id)).toEqual(['a', 'b', 'c']);
+    expect(pickedLogins({ ...formOf(v), order: ['c'] }, v)).toEqual([{ id: 'c', ssh: true, telnet: false }]);
+  });
+
+  it('sends the boxes back as picked, and switching off sends what is stored', () => {
+    const only = [{ credential_id: 'b', protocol: 'ssh' as const }];
+    const v = view({ enabled: true, input: 'ssh_then_telnet', login_order: ['a', 'b'], login_protocols: only });
+    const form = formOf(v);
+    expect(isDirty(withPicks(form, pickedLogins(form, v)), v, [])).toBe(false);
+    expect(stopBodyOf(v)).toMatchObject({ input: 'ssh_then_telnet', login_protocols: only });
+    const held = withPicks(form, pickedLogins(form, v).map((l) => ({ ...l, telnet: false })));
+    expect(bodyOf(held, true, [])).toMatchObject({ login_order: ['a', 'b'], input: 'ssh', login_protocols: [] });
+    expect(isDirty(held, v, [])).toBe(true);
   });
 });
 
@@ -258,51 +256,46 @@ describe('starting from picked logins (ADR-240 Inc.2)', () => {
     expect(openedFrom('n2', waiting)).not.toBe(from);
   });
 
-  it('marks each login: tried, waiting its turn, how its last try ended, or not tried', () => {
-    const searching = view({
+  it('says a save tries the logins when the login that works loses its protocol', () => {
+    const on = view({
       enabled: true,
       readiness: 'ready',
-      credential_id: 'b',
-      pending: true,
-      login_results: [attempt({ credential_id: 'a', outcome: 'auth_failed' })],
-    });
-    expect(loginMark(searching, 'a')).toEqual({ key: 'config.loginMark.auth_failed', tone: 'bad' });
-    expect(loginMark(searching, 'b')).toEqual({ key: 'config.loginMark.trying', tone: 'busy' });
-    expect(loginMark(searching, 'c')).toEqual({ key: 'config.loginMark.waiting', tone: 'none' });
-    // Between tries the one handed out is waiting too, and so is every one before the first try.
-    expect(loginMark({ ...searching, pending: false }, 'b')?.key).toBe('config.loginMark.waiting');
-    const fresh = view({ enabled: true, readiness: 'ready' });
-    expect(['a', 'b', 'c'].map((id) => loginMark(fresh, id)?.key)).toEqual(Array(3).fill('config.loginMark.waiting'));
-    // Once a login works, or the search has ended, the rest were not tried.
-    const found = {
-      ...searching,
-      pending: false,
+      input: 'ssh_then_telnet',
       login_confirmed: true,
-      login_results: [attempt({ credential_id: 'b', outcome: 'success' }), ...searching.login_results],
-    };
-    expect(loginMark(found, 'b')).toEqual({ key: 'config.loginMark.success', tone: 'ok' });
-    expect(loginMark(found, 'a')?.key).toBe('config.loginMark.auth_failed');
-    expect(loginMark(found, 'c')).toEqual({ key: 'config.loginMark.untried', tone: 'none' });
-    expect(loginMark({ ...found, login_confirmed: false, exhausted: true }, 'c')?.key).toBe('config.loginMark.untried');
-    // Another failure is told from a refusal; a device that does not answer says nothing against it.
-    const ended = (outcome: 'other' | 'unreachable') =>
-      loginMark({ ...found, login_results: [attempt({ credential_id: 'b', outcome })] }, 'b');
-    expect(ended('other')).toEqual({ key: 'config.loginMark.other', tone: 'bad' });
-    expect(ended('unreachable')?.tone).toBe('none');
+      credential_id: 'a',
+      protocol: 'telnet',
+    });
+    const form = formOf(on);
+    const over = (id: string, protocol: 'ssh' | 'telnet') => ({
+      ...form,
+      reach: { input: 'ssh_then_telnet' as const, only: [{ credential_id: id, protocol }] },
+    });
+    expect(saveTriesLogins(over('b', 'ssh'), on, [])).toBe(false);
+    expect(saveTriesLogins(over('a', 'telnet'), on, [])).toBe(false);
+    expect(saveTriesLogins(over('a', 'ssh'), on, [])).toBe(true);
+    // With no login known to work, any change of protocol starts over.
+    expect(saveTriesLogins(over('b', 'ssh'), { ...on, login_confirmed: false }, [])).toBe(true);
   });
 
-  it('reads one word out of a login tried over SSH and telnet: the newest that says something', () => {
-    const both = view({
+  it('draws a login’s mark beside the box of each protocol it is stored for', () => {
+    const on = view({
       enabled: true,
+      input: 'ssh_then_telnet',
+      login_protocols: [{ credential_id: 'b', protocol: 'telnet' }],
+      protocol: 'ssh',
       login_results: [
         attempt({ credential_id: 'a', outcome: 'auth_failed', input: 'ssh' }),
-        attempt({ credential_id: 'a', outcome: 'unreachable', input: 'telnet', at: '2026-10-22T11:00:00Z' }),
-        attempt({ credential_id: 'b', outcome: 'auth_failed', input: 'ssh' }),
-        attempt({ credential_id: 'b', outcome: 'success', input: 'telnet', at: '2026-10-22T11:00:00Z' }),
+        attempt({ credential_id: 'b', outcome: 'other', input: 'telnet' }),
       ],
     });
-    expect(loginMark(both, 'a')?.key).toBe('config.loginMark.auth_failed');
-    expect(loginMark(both, 'b')?.key).toBe('config.loginMark.success');
+    expect(boxMark(on, 'a', 'ssh')).toEqual({ key: 'config.loginMark.auth_failed', tone: 'bad' });
+    expect(boxMark(on, 'b', 'telnet')).toEqual({ key: 'config.loginMark.other', tone: 'bad' });
+    // Ticked just now, or a login the node does not try: nothing to say yet.
+    expect(boxMark(on, 'b', 'ssh')).toBeNull();
+    expect(boxMark(on, 'z', 'ssh')).toBeNull();
+    expect(boxMark({ ...on, enabled: false }, 'a', 'ssh')).toBeNull();
+    // The table after saving says so in words.
+    expect(protocolMark(on, 'b', 'ssh')).toEqual({ key: 'config.loginMark.unused', tone: 'none' });
   });
 
   it('says per protocol how each login ended, and only the protocol in turn has logins waiting', () => {
@@ -318,21 +311,15 @@ describe('starting from picked logins (ADR-240 Inc.2)', () => {
       ],
     });
     const said = (v: ConfigBackupView, id: string) =>
-      protocolsTried(v.input).map((p) => protocolMark(v, id, p).key.split('.').at(-1));
+      (['ssh', 'telnet'] as const).map((p) => protocolMark(v, id, p).key.split('.').at(-1));
     expect(said(telnet, 'a')).toEqual(['auth_failed', 'trying']);
     expect(said(telnet, 'b')).toEqual(['auth_failed', 'waiting']);
     expect(said(telnet, 'c')).toEqual(['untried', 'waiting']);
     // On SSH the telnet column promises nothing: it is used only if every login fails first.
     expect(said({ ...telnet, protocol: 'ssh', pending: false, login_results: [] }, 'c')).toEqual(['waiting', 'untried']);
     expect(said({ ...telnet, exhausted: true, pending: false }, 'c')).toEqual(['untried', 'untried']);
-    expect(protocolsTried('ssh')).toEqual(['ssh']);
-    expect(protocolsTried('unknown')).toEqual(['ssh', 'telnet']);
   });
 
-  it('says nothing while off, or for a login the node does not try', () => {
-    expect(loginMark(view({ login_results: [attempt({ credential_id: 'a' })] }), 'a')).toBeNull();
-    expect(loginMark(view({ enabled: true }), 'z')).toBeNull();
-  });
 });
 
 describe('an empty login picker', () => {
@@ -541,16 +528,16 @@ describe('the status card (ADR-240)', () => {
     expect(cardOf({ ...held, try_after: null, stale: true })).toMatchObject({ main: null, menu: ['search', 'stop'] });
   });
 
-  it('names SSH or telnet with the login it is next for, and alone only once it is in use', () => {
+  it('names the login tried next, and never a protocol alone', () => {
     const next = { ...working, login_confirmed: false, protocol: 'telnet' as const, due_credential_id: 'b' };
-    const fact = (v: ConfigBackupView) => protocolFact(v, cardOf(v).line);
+    const fact = (v: ConfigBackupView) => namesNextLogin(v, cardOf(v).line);
     // The card's own line already says which login is next, over what.
     expect(cardOf(next).line.key).toBe('config.card.nextLogin');
-    expect(fact(next)).toBeNull();
-    expect(fact({ ...next, stale: true })).toBe('next');
-    expect(fact({ ...next, pending: true })).toBe('inUse');
-    expect(fact({ ...next, login_confirmed: true })).toBe('inUse');
-    expect(fact({ ...next, exhausted: true })).toBeNull();
+    expect(fact(next)).toBe(false);
+    expect(fact({ ...next, stale: true })).toBe(true);
+    expect(fact({ ...next, stale: true, pending: true })).toBe(false);
+    expect(fact({ ...next, stale: true, login_confirmed: true })).toBe(false);
+    expect(fact({ ...next, stale: true, exhausted: true })).toBe(false);
   });
 
   it('makes saving stand out while unsaved or after a failed automatic save, and keeps it beside otherwise', () => {

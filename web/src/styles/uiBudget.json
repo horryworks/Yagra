@@ -64,11 +64,15 @@
       "why": "the collection status and the expandable metric rows (split from NodeDetail.css, ADR-246 Inc.6)"
     },
     "components/NodeDetail/ConfigBackupTab.css": {
-      "lines": 346,
+      "lines": 345,
       "why": "before ADR-246"
     },
+    "components/NodeDetail/LoginPicker.css": {
+      "lines": 101,
+      "why": "logins in the order tried, with one column of boxes per protocol and the last result beside each box (ADR-242 decision 11)"
+    },
     "components/NodeDetail/ConfigLogins.css": {
-      "lines": 52,
+      "lines": 48,
       "why": "a small table of logins by protocol, and a history row in five aligned columns (ADR-242 decision 10)"
     },
     "components/NodeDetail/DnsHealth.css": {

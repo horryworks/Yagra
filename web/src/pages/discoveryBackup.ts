@@ -3,8 +3,9 @@
 // devices have a model to be fetched with, and what the import sends. Which profile gives which
 // model is the server's (`config_models` on a profile); only the word test is repeated here.
 
-import type { ProfileSummary } from '../types/api';
+import type { BackupInput, LoginProtocol, ProfileSummary } from '../types/api';
 import { orderToSend } from '../components/NodeDetail/configBackupForm';
+import { picksOf, reachOf, type LoginPick } from '../components/NodeDetail/loginPicks';
 
 /** One ticked row: the profile it will be imported with, and the `sysDescr` the scan read. */
 export interface BackupRow {
@@ -45,32 +46,53 @@ export function sysDescrToSend(row: BackupRow, profiles: Profiles): string | und
   return rules.some((m) => m.sys_descr_word != null) ? (row.sysdescr ?? undefined) : undefined;
 }
 
-/** The logins a visit opens with: the remembered ones that still exist, in the order picked. */
+/** The logins a visit opens with: the remembered ones that still exist, in the order picked, each
+ *  over the protocols it was picked for. */
 export function rememberedLogins(
   remembered: readonly string[],
+  only: readonly LoginProtocol[],
   logins: readonly { id: string }[],
-): string[] {
+): LoginPick[] {
   const known = new Set(logins.map((l) => l.id));
-  return remembered.filter((id) => known.has(id));
+  return picksOf(
+    remembered.filter((id) => known.has(id)),
+    { input: 'ssh_then_telnet', only: [...only] },
+  );
+}
+
+/** What the next visit remembers: the logins in order, and those held to one protocol. */
+export function toRemember(picks: readonly LoginPick[]): { order: string[]; only: LoginProtocol[] } {
+  return {
+    order: picks.map((l) => l.id),
+    only: picks
+      .filter((l) => l.ssh !== l.telnet)
+      .map((l) => ({ credential_id: l.id, protocol: l.ssh ? 'ssh' : 'telnet' })),
+  };
 }
 
 /** Whether the import may be sent: with the backup on, a device that may try logins
  *  (`mayTryLogins`) needs one picked. */
-export function backupReady(on: boolean, mayTry: number, picked: readonly string[]): boolean {
+export function backupReady(on: boolean, mayTry: number, picked: readonly LoginPick[]): boolean {
   return !on || mayTry === 0 || picked.length > 0;
 }
 
 /** The import's `config_backup`. `tryOrder` is every CLI login in the try order. */
 export function importBackupOf(
-  sshOnly: boolean,
-  picked: readonly string[],
+  picked: readonly LoginPick[],
   tryOrder: readonly string[],
   autoSave: boolean,
-): { input: 'ssh' | 'ssh_then_telnet'; login_order: string[] | null; auto_save?: true } {
+): {
+  input: BackupInput;
+  login_order: string[] | null;
+  login_protocols: LoginProtocol[];
+  auto_save?: true;
+} {
+  const { input, only } = reachOf(picked);
   return {
-    input: sshOnly ? 'ssh' : 'ssh_then_telnet',
+    input,
+    login_protocols: only,
     // None picked is only sent when no device may try a login (`backupReady`).
-    login_order: picked.length > 0 ? orderToSend([...picked], tryOrder) : null,
+    login_order: picked.length > 0 ? orderToSend(picked.map((l) => l.id), tryOrder) : null,
     ...(autoSave && { auto_save: true }),
   };
 }

@@ -54,15 +54,6 @@ impl BackupInput {
             Self::Unknown => None,
         }
     }
-
-    /// Whether the rotation may move from SSH to telnet when SSH does not connect.
-    #[must_use]
-    pub const fn searches_protocols(self) -> bool {
-        match self {
-            Self::SshThenTelnet => true,
-            Self::Ssh | Self::Telnet | Self::Unknown => false,
-        }
-    }
 }
 
 /// The one protocol a single login attempt goes over: `ssh` or `telnet` (ADR-242).
@@ -80,6 +71,96 @@ crate::token_enum!(Protocol, [
     Ssh => "ssh",
     Telnet => "telnet",
 ]);
+
+/// A login tried over one protocol alone (ADR-242 decision 11). A login no entry names is tried over
+/// both, SSH first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct LoginProtocol {
+    pub credential_id: Uuid,
+    pub protocol: Protocol,
+}
+
+/// The token written to `node_config_backup.input` for a node that chooses per login. Not a
+/// [`BackupInput`]: an older core reads it as [`BackupInput::Unknown`] and hands the node no login,
+/// so it never sends one over a protocol it was kept off (migration 0210).
+const PER_LOGIN: &str = "per_login";
+
+/// Which protocols each of a node's logins may go over: its input, and the logins held to one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Reach<'a> {
+    pub input: BackupInput,
+    /// Read only for [`BackupInput::SshThenTelnet`]; a fixed input holds every login already.
+    pub only: &'a [LoginProtocol],
+}
+
+impl Reach<'_> {
+    /// The one protocol `credential` is held to, if it is.
+    fn held_to(self, credential: Uuid) -> Option<Protocol> {
+        self.only
+            .iter()
+            .find(|o| o.credential_id == credential)
+            .map(|o| o.protocol)
+    }
+
+    /// Whether `credential` may be tried over `protocol`.
+    #[must_use]
+    pub fn allows(self, credential: Uuid, protocol: Protocol) -> bool {
+        self.protocol(credential, Some(protocol)) == Some(protocol)
+    }
+
+    /// The protocol an attempt with `credential` uses: `chosen` where the login may go over it
+    /// (`None` meaning SSH), otherwise the one it is held to. `None` for an input a newer core
+    /// wrote, which is never sent to oxidized.
+    #[must_use]
+    pub fn protocol(self, credential: Uuid, chosen: Option<Protocol>) -> Option<Protocol> {
+        match self.input {
+            BackupInput::SshThenTelnet => self
+                .held_to(credential)
+                .or_else(|| self.input.protocol(chosen)),
+            BackupInput::Ssh | BackupInput::Telnet | BackupInput::Unknown => {
+                self.input.protocol(chosen)
+            }
+        }
+    }
+
+    /// What the three columns hold: the input's token, the logins held to SSH, those held to telnet.
+    fn stored(self) -> (&'static str, Vec<Uuid>, Vec<Uuid>) {
+        let held = |p: Protocol| -> Vec<Uuid> {
+            self.only
+                .iter()
+                .filter(|o| o.protocol == p)
+                .map(|o| o.credential_id)
+                .collect()
+        };
+        if self.only.is_empty() || self.input != BackupInput::SshThenTelnet {
+            return (self.input.as_str(), Vec::new(), Vec::new());
+        }
+        (PER_LOGIN, held(Protocol::Ssh), held(Protocol::Telnet))
+    }
+}
+
+/// The input and the per-login choice the three columns hold.
+fn reach_of(
+    token: &str,
+    ssh_only: Vec<Uuid>,
+    telnet_only: Vec<Uuid>,
+) -> (BackupInput, Vec<LoginProtocol>) {
+    if token != PER_LOGIN {
+        return (BackupInput::from_stored(token), Vec::new());
+    }
+    let held = |ids: Vec<Uuid>, protocol: Protocol| {
+        ids.into_iter().map(move |credential_id| LoginProtocol {
+            credential_id,
+            protocol,
+        })
+    };
+    (
+        BackupInput::SshThenTelnet,
+        held(ssh_only, Protocol::Ssh)
+            .chain(held(telnet_only, Protocol::Telnet))
+            .collect(),
+    )
+}
 
 /// How fast a node tries its CLI logins: each mode is one set of lockout limits (ADR-210 stage 3
 /// decision 27). The numbers are core's (`oxidized::rotation::limits_of`).
@@ -158,10 +239,42 @@ pub struct NodeConfigBackup {
     /// The node's own order of CLI logins; `None` means every CLI login in the try order.
     pub login_order: Option<Vec<Uuid>>,
     pub input: BackupInput,
+    /// The logins tried over one protocol alone, for [`BackupInput::SshThenTelnet`]; empty means
+    /// every login is tried over both.
+    pub login_protocols: Vec<LoginProtocol>,
     /// The oxidized model a person picked; `None` means "from the node's profile".
     pub model_override: Option<String>,
     /// How fast it tries its logins.
     pub scan_mode: ScanMode,
+}
+
+impl NodeConfigBackup {
+    /// Which protocols each of its logins may go over.
+    #[must_use]
+    pub fn reach(&self) -> Reach<'_> {
+        Reach {
+            input: self.input,
+            only: &self.login_protocols,
+        }
+    }
+
+    /// The protocol the login `rotation` holds goes over, being tried or known to work. `None` for
+    /// an input a newer core wrote.
+    #[must_use]
+    pub fn protocol_now(&self, rotation: &Rotation) -> Option<Protocol> {
+        match rotation.credential_id {
+            Some(c) => self.reach().protocol(c, rotation.try_input),
+            None => self.input.protocol(rotation.try_input),
+        }
+    }
+}
+
+/// What a switch gives a node that has no settings yet.
+#[derive(Debug, Clone, Copy)]
+pub struct FreshSettings<'a> {
+    pub reach: Reach<'a>,
+    /// `None` is every CLI login (ADR-240 Inc.2 decision 12).
+    pub login_order: Option<&'a [Uuid]>,
 }
 
 /// Where a node is in trying its logins. Written by Yagra, never by a person.
@@ -416,10 +529,16 @@ fn protocol_of(token: Option<String>) -> Option<Protocol> {
 }
 
 fn config_of(r: &sqlx::postgres::PgRow) -> Result<NodeConfigBackup, sqlx::Error> {
+    let (input, login_protocols) = reach_of(
+        &r.try_get::<String, _>("input")?,
+        r.try_get("ssh_only")?,
+        r.try_get("telnet_only")?,
+    );
     Ok(NodeConfigBackup {
         enabled: r.try_get("enabled")?,
         login_order: r.try_get("login_order")?,
-        input: BackupInput::from_stored(&r.try_get::<String, _>("input")?),
+        input,
+        login_protocols,
         model_override: r.try_get("model_override")?,
         scan_mode: ScanMode::from_stored(&r.try_get::<String, _>("scan_mode")?),
     })
@@ -563,7 +682,7 @@ impl ConfigBackupRepo {
         node: Uuid,
     ) -> anyhow::Result<Option<(NodeConfigBackup, Rotation)>> {
         let row = sqlx::query(&format!(
-            "SELECT b.enabled, b.login_order, b.input, b.model_override, b.scan_mode, {ROTATION_COLUMNS} \
+            "SELECT b.enabled, b.login_order, b.input, b.ssh_only, b.telnet_only, b.model_override, b.scan_mode, {ROTATION_COLUMNS} \
              FROM node_config_backup b WHERE b.node_id = $1"
         ))
         .bind(node)
@@ -584,16 +703,18 @@ impl ConfigBackupRepo {
         cfg: &NodeConfigBackup,
         restart: bool,
     ) -> anyhow::Result<bool> {
+        let (input, ssh_only, telnet_only) = cfg.reach().stored();
         let done = sqlx::query(
             "INSERT INTO node_config_backup \
                (node_id, enabled, login_order, input, model_override, bound_address, \
-                round_started_at, scan_mode) \
-             SELECT id, $2, $3, $4, $5, address, now(), $7 FROM nodes WHERE id = $1 \
+                round_started_at, scan_mode, ssh_only, telnet_only) \
+             SELECT id, $2, $3, $4, $5, address, now(), $7, $8, $9 FROM nodes WHERE id = $1 \
              ON CONFLICT (node_id) DO UPDATE SET enabled = EXCLUDED.enabled, \
                auto_save = node_config_backup.auto_save AND EXCLUDED.enabled, \
                fetch_asked_at = CASE WHEN EXCLUDED.enabled \
                                 THEN node_config_backup.fetch_asked_at END, \
                login_order = EXCLUDED.login_order, input = EXCLUDED.input, \
+               ssh_only = EXCLUDED.ssh_only, telnet_only = EXCLUDED.telnet_only, \
                model_override = EXCLUDED.model_override, scan_mode = EXCLUDED.scan_mode, \
                bound_address = EXCLUDED.bound_address, updated_at = now(), \
                credential_id = CASE WHEN $6 THEN NULL ELSE node_config_backup.credential_id END, \
@@ -609,10 +730,12 @@ impl ConfigBackupRepo {
         .bind(node)
         .bind(cfg.enabled)
         .bind(cfg.login_order.as_deref())
-        .bind(cfg.input.as_str())
+        .bind(input)
         .bind(cfg.model_override.as_deref())
         .bind(restart)
         .bind(cfg.scan_mode.as_str())
+        .bind(ssh_only)
+        .bind(telnet_only)
         .execute(&self.pool)
         .await?;
         if !cfg.enabled {
@@ -820,7 +943,7 @@ impl ConfigBackupRepo {
     async fn targets_where(&self, node: Option<Uuid>) -> anyhow::Result<Vec<BackupTarget>> {
         let rows = sqlx::query(&format!(
             "SELECT b.node_id, host(n.address) AS address, p.name AS profile_name, \
-                    n.sys_descr, b.enabled, b.login_order, b.input, b.model_override, b.scan_mode, {ROTATION_COLUMNS}, \
+                    n.sys_descr, b.enabled, b.login_order, b.input, b.ssh_only, b.telnet_only, b.model_override, b.scan_mode, {ROTATION_COLUMNS}, \
                     (b.bound_address IS DISTINCT FROM n.address) AS address_changed, \
                     b.auto_save, {SAVE_TEST_WAITING} AS save_test, b.auto_save_test_sent_at, \
                     b.fetch_asked_at \
@@ -1280,6 +1403,8 @@ impl ConfigBackupRepo {
                     (b.node_id IS NOT NULL) AS configured, \
                     COALESCE(b.enabled, false) AS enabled, b.login_order, \
                     COALESCE(b.input, 'ssh_then_telnet') AS input, b.model_override, \
+                    COALESCE(b.ssh_only, '{{}}') AS ssh_only, \
+                    COALESCE(b.telnet_only, '{{}}') AS telnet_only, \
                     COALESCE(b.scan_mode, 'normal') AS scan_mode, \
                     b.credential_id, COALESCE(b.login_confirmed, false) AS login_confirmed, \
                     b.round_started_at, b.requested_at, b.next_try_at, b.last_version_oid, \
@@ -1409,19 +1534,17 @@ impl ConfigBackupRepo {
     /// `groups` lets the caller see are touched. A node with settings keeps them and changes only
     /// whether it is fetched; switching one on keeps a login that worked and otherwise starts its
     /// logins afresh, as a PUT does (decision 8). A node with
-    /// none is given `input`, `login_order` (`None` is every CLI login, ADR-240 Inc.2 decision 12)
-    /// and the normal pace — and when `input` is `None` and such a node is named, nothing is
-    /// written and the outcome lists them in `needs_input`. A node whose model is not known is
+    /// none is given `fresh` and the normal pace — and when `fresh` is `None` and such a node is
+    /// named, nothing is written and the outcome lists them in `needs_input`. A node whose model is not known is
     /// never switched on, unless `models` names one for it (decision 12); for a node whose model is
-    /// known, `models` changes nothing. `login_order` and `models` are the caller's to check: this
+    /// known, `models` changes nothing. `fresh` and `models` are the caller's to check: this
     /// writes what it is handed.
     pub async fn switch(
         &self,
         nodes: &[Uuid],
         groups: Option<&[Uuid]>,
         enabled: bool,
-        input: Option<BackupInput>,
-        login_order: Option<&[Uuid]>,
+        settings: Option<FreshSettings<'_>>,
         models: &HashMap<Uuid, String>,
     ) -> anyhow::Result<SwitchOutcome> {
         let scope = crate::repo::scope_predicate(2, "n.group_id");
@@ -1499,27 +1622,30 @@ impl ConfigBackupRepo {
                 .switch_on_configured(tx, nodes, groups, &tables, out)
                 .await;
         }
-        let Some(input) = input else {
+        let Some(settings) = settings else {
             // Dropping the transaction writes nothing.
             out.needs_input = fresh;
             return Ok(out);
         };
+        let (input, ssh_only, telnet_only) = settings.reach.stored();
         let mut added: Vec<Uuid> = sqlx::query_scalar(
             "INSERT INTO node_config_backup \
                (node_id, enabled, login_order, input, model_override, bound_address, \
-                round_started_at, scan_mode) \
-             SELECT n.id, true, $4, $2, m.model, n.address, now(), $3 \
+                round_started_at, scan_mode, ssh_only, telnet_only) \
+             SELECT n.id, true, $4, $2, m.model, n.address, now(), $3, $7, $8 \
              FROM nodes n \
              LEFT JOIN unnest($5::uuid[], $6::text[]) AS m(id, model) ON m.id = n.id \
              WHERE n.id = ANY($1) \
              ON CONFLICT (node_id) DO NOTHING RETURNING node_id",
         )
         .bind(&fresh)
-        .bind(input.as_str())
+        .bind(input)
         .bind(ScanMode::Normal.as_str())
-        .bind(login_order)
+        .bind(settings.login_order)
         .bind(&picked)
         .bind(&picked_models)
+        .bind(ssh_only)
+        .bind(telnet_only)
         .fetch_all(&mut *tx)
         .await?;
         let mut out = self
@@ -1932,9 +2058,6 @@ mod tests {
             "SSH only"
         );
         assert_eq!(BackupInput::Telnet.protocol(None), Some(Telnet));
-        assert!(auto.searches_protocols());
-        assert!(!BackupInput::Ssh.searches_protocols());
-        assert!(!BackupInput::Telnet.searches_protocols());
         for p in Protocol::ALL {
             assert_eq!(Protocol::from_token(p.as_str()), Some(*p));
             let serde = serde_json::to_value(p).expect("serialize");
@@ -1967,11 +2090,119 @@ mod tests {
         );
     }
 
+    /// A login held to one protocol is never tried over the other, whatever was remembered; one
+    /// nobody held goes over both; and a fixed input holds every login (ADR-242 decision 11).
+    #[test]
+    fn a_login_held_to_one_protocol_never_goes_over_the_other() {
+        use Protocol::{Ssh, Telnet};
+        let (a, b, c) = (Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3));
+        let only = [(a, Ssh), (b, Telnet)].map(|(credential_id, protocol)| LoginProtocol {
+            credential_id,
+            protocol,
+        });
+        let reach = Reach {
+            input: BackupInput::SshThenTelnet,
+            only: &only,
+        };
+        let over = |r: Reach<'_>, l: Uuid| (r.allows(l, Ssh), r.allows(l, Telnet));
+        assert_eq!(over(reach, a), (true, false));
+        assert_eq!(over(reach, b), (false, true));
+        assert_eq!(over(reach, c), (true, true));
+        assert_eq!(reach.protocol(a, Some(Telnet)), Some(Ssh));
+        assert_eq!(reach.protocol(b, None), Some(Telnet));
+        for (input, both) in [
+            (BackupInput::Ssh, (true, false)),
+            (BackupInput::Telnet, (false, true)),
+            (BackupInput::Unknown, (false, false)),
+        ] {
+            let fixed = Reach { input, only: &[] };
+            assert_eq!(over(fixed, c), both, "{input:?}");
+        }
+
+        let (token, ssh, telnet) = reach.stored();
+        assert_eq!(
+            BackupInput::from_stored(token),
+            BackupInput::Unknown,
+            "an older core must hand the node no login"
+        );
+        assert_eq!(
+            reach_of(token, ssh, telnet),
+            (BackupInput::SshThenTelnet, only.to_vec())
+        );
+        assert_eq!(
+            reach_of("ssh_then_telnet", vec![a], vec![b]),
+            (BackupInput::SshThenTelnet, Vec::new()),
+            "lists left behind by an older core's save count for nothing"
+        );
+    }
+
+    /// The per-login choice survives a save, a bulk switch and every read, and a save without one
+    /// clears it.
+    #[sqlx::test(migrator = "crate::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn the_protocols_of_each_login_are_stored_and_cleared(pool: PgPool) {
+        let repo = ConfigBackupRepo::new(pool.clone());
+        let a = crate::pgtest::credential(&pool, "ops", "cli_login").await;
+        let b = crate::pgtest::credential(&pool, "admin", "cli_login").await;
+        let node = crate::pgtest::node(&pool, "sw-01", 1, None).await;
+        let fresh = crate::pgtest::node(&pool, "sw-02", 2, None).await;
+        let mut cfg = on(BackupInput::SshThenTelnet, Some("ios"));
+        cfg.login_protocols = vec![
+            LoginProtocol {
+                credential_id: a,
+                protocol: Protocol::Ssh,
+            },
+            LoginProtocol {
+                credential_id: b,
+                protocol: Protocol::Telnet,
+            },
+        ];
+        assert!(repo.put(node, &cfg, true).await.expect("put"));
+        let settings = FreshSettings {
+            reach: cfg.reach(),
+            login_order: None,
+        };
+        let models = HashMap::from([(fresh, "ios".to_owned())]);
+        let done = repo
+            .switch(&[fresh], None, true, Some(settings), &models)
+            .await
+            .expect("switch");
+        assert_eq!(done.switched, [fresh]);
+        for n in [node, fresh] {
+            assert_eq!(repo.get(n).await.expect("get").as_ref(), Some(&cfg));
+        }
+        for t in repo.targets().await.expect("targets") {
+            assert_eq!(t.config, cfg);
+        }
+        let listed = repo
+            .overview(None, OverviewState::On)
+            .await
+            .expect("overview");
+        assert_eq!(listed.len(), 2);
+        for r in listed {
+            assert_eq!(r.config.as_ref(), Some(&cfg));
+        }
+        cfg.login_protocols.clear();
+        assert!(repo.put(node, &cfg, false).await.expect("put"));
+        assert_eq!(repo.get(node).await.expect("get"), Some(cfg));
+    }
+
+    fn fresh_ssh(login_order: Option<&[Uuid]>) -> Option<FreshSettings<'_>> {
+        Some(FreshSettings {
+            reach: Reach {
+                input: BackupInput::Ssh,
+                only: &[],
+            },
+            login_order,
+        })
+    }
+
     fn on(input: BackupInput, model: Option<&str>) -> NodeConfigBackup {
         NodeConfigBackup {
             enabled: true,
             login_order: None,
             input,
+            login_protocols: Vec::new(),
             model_override: model.map(str::to_owned),
             scan_mode: ScanMode::Normal,
         }
@@ -2118,14 +2349,7 @@ mod tests {
         );
 
         let done = repo
-            .switch(
-                &nodes,
-                None,
-                true,
-                Some(BackupInput::Ssh),
-                None,
-                &HashMap::new(),
-            )
+            .switch(&nodes, None, true, fresh_ssh(None), &HashMap::new())
             .await
             .expect("switch");
         assert_eq!(done.switched.len(), 2);
@@ -2184,7 +2408,7 @@ mod tests {
         // Without an input, a node with no settings stops the whole call.
         let all = [running, stopped, fresh, unknown];
         let held = repo
-            .switch(&all, None, true, None, None, &HashMap::new())
+            .switch(&all, None, true, None, &HashMap::new())
             .await
             .expect("switch");
         assert_eq!(held.needs_input, [fresh]);
@@ -2192,14 +2416,7 @@ mod tests {
         assert_eq!(ids(list(OverviewState::Off).await.expect("off")), [stopped]);
 
         let done = repo
-            .switch(
-                &all,
-                None,
-                true,
-                Some(BackupInput::Ssh),
-                Some(&[login]),
-                &HashMap::new(),
-            )
+            .switch(&all, None, true, fresh_ssh(Some(&[login])), &HashMap::new())
             .await
             .expect("switch");
         let mut both = vec![stopped, fresh];
@@ -2235,19 +2452,12 @@ mod tests {
 
         // A folder the nodes are not in switches nothing.
         let other = repo
-            .switch(
-                &all,
-                Some(&[Uuid::new_v4()]),
-                false,
-                None,
-                None,
-                &HashMap::new(),
-            )
+            .switch(&all, Some(&[Uuid::new_v4()]), false, None, &HashMap::new())
             .await
             .expect("switch");
         assert!(other.switched.is_empty());
         let stop = repo
-            .switch(&all, None, false, None, None, &HashMap::new())
+            .switch(&all, None, false, None, &HashMap::new())
             .await
             .expect("switch");
         assert_eq!(stop.switched.len(), 3);
@@ -2292,7 +2502,7 @@ mod tests {
             .map(|n| (n, "vrp".to_owned()))
             .collect();
         let held = repo
-            .switch(&all, None, true, None, None, &models)
+            .switch(&all, None, true, None, &models)
             .await
             .expect("switch");
         let mut needs = vec![known, bare];
@@ -2302,7 +2512,7 @@ mod tests {
         assert_eq!(kept.model_override, None, "a held call writes nothing");
 
         let done = repo
-            .switch(&all, None, true, Some(BackupInput::Ssh), None, &models)
+            .switch(&all, None, true, fresh_ssh(None), &models)
             .await
             .expect("switch");
         let mut three = vec![known, bare, stopped];
@@ -2571,7 +2781,7 @@ mod tests {
         // The same through the list's switch.
         repo.set_auto_save(&[b], true).await.expect("b on");
         assert!(deployment_auto_save(&pool).await);
-        repo.switch(&[b], None, false, None, None, &HashMap::new())
+        repo.switch(&[b], None, false, None, &HashMap::new())
             .await
             .expect("switch off");
         assert!(!repo.auto_save_of(b).await.expect("b"));

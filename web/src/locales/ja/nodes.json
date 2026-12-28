@@ -1369,11 +1369,6 @@
       "normal": "標準（10 分おき）",
       "slow": "慎重（1 時間おき）"
     },
-    "input": {
-      "ssh_then_telnet": "SSH、だめなら telnet",
-      "ssh": "SSH だけ使う",
-      "telnet": "telnet だけ"
-    },
     "protocol": {
       "ssh": "SSH",
       "telnet": "telnet"
@@ -1395,8 +1390,7 @@
     },
     "logins": "試すログインと順番",
     "noLogins": "保存済みの CLI ログインがありません。",
-    "picked_one": "{{count}} 個を選択",
-    "picked_other": "{{count}} 個を選択",
+    "tries_other": "最大 {{count}} 回試す",
     "loginIndex": "ログイン {{n}}",
     "loginGone": "削除されたログイン",
     "state": {
@@ -1421,6 +1415,7 @@
       "cancelled": "バックアップを中止しました"
     },
     "loginMark": {
+      "unused": "使わない",
       "trying": "試しています",
       "waiting": "順番待ち",
       "untried": "未試行",
@@ -1546,7 +1541,6 @@
     "start": "バックアップを始める",
     "stop": "バックアップをオフにする",
     "loginPick": "ログインを選ぶ",
-    "advanced": "詳細",
     "saveAndTry": "保存してログインを試す",
     "rescan": "ログインを探し直す",
     "addLogin": "CLI ログインを追加",

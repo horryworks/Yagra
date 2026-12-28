@@ -145,13 +145,11 @@ pub(crate) fn hands_login(t: &BackupTarget, now: DateTime<Utc>) -> bool {
 
 /// The `input` oxidized is handed for a node: one protocol per attempt (ADR-242). The automatic
 /// search hands the one the rotation chose - never "ssh, telnet", so a refused SSH login is not
-/// retried over telnet inside the same fetch - and "SSH only" is SSH whatever was remembered.
+/// retried over telnet inside the same fetch - and a login kept off a protocol is never handed over
+/// it, whatever was remembered (decision 11).
 /// `None` for an input a newer core wrote, which is never sent.
 pub(crate) fn input_of(t: &BackupTarget) -> Option<&'static str> {
-    t.config
-        .input
-        .protocol(t.rotation.try_input)
-        .map(Protocol::as_str)
+    t.config.protocol_now(&t.rotation).map(Protocol::as_str)
 }
 
 /// Every configured node with a model and a connection, as oxidized's source.
@@ -304,6 +302,7 @@ mod tests {
             enabled,
             login_order: None,
             input,
+            login_protocols: Vec::new(),
             model_override: model.map(str::to_owned),
             scan_mode: yagra_base::config_backup::ScanMode::Normal,
         }

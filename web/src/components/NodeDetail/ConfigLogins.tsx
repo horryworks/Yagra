@@ -6,18 +6,18 @@ import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatExactTime } from '../../lib/format';
 import type { AttemptView, ConfigBackupView } from '../../types/api';
-import { attemptMark, protocolMark, protocolsTried } from './configBackupForm';
+import { PROTOCOLS } from '../../types/api';
+import { attemptMark, protocolMark } from './configBackupForm';
 import './ConfigLogins.css';
 
-/** One row per login in the order tried, one column per protocol this node may be reached over. */
+/** One row per login in the order tried, one column per protocol. */
 export function LoginResults({ view, nameOf }: { view: ConfigBackupView; nameOf: (id: string) => string }) {
   const { t } = useTranslation('nodes');
-  const protocols = protocolsTried(view.input);
   return (
-    <div className={`cfgl-grid cfgl-of-${protocols.length}`} role="table" aria-label={t('config.settings.results')}>
+    <div className="cfgl-grid" role="table" aria-label={t('config.settings.results')}>
       <div role="row" className="cfgl-row cfgl-head">
         <span role="columnheader">{t('config.settings.login')}</span>
-        {protocols.map((p) => (
+        {PROTOCOLS.map((p) => (
           <span key={p} role="columnheader">
             {t(`config.protocol.${p}`)}
           </span>
@@ -26,7 +26,7 @@ export function LoginResults({ view, nameOf }: { view: ConfigBackupView; nameOf:
       {view.candidates.map((id, i) => (
         <div key={id} role="row" className="cfgl-row">
           <span role="cell" className="cfgl-name">{`${i + 1}. ${nameOf(id)}`}</span>
-          {protocols.map((p) => {
+          {PROTOCOLS.map((p) => {
             const mark = protocolMark(view, id, p);
             return (
               <span key={p} role="cell" className={`cfgb-tone-${mark.tone}`}>

@@ -82,7 +82,6 @@ import {
   CLAIM_PORT_STATES,
   CHANNEL_KINDS,
   REVEALED_FIELD_KEYS,
-  BACKUP_INPUTS,
   PROTOCOLS,
   BACKUP_READINESS,
   ATTEMPT_OUTCOMES,
@@ -416,7 +415,6 @@ describe('i18n coverage for enum-driven dynamic keys', () => {
     // NodeDetail ▸ Config (ADR-210 stage 2) builds both keys from the token the server sent. The
     // readiness is the one sentence saying why a device is not backed up; a raw key there hides it.
     const locales = { en: enNodes, ja: jaNodes };
-    expectKeys('config backup input', locales, 'config.input.', BACKUP_INPUTS);
     expectKeys('config backup protocol', locales, 'config.protocol.', PROTOCOLS);
     expectKeys('config backup readiness', locales, 'config.readiness.', BACKUP_READINESS);
     // Stage 3: how each login attempt ended, and the tree's mark for a backed-up node.

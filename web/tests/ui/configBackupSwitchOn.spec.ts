@@ -84,7 +84,7 @@ test('the dialog offers the CLI logins unticked and sends the ones picked', asyn
   await page.getByRole('button', { name: 'Backup on 2' }).click();
 
   const dialog = page.getByRole('dialog');
-  const picker = dialog.locator('.cred-picker');
+  const picker = dialog.locator('.login-picker');
   await expect(picker).toContainText('ymock-second-login');
   await expect(picker).not.toContainText('ymock-community');
   await expect(picker.getByRole('checkbox', { checked: true })).toHaveCount(0);
@@ -93,7 +93,7 @@ test('the dialog offers the CLI logins unticked and sends the ones picked', asyn
   const submit = dialog.getByRole('button', { name: 'Turn on 2' });
   await expect(submit).toBeDisabled();
 
-  await picker.getByRole('checkbox', { name: /ymock-second-login/ }).check();
+  await picker.getByRole('checkbox', { name: 'ymock-second-login SSH' }).check();
   const sent = page.waitForRequest(
     (r) => r.method() === 'POST' && new URL(r.url()).pathname === '/api/v1/config-backups/switch',
   );
@@ -101,7 +101,8 @@ test('the dialog offers the CLI logins unticked and sends the ones picked', asyn
   expect((await sent).postDataJSON()).toEqual({
     node_ids: [FRESH, STOPPED],
     enabled: true,
-    input: 'ssh_then_telnet',
+    input: 'ssh',
+    login_protocols: [],
     login_order: [SECOND],
   });
   expect(errors.uncaught).toEqual([]);
@@ -113,7 +114,7 @@ test('automatic save is off until ticked, and then goes with the switch', async 
   await page.locator('.dt-head').getByRole('checkbox', { name: 'Select all' }).click();
   await page.getByRole('button', { name: 'Backup on 2' }).click();
   const dialog = page.getByRole('dialog');
-  await dialog.locator('.cred-picker').getByRole('checkbox', { name: /ymock-ops-login/ }).check();
+  await dialog.locator('.login-picker').getByRole('checkbox', { name: 'ymock-ops-login SSH' }).check();
   const auto = dialog.getByRole('checkbox', { name: 'Turn on auto save too: 2/2' });
   await expect(auto).not.toBeChecked();
   await auto.check();
@@ -153,7 +154,7 @@ test.describe('automatic save that failed beside the switch', () => {
     await page.locator('.dt-head').getByRole('checkbox', { name: 'Select all' }).click();
     await page.getByRole('button', { name: 'Backup on 2' }).click();
     const dialog = page.getByRole('dialog');
-    await dialog.locator('.cred-picker').getByRole('checkbox', { name: /ymock-ops-login/ }).check();
+    await dialog.locator('.login-picker').getByRole('checkbox', { name: 'ymock-ops-login SSH' }).check();
     await dialog.getByRole('checkbox', { name: 'Turn on auto save too: 1/2' }).check();
     await dialog.getByRole('button', { name: 'Turn on 2' }).click();
 
@@ -174,7 +175,7 @@ test.describe('automatic save that failed beside the switch', () => {
     await page.locator('.dt-head').getByRole('checkbox', { name: 'Select all' }).click();
     await page.getByRole('button', { name: 'Backup on 2' }).click();
     const dialog = page.getByRole('dialog');
-    await dialog.locator('.cred-picker').getByRole('checkbox', { name: /ymock-ops-login/ }).check();
+    await dialog.locator('.login-picker').getByRole('checkbox', { name: 'ymock-ops-login SSH' }).check();
     await dialog.getByRole('checkbox', { name: 'Turn on auto save too: 1/2' }).check();
     await dialog.getByRole('button', { name: 'Turn on 2' }).click();
     await expect(dialog).toContainText('Turn on automatic save for 1 device?');
@@ -271,18 +272,23 @@ test.describe('automatic save in the list', () => {
 
 // ADR-240 decision 15: every login ticked in the try order is sent as null, so the nodes follow
 // Credentials & secrets, a login added there later included.
-test("the dialog's select-all row sends every CLI login as null", async ({ page }) => {
+test("a column ticked whole in the dialog sends every CLI login as null", async ({ page }) => {
   await page.goto('/nodes/config-backups');
   await page.locator('.dt-head').getByRole('checkbox', { name: 'Select all' }).click();
   await page.getByRole('button', { name: 'Backup on 2' }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByRole('button', { name: 'Select all' })).toHaveCount(0);
-  await dialog.locator('.cred-picker-head').getByRole('checkbox').click();
+  await dialog.locator('.login-picker-head').getByRole('checkbox', { name: 'SSH' }).click();
+  await dialog.getByRole('checkbox', { name: 'ymock-ops-login Telnet' }).check();
   const sent = page.waitForRequest(
     (r) => r.method() === 'POST' && new URL(r.url()).pathname === '/api/v1/config-backups/switch',
   );
   await dialog.getByRole('button', { name: 'Turn on 2' }).click();
-  expect((await sent).postDataJSON()).toMatchObject({ login_order: null });
+  expect((await sent).postDataJSON()).toMatchObject({
+    login_order: null,
+    input: 'ssh_then_telnet',
+    login_protocols: [{ credential_id: SECOND, protocol: 'ssh' }],
+  });
 });
 
 test.describe('a list with folders and a device of no known model', () => {
@@ -323,13 +329,14 @@ test.describe('a list with folders and a device of no known model', () => {
     const name = dialog.locator('.checklist-rows .checklist-label');
     expect(await name.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
     await dialog.getByLabel('ymock-e3').selectOption('vrp');
-    await dialog.locator('.cred-picker').getByRole('checkbox', { name: /ymock-ops-login/ }).check();
+    await dialog.locator('.login-picker').getByRole('checkbox', { name: 'ymock-ops-login SSH' }).check();
     const sent = bodyOf(page, '/api/v1/config-backups/switch');
     await dialog.getByRole('button', { name: 'Turn on 2' }).click();
     expect((await sent).postDataJSON()).toEqual({
       node_ids: [FRESH, BARE],
       enabled: true,
-      input: 'ssh_then_telnet',
+      input: 'ssh',
+      login_protocols: [],
       login_order: [LOGIN],
       models: { [BARE]: 'vrp' },
     });
@@ -367,7 +374,7 @@ test.describe('from the inventory tree', () => {
       'Already on: 1',
       'Not a device: 1',
     ]);
-    await expect(dialog.locator('.cred-picker')).toHaveCount(0);
+    await expect(dialog.locator('.login-picker')).toHaveCount(0);
     const sent = bodyOf(page, '/api/v1/config-backups/switch');
     await dialog.getByRole('button', { name: 'Turn on 1' }).click();
     expect((await sent).postDataJSON()).toEqual({ node_ids: [NODE_ID], enabled: true });

@@ -8,6 +8,7 @@ import type { ColumnWidthDoc } from './lib/columnWidths';
 import { withRememberedCredentials, type DiscoveryScanMemory } from './pages/discoveryScans';
 import { withModalSize, type ModalResizeId, type ModalSize } from './lib/modalSize';
 import type { GeoPlace } from './pages/geoProjection';
+import type { LoginProtocol } from './types/api';
 import { pushRecentZone } from './lib/maintenanceTime';
 
 // localStorage when available (browser), else a no-op — keeps the store working in the Vitest
@@ -132,6 +133,8 @@ interface PrefsStore {
   /** The CLI logins last picked for config backup beside a Discovery import, in order (ADR-224
    *  Inc.3). Local-only, like [`discoveryScan`]; the switch itself is never remembered. */
   discoveryBackupLogins: string[];
+  /** Those of them picked for one protocol alone (ADR-242 decision 11); the others go over both. */
+  discoveryBackupProtocols: LoginProtocol[];
   /** Whether the inventory tree shows only what this account pinned (ADR-146). `null` = never set,
    *  which reads as off.
    *
@@ -222,7 +225,7 @@ interface PrefsStore {
   /** Replace only the remembered ticked credentials — Detect's write (ADR-205 Inc.4). */
   setDiscoveryCredentials: (credentialIds: readonly string[]) => void;
   /** Record the CLI logins an import was sent with (see [`discoveryBackupLogins`]). */
-  setDiscoveryBackupLogins: (credentialIds: string[]) => void;
+  setDiscoveryBackupLogins: (credentialIds: string[], only: LoginProtocol[]) => void;
   /** Record the Pinned only switch locally. ⚠️ Prefer `serverPrefs.ts`'s setter, which also syncs
    *  it to the account (see [`nodeTreePinnedOnly`]). */
   setNodeTreePinnedOnly: (on: boolean | null) => void;
@@ -283,6 +286,8 @@ export const usePrefsStore = create<PrefsStore>()(
       discoveryScan: null,
       // Same again: absent before ADR-224 Inc.3, read as `[]`, no migration owed.
       discoveryBackupLogins: [],
+      // Same again: absent before ADR-242 decision 11, read as `[]`, no migration owed.
+      discoveryBackupProtocols: [],
       // Same again: absent before ADR-146, read as `null` (off), no migration owed.
       nodeTreePinnedOnly: null,
       // Same again: absent before ADR-159, read as `null` (off), no migration owed.
@@ -333,7 +338,8 @@ export const usePrefsStore = create<PrefsStore>()(
       setInterfaceDockHeight: (interfaceDockHeight) => set({ interfaceDockHeight }),
       setTableColumnWidths: (tableColumnWidths) => set({ tableColumnWidths }),
       setDiscoveryScan: (discoveryScan) => set({ discoveryScan }),
-      setDiscoveryBackupLogins: (discoveryBackupLogins) => set({ discoveryBackupLogins }),
+      setDiscoveryBackupLogins: (discoveryBackupLogins, discoveryBackupProtocols) =>
+        set({ discoveryBackupLogins, discoveryBackupProtocols }),
       setDiscoveryCredentials: (ids) =>
         set((s) => ({ discoveryScan: withRememberedCredentials(s.discoveryScan, ids) })),
       setNodeTreePinnedOnly: (nodeTreePinnedOnly) => set({ nodeTreePinnedOnly }),

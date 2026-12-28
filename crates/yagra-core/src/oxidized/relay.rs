@@ -1070,6 +1070,7 @@ mod tests {
                 enabled: true,
                 login_order: None,
                 input: BackupInput::Ssh,
+                login_protocols: Vec::new(),
                 model_override: None,
                 scan_mode: ScanMode::Normal,
             },

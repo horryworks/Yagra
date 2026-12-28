@@ -14,10 +14,6 @@
   padding: var(--space-1-5) 0;
 }
 
-.cfgl-of-1 .cfgl-row {
-  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
-}
-
 .cfgl-row + .cfgl-row {
   border-top: var(--border-width) solid var(--border-color);
 }

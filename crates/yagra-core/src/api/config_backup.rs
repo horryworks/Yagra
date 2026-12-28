@@ -8,7 +8,7 @@
 //!   Logins are named by id: a credential's name is `ManageCredentials` reading, so the WebUI
 //!   resolves names only for a caller who may list them.
 //! - `PUT …/config-backup` — switch it on or off, the node's own order of CLI logins (or the try
-//!   order of Credentials & secrets), SSH or telnet, the model. `ManageConfig`, and switching it on
+//!   order of Credentials & secrets), which of them go over SSH, telnet or both, the model. `ManageConfig`, and switching it on
 //!   also takes `ManageCredentials`, a signed-in person (never an API token) and a fleet-wide
 //!   caller, because it hands logins to the node's address (ADR-210 stage 8, decision 73). oxidized is asked to re-read its node list straight after.
 //! - `GET …/config-backup/versions` — the stored versions. `View`.
@@ -55,7 +55,8 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use yagra_base::config_backup::{
-    Attempt, AttemptOutcome, BackupInput, NodeConfigBackup, OverviewState, Protocol, ScanMode,
+    Attempt, AttemptOutcome, BackupInput, FreshSettings, LoginProtocol, NodeConfigBackup,
+    OverviewState, Protocol, Reach, Rotation, ScanMode,
 };
 use yagra_base::config_save::SaveRecord;
 use yagra_common::NodeKind;
@@ -395,6 +396,9 @@ pub(crate) struct ConfigBackupView {
     /// How the device's command line is reached: `ssh_then_telnet` lets Yagra pick SSH or telnet
     /// for each attempt (ADR-242); `ssh` or `telnet` fixes it.
     input: BackupInput,
+    /// The logins tried over one protocol alone; a login not listed is tried over both. Empty when
+    /// `input` fixes one protocol.
+    login_protocols: Vec<LoginProtocol>,
     /// The protocol of the login being tried or next due, or the one the working login goes over;
     /// `null` for an input this core does not know.
     protocol: Option<Protocol>,
@@ -488,6 +492,7 @@ async fn get_config_backup(
             enabled: false,
             login_order: None,
             input: BackupInput::SshThenTelnet,
+            login_protocols: Vec::new(),
             model_override: None,
             scan_mode: ScanMode::Normal,
         },
@@ -540,6 +545,17 @@ async fn get_config_backup(
         _ => None,
     };
     let login_failures = held_failures(wait_reason);
+    let protocol = match step {
+        Some(Step::Fetch(_, p) | Step::Wait { protocol: p, .. }) => Some(p),
+        Some(Step::Exhausted | Step::NoCandidate) | None => cfg.protocol_now(&rot),
+    };
+    // A deleted login stays in the stored lists, and what is answered here is what a save sends back.
+    let login_protocols = cfg
+        .login_protocols
+        .iter()
+        .copied()
+        .filter(|o| candidates.contains(&o.credential_id))
+        .collect();
     Ok(Json(ConfigBackupView {
         enabled: cfg.enabled,
         login_order: cfg.login_order,
@@ -565,10 +581,8 @@ async fn get_config_backup(
             oxidized::stale::is_stale(&w, now, open)
         }),
         input: cfg.input,
-        protocol: cfg.input.protocol(match step {
-            Some(Step::Fetch(_, p) | Step::Wait { protocol: p, .. }) => Some(p),
-            Some(Step::Exhausted | Step::NoCandidate) | None => rot.try_input,
-        }),
+        login_protocols,
+        protocol,
         scan_mode: cfg.scan_mode,
         model_override: cfg.model_override,
         profile_model: oxidized::source::model_of(None, &platform),
@@ -605,6 +619,11 @@ pub(super) struct ConfigBackupBody {
     #[serde(default)]
     credential_id: Option<Uuid>,
     input: BackupInput,
+    /// The logins to try over one protocol alone, for `input` `ssh_then_telnet` (ADR-242). A login
+    /// not listed is tried over both; leave a login out of `login_order` not to try it at all.
+    /// Omitted: every login over both.
+    #[serde(default)]
+    login_protocols: Vec<LoginProtocol>,
     #[serde(default)]
     model_override: Option<String>,
     /// How fast it tries its logins. Omitted: `normal`.
@@ -635,13 +654,47 @@ async fn check_login_order(admin: &super::AdminState, order: &[Uuid]) -> ApiResu
     Ok(())
 }
 
+/// The logins held to one protocol, checked and in one stable order: they go with the automatic
+/// search alone, each is named once, and each is a login that is tried (`order`, every CLI login when
+/// it is `None`).
+async fn check_login_protocols(
+    admin: &super::AdminState,
+    input: Option<BackupInput>,
+    order: Option<&[Uuid]>,
+    mut only: Vec<LoginProtocol>,
+) -> ApiResult<Vec<LoginProtocol>> {
+    let bad = |m: &str| ApiError::bad_request("invalid_config_backup", m.to_owned());
+    if only.is_empty() {
+        return Ok(only);
+    }
+    if input != Some(BackupInput::SshThenTelnet) {
+        return Err(bad("login_protocols goes with input ssh_then_telnet"));
+    }
+    if only.len() > MAX_ORDER {
+        return Err(bad("too many logins in login_protocols"));
+    }
+    let mut seen = HashSet::new();
+    if !only.iter().all(|o| seen.insert(o.credential_id)) {
+        return Err(bad("a login appears twice in login_protocols"));
+    }
+    let logins = rotation::cli_logins(&admin.creds)
+        .await
+        .map_err(|e| read_failed(&e))?;
+    let tried = rotation::candidates(order, &logins);
+    if !only.iter().all(|o| tried.contains(&o.credential_id)) {
+        return Err(bad("login_protocols names a login that is not tried"));
+    }
+    only.sort_by_key(|o| (o.protocol.as_str(), o.credential_id));
+    Ok(only)
+}
+
 #[utoipa::path(
     put, path = "/api/v1/nodes/{node_id}/config-backup", tag = "nodes",
     params(("node_id" = Uuid, Path, description = "Node id")),
     request_body = ConfigBackupBody,
     responses(
-        (status = 204, description = "Saved; the bundled oxidized is asked to re-read its node list. Changing the order starts the logins afresh, and so does switching it on unless a login had been found that works, which is kept"),
-        (status = 400, description = "An unknown input or model, a login that is not a CLI login, a repeated one, or both `login_order` and `credential_id` (`invalid_config_backup`)", body = super::error::ErrorBody),
+        (status = 204, description = "Saved; the bundled oxidized is asked to re-read its node list. Changing the order starts the logins afresh, and so does switching it on unless a login had been found that works, which is kept. Changing which protocols they go over does too, unless the login that works may still go over the protocol it works over"),
+        (status = 400, description = "An unknown input or model, a login that is not a CLI login, a repeated one, `login_protocols` with a fixed input or naming a login that is not tried, or both `login_order` and `credential_id` (`invalid_config_backup`)", body = super::error::ErrorBody),
         (status = 401, description = "No valid bearer token", body = super::error::ErrorBody),
         (status = 403, description = "Role lacks ManageConfig; or the backup is switched on by an account restricted to folders (`scope_unsupported`), by a role without ManageCredentials, or by an API token (`login_not_permitted`)", body = super::error::ErrorBody),
         (status = 404, description = "No such node the caller can see", body = super::error::ErrorBody),
@@ -687,6 +740,13 @@ async fn put_config_backup(
         refuse_scoped_login(&scope)?;
         hand_out.check()?;
     }
+    let login_protocols = check_login_protocols(
+        &admin,
+        Some(body.input),
+        login_order.as_deref(),
+        body.login_protocols,
+    )
+    .await?;
     let before = admin
         .config_backup
         .get_with_rotation(node_id)
@@ -696,12 +756,14 @@ async fn put_config_backup(
         enabled: body.enabled,
         login_order,
         input: body.input,
+        login_protocols,
         model_override,
         scan_mode: body.scan_mode,
     };
     let restart = before.as_ref().is_none_or(|(b, rot)| {
         restarts_logins(b.enabled, rot.login_confirmed, cfg.enabled)
             || b.login_order != cfg.login_order
+            || protocols_restart(b, &cfg, rot)
     });
     let saved = admin
         .config_backup
@@ -731,6 +793,13 @@ async fn put_config_backup(
 /// either way — that is decided beside this, by the caller.
 fn restarts_logins(was_enabled: bool, login_confirmed: bool, enabled: bool) -> bool {
     !was_enabled && enabled && !login_confirmed
+}
+
+/// Whether a change of which protocols the logins go over starts them afresh (ADR-242 decision 11):
+/// any change does, unless a login works and may still go over the protocol it works over.
+fn protocols_restart(before: &NodeConfigBackup, after: &NodeConfigBackup, rot: &Rotation) -> bool {
+    let works = rot.login_confirmed && before.protocol_now(rot) == after.protocol_now(rot);
+    before.reach() != after.reach() && !works
 }
 
 /// A CLI login is shared by every folder, like every credential (`credentials_are_deployment_wide`).
@@ -1318,7 +1387,8 @@ pub(crate) struct ConfigBackupRow {
     /// login works, and when it is not fetched whatever its poller does (switched off, no model,
     /// its address changed).
     logins_left: bool,
-    /// How many logins it tries, in order, until one works.
+    /// How many logins it tries, in order, until one works. While a login is still to be tried,
+    /// those that go over the protocol the search is on.
     logins_total: usize,
     /// How many of them have failed in the current search. When SSH has failed every one, the
     /// search goes through them again over telnet and this counts from zero again; once nothing is
@@ -1457,13 +1527,16 @@ pub(crate) async fn config_backup_rows(
                 r.config.as_ref().and_then(|c| c.login_order.as_deref()),
                 &logins,
             );
-            let input = r
-                .config
-                .as_ref()
-                .map_or(BackupInput::SshThenTelnet, |c| c.input);
+            let reach = r.config.as_ref().map_or(
+                Reach {
+                    input: BackupInput::SshThenTelnet,
+                    only: &[],
+                },
+                NodeConfigBackup::reach,
+            );
             let next =
-                rotation::next_login(&r.rotation, input, &cands, &r.failures, r.last.as_ref());
-            let tally = rotation::tally(input, &cands, &r.failures, next);
+                rotation::next_login(&r.rotation, reach, &cands, &r.failures, r.last.as_ref());
+            let tally = rotation::tally(reach, &cands, &r.failures, next);
             let logins_left = r.config.as_ref().is_some_and(|c| {
                 c.enabled
                     && !r.address_changed
@@ -1875,6 +1948,10 @@ pub(super) struct SwitchBody {
     /// with settings keeps its own order; switching off ignores it.
     #[serde(default)]
     login_order: Option<Vec<Uuid>>,
+    /// The logins such a node tries over one protocol alone, as for one node's settings. Needs
+    /// `input` `ssh_then_telnet`; switching off ignores it.
+    #[serde(default)]
+    login_protocols: Vec<LoginProtocol>,
     /// The model for nodes none is known for, by node id. Ignored for a node whose model is
     /// known, and when switching off.
     #[serde(default)]
@@ -1906,8 +1983,8 @@ pub(crate) struct SwitchResult {
     post, path = "/api/v1/config-backups/switch", tag = "nodes",
     request_body = SwitchBody,
     responses(
-        (status = 200, description = "Switched in one transaction. A node with settings keeps them; one with none gets `input`, `login_order` (every CLI login when it is left out) and the normal pace. A node whose login is already confirmed is fetched in the next scheduled run, or at once when `auto_save` is asked for. For any other, Yagra starts trying the logins within about a minute, inside the lockout limits, and the first one that works fetches the configuration at once. The bundled oxidized is asked to re-read its node list", body = SwitchResult),
-        (status = 400, description = "No node, more than 5,000, an unknown input, an empty `login_order` or one naming a login that is not a CLI login or naming one twice, a model Yagra does not offer or one for a node `node_ids` does not name, or a node with no settings switched on without `input` (`invalid_config_backup`, `input_required`)", body = super::error::ErrorBody),
+        (status = 200, description = "Switched in one transaction. A node with settings keeps them; one with none gets `input`, `login_order` (every CLI login when it is left out), `login_protocols` and the normal pace. A node whose login is already confirmed is fetched in the next scheduled run, or at once when `auto_save` is asked for. For any other, Yagra starts trying the logins within about a minute, inside the lockout limits, and the first one that works fetches the configuration at once. The bundled oxidized is asked to re-read its node list", body = SwitchResult),
+        (status = 400, description = "No node, more than 5,000, an unknown input, an empty `login_order` or one naming a login that is not a CLI login or naming one twice, `login_protocols` with a fixed input or naming a login that is not tried, a model Yagra does not offer or one for a node `node_ids` does not name, or a node with no settings switched on without `input` (`invalid_config_backup`, `input_required`)", body = super::error::ErrorBody),
         (status = 401, description = "No valid bearer token", body = super::error::ErrorBody),
         (status = 403, description = "Role lacks ManageConfig; or the backup is switched on by an account restricted to folders (`scope_unsupported`), by a role without ManageCredentials (or without SaveDeviceConfig, when it asks for `auto_save`), or by an API token (`login_not_permitted`)", body = super::error::ErrorBody),
         (status = 503, description = "This deployment has no write side (skeleton mode)", body = super::error::ErrorBody),
@@ -1952,6 +2029,12 @@ async fn switch_config_backups(
         }
         check_login_order(&admin, order).await?;
     }
+    let only = if body.enabled {
+        body.login_protocols
+    } else {
+        Vec::new()
+    };
+    let only = check_login_protocols(&admin, body.input, login_order.as_deref(), only).await?;
     let auto_save = body.enabled && body.auto_save;
     if body.enabled {
         may_switch_on(&scope, &hand_out)?;
@@ -1967,8 +2050,10 @@ async fn switch_config_backups(
         &ids,
         Switch {
             enabled: body.enabled,
-            input: body.input,
-            login_order: login_order.as_deref(),
+            fresh: body.input.map(|input| FreshSettings {
+                reach: Reach { input, only: &only },
+                login_order: login_order.as_deref(),
+            }),
             models: &body.models,
         },
     )
@@ -2002,8 +2087,7 @@ async fn switch_config_backups(
 /// What a switch asks for, already checked.
 struct Switch<'a> {
     enabled: bool,
-    input: Option<BackupInput>,
-    login_order: Option<&'a [Uuid]>,
+    fresh: Option<FreshSettings<'a>>,
     models: &'a HashMap<Uuid, String>,
 }
 
@@ -2018,14 +2102,7 @@ async fn switch_and_record(
 ) -> anyhow::Result<yagra_base::config_backup::SwitchOutcome> {
     let out = admin
         .config_backup
-        .switch(
-            ids,
-            scope.group_filter(),
-            s.enabled,
-            s.input,
-            s.login_order,
-            s.models,
-        )
+        .switch(ids, scope.group_filter(), s.enabled, s.fresh, s.models)
         .await?;
     if !out.switched.is_empty() {
         reload_quietly(admin).await;
@@ -2085,6 +2162,10 @@ pub(super) struct ImportBackup {
     /// Credentials & secrets.
     #[serde(default)]
     login_order: Option<Vec<Uuid>>,
+    /// The logins they try over one protocol alone; a login not listed is tried over both. Needs
+    /// `input` `ssh_then_telnet`.
+    #[serde(default)]
+    login_protocols: Vec<LoginProtocol>,
     /// Switch automatic save on too for the devices whose model has a save command (ADR-222
     /// Inc.13): each is saved once in the first login that works. Needs SaveDeviceConfig as well.
     #[serde(default)]
@@ -2128,10 +2209,20 @@ pub(super) async fn check_import_backup(
         return Err(bad("input must be ssh, telnet or ssh_then_telnet"));
     }
     match ask.login_order.as_deref() {
-        Some([]) => Err(bad("name at least one login, or leave login_order out")),
-        Some(order) => check_login_order(admin, order).await,
-        None => Ok(()),
+        Some([]) => {
+            return Err(bad("name at least one login, or leave login_order out"));
+        }
+        Some(order) => check_login_order(admin, order).await?,
+        None => {}
     }
+    check_login_protocols(
+        admin,
+        Some(ask.input),
+        ask.login_order.as_deref(),
+        ask.login_protocols.clone(),
+    )
+    .await?;
+    Ok(())
 }
 
 /// Switch on the nodes an import just created. They exist whatever happens here, so a failure is
@@ -2149,8 +2240,13 @@ pub(super) async fn switch_on_imported(
     }
     let switch = Switch {
         enabled: true,
-        input: Some(ask.input),
-        login_order: ask.login_order.as_deref(),
+        fresh: Some(FreshSettings {
+            reach: Reach {
+                input: ask.input,
+                only: &ask.login_protocols,
+            },
+            login_order: ask.login_order.as_deref(),
+        }),
         models: &HashMap::new(),
     };
     match switch_and_record(admin, actor, scope, created, switch).await {
@@ -2699,6 +2795,91 @@ mod tests {
         assert!(body[0]["model"].is_null(), "{body}");
     }
 
+    /// Each login's protocols are saved and read back, one that is not tried is refused, and a change
+    /// starts the search again unless the login that works may still go the way it does (ADR-242
+    /// decision 11).
+    #[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn each_login_is_held_to_the_protocols_picked(pool: sqlx::PgPool) {
+        use crate::api::tests_support::{live_state, send, token};
+        let st = live_state(pool.clone()).await;
+        let node = yagra_base::pgtest::node(&pool, "sw-01", 1, None).await;
+        let a = yagra_base::pgtest::credential(&pool, "ops-a", "cli_login").await;
+        let b = yagra_base::pgtest::credential(&pool, "ops-b", "cli_login").await;
+        let path = format!("/api/v1/nodes/{node}/config-backup");
+        let operator = token(&st, yagra_common::Role::Operator);
+        let ask = |input: &str, only: &[(Uuid, &str)]| {
+            let only: Vec<_> = only
+                .iter()
+                .map(|(c, p)| serde_json::json!({"credential_id": c, "protocol": p}))
+                .collect();
+            serde_json::json!({
+                "enabled": true, "login_order": [a, b], "input": input,
+                "model_override": "ios", "login_protocols": only,
+            })
+        };
+        let auto = "ssh_then_telnet";
+        let gone = Uuid::new_v4();
+        for bad in [
+            ask("ssh", &[(a, "ssh")]),
+            ask(auto, &[(a, "ssh"), (a, "telnet")]),
+            ask(auto, &[(gone, "ssh")]),
+        ] {
+            let (status, body) = send(&st, "PUT", &path, &operator, Some(bad)).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+            assert_eq!(body["error"]["code"], "invalid_config_backup");
+        }
+        let one_off = serde_json::json!({
+            "enabled": true, "login_order": [a], "input": auto,
+            "login_protocols": [{"credential_id": b, "protocol": "ssh"}],
+        });
+        let (status, body) = send(&st, "PUT", &path, &operator, Some(one_off)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+
+        // Named telnet first: what is read back has one order, so saving it again changes nothing.
+        let held = ask(auto, &[(b, "telnet"), (a, "ssh")]);
+        let (status, body) = send(&st, "PUT", &path, &operator, Some(held.clone())).await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+        let (_, body) = send(&st, "GET", &path, &operator, None).await;
+        assert_eq!(body["readiness"], "ready", "{body}");
+        assert_eq!(body["input"], auto);
+        assert_eq!(
+            body["login_protocols"],
+            serde_json::json!([
+                {"credential_id": a, "protocol": "ssh"},
+                {"credential_id": b, "protocol": "telnet"},
+            ])
+        );
+
+        // B works over telnet.
+        let works = || async {
+            sqlx::query(
+                "UPDATE node_config_backup SET credential_id = $2, login_confirmed = true, \
+                   try_input = 'telnet' WHERE node_id = $1",
+            )
+            .bind(node)
+            .bind(b)
+            .execute(&pool)
+            .await
+            .expect("confirm");
+        };
+        for (body, kept) in [
+            (ask(auto, &[(a, "ssh")]), true),
+            (ask(auto, &[(b, "ssh")]), false),
+            (ask("ssh", &[]), false),
+            (ask("telnet", &[]), true),
+        ] {
+            let (status, _) = send(&st, "PUT", &path, &operator, Some(held.clone())).await;
+            assert_eq!(status, StatusCode::NO_CONTENT);
+            works().await;
+            let said = body.to_string();
+            let (status, answer) = send(&st, "PUT", &path, &operator, Some(body)).await;
+            assert_eq!(status, StatusCode::NO_CONTENT, "{answer}");
+            let (_, view) = send(&st, "GET", &path, &operator, None).await;
+            assert_eq!(view["login_confirmed"], kept, "{said}");
+        }
+    }
+
     /// The list says whether a node whose login was refused has another to try: yes after the
     /// first of two, no after both, and no again for a login that works.
     #[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
@@ -2714,6 +2895,7 @@ mod tests {
             enabled: true,
             login_order: Some(vec![first, second]),
             input: BackupInput::Ssh,
+            login_protocols: Vec::new(),
             model_override: Some("ios".to_owned()),
             scan_mode: ScanMode::Normal,
         };
@@ -2883,6 +3065,7 @@ mod tests {
             enabled: true,
             login_order: None,
             input: BackupInput::Ssh,
+            login_protocols: Vec::new(),
             model_override: Some("vrp".to_owned()),
             scan_mode: ScanMode::Normal,
         };
@@ -2984,6 +3167,7 @@ mod tests {
             enabled: true,
             login_order: None,
             input: BackupInput::Ssh,
+            login_protocols: Vec::new(),
             model_override: Some("vrp".to_owned()),
             scan_mode: ScanMode::Normal,
         };
@@ -3290,7 +3474,9 @@ mod tests {
         }
 
         let on = serde_json::json!({
-            "node_ids": [node], "enabled": true, "input": "ssh", "login_order": [second],
+            "node_ids": [node], "enabled": true, "input": "ssh_then_telnet",
+            "login_order": [second],
+            "login_protocols": [{"credential_id": second, "protocol": "ssh"}],
         });
         let (status, body) = send(&st, "POST", path, &operator, Some(on)).await;
         assert_eq!(status, StatusCode::OK, "{body}");
@@ -3301,6 +3487,10 @@ mod tests {
         assert_eq!(body["enabled"], true);
         assert_eq!(body["login_order"], serde_json::json!([second.to_string()]));
         assert_eq!(body["candidates"], serde_json::json!([second.to_string()]));
+        assert_eq!(
+            body["login_protocols"],
+            serde_json::json!([{"credential_id": second, "protocol": "ssh"}])
+        );
     }
 
     /// The plan over a folder finds the nodes under it, a model picked in the switch reaches the one
@@ -3485,6 +3675,7 @@ mod tests {
                 enabled: true,
                 login_order: None,
                 input: BackupInput::Ssh,
+                login_protocols: Vec::new(),
                 model_override: Some("ios".to_owned()),
                 scan_mode: ScanMode::Normal,
             },
@@ -3572,6 +3763,7 @@ mod tests {
                 enabled: true,
                 login_order: None,
                 input: BackupInput::Ssh,
+                login_protocols: Vec::new(),
                 model_override: Some("ios".to_owned()),
                 scan_mode: ScanMode::Normal,
             },
@@ -3686,6 +3878,7 @@ mod tests {
                 enabled: true,
                 login_order: None,
                 input: BackupInput::SshThenTelnet,
+                login_protocols: Vec::new(),
                 model_override: Some("ios".to_owned()),
                 scan_mode: ScanMode::Normal,
             },
@@ -3715,6 +3908,7 @@ mod tests {
                 enabled: true,
                 login_order: None,
                 input: BackupInput::Telnet,
+                login_protocols: Vec::new(),
                 model_override: Some("ios".to_owned()),
                 scan_mode: ScanMode::Normal,
             },

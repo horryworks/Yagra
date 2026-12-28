@@ -111,6 +111,7 @@ mod tests {
                 enabled: true,
                 login_order: None,
                 input: yagra_base::config_backup::BackupInput::Ssh,
+                login_protocols: Vec::new(),
                 model_override: model.map(str::to_owned),
                 scan_mode: yagra_base::config_backup::ScanMode::Normal,
             },

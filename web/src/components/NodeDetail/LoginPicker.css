@@ -1,0 +1,101 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* The CLI logins a config backup tries (ADR-242 decision 11): grip, place, name, and one column of
+   boxes per protocol with the last result beside each box. The frame and the quieter unused row are
+   the credential picker's. */
+
+.login-picker {
+  min-width: 0;
+  max-width: 680px;
+  border: var(--border-width) solid var(--border-color);
+  border-radius: var(--radius-sm);
+  font-size: var(--font-sm);
+}
+
+.login-picker-empty {
+  margin: 0;
+  color: var(--text-tertiary);
+  font-size: var(--font-sm);
+}
+
+.login-picker-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.login-picker-row {
+  display: grid;
+  grid-template-columns: 28px 20px minmax(0, 1fr) 128px 128px;
+  align-items: center;
+  column-gap: var(--space-2);
+  padding: 0 var(--space-2) 0 var(--space-0-5);
+  border-top: var(--border-width) solid var(--border-color);
+  background: var(--bg-tertiary);
+}
+
+.login-picker-row:last-child {
+  border-radius: 0 0 var(--radius-sm) var(--radius-sm);
+}
+
+.login-picker-head {
+  border-top: 0;
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
+}
+
+.login-picker-row.unused {
+  background: transparent;
+}
+
+.login-picker-n {
+  text-align: right;
+  color: var(--text-tertiary);
+}
+
+.login-picker-name {
+  color: var(--text-primary);
+  font-weight: var(--weight-medium);
+  overflow-wrap: anywhere;
+}
+
+/* Over the names, past the grip and the place. */
+.login-picker-head .login-picker-name {
+  grid-column: 3;
+}
+
+.login-picker-head .login-picker-name,
+.login-picker-row.unused .login-picker-name {
+  color: var(--text-secondary);
+  font-weight: normal;
+}
+
+.login-picker-cell {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: 32px;
+  cursor: pointer;
+}
+
+.login-picker-cell input {
+  margin: 0;
+  flex: none;
+}
+
+@media (max-width: 560px) {
+  .login-picker-row {
+    grid-template-columns: 24px 16px minmax(0, 1fr) 84px 84px;
+    column-gap: var(--space-1);
+    padding-right: var(--space-1);
+  }
+
+  .login-picker-cell {
+    gap: var(--space-1);
+  }
+}
+
+html[data-viewport='mobile'] .login-picker-cell {
+  min-height: var(--touch-target);
+}

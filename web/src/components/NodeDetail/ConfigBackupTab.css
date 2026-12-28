@@ -229,7 +229,6 @@
 }
 
 /* Japanese may break anywhere, so a two-letter name breaks before the text beside it does. */
-.cfgb-advanced > summary > :first-child,
 .cfgb-history .ts-seg button {
   white-space: nowrap;
 }
@@ -239,7 +238,7 @@
 }
 
 .cfgb-logins {
-  max-width: 520px;
+  max-width: 680px;
 }
 
 /* The settings of a node being backed up, as one line with Edit at its end (decision 25). */

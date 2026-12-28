@@ -8138,6 +8138,12 @@ export interface components {
              *     Credentials & secrets.
              */
             login_order?: string[] | null;
+            /**
+             * @description The logins to try over one protocol alone, for `input` `ssh_then_telnet` (ADR-242). A login
+             *     not listed is tried over both; leave a login out of `login_order` not to try it at all.
+             *     Omitted: every login over both.
+             */
+            login_protocols?: components["schemas"]["LoginProtocol"][];
             model_override?: string | null;
             /** @description How fast it tries its logins. Omitted: `normal`. */
             scan_mode?: components["schemas"]["ScanMode"];
@@ -8228,7 +8234,10 @@ export interface components {
              *     its address changed).
              */
             logins_left: boolean;
-            /** @description How many logins it tries, in order, until one works. */
+            /**
+             * @description How many logins it tries, in order, until one works. While a login is still to be tried,
+             *     those that go over the protocol the search is on.
+             */
             logins_total: number;
             /**
              * @description The model it is fetched with: the one picked, else its profile's; `null` when neither names
@@ -8385,6 +8394,11 @@ export interface components {
             login_failures?: number | null;
             /** @description The node's own order of CLI logins; `null` means every CLI login in the try order. */
             login_order?: string[] | null;
+            /**
+             * @description The logins tried over one protocol alone; a login not listed is tried over both. Empty when
+             *     `input` fixes one protocol.
+             */
+            login_protocols: components["schemas"]["LoginProtocol"][];
             /**
              * @description How each login's newest try ended since the search last started over, one per login and
              *     protocol tried, so a login tried over SSH and telnet is listed twice (`attempts` is too short
@@ -11119,6 +11133,11 @@ export interface components {
              *     Credentials & secrets.
              */
             login_order?: string[] | null;
+            /**
+             * @description The logins they try over one protocol alone; a login not listed is tried over both. Needs
+             *     `input` `ssh_then_telnet`.
+             */
+            login_protocols?: components["schemas"]["LoginProtocol"][];
         };
         /** @description What an import did about config backup. */
         ImportBackupResult: {
@@ -11927,6 +11946,15 @@ export interface components {
             role: components["schemas"]["Role"];
             /** @description The bearer token for subsequent requests. */
             token: string;
+        };
+        /**
+         * @description A login tried over one protocol alone (ADR-242 decision 11). A login no entry names is tried over
+         *     both, SSH first.
+         */
+        LoginProtocol: {
+            /** Format: uuid */
+            credential_id: string;
+            protocol: components["schemas"]["Protocol"];
         };
         /** @description The registered maker of one MAC address. */
         MacVendor: {
@@ -17311,6 +17339,11 @@ export interface components {
              */
             login_order?: string[] | null;
             /**
+             * @description The logins such a node tries over one protocol alone, as for one node's settings. Needs
+             *     `input` `ssh_then_telnet`; switching off ignores it.
+             */
+            login_protocols?: components["schemas"]["LoginProtocol"][];
+            /**
              * @description The model for nodes none is known for, by node id. Ignored for a node whose model is
              *     known, and when switching off.
              */
@@ -22623,7 +22656,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Switched in one transaction. A node with settings keeps them; one with none gets `input`, `login_order` (every CLI login when it is left out) and the normal pace. A node whose login is already confirmed is fetched in the next scheduled run, or at once when `auto_save` is asked for. For any other, Yagra starts trying the logins within about a minute, inside the lockout limits, and the first one that works fetches the configuration at once. The bundled oxidized is asked to re-read its node list */
+            /** @description Switched in one transaction. A node with settings keeps them; one with none gets `input`, `login_order` (every CLI login when it is left out), `login_protocols` and the normal pace. A node whose login is already confirmed is fetched in the next scheduled run, or at once when `auto_save` is asked for. For any other, Yagra starts trying the logins within about a minute, inside the lockout limits, and the first one that works fetches the configuration at once. The bundled oxidized is asked to re-read its node list */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -22632,7 +22665,7 @@ export interface operations {
                     "application/json": components["schemas"]["SwitchResult"];
                 };
             };
-            /** @description No node, more than 5,000, an unknown input, an empty `login_order` or one naming a login that is not a CLI login or naming one twice, a model Yagra does not offer or one for a node `node_ids` does not name, or a node with no settings switched on without `input` (`invalid_config_backup`, `input_required`) */
+            /** @description No node, more than 5,000, an unknown input, an empty `login_order` or one naming a login that is not a CLI login or naming one twice, `login_protocols` with a fixed input or naming a login that is not tried, a model Yagra does not offer or one for a node `node_ids` does not name, or a node with no settings switched on without `input` (`invalid_config_backup`, `input_required`) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -23912,7 +23945,7 @@ export interface operations {
                     "application/json": components["schemas"]["ImportResult"];
                 };
             };
-            /** @description More nodes than one sweep can find, an unparseable address, an empty name, a binding id that is not a UUID, a group_id no folder has, or a `config_backup` with an unknown input, an empty `login_order`, or a login that is not a CLI login or is named twice (`invalid_config_backup`), or one asked for with more than 5,000 nodes (`too_many_nodes`) */
+            /** @description More nodes than one sweep can find, an unparseable address, an empty name, a binding id that is not a UUID, a group_id no folder has, or a `config_backup` with an unknown input, an empty `login_order`, a login that is not a CLI login or is named twice, or `login_protocols` with a fixed input or naming a login that is not tried (`invalid_config_backup`), or one asked for with more than 5,000 nodes (`too_many_nodes`) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -31828,14 +31861,14 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Saved; the bundled oxidized is asked to re-read its node list. Changing the order starts the logins afresh, and so does switching it on unless a login had been found that works, which is kept */
+            /** @description Saved; the bundled oxidized is asked to re-read its node list. Changing the order starts the logins afresh, and so does switching it on unless a login had been found that works, which is kept. Changing which protocols they go over does too, unless the login that works may still go over the protocol it works over */
             204: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description An unknown input or model, a login that is not a CLI login, a repeated one, or both `login_order` and `credential_id` (`invalid_config_backup`) */
+            /** @description An unknown input or model, a login that is not a CLI login, a repeated one, `login_protocols` with a fixed input or naming a login that is not tried, or both `login_order` and `credential_id` (`invalid_config_backup`) */
             400: {
                 headers: {
                     [name: string]: unknown;

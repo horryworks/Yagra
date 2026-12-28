@@ -1210,6 +1210,7 @@ mod tests {
                 enabled,
                 login_order: order,
                 input: BackupInput::Ssh,
+                login_protocols: Vec::new(),
                 model_override: Some("ios".to_owned()),
                 scan_mode: ScanMode::Normal,
             };

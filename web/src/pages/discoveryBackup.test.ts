@@ -8,8 +8,11 @@ import {
   importBackupOf,
   mayTryLogins,
   rememberedLogins,
+  toRemember,
   sysDescrToSend,
 } from './discoveryBackup';
+
+const both = (...ids: string[]) => ids.map((id) => ({ id, ssh: true, telnet: true }));
 
 const profile = (id: string, config_models: ProfileSummary['config_models']): ProfileSummary => ({
   id,
@@ -66,28 +69,40 @@ describe('what the import sends', () => {
   it('waits for a login only when a device would try one', () => {
     expect(backupReady(false, 2, [])).toBe(true);
     expect(backupReady(true, 2, [])).toBe(false);
-    expect(backupReady(true, 2, ['a'])).toBe(true);
+    expect(backupReady(true, 2, both('a'))).toBe(true);
     expect(backupReady(true, 0, [])).toBe(true);
   });
 
   it('keeps the picked order, and says "all" when it is the whole try order', () => {
-    expect(importBackupOf(false, ['b', 'a'], ['a', 'b'], false)).toEqual({
-      input: 'ssh_then_telnet',
-      login_order: ['b', 'a'],
-    });
-    expect(importBackupOf(true, ['a', 'b'], ['a', 'b'], false)).toEqual({ input: 'ssh', login_order: null });
-    expect(importBackupOf(false, [], ['a'], false)).toEqual({ input: 'ssh_then_telnet', login_order: null });
+    const auto = { input: 'ssh_then_telnet', login_protocols: [] };
+    expect(importBackupOf(both('b', 'a'), ['a', 'b'], false)).toEqual({ ...auto, login_order: ['b', 'a'] });
+    expect(importBackupOf(both('a', 'b'), ['a', 'b'], false)).toEqual({ ...auto, login_order: null });
+    expect(importBackupOf([], ['a'], false)).toEqual({ ...auto, login_order: null });
+  });
+
+  it('sends the protocols picked, and remembers them for the next visit', () => {
+    const picks = [...both('a'), { id: 'b', ssh: false, telnet: true }];
+    const only = [{ credential_id: 'b', protocol: 'telnet' }];
+    expect(importBackupOf(picks, ['a', 'b'], false).login_protocols).toEqual(only);
+    const kept = toRemember(picks);
+    expect(kept).toEqual({ order: ['a', 'b'], only });
+    expect(rememberedLogins(kept.order, kept.only, [{ id: 'a' }, { id: 'b' }])).toEqual(picks);
+    // All held to one protocol is sent as that input, and is remembered per login all the same.
+    const ssh = [{ id: 'a', ssh: true, telnet: false }];
+    expect(importBackupOf(ssh, ['a', 'b'], false)).toMatchObject({ input: 'ssh', login_protocols: [] });
+    expect(rememberedLogins(toRemember(ssh).order, toRemember(ssh).only, [{ id: 'a' }])).toEqual(ssh);
   });
 
   it('asks for automatic save only when it is ticked', () => {
-    expect(importBackupOf(true, ['a'], ['a', 'b'], true)).toEqual({
-      input: 'ssh',
+    expect(importBackupOf(both('a'), ['a', 'b'], true)).toEqual({
+      input: 'ssh_then_telnet',
+      login_protocols: [],
       login_order: ['a'],
       auto_save: true,
     });
   });
 
   it('drops a remembered login that was deleted', () => {
-    expect(rememberedLogins(['b', 'gone', 'a'], [{ id: 'a' }, { id: 'b' }])).toEqual(['b', 'a']);
+    expect(rememberedLogins(['b', 'gone', 'a'], [], [{ id: 'a' }, { id: 'b' }])).toEqual(both('b', 'a'));
   });
 });

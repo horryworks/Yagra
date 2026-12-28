@@ -29,13 +29,12 @@ import { IconButton } from '../ui/IconButton';
 import { MoreIcon } from '../ui/icons';
 import { Segmented } from '../ui/Segmented';
 import { Field, Select } from '../ui/Field';
-import { CheckField, FieldGroup } from '../ui/FormLayout';
+import { FieldGroup } from '../ui/FormLayout';
 import { EmptyState } from '../ui/EmptyState';
 import { Inline, Stack } from '../ui/Page';
 import { Callout, Disclosure, SectionHead } from '../ui/Section';
 import { Steps } from '../ui/Steps';
 import { ScreenLink } from '../ui/ScreenLink';
-import { CredentialPicker } from '../ui/CredentialPicker';
 import { ConfirmDeleteModal } from '../ui/ConfirmDeleteModal';
 import { TryNowModal } from './TryNowModal';
 import { Switch } from '../ui/Switch';
@@ -57,6 +56,7 @@ import {
   type ConfigDiff,
   type ConfigVersion,
   type NodeDetail,
+  type Protocol,
   type ScanMode,
 } from '../../types/api';
 import {
@@ -65,13 +65,12 @@ import {
   cardOf,
   stopBodyOf,
   historyRows,
-  loginMark,
+  boxMark,
   loginsEmptyText,
   openedFrom,
   openingFormOf,
-  protocolFact,
-  sshOnly,
-  withSshOnly,
+  namesNextLogin,
+  withPicks,
   isDirty,
   isQuietFetchRefusal,
   isSaving,
@@ -90,6 +89,8 @@ import {
 } from './configBackupForm';
 import { compareColumns, compareRows } from './compareOutput';
 import { AttemptRow, LoginResults } from './ConfigLogins';
+import { LoginPicker } from './LoginPicker';
+import { triesOf } from './loginPicks';
 import './ConfigBackupTab.css';
 
 /** What the viewer under a history row shows: one version's text, a version beside the one before
@@ -282,13 +283,12 @@ export function ConfigBackupTab({ node }: { node: NodeDetail }) {
     () => (v ? historyRows(vers, v.saves, log.data?.attempts ?? v.attempts, filter, more) : []),
     [v, vers, log.data, filter, more],
   );
-  const fact = v && card && protocolFact(v, card.line);
   const protocolText = v?.protocol ? t(`config.protocol.${v.protocol}`) : '';
   const canStart = canConfig && canCreds;
 
-  /** How a login did when it was last tried, in its colour. */
-  function loginMarkText(id: string): ReactNode {
-    const m = v && loginMark(v, id);
+  /** How a login did when it was last tried over a protocol, in its colour. */
+  function boxMarkText(id: string, protocol: Protocol): ReactNode {
+    const m = v && boxMark(v, id, protocol);
     return m && <span className={`cfgb-tone-${m.tone}`}>{t(m.key)}</span>;
   }
 
@@ -394,8 +394,8 @@ export function ConfigBackupTab({ node }: { node: NodeDetail }) {
     </Field>
   );
   const loginsField = v && form && (
-    // Every login at once is the picker's own "select all" row (ADR-256 decision 9). A node stored
-    // with `null` (every CLI login, the try order) shows all ticked.
+    // Every login at once is the box over each column (ADR-256 decision 9). A node stored with
+    // `null` (every CLI login, the try order) shows every row ticked.
     <div className="cfgb-logins">
       <FieldGroup
         label={t('config.logins')}
@@ -405,52 +405,42 @@ export function ConfigBackupTab({ node }: { node: NodeDetail }) {
           </Link>
         }
       >
-        <CredentialPicker
+        <LoginPicker
           options={logins}
-          selected={pickedLogins(form, v)}
-          onChange={(ids) => setForm({ ...form, order: ids })}
+          picks={pickedLogins(form, v)}
+          onChange={(picks) => setForm(withPicks(form, picks))}
           disabled={busy}
           emptyText={loginsEmptyText(creds, t)}
-          rowStatus={loginMarkText}
+          mark={boxMarkText}
         />
       </FieldGroup>
     </div>
   );
-  const advanced = form && (
-    <Disclosure
-      className="cfgb-advanced"
-      summary={
-        <>
-          <span>{t('config.advanced')}</span>
-          <span>{[t(`config.scanModes.${form.scanMode}`), t(`config.input.${form.input}`)].join(' · ')}</span>
-        </>
-      }
-    >
-      <Field label={t('config.scanMode')}>
-        <Select
-          id="cfgb-speed"
-          className="cfgb-short"
-          value={form.scanMode}
-          disabled={busy}
-          onChange={(e) => setForm({ ...form, scanMode: e.target.value as ScanMode })}
-        >
-          {SCAN_MODES.map((m) => (
-            <option key={m} value={m}>
-              {t(`config.scanModes.${m}`)}
-            </option>
-          ))}
-        </Select>
-      </Field>
-      <CheckField
-        checked={sshOnly(form)}
+  const speedField = form && (
+    <Field label={t('config.scanMode')}>
+      <Select
+        id="cfgb-speed"
+        className="cfgb-short"
+        value={form.scanMode}
         disabled={busy}
-        onChange={(on) => setForm(withSshOnly(form, on))}
-        label={t('config.input.ssh')}
-      />
-    </Disclosure>
+        onChange={(e) => setForm({ ...form, scanMode: e.target.value as ScanMode })}
+      >
+        {SCAN_MODES.map((m) => (
+          <option key={m} value={m}>
+            {t(`config.scanModes.${m}`)}
+          </option>
+        ))}
+      </Select>
+    </Field>
   );
   const missingText = missing && (
     <p className="form-status">{t(missing === 'model' ? 'config.modelPick' : 'config.loginPick')}</p>
+  );
+  // Beside a button that starts trying: how often a wrong password may reach the device.
+  const triesText = v && form && !missing && (
+    <p className="form-status cfgb-picked">
+      {t('config.tries', { count: triesOf(pickedLogins(form, v)) })}
+    </p>
   );
 
   /** Whether the viewer is open under this row. */
@@ -567,7 +557,7 @@ export function ConfigBackupTab({ node }: { node: NodeDetail }) {
                 {v.enabled && (
                   <p className="cfgb-facts">
                     {lastOk && <span>{t('config.card.last', { ago: relativeTime(lastOk) })}</span>}
-                    {fact === 'next' && (
+                    {namesNextLogin(v, card.line) && (
                       <span>
                         {t('config.card.nextTry', { login: loginText(v.due_credential_id), protocol: protocolText })}
                       </span>
@@ -591,7 +581,6 @@ export function ConfigBackupTab({ node }: { node: NodeDetail }) {
                       )
                     )}
                     {vers.length > 0 && <span>{t('config.card.versions', { count: vers.length })}</span>}
-                    {fact === 'inUse' && <span>{protocolText}</span>}
                     {!canSave && canAutoSave(v) && v.auto_save && <span>{t('config.autoSave.factOn')}</span>}
                   </p>
                 )}
@@ -674,7 +663,7 @@ export function ConfigBackupTab({ node }: { node: NodeDetail }) {
               {modelField}
               <>
                 {loginsField}
-                {advanced}
+                {speedField}
               </>
               {/* The button comes last and at the left: read top to bottom and press at the end
                   (ADR-240 decision 14), as Discovery's Scan (ADR-244 Inc.2). */}
@@ -682,11 +671,7 @@ export function ConfigBackupTab({ node }: { node: NodeDetail }) {
                 <Button variant="primary" onClick={() => start(form)} disabled={busy || missing !== null}>
                   {t('config.start')}
                 </Button>
-                {missingText || (
-                  <p className="form-status cfgb-picked">
-                    {t('config.picked', { count: pickedLogins(form, v).length })}
-                  </p>
-                )}
+                {missingText || triesText}
               </Inline>
             </Steps>
           )}
@@ -696,7 +681,6 @@ export function ConfigBackupTab({ node }: { node: NodeDetail }) {
                 <h3 className="ui-section-title">{t('config.settings.title')}</h3>
                 <span className="cfgb-conn-sum">
                   {[
-                    t(`config.input.${v.input}`, { defaultValue: v.input }),
                     v.model_override ?? v.profile_model ?? t('config.settings.noModel'),
                     v.login_confirmed && v.credential_id
                       ? loginText(v.credential_id)
@@ -725,7 +709,7 @@ export function ConfigBackupTab({ node }: { node: NodeDetail }) {
               <h3 className="ui-section-title">{t('config.settings.edit')}</h3>
               {modelField}
               {loginsField}
-              {advanced}
+              {speedField}
               <Inline gap={8}>
                 <Button
                   variant="primary"
@@ -738,7 +722,7 @@ export function ConfigBackupTab({ node }: { node: NodeDetail }) {
                 <Button onClick={closeEditor} disabled={busy}>
                   {t('common:actions.cancel')}
                 </Button>
-                {missingText}
+                {missingText || (tries && triesText)}
               </Inline>
             </Stack>
           )}

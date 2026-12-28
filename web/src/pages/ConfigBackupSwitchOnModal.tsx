@@ -2,8 +2,8 @@
 // Switching config backup on for many nodes at once (ADR-224 decisions 6 and 10-12), from the
 // inventory tree and from Nodes ▸ Config backups. The server says where each node stands; the dialog
 // asks for what is missing: a model for the nodes none is known for, and for those never set up,
-// whether they stay off telnet - otherwise Yagra tries SSH and moves to telnet when SSH does not
-// connect (ADR-242) - and which CLI logins they try, in order (ADR-240 Inc.2 decision 12). Nothing
+// which CLI logins they try, in order (ADR-240 Inc.2 decision 12), and which of them over SSH and
+// over telnet (ADR-242 decision 11). Nothing
 // is ticked at first, so starting tries only the logins a person picked. Nodes with settings keep
 // their own. What is sent is `configBackupPlan.ts`.
 
@@ -13,7 +13,6 @@ import { Modal } from '../components/ui/Modal';
 import { FormError, FormFooter } from '../components/ui/FormFooter';
 import { CheckField, FieldGroup, Fields } from '../components/ui/FormLayout';
 import { Select } from '../components/ui/Field';
-import { CredentialPicker } from '../components/ui/CredentialPicker';
 import { Callout } from '../components/ui/Section';
 import { api } from '../services/api';
 import { useCan, useScope } from '../store';
@@ -23,6 +22,8 @@ import { useLoad } from '../lib/useLoad';
 import { isCliCredentialKind } from '../lib/credentialKinds';
 import type { ConfigBackupPlan } from '../types/api';
 import { loginsEmptyText, orderToSend } from '../components/NodeDetail/configBackupForm';
+import { LoginPicker } from '../components/NodeDetail/LoginPicker';
+import { reachOf, type LoginPick } from '../components/NodeDetail/loginPicks';
 import {
   autoSaveOwed,
   MODEL_ROWS_MAX,
@@ -43,12 +44,11 @@ const NOTHING: ConfigBackupPlan = { nodes: [], not_devices: 0, models: [], save_
 
 export function ConfigBackupSwitchOnModal({ target, onClose, onSaved }: Props) {
   const { t } = useTranslation('nodes');
-  const [sshOnly, setSshOnly] = useState(false);
   const [picks, setPicks] = useState<ModelPicks>({});
-  // The logins picked, in order. Every login at once is the picker's "select all" row (ADR-256
+  // The logins picked, in order. Every login at once is the box over each column (ADR-256
   // decision 9); ticked in the try order it is sent as the API's `null`, so the nodes follow
   // Credentials & secrets (ADR-240 decision 15).
-  const [order, setOrder] = useState<string[]>([]);
+  const [loginPicks, setLoginPicks] = useState<LoginPick[]>([]);
   // Off every time: it sends the save command to devices (ADR-222 Inc.13).
   const fleetWide = useScope() === 'All';
   const canSave = useCan('save_device_config') && fleetWide;
@@ -75,13 +75,15 @@ export function ConfigBackupSwitchOnModal({ target, onClose, onSaved }: Props) {
   const more = on.unmodelled.length - MODEL_ROWS_MAX;
 
   function save() {
+    const reach = reachOf(loginPicks);
     form.submit(async () => {
       const res = await api.switchConfigBackups({
         node_ids: on.ids,
         enabled: true,
         ...(on.fresh > 0 && {
-          input: sshOnly ? 'ssh' : 'ssh_then_telnet',
-          login_order: orderToSend(order, logins.map((c) => c.id)),
+          input: reach.input,
+          login_protocols: reach.only,
+          login_order: orderToSend(loginPicks.map((l) => l.id), logins.map((c) => c.id)),
         }),
         ...(Object.keys(on.models).length > 0 && { models: on.models }),
         ...(saving && { auto_save: true }),
@@ -149,7 +151,7 @@ export function ConfigBackupSwitchOnModal({ target, onClose, onSaved }: Props) {
           form={form}
           onClose={onClose}
           onSubmit={save}
-          canSubmit={on.ids.length > 0 && (on.fresh === 0 || order.length > 0)}
+          canSubmit={on.ids.length > 0 && (on.fresh === 0 || loginPicks.length > 0)}
           submitLabel={t('config.list.switchOn.submit', { count: on.ids.length })}
         />
       }
@@ -207,18 +209,15 @@ export function ConfigBackupSwitchOnModal({ target, onClose, onSaved }: Props) {
           </FieldGroup>
         )}
         {on.fresh > 0 && (
-          <>
-            <CheckField checked={sshOnly} onChange={setSshOnly} label={t('config.input.ssh')} />
-            <FieldGroup label={t('config.logins')}>
-              <CredentialPicker
-                options={logins}
-                selected={order}
-                onChange={setOrder}
-                disabled={form.busy}
-                emptyText={loginsEmptyText(creds, t)}
-              />
-            </FieldGroup>
-          </>
+          <FieldGroup label={t('config.logins')}>
+            <LoginPicker
+              options={logins}
+              picks={loginPicks}
+              onChange={setLoginPicks}
+              disabled={form.busy}
+              emptyText={loginsEmptyText(creds, t)}
+            />
+          </FieldGroup>
         )}
         {canSave && on.saveable > 0 && (
           <CheckField

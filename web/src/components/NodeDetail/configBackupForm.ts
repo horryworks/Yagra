@@ -10,19 +10,22 @@ import type {
   BackupInput,
   ConfigBackupView,
   ConfigVersion,
+  LoginProtocol,
   Protocol,
   SaveRecord,
   ScanMode,
 } from '../../types/api';
-import { BACKUP_INPUTS, PROTOCOLS, SCAN_MODES } from '../../types/api';
+import { BACKUP_INPUTS, SCAN_MODES } from '../../types/api';
 import { lastAutoSave } from '../../pages/configAutoSave';
+import { picksOf, reachOf, sameReach, usedOver, type LoginPick, type LoginReach } from './loginPicks';
 
 /** The settings a person edits. `order` is the node's own order of CLI logins, or null for "every
  *  CLI login in the try order"; `model` is '' for "from the profile", because a `<select>` holds
  *  strings. Whether the backup runs is not here: the Start and Stop buttons save it. */
 export interface ConfigBackupForm {
   order: string[] | null;
-  input: BackupInput;
+  /** Which protocols each login goes over (ADR-242 decision 11). */
+  reach: LoginReach;
   model: string;
   scanMode: ScanMode;
 }
@@ -40,23 +43,10 @@ export function formOf(view: ConfigBackupView): ConfigBackupForm {
     : 'slow';
   return {
     order: view.login_order ?? null,
-    input,
+    reach: { input, only: view.login_protocols },
     model: view.model_override ?? '',
     scanMode,
   };
-}
-
-/** The "SSH only" box (ADR-242 decision 5): ticked keeps the node off telnet; unticked lets Yagra
- *  move to telnet when SSH does not connect. A node an API client set to telnet only shows unticked
- *  and stays telnet only until the box is ticked. */
-export function sshOnly(form: ConfigBackupForm): boolean {
-  return form.input === 'ssh';
-}
-
-/** The form with the "SSH only" box set. */
-export function withSshOnly(form: ConfigBackupForm, on: boolean): ConfigBackupForm {
-  if (on) return { ...form, input: 'ssh' };
-  return { ...form, input: form.input === 'ssh' ? 'ssh_then_telnet' : form.input };
 }
 
 const sameOrder = (a: readonly string[] | null, b: readonly string[] | null): boolean =>
@@ -81,13 +71,15 @@ export function bodyOf(
   enabled: boolean;
   login_order: string[] | null;
   input: BackupInput;
+  login_protocols: LoginProtocol[];
   model_override: string | null;
   scan_mode: ScanMode;
 } {
   return {
     enabled,
     login_order: orderToSend(form.order, tryOrder),
-    input: form.input,
+    input: form.reach.input,
+    login_protocols: form.reach.only,
     model_override: form.model === '' ? null : form.model,
     scan_mode: form.scanMode,
   };
@@ -107,15 +99,21 @@ export function isDirty(form: ConfigBackupForm, view: ConfigBackupView, tryOrder
   const stored = formOf(view);
   return (
     !sameOrder(orderToSend(form.order, tryOrder), stored.order) ||
-    form.input !== stored.input ||
+    !sameReach(form.reach, stored.reach) ||
     form.model !== stored.model ||
     form.scanMode !== stored.scanMode
   );
 }
 
-/** The logins the picker shows ticked, in order: the form's own order, or every candidate. */
-export function pickedLogins(form: ConfigBackupForm, view: ConfigBackupView): string[] {
-  return form.order ?? view.candidates;
+/** The logins the picker shows with a box ticked, in order: the form's own order, or every
+ *  candidate. */
+export function pickedLogins(form: ConfigBackupForm, view: ConfigBackupView): LoginPick[] {
+  return picksOf(form.order ?? view.candidates, form.reach);
+}
+
+/** The form with what the picker answered. */
+export function withPicks(form: ConfigBackupForm, picks: readonly LoginPick[]): ConfigBackupForm {
+  return { ...form, order: picks.map((l) => l.id), reach: reachOf(picks) };
 }
 
 /** The form the tab opens with. A node switched off that never had its own order opens with no
@@ -153,30 +151,18 @@ export function missingIn(form: ConfigBackupForm, view: ConfigBackupView): 'mode
 }
 
 /** Whether saving the form also tries the logins (ADR-240 decision 26): core starts the search over
- *  whenever the stored order changes, and a node whose every login failed is only waiting for a
- *  change to be tried again. Anything else is saved and keeps the login that works. */
+ *  whenever the stored order changes, or the protocols do in a way the login that works does not
+ *  outlive, and a node whose every login failed is only waiting for a change to be tried again.
+ *  Anything else is saved and keeps the login that works. */
 export function saveTriesLogins(
   form: ConfigBackupForm,
   view: ConfigBackupView,
   tryOrder: readonly string[],
 ): boolean {
-  return view.exhausted || !sameOrder(orderToSend(form.order, tryOrder), view.login_order ?? null);
-}
-
-/** What a login shows at the right of its row (ADR-240 decisions 10 and 19): being tried, how its
- *  last try ended since the search last started over, waiting its turn, or not tried. Null while the
- *  backup is off and for a login the node does not try. */
-export function loginMark(view: ConfigBackupView, id: string): Line | null {
-  if (!view.enabled || !view.candidates.includes(id)) return null;
-  if (id === view.credential_id && view.pending) return { key: 'config.loginMark.trying', tone: 'busy' };
-  // One result per protocol: the newest, unless it says nothing about the login and another does.
-  const results = view.login_results
-    .filter((a) => a.credential_id === id)
-    .sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
-  const last = results.find((a) => MARK_TONE[a.outcome] !== 'none') ?? results[0];
-  if (last) return attemptMark(last);
-  const searching = !view.login_confirmed && !view.exhausted;
-  return { key: searching ? 'config.loginMark.waiting' : 'config.loginMark.untried', tone: 'none' };
+  if (view.exhausted || !sameOrder(orderToSend(form.order, tryOrder), view.login_order ?? null)) return true;
+  if (sameReach(form.reach, formOf(view).reach)) return false;
+  const { login_confirmed, credential_id, protocol } = view;
+  return !(login_confirmed && credential_id && protocol && usedOver(form.reach, credential_id, protocol));
 }
 
 /** How one attempt ended, in the word its colour goes with. */
@@ -185,14 +171,17 @@ export const attemptMark = (a: AttemptView): Line => ({
   tone: MARK_TONE[a.outcome],
 });
 
-/** The protocols a node may be reached over, a column each (ADR-242 decision 10). */
-export function protocolsTried(input: ConfigBackupView['input']): readonly Protocol[] {
-  return input === 'ssh' || input === 'telnet' ? [input] : PROTOCOLS;
+/** What the picker shows beside a ticked box: how that login last did over that protocol. Null while
+ *  the backup is off, and for a box ticked just now, which has nothing to say yet. */
+export function boxMark(view: ConfigBackupView, id: string, protocol: Protocol): Line | null {
+  if (!view.enabled || !view.candidates.includes(id)) return null;
+  return usedOver(formOf(view).reach, id, protocol) ? protocolMark(view, id, protocol) : null;
 }
 
 /** What a login shows under one protocol. Only the protocol the search is on now has logins waiting
  *  their turn: whether the other one is used at all depends on how this one ends. */
 export function protocolMark(view: ConfigBackupView, id: string, protocol: Protocol): Line {
+  if (!usedOver(formOf(view).reach, id, protocol)) return { key: 'config.loginMark.unused', tone: 'none' };
   const now = view.protocol === protocol;
   if (now && view.pending && id === view.credential_id) return { key: 'config.loginMark.trying', tone: 'busy' };
   const last = view.login_results.find((a) => a.credential_id === id && a.input === protocol);
@@ -201,13 +190,11 @@ export function protocolMark(view: ConfigBackupView, id: string, protocol: Proto
   return { key: waits ? 'config.loginMark.waiting' : 'config.loginMark.untried', tone: 'none' };
 }
 
-/** What the card says about SSH or telnet: the one in use, or the one the next try goes over, which
- *  is named with its login so it does not read as how the last try failed (ADR-242 decision 10).
- *  Null where the card's own line says it, and where nothing will be tried. */
-export function protocolFact(view: ConfigBackupView, line: Line): 'inUse' | 'next' | null {
-  if (!view.protocol || view.exhausted) return null;
-  if (view.login_confirmed || view.pending) return 'inUse';
-  return view.due_credential_id && line.key !== 'config.card.nextLogin' ? 'next' : null;
+/** Whether the card names the login tried next and what it goes over (ADR-242 decision 10): not where
+ *  the card's own line says it, and not where nothing is being looked for. */
+export function namesNextLogin(view: ConfigBackupView, line: Line): boolean {
+  if (!view.protocol || view.exhausted || view.login_confirmed || view.pending) return false;
+  return Boolean(view.due_credential_id) && line.key !== 'config.card.nextLogin';
 }
 
 /** A device that did not answer, or a fetch cut short, says nothing against the login. */

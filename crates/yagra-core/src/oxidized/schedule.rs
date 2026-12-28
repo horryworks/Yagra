@@ -268,7 +268,10 @@ pub(super) async fn ask_fetches(
         .iter()
         .filter_map(|t| {
             let credential = t.rotation.credential_id?;
-            let protocol = t.config.input.protocol(t.rotation.try_input)?;
+            let protocol = t
+                .config
+                .reach()
+                .protocol(credential, t.rotation.try_input)?;
             Some((t.node_id, (credential, protocol)))
         })
         .collect();

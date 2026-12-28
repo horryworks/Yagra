@@ -689,6 +689,7 @@ mod tests {
             enabled: true,
             login_order: None,
             input: BackupInput::Ssh,
+            login_protocols: Vec::new(),
             model_override: Some("vrp".to_owned()),
             scan_mode: ScanMode::Normal,
         };
@@ -747,6 +748,7 @@ mod tests {
             enabled: true,
             login_order: None,
             input: BackupInput::Ssh,
+            login_protocols: Vec::new(),
             model_override: Some("vrp".to_owned()),
             scan_mode: ScanMode::Normal,
         };

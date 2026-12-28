@@ -61,6 +61,7 @@ import type {
   ConfigText,
   ConfigDiff,
   BackupInput,
+  LoginProtocol,
   ScanMode,
   DiscoveryCandidate,
   DiscoveryScan,
@@ -1366,6 +1367,7 @@ export const api = {
       enabled: boolean;
       login_order: string[] | null;
       input: BackupInput;
+      login_protocols: LoginProtocol[];
       model_override: string | null;
       scan_mode: ScanMode;
     },
@@ -1450,6 +1452,7 @@ export const api = {
     enabled: boolean;
     input?: BackupInput;
     login_order?: string[] | null;
+    login_protocols?: LoginProtocol[];
     models?: Record<string, string>;
     /** Switch automatic save on too, where the model can be saved (ADR-222 Inc.13). */
     auto_save?: boolean;
@@ -2287,7 +2290,12 @@ export const api = {
     groupId?: string,
     fileByPrefix?: boolean,
     /** Switch config backup on for the nodes created (ADR-224 Inc.3). */
-    configBackup?: { input: 'ssh' | 'ssh_then_telnet'; login_order: string[] | null; auto_save?: boolean },
+    configBackup?: {
+      input: BackupInput;
+      login_order: string[] | null;
+      login_protocols: LoginProtocol[];
+      auto_save?: boolean;
+    },
   ): Promise<ImportResult> =>
     apiPost('/api/v1/discovery/import', {
       body: {

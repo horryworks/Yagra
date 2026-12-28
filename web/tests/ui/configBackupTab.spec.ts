@@ -36,6 +36,7 @@ const off = {
   login_results: [],
   stale: false,
   input: 'ssh_then_telnet',
+  login_protocols: [],
   protocol: 'ssh',
   scan_mode: 'normal',
   model_override: null,
@@ -147,10 +148,17 @@ async function fromMenu(page: Page, name: string): Promise<void> {
   await page.getByRole('menuitem', { name, exact: true }).click();
 }
 
-/** Open the settings of a node already backed up; `advanced` unfolds the speed and "SSH only". */
-async function openEditor(page: Page, advanced = false): Promise<void> {
+/** One login's box for one protocol, wherever the picker is drawn. */
+const box = (page: Page, login: string, protocol: 'SSH' | 'Telnet') =>
+  page.locator('.login-picker').getByRole('checkbox', { name: `${login} ${protocol}`, exact: true });
+
+/** A whole column's box. */
+const column = (page: Page, protocol: 'SSH' | 'Telnet') =>
+  page.locator('.login-picker-head').getByRole('checkbox', { name: protocol, exact: true });
+
+/** Open the settings of a node already backed up. */
+async function openEditor(page: Page): Promise<void> {
   await page.locator('.cfgb-conn').getByRole('button', { name: 'Edit', exact: true }).click();
-  if (advanced) await page.locator('.cfgb-edit .cfgb-advanced summary').click();
 }
 
 /** The config-backup writes the page sends from here on, in order. */
@@ -203,21 +211,22 @@ test.describe('a node not backed up yet', () => {
     await expect(page.locator('.cfgb-steps')).toContainText('Pick a login');
     await expect(page.locator('.cfgb-card').getByRole('button')).toHaveCount(0);
     await expect(page.getByRole('switch')).toHaveCount(0);
-    const picker = page.locator('.cfgb-steps .cred-picker');
+    const picker = page.locator('.cfgb-steps .login-picker');
     await expect(picker).toBeVisible();
     await expect(picker.getByRole('checkbox', { checked: true })).toHaveCount(0);
     const start = page.getByRole('button', { name: 'Start backup' });
     await expect(start).toBeDisabled();
 
-    await picker.getByRole('checkbox', { name: /ymock-second-login/ }).check();
-    await expect(page.locator('.cfgb-picked')).toHaveText('1 selected');
+    await box(page, 'ymock-second-login', 'SSH').check();
+    await box(page, 'ymock-second-login', 'Telnet').check();
+    await expect(page.locator('.cfgb-picked')).toHaveText('Up to 2 tries');
     await page.screenshot({ path: 'test-results/config-start.png', fullPage: true });
     // Under the settings and at their left edge, not out at the right (ADR-240 decision 14).
-    const box = await start.boundingBox();
+    const at = await start.boundingBox();
     const list = await picker.boundingBox();
-    expect(box && list).toBeTruthy();
-    expect(box?.y ?? 0).toBeGreaterThan((list?.y ?? 0) + (list?.height ?? 0));
-    expect(Math.abs((box?.x ?? 0) - (list?.x ?? 0))).toBeLessThan(4);
+    expect(at && list).toBeTruthy();
+    expect(at?.y ?? 0).toBeGreaterThan((list?.y ?? 0) + (list?.height ?? 0));
+    expect(Math.abs((at?.x ?? 0) - (list?.x ?? 0))).toBeLessThan(4);
     const put = page.waitForRequest(isPut('/config-backup'));
     const fetched = page.waitForRequest(isPost('/config-backup/fetch'));
     await start.click();
@@ -225,6 +234,7 @@ test.describe('a node not backed up yet', () => {
       enabled: true,
       login_order: [SECOND],
       input: 'ssh_then_telnet',
+      login_protocols: [],
       model_override: null,
       scan_mode: 'normal',
     });
@@ -234,46 +244,56 @@ test.describe('a node not backed up yet', () => {
 
   test('the logins can be put in order before any is ticked, and start in that order', async ({ page }) => {
     await page.goto(`/nodes/${NODE_ID}?tab=config`);
-    const picker = page.locator('.cfgb-steps .cred-picker');
-    const names = picker.locator('.cred-picker-row-name');
+    const picker = page.locator('.cfgb-steps .login-picker');
+    const names = picker.locator('li .login-picker-name');
     await expect(names).toHaveText(['ymock-ops-login', 'ymock-second-login']);
     // Nothing is ticked, and every row can still be moved (ADR-205 Inc.7).
     await dragByKeys(page, picker, 'ymock-second-login', -1);
     await expect(names).toHaveText(['ymock-second-login', 'ymock-ops-login']);
-    await picker.getByRole('checkbox', { name: /ymock-ops-login/ }).check();
-    await picker.getByRole('checkbox', { name: /ymock-second-login/ }).check();
+    await box(page, 'ymock-ops-login', 'SSH').check();
+    await box(page, 'ymock-second-login', 'SSH').check();
+    await box(page, 'ymock-second-login', 'Telnet').check();
     // Ticking moved nothing: the order tried is the rows top to bottom.
     await expect(names).toHaveText(['ymock-second-login', 'ymock-ops-login']);
     const put = page.waitForRequest(isPut('/config-backup'));
     await page.getByRole('button', { name: 'Start backup' }).click();
-    expect((await put).postDataJSON()).toMatchObject({ login_order: [SECOND, LOGIN] });
+    expect((await put).postDataJSON()).toMatchObject({
+      login_order: [SECOND, LOGIN],
+      input: 'ssh_then_telnet',
+      login_protocols: [{ credential_id: LOGIN, protocol: 'ssh' }],
+    });
   });
 
-  test("the picker's select-all row ticks every login and sends them as null, and SSH only goes with it", async ({
-    page,
-  }) => {
-    // ADR-256 decision 9: the "Select all" button is gone; every login at once is the picker's own
-    // box. Ticked in the try order it is sent as null (ADR-240 decision 15).
+  test("a column's box ticks every login over that protocol, and every login is sent as null", async ({ page }) => {
+    // ADR-256 decision 9: the "Select all" button is gone; every login at once is the box over a
+    // column. Ticked in the try order it is sent as null (ADR-240 decision 15).
     await page.goto(`/nodes/${NODE_ID}?tab=config`);
     await expect(page.getByRole('button', { name: 'Select all' })).toHaveCount(0);
-    const all = page.locator('.cfgb-steps .cred-picker-head').getByRole('checkbox');
-    const head = page.locator('.cfgb-steps .cred-picker-head');
-    // The box sits over the rows' boxes, not at the edge of the list.
-    const headX = (await all.boundingBox())!.x;
-    const rowX = (await page.locator('.cfgb-steps .cred-picker-row').first().getByRole('checkbox').boundingBox())!.x;
-    expect(Math.abs(headX - rowX)).toBeLessThanOrEqual(1);
-    await all.click();
-    await expect(head).toContainText('2 / 2');
-    // From "all" the same box clears every login, and ticks them all again.
-    await all.click();
-    await expect(head).toContainText('0 / 2');
-    await all.click();
-    await expect(page.locator('.cfgb-picked')).toHaveText('2 selected');
-    await page.locator('.cfgb-steps .cfgb-advanced summary').click();
-    await page.locator('.cfgb-steps').getByRole('checkbox', { name: 'SSH only' }).check();
+    for (const p of ['SSH', 'Telnet'] as const) {
+      const headX = (await column(page, p).boundingBox())!.x;
+      const rowX = (await box(page, 'ymock-ops-login', p).boundingBox())!.x;
+      expect(Math.abs(headX - rowX)).toBeLessThanOrEqual(1);
+    }
+    const ticked = page.locator('.login-picker li').getByRole('checkbox', { checked: true });
+    await expect(page.getByRole('button', { name: 'Start backup' })).toBeDisabled();
+    await column(page, 'SSH').click();
+    await expect(ticked).toHaveCount(2);
+    // From "all" the same box clears the column, and ticks it all again.
+    await column(page, 'SSH').click();
+    await expect(ticked).toHaveCount(0);
+    await column(page, 'SSH').click();
+    await expect(page.locator('.cfgb-picked')).toHaveText('Up to 2 tries');
+    await column(page, 'Telnet').click();
+    await expect(page.locator('.cfgb-picked')).toHaveText('Up to 4 tries');
+    await column(page, 'Telnet').click();
     const put = page.waitForRequest(isPut('/config-backup'));
     await page.getByRole('button', { name: 'Start backup' }).click();
-    expect((await put).postDataJSON()).toMatchObject({ enabled: true, login_order: null, input: 'ssh' });
+    expect((await put).postDataJSON()).toMatchObject({
+      enabled: true,
+      login_order: null,
+      input: 'ssh',
+      login_protocols: [],
+    });
   });
 });
 
@@ -321,17 +341,35 @@ test.describe('a node still looking for its login', () => {
   test('Turn off backup switches it off with the settings as stored', async ({ page }) => {
     await page.goto(`/nodes/${NODE_ID}?tab=config`);
     // An edit not saved is not saved by stopping.
-    await openEditor(page, true);
-    await page.locator('.cfgb-edit').getByRole('checkbox', { name: 'SSH only' }).check();
+    await openEditor(page);
+    await column(page, 'Telnet').click();
     const put = page.waitForRequest(isPut('/config-backup'));
     await fromMenu(page, 'Turn off backup');
     expect((await put).postDataJSON()).toEqual({
       enabled: false,
       login_order: null,
       input: 'ssh_then_telnet',
+      login_protocols: [],
       model_override: null,
       scan_mode: 'normal',
     });
+  });
+
+  test('the editor shows each result beside its box, and the table says a box that is off', async ({ page }) => {
+    await page.goto(`/nodes/${NODE_ID}?tab=config`);
+    await openEditor(page);
+    const row = (name: string) => page.locator('.login-picker li').filter({ hasText: name });
+    await expect(row('ymock-ops-login').locator('.login-picker-cell').nth(0)).toHaveText('Refused');
+    await expect(row('ymock-ops-login').locator('.login-picker-cell').nth(1)).toHaveText('Not tried');
+    await expect(row('ymock-second-login').locator('.login-picker-cell').nth(0)).toHaveText('Waiting');
+    await expect(page.locator('.cfgb-edit .cfgb-picked')).toHaveCount(0);
+    // A login with both boxes off is not tried: it loses its place in the order.
+    await box(page, 'ymock-ops-login', 'SSH').uncheck();
+    await box(page, 'ymock-ops-login', 'Telnet').uncheck();
+    await expect(row('ymock-ops-login')).toHaveClass(/unused/);
+    await expect(page.locator('.login-picker-n')).toHaveText(['', '1']);
+    await expect(page.locator('.cfgb-edit .cfgb-picked')).toHaveText('Up to 2 tries');
+    await page.screenshot({ path: 'test-results/config-edit-protocols.png', fullPage: true });
   });
 
   test('a version opens as text under its row, and Compare pairs it with the one before', async ({
@@ -414,19 +452,19 @@ test.describe('a node whose login works', () => {
   test('the settings are one line naming the login, and Edit opens the order', async ({ page }) => {
     await page.goto(`/nodes/${NODE_ID}?tab=config`);
     await expect(page.locator('.cfgb-card-ok .cfgb-state')).toHaveText('Backed up');
-    // The protocol the login works over is one of the card's facts (ADR-242).
-    await expect(page.locator('.cfgb-card-ok .cfgb-facts')).toContainText('Telnet');
+    // The protocol the login works over is in the results, not a bare word on the card (ADR-242).
+    await expect(page.locator('.cfgb-card-ok .cfgb-facts')).not.toContainText('Telnet');
     await expect(page.locator('.cfgb-conn-sum')).toContainText('ymock-ops-login');
     // How each login did is folded once one works.
     await expect(page.getByRole('table', { name: 'Login results' })).toBeHidden();
     await page.getByText('Login results', { exact: true }).click();
     await expect(page.getByRole('table', { name: 'Login results' })).toContainText('Worked');
-    await expect(page.locator('.cred-picker')).toHaveCount(0);
+    await expect(page.locator('.login-picker')).toHaveCount(0);
     await page.screenshot({ path: 'test-results/config-ok.png', fullPage: true });
 
     await openEditor(page);
-    await expect(page.locator('.cred-picker')).toContainText('ymock-second-login');
-    await expect(page.locator('.cred-picker')).not.toContainText('ymock-community');
+    await expect(page.locator('.login-picker')).toContainText('ymock-second-login');
+    await expect(page.locator('.login-picker')).not.toContainText('ymock-community');
     await expect(page.getByRole('link', { name: 'Add a CLI login' })).toHaveAttribute(
       'href',
       '/nodes/credentials?tab=cli',
@@ -465,7 +503,8 @@ test.describe('a node whose login works', () => {
   test('changing the logins saves them, then tries them now, and closes the editor', async ({ page }) => {
     await page.goto(`/nodes/${NODE_ID}?tab=config`);
     await openEditor(page);
-    await page.locator('.cred-picker').getByRole('checkbox', { name: /ymock-ops-login/ }).uncheck();
+    await box(page, 'ymock-ops-login', 'SSH').uncheck();
+    await box(page, 'ymock-ops-login', 'Telnet').uncheck();
     await page.screenshot({ path: 'test-results/config-edit.png', fullPage: true });
     const sent = writesOf(page);
     const put = page.waitForRequest(isPut('/config-backup'));
@@ -475,12 +514,13 @@ test.describe('a node whose login works', () => {
     await expect(page.locator('.cfgb-edit')).toHaveCount(0);
   });
 
-  test('changing only the speed and "SSH only" saves them and tries nothing', async ({ page }) => {
+  test('changing only the speed and a protocol that is not in use saves them and tries nothing', async ({ page }) => {
     await page.goto(`/nodes/${NODE_ID}?tab=config`);
-    await openEditor(page, true);
+    await openEditor(page);
     const save = page.locator('.cfgb-edit').getByRole('button', { name: 'Save', exact: true });
     await expect(save).toBeDisabled();
-    await page.locator('.cfgb-edit').getByRole('checkbox', { name: 'SSH only' }).check();
+    // The login works over telnet, so keeping it off SSH loses nothing.
+    await box(page, 'ymock-ops-login', 'SSH').uncheck();
     await page.locator('#cfgb-speed').selectOption('rapid');
     const sent = writesOf(page);
     const put = page.waitForRequest(isPut('/config-backup'));
@@ -488,7 +528,8 @@ test.describe('a node whose login works', () => {
     expect((await put).postDataJSON()).toEqual({
       enabled: true,
       login_order: null,
-      input: 'ssh',
+      input: 'ssh_then_telnet',
+      login_protocols: [{ credential_id: LOGIN, protocol: 'telnet' }],
       model_override: null,
       scan_mode: 'rapid',
     });
@@ -503,21 +544,21 @@ test.describe('a node whose login works', () => {
         : r.fallback(),
     );
     await page.goto(`/nodes/${NODE_ID}?tab=config`);
-    await openEditor(page, true);
-    const box = page.locator('.cfgb-edit').getByRole('checkbox', { name: 'SSH only' });
-    await box.check();
+    await openEditor(page);
+    const ssh = box(page, 'ymock-ops-login', 'SSH');
+    await ssh.uncheck();
     await page.locator('.cfgb-edit').getByRole('button', { name: 'Save', exact: true }).click();
     await expect(page.getByRole('alert')).toBeVisible();
-    await expect(box).toBeChecked();
+    await expect(ssh).not.toBeChecked();
   });
 
   test('Cancel drops the edit', async ({ page }) => {
     await page.goto(`/nodes/${NODE_ID}?tab=config`);
     await openEditor(page);
-    await page.locator('.cred-picker').getByRole('checkbox', { name: /ymock-ops-login/ }).uncheck();
+    await box(page, 'ymock-ops-login', 'SSH').uncheck();
     await page.locator('.cfgb-edit').getByRole('button', { name: 'Cancel' }).click();
     await openEditor(page);
-    await expect(page.locator('.cred-picker').getByRole('checkbox', { name: /ymock-ops-login/ })).toBeChecked();
+    await expect(box(page, 'ymock-ops-login', 'SSH')).toBeChecked();
   });
 });
 
@@ -532,7 +573,7 @@ test.describe('a node with a fetch out', () => {
     await page.keyboard.press('Escape');
     // Nor to try newly picked ones.
     await openEditor(page);
-    await page.locator('.cred-picker').getByRole('checkbox', { name: /ymock-ops-login/ }).uncheck();
+    await column(page, 'Telnet').click();
     await expect(page.getByRole('button', { name: 'Save and try logins' })).toBeDisabled();
     await expect(page.getByRole('button', { name: 'Cancel backup' })).toBeVisible();
   });
@@ -597,12 +638,12 @@ test.describe('a node no login gets into', () => {
   test('Change logins opens the editor, which needs at least one login', async ({ page }) => {
     await page.goto(`/nodes/${NODE_ID}?tab=config`);
     await page.getByRole('button', { name: 'Change logins' }).click();
-    const all = page.locator('.cfgb-edit .cred-picker').getByRole('checkbox', { name: 'Select all' });
-    await all.uncheck();
+    await column(page, 'SSH').uncheck();
+    await column(page, 'Telnet').uncheck();
     await expect(page.locator('.cfgb-edit')).toContainText('Pick a login');
     const go = page.getByRole('button', { name: 'Save and try logins' });
     await expect(go).toBeDisabled();
-    await page.locator('.cred-picker').getByRole('checkbox', { name: /ymock-second-login/ }).check();
+    await box(page, 'ymock-second-login', 'Telnet').check();
     await expect(go).toBeEnabled();
   });
 });
@@ -720,13 +761,13 @@ test.describe('an edit in progress', () => {
   test('is kept when the tab reads itself again', async ({ page }) => {
     await page.clock.install();
     await page.goto(`/nodes/${NODE_ID}?tab=config`);
-    await openEditor(page, true);
-    const sshOnly = page.locator('.cfgb-edit').getByRole('checkbox', { name: 'SSH only' });
-    await sshOnly.check();
+    await openEditor(page);
+    const ssh = box(page, 'ymock-ops-login', 'SSH');
+    await ssh.uncheck();
     const again = page.waitForResponse((r) => new URL(r.url()).pathname.endsWith('/config-backup'));
     await page.clock.runFor(11_000);
     await again;
     await page.clock.runFor(100);
-    await expect(sshOnly).toBeChecked();
+    await expect(ssh).not.toBeChecked();
   });
 });

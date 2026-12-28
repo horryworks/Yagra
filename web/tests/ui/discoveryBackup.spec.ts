@@ -88,24 +88,29 @@ test('the switch starts off, opens the CLI logins, and the import carries what w
   const box = page.locator('.disco-backup');
   const toggle = box.getByRole('checkbox', { name: 'Back up configs: 2/3' });
   await expect(toggle).not.toBeChecked();
-  await expect(box.locator('.cred-picker')).toHaveCount(0);
+  await expect(box.locator('.login-picker')).toHaveCount(0);
 
   await toggle.check();
-  const picker = box.locator('.cred-picker');
+  const picker = box.locator('.login-picker');
   await expect(picker).toContainText('ymock-second-login');
   await expect(picker).not.toContainText('ymock-community');
   await expect(picker.getByRole('checkbox', { checked: true })).toHaveCount(0);
   const go = page.getByRole('button', { name: 'Import 3 selected' });
   await expect(go).toBeDisabled();
 
-  await picker.getByRole('checkbox', { name: /ymock-ops-login/ }).check();
+  await picker.getByRole('checkbox', { name: 'ymock-ops-login SSH' }).check();
+  await picker.getByRole('checkbox', { name: 'ymock-ops-login Telnet' }).check();
   const sent = page.waitForRequest((r) => new URL(r.url()).pathname === IMPORT);
   await go.click();
   const body = (await sent).postDataJSON() as {
     config_backup: unknown;
     nodes: { address: string; sys_descr?: string }[];
   };
-  expect(body.config_backup).toEqual({ input: 'ssh_then_telnet', login_order: [LOGIN] });
+  expect(body.config_backup).toEqual({
+    input: 'ssh_then_telnet',
+    login_order: [LOGIN],
+    login_protocols: [],
+  });
   // Only the profile that tells its models apart by the sysDescr has it sent.
   expect(body.nodes.map((n) => n.sys_descr)).toEqual([undefined, 'Cisco Controller', undefined]);
   await expect(page.locator('.disco-import-ok')).toContainText('Config backup on: 2.');
@@ -135,7 +140,7 @@ test('automatic save is offered for the devices it can save, and sent once ticke
   const box = page.locator('.disco-backup');
   await expect(box.getByRole('checkbox', { name: /auto save/ })).toHaveCount(0);
   await box.getByRole('checkbox', { name: 'Back up configs: 2/3' }).check();
-  await box.getByRole('checkbox', { name: /ymock-ops-login/ }).check();
+  await box.getByRole('checkbox', { name: 'ymock-ops-login SSH' }).check();
   const auto = box.getByRole('checkbox', { name: 'Turn on auto save too: 1/3' });
   await expect(auto).not.toBeChecked();
   await expect(box).not.toContainText('save command');
@@ -145,7 +150,8 @@ test('automatic save is offered for the devices it can save, and sent once ticke
   const sent = page.waitForRequest((r) => new URL(r.url()).pathname === IMPORT);
   await page.getByRole('button', { name: 'Import 3 selected' }).click();
   expect(((await sent).postDataJSON() as { config_backup: unknown }).config_backup).toEqual({
-    input: 'ssh_then_telnet',
+    input: 'ssh',
+    login_protocols: [],
     login_order: [LOGIN],
     auto_save: true,
   });
@@ -163,7 +169,7 @@ test('a profile list that did not load still asks for a login before importing',
   await expect(go).toBeEnabled();
   await box.getByRole('checkbox', { name: 'Back up configs: 0/3' }).check();
   await expect(go).toBeDisabled();
-  await box.getByRole('checkbox', { name: /ymock-ops-login/ }).check();
+  await box.getByRole('checkbox', { name: 'ymock-ops-login SSH' }).check();
   await expect(go).toBeEnabled();
 });
 
@@ -192,7 +198,7 @@ test('a backup that failed is said in red beside the import that worked', async 
   await tickAll(page);
   const box = page.locator('.disco-backup');
   await box.getByRole('checkbox').first().check();
-  await box.getByRole('checkbox', { name: /ymock-ops-login/ }).check();
+  await box.getByRole('checkbox', { name: 'ymock-ops-login SSH' }).check();
   await page.getByRole('button', { name: 'Import 3 selected' }).click();
   await expect(page.locator('.disco-import-ok')).toContainText('Imported 3 nodes');
   await expect(page.locator('.disco-import-err')).toHaveText('Config backup stayed off.');

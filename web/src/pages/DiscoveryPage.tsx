@@ -119,6 +119,8 @@ import { buildPredicate } from '../lib/filterPredicate';
 import { isCliCredentialKind, isSnmpCredentialKind } from '../lib/credentialKinds';
 import { ConfigBackupSwitchOnModal } from './ConfigBackupSwitchOnModal';
 import { loginsEmptyText } from '../components/NodeDetail/configBackupForm';
+import { LoginPicker } from '../components/NodeDetail/LoginPicker';
+import type { LoginPick } from '../components/NodeDetail/loginPicks';
 import {
   backupReady,
   hasBackupModel,
@@ -126,6 +128,7 @@ import {
   importBackupOf,
   mayTryLogins,
   rememberedLogins,
+  toRemember,
   sysDescrToSend,
 } from './discoveryBackup';
 import { nodeHref } from '../lib/entityHref';
@@ -280,13 +283,13 @@ export function DiscoveryPage() {
   const canCreds = useCan('manage_credentials');
   const canBackup = useScope() === 'All' && canConfig && canCreds;
   const [backupOn, setBackupOn] = useState(false);
-  const [backupSshOnly, setBackupSshOnly] = useState(false);
   // Automatic save with it (ADR-222 Inc.13). Off on every visit too: it writes to devices.
   const canAutoSave = useCan('save_device_config') && canBackup;
   const [autoSaveOn, setAutoSaveOn] = useState(false);
   const [credsRead, setCredsRead] = useState<'loading' | 'done' | 'failed'>('loading');
-  const [backupPicked, setBackupPicked] = useState<string[] | null>(null);
+  const [backupPicked, setBackupPicked] = useState<LoginPick[] | null>(null);
   const rememberedBackupLogins = usePrefsStore((s) => s.discoveryBackupLogins);
+  const rememberedBackupOnly = usePrefsStore((s) => s.discoveryBackupProtocols);
   // The nodes just created that no model is known for, and whether their dialog is open.
   const [unmodelled, setUnmodelled] = useState<string[]>([]);
   const [pickingModels, setPickingModels] = useState(false);
@@ -442,7 +445,7 @@ export function DiscoveryPage() {
 
   const snmpCreds = creds.filter((c) => isSnmpCredentialKind(c.kind));
   const cliLogins = creds.filter((c) => isCliCredentialKind(c.kind));
-  const backupLogins = backupPicked ?? rememberedLogins(rememberedBackupLogins, cliLogins);
+  const backupLogins = backupPicked ?? rememberedLogins(rememberedBackupLogins, rememberedBackupOnly, cliLogins);
   const backingUp = canBackup && backupOn;
   const profilesById = useMemo(() => new Map(profiles.map((p) => [p.id, p])), [profiles]);
 
@@ -841,7 +844,6 @@ export function DiscoveryPage() {
         filingByPrefix || undefined,
         backingUp
           ? importBackupOf(
-              backupSshOnly,
               backupLogins,
               cliLogins.map((c) => c.id),
               autoSaving,
@@ -850,7 +852,8 @@ export function DiscoveryPage() {
       )
       .then((result) => {
         if (backingUp && backupLogins.length > 0) {
-          usePrefsStore.getState().setDiscoveryBackupLogins(backupLogins);
+          const { order, only } = toRemember(backupLogins);
+          usePrefsStore.getState().setDiscoveryBackupLogins(order, only);
         }
         setUnmodelled(result.config_backup?.no_model ?? []);
         if (result.config_backup?.failed) setImportError(t('discovery.backup.failed'));
@@ -1472,9 +1475,9 @@ export function DiscoveryPage() {
               {backupOn && (
                 <>
                   <FieldGroup label={t('nodes:config.logins')}>
-                    <CredentialPicker
+                    <LoginPicker
                       options={cliLogins}
-                      selected={backupLogins}
+                      picks={backupLogins}
                       onChange={setBackupPicked}
                       disabled={importing}
                       emptyText={loginsEmptyText(
@@ -1486,12 +1489,6 @@ export function DiscoveryPage() {
                       )}
                     />
                   </FieldGroup>
-                  <CheckField
-                    checked={backupSshOnly}
-                    disabled={importing}
-                    onChange={setBackupSshOnly}
-                    label={t('nodes:config.input.ssh')}
-                  />
                   {canAutoSave && withSave > 0 && (
                     <CheckField
                       checked={autoSaveOn}
