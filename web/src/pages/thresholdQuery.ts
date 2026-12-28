@@ -100,6 +100,10 @@ export function startFormFor(
   return level && { ...thresholdFormFrom(), level, scopeIds: [] };
 }
 
+/** The API parses a breach count as a 32-bit integer and answers 400 to anything wider. The column
+ *  is that wide too, so the nearest value it can hold asks the same question. */
+const inInt32 = (n: number) => Math.min(Math.max(n, -(2 ** 31)), 2 ** 31 - 1);
+
 /** The columns this module's functions read (ADR-053 Inc.10, decision AA). */
 export type ThresholdColumns = readonly FilterableColumn<StoredThreshold>[];
 
@@ -127,8 +131,8 @@ export function queryFor(columns: ThresholdColumns, s: FilterState, view: RuleVi
     meaning: term('meaning'),
     // Whole numbers only: the API answers a fraction with a 400, and rounding inwards asks the same
     // question of a column that holds nothing else.
-    dwell_min: dwell.min === null ? undefined : Math.ceil(dwell.min),
-    dwell_max: dwell.max === null ? undefined : Math.floor(dwell.max),
+    dwell_min: dwell.min === null ? undefined : inInt32(Math.ceil(dwell.min)),
+    dwell_max: dwell.max === null ? undefined : inInt32(Math.floor(dwell.max)),
     scope_id: view.target ?? undefined,
     direction: unset(f.direction),
   };

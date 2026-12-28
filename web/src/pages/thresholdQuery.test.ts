@@ -126,6 +126,15 @@ describe('queryFor', () => {
     expect(query({ dwell: '1.5:4.5' })).toMatchObject({ dwell_min: 2, dwell_max: 4 });
   });
 
+  it('keeps the breach range inside what the API can parse', () => {
+    // Past 32 bits the API answers 400, and the list turned into an error.
+    expect(query({ dwell: '3000000000:1e21' })).toMatchObject({
+      dwell_min: 2147483647,
+      dwell_max: 2147483647,
+    });
+    expect(query({ dwell: '-3000000000:' }).dwell_min).toBe(-2147483648);
+  });
+
   it('never sends an empty string, which the backend would reject', () => {
     // `buildUrl` drops undefined but keeps '', so `direction=` would reach the API as an unknown
     // value and 400 — a filter nobody set turning into an error.
