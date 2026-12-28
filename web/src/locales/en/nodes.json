@@ -1392,7 +1392,7 @@
     "modelPick": "Pick a model",
     "fetchNow": "Backup now",
     "readiness": {
-      "ready": "Fetched daily",
+      "ready": "Backed up daily",
       "off": "Not backed up",
       "no_model": "No model for this device's profile. Pick one.",
       "no_credential": "No CLI login to try.",
@@ -1466,7 +1466,7 @@
       "standing": {
         "none_worked": "No login worked",
         "unreachable": "Device did not answer",
-        "lost": "Last fetch did not report back",
+        "lost": "Last backup did not report back",
         "no_poller": "No poller",
         "poller_too_old": "Poller too old",
         "relay_refused": "Relay refused",
@@ -1475,7 +1475,7 @@
         "next_login": "Waiting to try a login",
         "trying": "Trying a login",
         "queued": "Waiting for its turn",
-        "fetching": "Fetching",
+        "fetching": "Backing up",
         "ok": "Backed up"
       },
       "filter": "Show",

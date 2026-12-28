@@ -2136,7 +2136,7 @@ impl NodeRepo {
             Self::SCOPE_PREDICATE
         ))
         .bind(Self::scope_bind(groups))
-        .bind(term)
+        .bind(yagra_common::node_search::like_escape(term))
         .bind(cap.clamp(1, 200))
         .fetch_all(&self.pool)
         .await?;

@@ -109,3 +109,55 @@ for (const list of LISTS) {
     await expect(page.locator('.dt-row'), 'rows of the old order were added').toHaveCount(2);
   });
 }
+
+// The other half of the same moment: the header is pressed with the list already scrolled to its
+// end, so the table asks for more before the first page of the new order has landed. The rows on
+// screen are the old order's, and their cursor means nothing in the new one.
+test('alert history does not continue a new order from the old one', async ({ page }) => {
+  const [list] = LISTS;
+  const [template] = defaultBodyFor(list.api) as Record<string, Json>[];
+  const at = (n: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, 1000 - n)).toISOString();
+  const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+  const rows = (from: number, count: number) =>
+    Array.from({ length: count }, (_, i) => ({ ...template, id: id(from + i), at: at(from + i), recorded_at: at(from + i) }));
+
+  let release: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const continued: string[] = [];
+  let older = 0;
+  await page.route(
+    (url) => url.pathname === list.api,
+    async (route) => {
+      const q = new URL(route.request().url()).searchParams;
+      if (q.has('before')) {
+        if (q.has('sort')) continued.push(q.toString());
+        older += 1;
+        // Refused, so the last row on screen stays the one a next page would continue from.
+        await route.fulfill({ status: 500, json: {} });
+      } else if (q.has('sort')) {
+        await held;
+        await route.fulfill({ json: rows(1, 2) });
+      } else {
+        await route.fulfill({ json: rows(1, 100) });
+      }
+    },
+  );
+  await page.goto(list.url);
+  await expect(page.locator('.dt-row').first()).toBeVisible();
+  await page.locator('.dt-row').first().hover();
+  await expect(async () => {
+    await page.mouse.wheel(0, 20_000);
+    await page.waitForTimeout(100);
+    expect(older).toBeGreaterThan(0);
+  }).toPass();
+
+  const asked = asks(page, list.api, list.token, 'asc');
+  await page.locator('.dt-head .dt-h-sort', { hasText: list.header }).click();
+  await asked;
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  release();
+  await expect(page.locator('.dt-row')).toHaveCount(2);
+  expect(continued, 'the new order was continued from a row of the old one').toEqual([]);
+});

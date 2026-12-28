@@ -1382,7 +1382,7 @@
     "modelPick": "機種を選ぶ",
     "fetchNow": "今すぐバックアップ",
     "readiness": {
-      "ready": "毎日取得",
+      "ready": "毎日バックアップ",
       "off": "バックアップしない",
       "no_model": "この機器のプロファイルに機種がありません。選んでください。",
       "no_credential": "試せる CLI ログインがありません。",
@@ -1456,7 +1456,7 @@
       "standing": {
         "none_worked": "使えるログインなし",
         "unreachable": "機器が応答しない",
-        "lost": "最後の取得の結果が届かない",
+        "lost": "最後のバックアップの結果が届かない",
         "no_poller": "ポーラーなし",
         "poller_too_old": "ポーラーが古い",
         "relay_refused": "中継が拒否",
@@ -1464,9 +1464,9 @@
         "no_login": "試す CLI ログインがない",
         "next_login": "ログインの試行待ち",
         "trying": "ログインを試行中",
-        "queued": "取得の順番待ち",
-        "fetching": "取得中",
-        "ok": "取得できている"
+        "queued": "バックアップの順番待ち",
+        "fetching": "バックアップ実行中",
+        "ok": "バックアップできている"
       },
       "filter": "表示",
       "state": {

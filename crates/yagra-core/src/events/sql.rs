@@ -181,9 +181,17 @@ pub(super) fn bind_event_filter<'q>(
     q: sqlx::query::Query<'q, sqlx::Postgres, sqlx::postgres::PgArguments>,
     filter: &'q EventFilter,
 ) -> sqlx::query::Query<'q, sqlx::Postgres, sqlx::postgres::PgArguments> {
+    // A plain term is an `ILIKE` body, so its `%` and `_` are escaped; a regex is bound as typed.
+    fn pattern(term: &str, regex: bool) -> String {
+        if regex {
+            term.to_owned()
+        } else {
+            yagra_common::node_search::like_escape(term)
+        }
+    }
     // A condition contributes its term as NULL when absent, which is what switches its clause off.
-    fn term(c: Option<&TextCond>) -> Option<&str> {
-        c.map(|c| c.term.as_str())
+    fn term(c: Option<&TextCond>) -> Option<String> {
+        c.map(|c| pattern(&c.term, c.regex))
     }
     q.bind(ms_bound(filter.before))
         .bind(ms_bound(filter.since))
@@ -191,7 +199,7 @@ pub(super) fn bind_event_filter<'q>(
         .bind(&filter.kinds)
         .bind(filter.node_id)
         .bind(filter.matched)
-        .bind(filter.search.as_deref())
+        .bind(filter.search.as_deref().map(|s| pattern(s, filter.regex)))
         .bind(filter.regex)
         .bind(filter.visible_node_ids.as_deref())
         .bind(&filter.actions)

@@ -412,8 +412,8 @@ impl AnalysisRepo {
             .bind(q.node_id)
             .bind(q.groups.map(<[Uuid]>::to_vec))
             .bind(q.in_group.map(<[Uuid]>::to_vec))
-            .bind(q.q)
-            .bind(q.node_q)
+            .bind(q.q.map(yagra_common::node_search::like_escape))
+            .bind(q.node_q.map(yagra_common::node_search::like_escape))
             .bind(q.min_score)
             .bind(q.max_score)
             .bind(q.limit);

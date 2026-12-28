@@ -368,11 +368,12 @@ fn history_page_sql() -> String {
 /// last row already held, and `$17`/`$18` the name table a Site or a What order looks its key up in.
 ///
 /// The joined names are the ones the row is drawn with **now**: a renamed node sorts under its new
-/// name, and a deleted one, which has no name to draw, sorts last. So does a subject that is neither a
-/// node nor a pool: its name is known to the alert engine and not to this table. The joins expose only `sort_*`
+/// name, and a deleted one, which has no name to draw, sorts last. A Meraki organization and the
+/// config backup's Git destination sort by their names too (`subject_display_name`). The joins expose only `sort_*`
 /// columns, so nothing the filter names becomes ambiguous.
 fn history_sorted_sql(order: PageOrder<HistorySort>) -> String {
     use crate::runtime::keyset_sort::{rank, text, PageParts};
+    use yagra_alert::engine::CONFIG_REMOTE_NAME;
     let page = |from: &str, key: Option<(&str, crate::runtime::keyset_sort::SortDir)>| {
         let parts = PageParts {
             columns: HISTORY_COLUMNS,
@@ -408,8 +409,16 @@ fn history_sorted_sql(order: PageOrder<HistorySort>) -> String {
             HistorySort::Node => page(
                 "alert_history LEFT JOIN \
                  (SELECT id AS sort_id, name AS sort_name FROM nodes) named \
-                 ON subject_kind = 'node' AND sort_id = node",
-                Some((&text("coalesce(sort_name, subject_ref)"), dir)),
+                 ON subject_kind = 'node' AND sort_id = node \
+                 LEFT JOIN (SELECT id AS sort_org, name AS sort_org_name FROM meraki_orgs) orgs \
+                 ON subject_kind = 'meraki_org' AND sort_org = node",
+                Some((
+                    &text(&format!(
+                        "coalesce(sort_name, sort_org_name, subject_ref, \
+                         CASE WHEN subject_kind = 'config_remote' THEN '{CONFIG_REMOTE_NAME}' END)"
+                    )),
+                    dir,
+                )),
             ),
             HistorySort::Site => page(
                 "alert_history LEFT JOIN \
@@ -564,8 +573,8 @@ fn bind_history_filter<'q>(
         .bind(f.resolved)
         .bind(f.node_id)
         .bind(f.in_group)
-        .bind(f.metric)
-        .bind(f.node_q)
+        .bind(f.metric.map(yagra_common::node_search::like_escape))
+        .bind(f.node_q.map(yagra_common::node_search::like_escape))
         .bind(named)
         .bind(f.root_cause)
         .bind(set_or_null(f.phase.iter().map(|p| p.as_str())))
@@ -2102,6 +2111,98 @@ mod tests {
             .await
             .expect_err("a cursor that names no row");
         assert!(err.is::<CursorGone>(), "{err:#}");
+    }
+
+    /// A subject that is not a node sorts under the name it is drawn with, not after every other row.
+    #[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn the_node_order_names_every_kind_of_subject(pool: sqlx::PgPool) {
+        use crate::runtime::keyset_sort::SortDir;
+        use yagra_alert::Subject;
+        let node = yagra_base::pgtest::node(&pool, "zz-sw", 1, None).await;
+        let org = Uuid::from_u128(0xACE);
+        let credential = yagra_base::pgtest::credential(&pool, "meraki-key", "meraki_api").await;
+        sqlx::query(
+            "INSERT INTO meraki_orgs (id, org_id, name, credential_id) \
+             VALUES ($1, '1', 'An organization', $2)",
+        )
+        .bind(org)
+        .bind(credential)
+        .execute(&pool)
+        .await
+        .expect("organization");
+        let store = AlertHistoryStore::new(pool.clone());
+        let subjects = [
+            Subject::MerakiOrg(org),
+            Subject::ConfigRemote,
+            Subject::Pool("Mid-pool".to_owned()),
+        ];
+        let mut batch = vec![(fire(node, Severity::Warning, 0), false)];
+        for subject in &subjects {
+            batch.push((
+                Alert {
+                    subject: subject.clone(),
+                    ..fire(node, Severity::Warning, 0)
+                },
+                false,
+            ));
+        }
+        store.record_batch(&batch).await.expect("record");
+        let rows = store
+            .search(&HistoryFilter {
+                order: PageOrder::By(HistorySort::Node, SortDir::Asc),
+                limit: 10,
+                ..HistoryFilter::default()
+            })
+            .await
+            .expect("by node");
+        let ids: Vec<Uuid> = rows.iter().map(|r| r.subject_id).collect();
+        assert_eq!(
+            ids,
+            [
+                org,                      // "An organization"
+                subjects[1].storage_id(), // "Config backup Git destination"
+                subjects[2].storage_id(), // "Mid-pool"
+                node,
+            ]
+        );
+    }
+
+    /// `_` and `%` in a search stand for themselves: most metric names carry a `_`.
+    #[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn a_search_term_is_not_a_pattern(pool: sqlx::PgPool) {
+        let under = yagra_base::pgtest::node(&pool, "sw_01", 1, None).await;
+        let dash = yagra_base::pgtest::node(&pool, "sw-01", 2, None).await;
+        let store = AlertHistoryStore::new(pool.clone());
+        let batch = [(under, "cpu_util"), (dash, "cpu-util")].map(|(node, metric)| {
+            let alert = Alert {
+                metric: metric.to_owned(),
+                ..fire(node, Severity::Warning, 0)
+            };
+            (alert, false)
+        });
+        store.record_batch(&batch).await.expect("record");
+        for filter in [
+            HistoryFilter {
+                node_q: Some("sw_01"),
+                ..HistoryFilter::default()
+            },
+            HistoryFilter {
+                metric: Some("cpu_util"),
+                ..HistoryFilter::default()
+            },
+        ] {
+            let rows = store
+                .search(&HistoryFilter {
+                    limit: 10,
+                    ..filter
+                })
+                .await
+                .expect("search");
+            let ids: Vec<Uuid> = rows.iter().map(|r| r.subject_id).collect();
+            assert_eq!(ids, [under]);
+        }
     }
 
     /// **A fire is `resolved = false`, at or after the window's start.**

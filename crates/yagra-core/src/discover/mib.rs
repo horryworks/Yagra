@@ -93,7 +93,7 @@ impl MibRepo {
              ORDER BY metric_name \
              LIMIT $2",
         )
-        .bind(q)
+        .bind(q.map(yagra_common::node_search::like_escape))
         .bind(limit)
         .fetch_all(&self.pool)
         .await?;

@@ -256,8 +256,8 @@ impl ThresholdStore {
     ///
     /// One helper because the sequence is positional and silent when wrong: swapping two binds
     /// still compiles, still runs, and just answers a different question. The metric goes in as a
-    /// *value*, never interpolated — `%` and `_` are wildcards to `ILIKE`, so a raw pattern would
-    /// be an operator-supplied search turning into a table scan of everything.
+    /// *value*, never interpolated, and escaped: `%` and `_` are wildcards to `ILIKE`, and `_` is in
+    /// most metric names.
     fn bind_filter<'q>(
         q: sqlx::query::Query<'q, sqlx::Postgres, sqlx::postgres::PgArguments>,
         f: &ThresholdFilter<'_>,
@@ -266,7 +266,7 @@ impl ThresholdStore {
             let v: Vec<String> = tokens.map(str::to_owned).collect();
             (!v.is_empty()).then_some(v)
         }
-        q.bind(f.metric.map(str::to_owned))
+        q.bind(f.metric.map(yagra_common::node_search::like_escape))
             .bind(set(f.level.iter().map(|l| l.as_str())))
             .bind(set(f.direction.iter().map(|d| d.as_str())))
             .bind(f.scope_id.map(str::to_owned))

@@ -56,6 +56,13 @@ import { readScope, scopeFilter, writeScope } from '../../troubleshoot/findingsQ
 
 /** The badge a row carries in the Event column: a fire and a clear in the lifecycle's colours
  *  (`eventTone.ts`), and a roll-up as one more thing that was suppressed. */
+/** The newest page, with the question it answers. */
+interface FirstPage {
+  ask: object | null;
+  rows: AlertHistoryRow[];
+}
+const NO_PAGE: FirstPage = { ask: null, rows: [] };
+
 function phaseBadge(t: TFunction, r: AlertHistoryRow) {
   const p: HistoryPhase = phaseOf(r);
   const tone = ACTION_TONE[p === 'rolledUp' ? 'suppressed' : p];
@@ -213,28 +220,38 @@ export function AlertHistoryLog({
   //
   // Through useLoad since ADR-184: this read used to swallow every failure, so a 403 and a 500 both
   // looked like an empty log. A refusal now says so instead of the table.
-  const firstPage = useLoad(
-    () => api.listAlertHistory(queryFor(filterCols, filters, scopeIds, sort, null, nowMs)),
+  //
+  // The answer carries the question it was asked under: until the new one lands, the rows on screen
+  // still belong to the old order, and their cursor must not continue the new one.
+  const ask = useMemo(
+    () => ({ filterCols, filters, scopeIds, sort, nowMs }),
     [filterCols, filters, scopeIds, sort, nowMs],
+  );
+  const firstPage = useLoad(
+    () =>
+      api
+        .listAlertHistory(queryFor(filterCols, filters, scopeIds, sort, null, nowMs))
+        .then((page): FirstPage => ({ ask, rows: page })),
+    [ask],
     // Wait for the folder list on History, always. A site named in the URL has no option to match
     // until it answers, and `normalizeSets` would drop it — asking for the whole log under a Site
     // filter. And the Site options are part of `filterCols`, so the list arriving changes `filters`
     // identity: asking before it would fetch the first page twice on every visit. A node's tab has
     // no Site column, so nothing there waits on it.
-    { initial: [] as AlertHistoryRow[], enabled: fixed || groupsLoaded },
+    { initial: NO_PAGE, enabled: fixed || groupsLoaded },
   );
   const { loading } = firstPage;
   /** The pages scrolled to below the first, and the cursor past them — kept against the first page
    *  they were loaded under, so a new first page (another filter) starts from the top again. */
   const [older, setOlder] = useState<{
-    under: AlertHistoryRow[];
+    under: FirstPage;
     rows: AlertHistoryRow[];
     cursor: { before: string; before_id: string } | null;
   } | null>(null);
   const current = older?.under === firstPage.data ? older : null;
-  const rows = current?.rows ?? firstPage.data;
+  const rows = current?.rows ?? firstPage.data.rows;
   /** Keyset cursor for the next (older) page; `null` once the log is exhausted. */
-  const cursor = current ? current.cursor : nextCursor(firstPage.data);
+  const cursor = current ? current.cursor : nextCursor(firstPage.data.rows);
 
   // Keyset "load older": fetch the page that follows the last loaded row. The log is
   // append-only and can grow without bound, so we page on scroll instead of one capped fetch.
@@ -244,15 +261,15 @@ export function AlertHistoryLog({
   // that flush's remaining rows whenever a page boundary landed inside it — silently, and most
   // often during the fleet-wide events this log exists to explain.
   const loadMore = useCallback(() => {
-    if (loadingMore.current || cursor === null) return;
-    loadingMore.current = true;
     const under = firstPage.data;
+    if (loadingMore.current || cursor === null || under.ask !== ask) return;
+    loadingMore.current = true;
     api
       .listAlertHistory(queryFor(filterCols, filters, scopeIds, sort, cursor, nowMs))
       .then((page) => {
         setOlder((prev) => ({
           under,
-          rows: appendPage(prev?.under === under ? prev.rows : under, page),
+          rows: appendPage(prev?.under === under ? prev.rows : under.rows, page),
           cursor: nextCursor(page),
         }));
       })
@@ -260,7 +277,7 @@ export function AlertHistoryLog({
       .finally(() => {
         loadingMore.current = false;
       });
-  }, [cursor, filterCols, filters, scopeIds, sort, nowMs, firstPage.data]);
+  }, [cursor, ask, filterCols, filters, scopeIds, sort, nowMs, firstPage.data]);
 
   // One row open at a time, by its id (ADR-270). A row with nothing to show does not open.
   const [open, setOpen] = useState<string | null>(null);

@@ -268,7 +268,7 @@ fn bind_audit_filter<'q>(
     q.bind(f.before)
         .bind(f.since)
         .bind(f.until)
-        .bind(f.q.as_deref())
+        .bind(f.q.as_deref().map(yagra_common::node_search::like_escape))
         .bind(actions)
         .bind(bounded.then_some(los))
         .bind(bounded.then_some(his))
