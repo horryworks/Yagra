@@ -46,6 +46,9 @@ pub(crate) const SAVE_SCRIPT: &str = include_str!("yagra-save.rb");
 /// configuration and loaded by the model files below before oxidized's own model of that name.
 pub(crate) const ENABLE_SCRIPT_FILE: &str = "yagra-enable.rb";
 const ENABLE_SCRIPT: &str = include_str!("yagra-enable.rb");
+/// oxidized's `vrp` model plus a filter for the clock line it misses (ADR-210 stage 14), written as
+/// `model/vrp.rb`.
+const VRP_MODEL: &str = include_str!("yagra-vrp.rb");
 /// The directory under oxidized's home it reads a model from before its own (`manager.rb`).
 const MODEL_DIR: &str = "model";
 /// The models whose `enable` macro the replacement covers: the two oxidized 0.37 models that use
@@ -75,6 +78,7 @@ fn shared_files() -> Vec<(String, String)> {
     for name in ENABLE_MODELS {
         files.push((format!("{MODEL_DIR}/{name}.rb"), model_file(name)));
     }
+    files.push((format!("{MODEL_DIR}/vrp.rb"), VRP_MODEL.to_owned()));
     files
 }
 
@@ -89,7 +93,7 @@ const SHARED_DIR_IN_OXIDIZED: &str = "/var/lib/yagra/oxidized";
 /// keeps running. A changed environment variable is what makes compose recreate the container, so
 /// the revision moves whenever the rendered text does. `the_revision_moves_with_the_configuration`
 /// fails until both are bumped.
-pub(crate) const CONFIG_REVISION: u32 = 10;
+pub(crate) const CONFIG_REVISION: u32 = 11;
 
 const TOKEN_LEN: usize = 40;
 
@@ -142,6 +146,10 @@ pub(crate) fn read_token(home: &Path) -> std::io::Result<String> {
 ///
 /// - `remove_secret` strips passwords and keys from what is stored, model by model — it is not
 ///   exhaustive, which is why the text stays behind `ManageConfig` and off MCP.
+/// - `output_store_mode: on_significant` keeps a fetch from making a version when only the lines
+///   the model calls insignificant changed (stage 14): the time a device writes into its own
+///   configuration when it is saved made one every day. Any other changed line stores the whole
+///   text, those lines included.
 /// - `interval: 0` means oxidized fetches nothing on its own (stage 6 decision 58): every fetch is
 ///   one Yagra asked for with `/node/next`, which `next_adds_job` turns into an immediate job —
 ///   the scheduled run, the rotation, or a person's "fetch now". oxidized 0.37's worker stops at a
@@ -197,6 +205,7 @@ crash:
   hostnames: false
 vars:
   remove_secret: true
+  output_store_mode: on_significant
 extensions:
   oxidized-web:
     load: true
@@ -323,6 +332,10 @@ mod tests {
     fn the_configuration_strips_secrets_and_carries_the_token_and_source() {
         let body = render("Abc123", SOURCE_URL, EVENTS_URL, PUSH_URL, SAVE_URL);
         assert!(body.contains("remove_secret: true"));
+        // A new save time alone makes no version (stage 14).
+        assert!(
+            body.contains("\nvars:\n  remove_secret: true\n  output_store_mode: on_significant\n")
+        );
         assert!(body.contains("x-yagra-oxidized-token: \"Abc123\""));
         assert!(body.contains("url: http://core:8090/internal/oxidized/nodes"));
         assert!(body.contains("pid: /home/oxidized/.config/oxidized/pid"));
@@ -470,7 +483,7 @@ mod tests {
         let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
         let pinned: &[(u32, &str)] = &[(
             CONFIG_REVISION,
-            "3e565a7dc8dc46746d45e1e35ed487144a54464506ca092a0d002b524b06aa45",
+            "ab692f11593b3f6f5b4c170469c882168d6ad350d1e3cca13d98ef85b27e76e3",
         )];
         assert_eq!(
             pinned,
@@ -549,6 +562,8 @@ mod tests {
         }
         let enable = std::fs::read_to_string(dir.join(ENABLE_SCRIPT_FILE)).expect("enable");
         assert_eq!(enable, ENABLE_SCRIPT);
+        let vrp = std::fs::read_to_string(dir.join(MODEL_DIR).join("vrp.rb")).expect("vrp model");
+        assert_eq!(vrp, VRP_MODEL);
         std::fs::remove_dir_all(&dir).ok();
     }
 }

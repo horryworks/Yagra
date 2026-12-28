@@ -10,6 +10,10 @@
 
 ## Unreleased
 
+### Bug Fixes
+
+- **A config backup no longer makes a new version when only a date changed.** A Huawei firewall that is saved every day writes the save time into its own configuration, so every backup looked like a change. Such a line alone now makes no version, on Huawei, Cisco IOS and the other models oxidized knows it for; when anything else changes, the whole text is stored as before. So the save time inside the latest stored version can be older than the last save. The clock line Huawei devices print above a command's output, which sometimes stayed in the stored text, is always removed; a device that has one stored makes one more version. Versions already stored are kept.
+
 ## v0.3.114 — SSH and telnet picked per login for a config backup, every login attempt logged, and a warning when a Cisco access point leaves its static IP address
 
 ### New Features
