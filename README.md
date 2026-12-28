@@ -28,7 +28,7 @@ polling**. Users access it through the WebUI.
 > smaller the deployment the worse it is, so a first installation is hit hardest. v0.2.6 fixed it;
 > see [RELEASE_NOTES.md](RELEASE_NOTES.md) for the full explanation.
 
-> Status: **v0.3.112 — Sort almost every list, a Geo map that zooms smoothly and shows its scale, a Config tab that says what to do next, and complete alert history for accounts limited to some folders**
+> Status: **v0.3.113 — Config backup tries telnet when SSH refuses every login, Huawei wireless controllers can be saved to startup, and searches take % and _ as typed**
 > A functional stack (ICMP / SNMP v2c+v3 / URL monitoring / DNS monitoring / Cisco Meraki via
 > the read-only Dashboard API, a folder tree pulled read-only from NetBox or Yagra Census, passive event
 > monitoring, discovery & classification, alerting, dashboards, and reports) over PostgreSQL,

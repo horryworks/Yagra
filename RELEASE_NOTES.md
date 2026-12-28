@@ -10,6 +10,8 @@
 
 ## Unreleased
 
+## v0.3.113 — Config backup tries telnet when SSH refuses every login, Huawei wireless controllers can be saved to startup, and searches take % and _ as typed
+
 ### Improvements
 
 - **The config-backup list says "backup" too.** Its state column reads "Backing up" and "Last backup did not report back" where it said "Fetching" and "Last fetch did not report back", in the words the Config tab already uses.
