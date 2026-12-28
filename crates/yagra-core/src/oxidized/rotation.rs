@@ -486,6 +486,31 @@ pub(crate) struct LoginTally {
     pub all_refused: bool,
 }
 
+/// What a node tries next, from [`next_login`], and how far its search has got.
+///
+/// A pass that ended on a port that does not connect is over for every login: the ones only that
+/// port was left for never fail by themselves, and count as failed here. Without that the pass
+/// reads as one still short of its end, on a device that went silent.
+#[must_use]
+pub(crate) fn progress(
+    rotation: &Rotation,
+    reach: Reach<'_>,
+    candidates: &[Uuid],
+    failures: &[LoginFailure],
+    last: Option<&Attempt>,
+) -> (Option<(Uuid, Protocol)>, LoginTally) {
+    let next = next_login(rotation, reach, candidates, failures, last);
+    let mut tally = tally(reach, candidates, failures, next);
+    let ended_on_closed_port = next.is_none()
+        && reach.input != BackupInput::Unknown
+        && !settled(rotation, candidates)
+        && last.is_some_and(|a| a.outcome == AttemptOutcome::Unreachable);
+    if ended_on_closed_port {
+        tally.failed = tally.total;
+    }
+    (next, tally)
+}
+
 /// `failures` is what failed in the pass, `next` what [`next_login`] answered. A login no longer
 /// among the candidates counts for nothing.
 #[must_use]
@@ -1892,6 +1917,36 @@ mod tests {
         );
         tried.push(over(A, Ssh, Unreachable, t0() + minutes(20)));
         assert_eq!(mixed(&[A, B], &tried, t0() + minutes(21)), Step::Exhausted);
+    }
+
+    /// A pass that ended on a closed port counts every login as failed, so the list does not call
+    /// the device silent. A login that works, or a pass still going, is counted as it stands.
+    #[test]
+    fn a_pass_that_ends_on_a_closed_port_has_failed_every_login() {
+        use Protocol::{Ssh, Telnet};
+        let held = held();
+        let reach = Reach {
+            input: BackupInput::SshThenTelnet,
+            only: &held,
+        };
+        let cands = [A, B];
+        let closed = over(A, Ssh, AttemptOutcome::Unreachable, t0() + minutes(20));
+        let failures = [failure(B, Telnet, AttemptOutcome::Other)];
+        let (next, t) = progress(&fresh(t0()), reach, &cands, &failures, Some(&closed));
+        assert_eq!((next, t.failed, t.total), (None, 2, 2));
+        assert!(!t.all_refused);
+
+        let answered = over(B, Telnet, AttemptOutcome::Other, t0() + minutes(1));
+        let (next, t) = progress(&fresh(t0()), reach, &cands, &failures, Some(&answered));
+        assert_eq!((next, t.failed, t.total), (Some((A, Ssh)), 0, 1));
+
+        let works = Rotation {
+            credential_id: Some(B),
+            login_confirmed: true,
+            ..fresh(t0())
+        };
+        let (next, t) = progress(&works, reach, &cands, &failures, Some(&closed));
+        assert_eq!((next, t.failed, t.total), (None, 1, 2));
     }
 
     /// The list counts the logins of the protocol the search is on.

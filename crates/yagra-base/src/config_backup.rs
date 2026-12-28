@@ -139,7 +139,8 @@ impl Reach<'_> {
     }
 }
 
-/// The input and the per-login choice the three columns hold.
+/// The input and the per-login choice the three columns hold: SSH first, each half by id. One order
+/// whatever order they were written in, so comparing two of them compares the choice alone.
 fn reach_of(
     token: &str,
     ssh_only: Vec<Uuid>,
@@ -148,7 +149,8 @@ fn reach_of(
     if token != PER_LOGIN {
         return (BackupInput::from_stored(token), Vec::new());
     }
-    let held = |ids: Vec<Uuid>, protocol: Protocol| {
+    let held = |mut ids: Vec<Uuid>, protocol: Protocol| {
+        ids.sort_unstable();
         ids.into_iter().map(move |credential_id| LoginProtocol {
             credential_id,
             protocol,

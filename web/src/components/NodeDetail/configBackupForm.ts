@@ -305,15 +305,16 @@ export function stateLine(view: ConfigBackupView): Line {
     };
   }
   if (view.exhausted) {
-    // Given up on because the device stopped answering, not because every login was refused. Telnet
-    // that does not connect right after SSH failed the last login is a closed port, not silence; a
-    // fetch that never reported back counts as a failed login there, as core counts it.
+    // Given up on because the device stopped answering, not because every login was refused. SSH or
+    // telnet that does not connect right after a login failed over the other is a closed port, not
+    // silence; a fetch that never reported back counts as a failed login there, as core counts it.
     const [last, before] = view.attempts;
-    const telnetClosed =
-      last?.input === 'telnet' &&
-      before?.input === 'ssh' &&
+    const portClosed =
+      !!last?.input &&
+      !!before?.input &&
+      last.input !== before.input &&
       (MARK_TONE[before.outcome] === 'bad' || before.outcome === 'lost');
-    const gaveUp = last?.outcome === 'unreachable' && !telnetClosed;
+    const gaveUp = last?.outcome === 'unreachable' && !portClosed;
     return { key: gaveUp ? 'config.state.gaveUp' : 'config.state.exhausted', tone: 'bad' };
   }
   const last = view.attempts[0];

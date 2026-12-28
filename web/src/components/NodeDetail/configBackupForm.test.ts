@@ -391,6 +391,13 @@ describe('the state line', () => {
     // Core counts a fetch that never reported back as a failed login, so the pass ends the same way.
     const lost = [closed[0], attempt({ outcome: 'lost', input: 'ssh' })];
     expect(stateLine(view({ ...on, exhausted: true, attempts: lost })).key).toBe('config.state.exhausted');
+    // The other way round: a login kept to SSH is tried last, after telnet got an answer.
+    const sshClosed = [
+      attempt({ outcome: 'unreachable', input: 'ssh' }),
+      attempt({ outcome: 'other', input: 'telnet' }),
+      attempt({ outcome: 'unreachable', input: 'ssh' }),
+    ];
+    expect(stateLine(view({ ...on, exhausted: true, attempts: sshClosed })).key).toBe('config.state.exhausted');
     // Silent over both, whatever came before, is still a device that stopped answering.
     const silent = [closed[0], attempt({ outcome: 'unreachable', input: 'ssh' }), closed[1]];
     expect(stateLine(view({ ...on, exhausted: true, attempts: silent })).key).toBe('config.state.gaveUp');

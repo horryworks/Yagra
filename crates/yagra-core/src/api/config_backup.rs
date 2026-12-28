@@ -747,11 +747,24 @@ async fn put_config_backup(
         body.login_protocols,
     )
     .await?;
-    let before = admin
+    let mut before = admin
         .config_backup
         .get_with_rotation(node_id)
         .await
         .map_err(|e| read_failed(&e))?;
+    // A login deleted since stays in the stored lists, and the GET a save starts from leaves it
+    // out: compared as it is, saving any other setting would read as a change of protocols.
+    if let Some((b, _)) = before
+        .as_mut()
+        .filter(|(b, _)| !b.login_protocols.is_empty())
+    {
+        let logins = rotation::cli_logins(&admin.creds)
+            .await
+            .map_err(|e| read_failed(&e))?;
+        let tried = rotation::candidates(b.login_order.as_deref(), &logins);
+        b.login_protocols
+            .retain(|o| tried.contains(&o.credential_id));
+    }
     let cfg = NodeConfigBackup {
         enabled: body.enabled,
         login_order,
@@ -1534,9 +1547,8 @@ pub(crate) async fn config_backup_rows(
                 },
                 NodeConfigBackup::reach,
             );
-            let next =
-                rotation::next_login(&r.rotation, reach, &cands, &r.failures, r.last.as_ref());
-            let tally = rotation::tally(reach, &cands, &r.failures, next);
+            let (next, tally) =
+                rotation::progress(&r.rotation, reach, &cands, &r.failures, r.last.as_ref());
             let logins_left = r.config.as_ref().is_some_and(|c| {
                 c.enabled
                     && !r.address_changed
@@ -2878,6 +2890,75 @@ mod tests {
             let (_, view) = send(&st, "GET", &path, &operator, None).await;
             assert_eq!(view["login_confirmed"], kept, "{said}");
         }
+    }
+
+    /// Saving another setting leaves a search where it is, whatever order the held logins were
+    /// stored in (an import stores them as sent) and whether or not one was deleted since.
+    #[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn saving_only_the_speed_never_starts_the_logins_over(pool: sqlx::PgPool) {
+        use crate::api::tests_support::{live_state, send, token};
+        let st = live_state(pool.clone()).await;
+        let node = yagra_base::pgtest::node(&pool, "sw-01", 1, None).await;
+        let mut held = Vec::new();
+        for name in ["ops-a", "ops-b", "ops-c"] {
+            held.push(yagra_base::pgtest::credential(&pool, name, "cli_login").await);
+        }
+        held.sort_unstable();
+        held.reverse();
+        let settings = NodeConfigBackup {
+            enabled: true,
+            login_order: None,
+            input: BackupInput::SshThenTelnet,
+            login_protocols: held
+                .iter()
+                .map(|c| LoginProtocol {
+                    credential_id: *c,
+                    protocol: Protocol::Ssh,
+                })
+                .collect(),
+            model_override: Some("ios".to_owned()),
+            scan_mode: ScanMode::Normal,
+        };
+        let repo = yagra_base::config_backup::ConfigBackupRepo::new(pool.clone());
+        assert!(repo.put(node, &settings, true).await.expect("put"));
+        let round = || async {
+            let (_, rot) = repo
+                .get_with_rotation(node)
+                .await
+                .expect("read")
+                .expect("row");
+            rot.round_started_at.expect("a pass")
+        };
+        let started = round().await;
+        let path = format!("/api/v1/nodes/{node}/config-backup");
+        let operator = token(&st, yagra_common::Role::Operator);
+        for (deleted, speed) in [(None, "slow"), (Some(held[1]), "rapid")] {
+            if let Some(gone) = deleted {
+                sqlx::query("DELETE FROM credentials WHERE id = $1")
+                    .bind(gone)
+                    .execute(&pool)
+                    .await
+                    .expect("delete the login");
+            }
+            let (_, view) = send(&st, "GET", &path, &operator, None).await;
+            let body = serde_json::json!({
+                "enabled": true, "login_order": view["login_order"], "input": view["input"],
+                "login_protocols": view["login_protocols"],
+                "model_override": view["model_override"], "scan_mode": speed,
+            });
+            let (status, answer) = send(&st, "PUT", &path, &operator, Some(body)).await;
+            assert_eq!(status, StatusCode::NO_CONTENT, "{answer}");
+            assert_eq!(round().await, started, "{speed}");
+        }
+
+        // A change of what a login goes over does start them over.
+        let changed = serde_json::json!({
+            "enabled": true, "input": "ssh_then_telnet", "model_override": "ios",
+        });
+        let (status, answer) = send(&st, "PUT", &path, &operator, Some(changed)).await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{answer}");
+        assert_ne!(round().await, started);
     }
 
     /// The list says whether a node whose login was refused has another to try: yes after the
