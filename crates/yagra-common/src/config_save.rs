@@ -62,6 +62,9 @@ pub const SAVE_COMMANDS: &[SaveCommands] = &[
         save: "save",
         confirms: &[
             (r"\[Y/N\]:?\s*$", "y"),
+            // The wireless controllers ask `Continue? (y/n)[n]:` instead (measured on an AC6508,
+            // V200R023, 2026-12-28).
+            (r"(?i)\(y/n\)\s*\[[yn]\]:?\s*$", "y"),
             // Some versions ask for the file name; Enter keeps the one the device boots from.
             (r"(?i)file name.*\]:?\s*$", ""),
         ],
@@ -179,6 +182,24 @@ mod tests {
             "*******************\n+ vlan 30",
         ] {
             assert!(!same.is_match(text), "should read as different: {text:?}");
+        }
+    }
+
+    /// Every way a VRP device has been seen to ask whether to save is answered `y`: a question no
+    /// pattern matches is waited out and the device is left unsaved.
+    #[test]
+    fn every_known_vrp_save_question_is_answered_yes() {
+        let vrp = commands_for("vrp").expect("a vrp row");
+        for question in [
+            "Warning: The current configuration will be written to the device. Continue? [Y/N]:",
+            "The current configuration will be written to the next startup configuration. Continue? (y/n)[n]:",
+        ] {
+            let answer = vrp
+                .confirms
+                .iter()
+                .find(|(q, _)| regex::Regex::new(q).expect("compiles").is_match(question))
+                .map(|(_, a)| *a);
+            assert_eq!(answer, Some("y"), "{question}");
         }
     }
 

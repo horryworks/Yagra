@@ -16,6 +16,7 @@
 
 ### Bug Fixes
 
+- **Huawei wireless controllers can be saved to startup.** They word the save question differently from Huawei switches, so Yagra never answered it, and every save, automatic or by hand, ended in "No confirmation from the device" with nothing saved.
 - **A search finds `%` and `_` as they are typed.** They used to stand for "anything" and "any one character", so `sw_01` also found `sw-01`. This covers Alert history, threshold rules, analysis findings, the MIB catalogue, the audit log, and node names in the event log; and the event log's text where events are kept in PostgreSQL. Regular expressions are unchanged. API and MCP answer the same way.
 - **Alert history sorted by Node puts a Meraki organization and the config backup's Git destination under their names.** They came after every other row.
 - **Alert history no longer shows rows of the old order for a moment after a header is pressed** with the list scrolled to its end.

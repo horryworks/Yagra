@@ -39,7 +39,8 @@ PROMPT = '<sw-01>'
 ENABLE_SECRET = 'en-secret'
 
 # A device that speaks like VRP. `mode` decides how it answers a save, and `:already_saved` starts
-# it with nothing to save.
+# it with nothing to save. `:controller` words the save as a Huawei wireless controller does, which
+# asks `(y/n)[n]:` where a switch asks `[Y/N]:`.
 class FakeDevice
   attr_reader :heard
 
@@ -80,12 +81,19 @@ class FakeDevice
       when 'save'
         if @mode == :denied
           client.write("\r\nError: Unrecognized command found at '^' position.\r\n#{PROMPT}")
+        elsif @mode == :controller
+          client.write("\r\nThe current configuration will be written to the next startup configuration. Continue? (y/n)[n]:")
         else
           client.write("\r\nWarning: The current configuration will be written to the device. Continue? [Y/N]:")
         end
       when 'y'
         if @mode == :silent
           sleep 30
+        elsif @mode == :controller
+          @saved = true
+          client.write("\r\n  It will take several minutes to save configuration file, please wait.........\r\n" \
+                       "  Configuration file has been saved successfully\r\n" \
+                       "  Note: The configuration file will take effect after being activated\r\n#{PROMPT}")
         else
           @saved = true
           client.write("\r\nInfo: Save the configuration successfully.\r\n#{PROMPT}")
@@ -334,6 +342,11 @@ check.call('the save is sent, then the answer, in that order',
            heard.index('save') && heard.index('y') && heard.index('save') < heard.index('y'), heard)
 check.call('the startup it replaced comes back', r['startup'].to_s.include?('sysname sw-01'), r)
 check.call('unsaved before, saved after', r['unsaved_before'] == 'true' && r['unsaved_after'] == 'false', r)
+
+r, heard = run(home, 'wireless controller', :controller, action: 'auto')
+check.call('a wireless controller that asks (y/n)[n] is answered and saved',
+           r['failure'] == '' && r['unsaved_before'] == 'true' && r['unsaved_after'] == 'false' &&
+             heard.include?('y'), [r, heard])
 
 r, heard = run(home, 'denied', :denied)
 check.call('a refused save is reported as denied', r['failure'] == 'denied', r)
