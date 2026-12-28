@@ -1812,15 +1812,16 @@ mod tests {
 
     #[tokio::test]
     async fn a_failing_destination_trips_the_breaker_without_stalling_the_sender() {
-        // An unresolvable target fails deterministically and without touching the network stack's
-        // connect timeouts, which differ per platform.
+        // A target with no port is refused before any name lookup, so every send fails at once. A
+        // name that does not resolve failed too, but only as fast as the machine's DNS answered,
+        // and five slow answers outlasted the wait below.
         let (tx, rx) = mpsc::channel::<Vec<u8>>(64);
         let counters = counters();
         let shutdown = CancellationToken::new();
         tokio::spawn(run_sender(
             spec(
                 DestKind::SyslogUdp,
-                "no-such-host.invalid:514".to_owned(),
+                "collector-without-a-port".to_owned(),
                 "dead",
             ),
             rx,
