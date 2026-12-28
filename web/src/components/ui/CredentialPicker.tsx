@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Picker for the stored credentials a sweep or a backup tries, in the order it tries them
+// Picker for the stored credentials a sweep tries, in the order it tries them
 // (ADR-205 Inc.3, Inc.7, ADR-255).
 //
 // Every offered credential is one row with a checkbox, in one list. A row stays where it is when
@@ -12,7 +12,7 @@
 // Above the rows sits one "select all" box, in line with the rows' own boxes (ADR-256 Inc.2): it
 // ticks every row in the order drawn, or clears them all when every row is ticked.
 
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { CredentialSummary } from '../../types/api';
 import { arrangeRows, selectionOf, toggleRow } from './credentialSelection';
@@ -27,11 +27,6 @@ interface CredentialPickerProps {
   selected: string[];
   onChange: (ids: string[]) => void;
   disabled?: boolean;
-  /** What happened when a selected credential was last tried, drawn at the right of its row
-   *  (ADR-240 Inc.2 decision 10). Nothing is drawn where it answers null. */
-  rowStatus?: (id: string) => ReactNode;
-  /** The line shown when nothing is offered. Omitted: the SNMP one, for the sweeps. */
-  emptyText?: string;
 }
 
 export function CredentialPicker({
@@ -39,8 +34,6 @@ export function CredentialPicker({
   selected,
   onChange,
   disabled,
-  rowStatus,
-  emptyText,
 }: CredentialPickerProps) {
   const { t } = useTranslation();
   // The rows as last drawn, so the next draw keeps them in place; null until the first press.
@@ -69,7 +62,7 @@ export function CredentialPicker({
   return (
     <div className="cred-picker">
       {options.length === 0 ? (
-        <p className="cred-picker-empty">{emptyText ?? t('credPicker.empty')}</p>
+        <p className="cred-picker-empty">{t('credPicker.empty')}</p>
       ) : (
         <div className="cred-picker-frame">
         <div className="cred-picker-head">
@@ -119,7 +112,6 @@ export function CredentialPicker({
                     </span>
                     <span className="cred-picker-row-kind mono">{c.kind}</span>
                   </label>
-                  {rowStatus && on && <span className="cred-picker-row-status">{rowStatus(id)}</span>}
                 </SortableItem>
               );
             })}

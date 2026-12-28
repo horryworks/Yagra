@@ -118,7 +118,7 @@ export function withPicks(form: ConfigBackupForm, picks: readonly LoginPick[]): 
 
 /** The form the tab opens with. A node switched off that never had its own order opens with no
  *  login ticked: starting it tries only the logins a person picked (ADR-240 Inc.2 decision 9).
- *  "Every CLI login" stays one press away (the picker's select-all row), and is sent as `null`
+ *  "Every CLI login" stays a press on each column's select-all box away, and is sent as `null`
  *  when the rows are in the try order (`orderToSend`). */
 export function openingFormOf(view: ConfigBackupView): ConfigBackupForm {
   const form = formOf(view);

@@ -675,12 +675,12 @@ pub(crate) fn next_step(
                         return decide(t, Protocol::Telnet, None);
                     }
                 }
+                // Not `c`: a telnet try on behalf of a login kept off telnet went with another
+                // login, one SSH may have refused already.
                 return match next {
-                    Some((n, protocol)) => decide(
-                        if reach.allows(c, protocol) { c } else { n },
-                        protocol,
-                        Some(last.at + limits.unreachable_retry),
-                    ),
+                    Some((n, protocol)) => {
+                        decide(n, protocol, Some(last.at + limits.unreachable_retry))
+                    }
                     None => Step::Exhausted,
                 };
             }
@@ -1917,6 +1917,29 @@ mod tests {
         );
         tried.push(over(A, Ssh, Unreachable, t0() + minutes(20)));
         assert_eq!(mixed(&[A, B], &tried, t0() + minutes(21)), Step::Exhausted);
+    }
+
+    /// Telnet is tried with another login when SSH did not connect for one kept off telnet. When
+    /// telnet does not connect either, the pass goes back to the login that was waiting, never to
+    /// the other one, which SSH had already refused.
+    #[test]
+    fn a_refused_login_that_stood_in_over_telnet_is_not_sent_over_ssh_again() {
+        use AttemptOutcome::{AuthFailed, Unreachable};
+        use Protocol::{Ssh, Telnet};
+        // C goes over both and A is kept off telnet.
+        let mut tried = vec![
+            over(C, Ssh, AuthFailed, t0()),
+            over(A, Ssh, Unreachable, t0() + minutes(10)),
+        ];
+        assert_eq!(
+            mixed(&[C, A], &tried, t0() + minutes(20)),
+            Step::Fetch(C, Telnet)
+        );
+        tried.push(over(C, Telnet, Unreachable, t0() + minutes(20)));
+        assert_eq!(
+            mixed(&[C, A], &tried, t0() + minutes(90)),
+            Step::Fetch(A, Ssh)
+        );
     }
 
     /// A pass that ended on a closed port counts every login as failed, so the list does not call

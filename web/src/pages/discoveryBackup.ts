@@ -5,7 +5,7 @@
 
 import type { BackupInput, LoginProtocol, ProfileSummary } from '../types/api';
 import { orderToSend } from '../components/NodeDetail/configBackupForm';
-import { picksOf, reachOf, type LoginPick } from '../components/NodeDetail/loginPicks';
+import { heldToOne, picksOf, reachOf, type LoginPick } from '../components/NodeDetail/loginPicks';
 
 /** One ticked row: the profile it will be imported with, and the `sysDescr` the scan read. */
 export interface BackupRow {
@@ -62,12 +62,7 @@ export function rememberedLogins(
 
 /** What the next visit remembers: the logins in order, and those held to one protocol. */
 export function toRemember(picks: readonly LoginPick[]): { order: string[]; only: LoginProtocol[] } {
-  return {
-    order: picks.map((l) => l.id),
-    only: picks
-      .filter((l) => l.ssh !== l.telnet)
-      .map((l) => ({ credential_id: l.id, protocol: l.ssh ? 'ssh' : 'telnet' })),
-  };
+  return { order: picks.map((l) => l.id), only: heldToOne(picks) };
 }
 
 /** Whether the import may be sent: with the backup on, a device that may try logins

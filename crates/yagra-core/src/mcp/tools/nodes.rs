@@ -242,7 +242,7 @@ pub(super) struct NodeConfigParams {
     /// `^interface ` or `(?i)snmp`. Matched against the text after secrets are blanked.
     #[serde(rename = "match")]
     pattern: Option<String>,
-    /// Matched lines to skip, for the next page (default 0).
+    /// Matched lines to skip, for the next page (default 0). Not used by `attempts`.
     offset: Option<usize>,
     /// Lines to return (1-2000, default 500). `attempts`: the newest ones (1-500, default 100).
     limit: Option<usize>,
@@ -1184,7 +1184,10 @@ impl YagraMcp {
                        (default) for one stored version, `diff` for two versions compared, \
                        `unsaved` for how the running configuration differs from startup, \
                        `versions` for the list of stored versions and their times, or `attempts` \
-                       for the login attempts of the last 30 days, newest first: which login \
+                       for the login attempts still on record (30 days; while the node's login \
+                       works, the last one of each login and protocol is kept longer), the newest \
+                       `limit` of them (default 100, at most 500; `offset` and `match` do not \
+                       apply): which login \
                        (`credential_id`), over `ssh` or `telnet` (`input`), and how it ended \
                        (`outcome`; a login refused over telnet usually reads `other`, because the \
                        device only asks again). Text comes as \
@@ -1193,7 +1196,7 @@ impl YagraMcp {
                        that word, and stored hashes and the credentials inside a URL are blanked \
                        wherever they are. Both oxidized's \
                        filter and Yagra's own can miss a vendor spelling, so treat the text as \
-                       sensitive. A diff shows changed lines with 3 lines of context. Pages: \
+                       sensitive. A diff shows changed lines with 3 lines of context. Text pages: \
                        `limit` lines (default 500) from `offset`; `match` keeps only lines \
                        matching a regular expression; `truncated` true means more lines follow. \
                        `versions` and `attempts` need view permission; the text views need manage-config, are \

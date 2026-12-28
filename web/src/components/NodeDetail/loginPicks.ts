@@ -33,6 +33,13 @@ export function picksOf(ids: readonly string[], reach: LoginReach): LoginPick[] 
   return ids.map((id) => ({ id, ssh: usedOver(reach, id, 'ssh'), telnet: usedOver(reach, id, 'telnet') }));
 }
 
+/** The logins held to one protocol. */
+export function heldToOne(picks: readonly LoginPick[]): LoginProtocol[] {
+  return picks
+    .filter((l) => l.ssh !== l.telnet)
+    .map((l) => ({ credential_id: l.id, protocol: l.ssh ? 'ssh' : 'telnet' }));
+}
+
 /** How the picks are sent. One protocol for every login is that input, so a login added later is
  *  held to it too when the node follows the whole list. */
 export function reachOf(picks: readonly LoginPick[]): LoginReach {
@@ -40,10 +47,7 @@ export function reachOf(picks: readonly LoginPick[]): LoginReach {
   for (const p of PROTOCOLS) {
     if (picks.every((l) => l[p] && PROTOCOLS.every((o) => o === p || !l[o]))) return { input: p, only: [] };
   }
-  const only = picks
-    .filter((l) => l.ssh !== l.telnet)
-    .map((l) => ({ credential_id: l.id, protocol: l.ssh ? ('ssh' as const) : ('telnet' as const) }));
-  return { input: 'ssh_then_telnet', only };
+  return { input: 'ssh_then_telnet', only: heldToOne(picks) };
 }
 
 /** Whether two ways of reaching the logins are the same, whatever order they are listed in. */
