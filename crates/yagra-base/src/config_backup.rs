@@ -3078,35 +3078,35 @@ mod tests {
             .await
             .expect("round");
         // Minutes ago, oldest first. The pass started 60 minutes ago.
-        let cases: [(&str, &[(&str, i32)], AttemptOutcome); 6] = [
+        let cases = [
             (
                 "refused",
-                &[("auth_failed", 30), ("unreachable", 10)],
+                vec![("auth_failed", 30), ("unreachable", 10)],
                 AttemptOutcome::AuthFailed,
             ),
             (
                 "silent-twice",
-                &[("other", 30), ("unreachable", 20), ("unreachable", 10)],
+                vec![("other", 30), ("unreachable", 20), ("unreachable", 10)],
                 AttemptOutcome::Other,
             ),
             (
                 "last-pass",
-                &[("auth_failed", 90), ("unreachable", 10)],
+                vec![("auth_failed", 90), ("unreachable", 10)],
                 AttemptOutcome::Unreachable,
             ),
             (
                 "worked",
-                &[("auth_failed", 30), ("success", 20), ("unreachable", 10)],
+                vec![("auth_failed", 30), ("success", 20), ("unreachable", 10)],
                 AttemptOutcome::Unreachable,
             ),
             (
                 "silent",
-                &[("unreachable", 10)],
+                vec![("unreachable", 10)],
                 AttemptOutcome::Unreachable,
             ),
             (
                 "refused-after",
-                &[("unreachable", 30), ("auth_failed", 10)],
+                vec![("unreachable", 30), ("auth_failed", 10)],
                 AttemptOutcome::AuthFailed,
             ),
         ];
