@@ -47,7 +47,6 @@ import { useClientSort } from '../../lib/useClientSort';
 import { apFilters } from './tabFilters';
 import { nodeTabFilterPrefix } from './tabs';
 import {
-  apAddress,
   apLabel,
   apStateKey,
   apsOverCap,
@@ -161,7 +160,16 @@ export function ApTab({ node, groups, onChanged }: Props) {
         sortValue: (r) => r.ip ?? null,
         header: t('ap.colAddress'),
         width: '1.1fr',
-        render: (r) => <span className="mono">{apAddress(r) ?? '—'}</span>,
+        // Two lines when the AP left its static address: on one, the column cuts off the new one.
+        render: (r) =>
+          r.ip != null && r.static_ip_moved_from ? (
+            <span className="nd-ap-name mono">
+              <span className="nd-muted">{r.static_ip_moved_from} →</span>
+              <span>{r.ip}</span>
+            </span>
+          ) : (
+            <span className="mono">{r.ip ?? '—'}</span>
+          ),
       },
       {
         key: 'model',
