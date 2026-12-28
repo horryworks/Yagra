@@ -3,15 +3,9 @@
    compact number inputs in the add modal, and the W/C badge pairing used by both the modal and
    the Bounds cell. */
 
-/* The row under the level tabs that names the target, and the head of "Check a node" (ADR-230).
-   Both are an `Inline`; the page spaces them. */
-.thresholds-target,
+/* The head of "Check a node" (ADR-230): an `Inline`; the page spaces it. */
 .thresholds-check-head {
   font-size: var(--font-sm);
-}
-
-.thresholds-target .field {
-  min-width: 220px;
 }
 
 .thresholds-check-head .linklike {

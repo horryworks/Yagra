@@ -12,7 +12,7 @@
 //! exactly the wrong belief to hold about alerting configuration.
 
 use super::error::{ApiError, ApiResult};
-use super::extract::{Admin, RequireManageConfig, VisibleNode};
+use super::extract::{Admin, RequireManageConfig, Scoped, VisibleNode};
 use super::util::{normalize_search, CreatedId};
 use super::{is_valid_metric_name, ApiState};
 use axum::{
@@ -116,6 +116,17 @@ pub(super) struct ThresholdQuery {
     scope_level: Option<String>,
     /// Only rules whose targets include this profile, folder or node id.
     scope_id: Option<Uuid>,
+    /// Case-insensitive substring of a target's name: the profile, folder or node a rule names, or
+    /// the node or port name of a port rule. A rule on every node names nothing and never matches.
+    /// A caller restricted to folders matches only the names inside them.
+    scope_name: Option<String>,
+    /// Case-insensitive substring of the sentence saying what the metric measures, in English or
+    /// Japanese. A metric with no such sentence never matches.
+    meaning: Option<String>,
+    /// Fewest breaches in a row the rule waits for (`dwell_samples`), inclusive.
+    dwell_min: Option<i32>,
+    /// Most breaches in a row the rule waits for (`dwell_samples`), inclusive.
+    dwell_max: Option<i32>,
     /// Comma-separated directions (`above` | `below`); empty or absent means both.
     direction: Option<String>,
     /// `true` to fill `overridden`. Off by default: the count walks every node.
@@ -135,6 +146,7 @@ pub(super) struct ThresholdQuery {
 )]
 async fn list_thresholds(
     _guard: RequireManageConfig,
+    scope: Scoped,
     State(st): State<ApiState>,
     Query(q): Query<ThresholdQuery>,
     admin: Admin,
@@ -157,6 +169,9 @@ async fn list_thresholds(
         yagra_common::Direction::from_token,
     )?;
     let scope_id = q.scope_id.map(|id| id.to_string());
+    let scope_name = normalize_search(q.scope_name.as_deref());
+    let meaning = normalize_search(q.meaning.as_deref())
+        .map(|term| crate::tsdb::metric_meaning::metrics_meaning_like(&term));
     Ok(Json(
         threshold_page(
             &admin,
@@ -167,6 +182,11 @@ async fn list_thresholds(
                 level: &levels,
                 direction: &directions,
                 scope_id: scope_id.as_deref(),
+                scope_name: scope_name.as_deref(),
+                meaning: meaning.as_deref(),
+                dwell_min: q.dwell_min,
+                dwell_max: q.dwell_max,
+                visible_groups: scope.group_filter(),
             },
             q.overridden.unwrap_or(false),
         )
@@ -1299,6 +1319,120 @@ mod tests {
         assert!(items
             .iter()
             .all(|r| r["scope_ids"] == serde_json::json!([mine.to_string()])));
+    }
+
+    /// ADR-230 Inc.2: the name, sentence and breach-count filters each narrow, against a real
+    /// database. Every case also names a rule that must stay out, since a clause that is ignored
+    /// would still return the one it is asked for.
+    #[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn a_rule_is_found_by_its_targets_name_its_sentence_and_its_breaches(pool: sqlx::PgPool) {
+        use crate::api::tests_support::{live_state, scoped_token, send, token};
+        let st = live_state(pool.clone()).await;
+        let tok = token(&st, yagra_common::Role::Admin);
+        sqlx::query("DELETE FROM thresholds")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let node = yagra_base::pgtest::node(&pool, "sw-01", 6, None).await;
+        let other = yagra_base::pgtest::node(&pool, "ap_01", 6, None).await;
+        let (folder, profile) = (Uuid::from_u128(0xf1), Uuid::from_u128(0xf2));
+        sqlx::query("INSERT INTO node_groups (id, name, group_type) VALUES ($1, 'site-a', 'site')")
+            .bind(folder)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO profiles (id, name) VALUES ($1, 'Lab switch')")
+            .bind(profile)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO interfaces (node_id, ifindex, if_name) VALUES ($1, 3, 'Gi1/0/3')")
+            .bind(other)
+            .execute(&pool)
+            .await
+            .unwrap();
+        for (level, targets, metric, dwell) in [
+            ("global", vec![], "icmp_rtt_ms", 1),
+            ("profile", vec![profile.to_string()], "icmp_rtt_ms", 2),
+            ("group_id", vec![folder.to_string()], "icmp_rtt_ms", 3),
+            ("node", vec![node.to_string()], "bgp_peer_state", 4),
+            ("interface", vec![format!("{other}:3")], "if_in_util_pct", 5),
+            // Not a UUID: an older row may hold one, and it must not fail the page.
+            ("node", vec!["not-an-id".to_owned()], "acme_custom", 6),
+        ] {
+            sqlx::query(
+                "INSERT INTO thresholds (id, scope_level, scope_id, scope_ids, metric, direction, \
+                 warning, warning_above, dwell_samples) \
+                 VALUES (gen_random_uuid(), $1, '', $2, $3, 'above', 1, 1, $4)",
+            )
+            .bind(level)
+            .bind(targets)
+            .bind(metric)
+            .bind(dwell)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        for (query, want) in [
+            ("scope_name=LAB", vec![2]),
+            ("scope_name=site-a", vec![3]),
+            ("scope_name=sw-0", vec![4]),
+            // By the node's name and by the port's; `_` is a character here, not a wildcard.
+            ("scope_name=ap_0", vec![5]),
+            ("scope_name=gi1%2F0", vec![5]),
+            ("scope_name=sw_0", vec![]),
+            ("scope_name=not-an-id", vec![]),
+            ("meaning=established", vec![4]),
+            ("meaning=no%20sentence%20says%20this", vec![]),
+            ("dwell_min=5", vec![5, 6]),
+            ("dwell_max=2", vec![1, 2]),
+            ("dwell_min=3&dwell_max=4", vec![3, 4]),
+            ("scope_level=node,interface&dwell_max=5", vec![4, 5]),
+            ("scope_name=&meaning=", vec![1, 2, 3, 4, 5, 6]),
+        ] {
+            let (status, page) = send(
+                &st,
+                "GET",
+                &format!("/api/v1/thresholds?{query}"),
+                &tok,
+                None,
+            )
+            .await;
+            assert_eq!(status, axum::http::StatusCode::OK, "{query}: {page}");
+            let mut got: Vec<i64> = page["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|r| r["dwell_samples"].as_i64().unwrap())
+                .collect();
+            got.sort_unstable();
+            assert_eq!(got, want, "{query}");
+            assert_eq!(page["total"], want.len(), "{query}");
+        }
+
+        // A caller restricted to another folder cannot learn a name by guessing it; restricted to
+        // the folder that holds the nodes, the same searches find the rules again.
+        let elsewhere = Uuid::from_u128(0xf3);
+        sqlx::query("INSERT INTO node_groups (id, name, group_type) VALUES ($1, 'site-b', 'site')")
+            .bind(elsewhere)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE nodes SET group_id = $1")
+            .bind(folder)
+            .execute(&pool)
+            .await
+            .unwrap();
+        for (groups, found) in [(elsewhere, 0), (folder, 1)] {
+            let tok = scoped_token(&st, &[groups]);
+            for name in ["site-a", "sw-01", "ap_01", "Gi1%2F0%2F3"] {
+                let path = format!("/api/v1/thresholds?scope_name={name}");
+                let (status, page) = send(&st, "GET", &path, &tok, None).await;
+                assert_eq!(status, axum::http::StatusCode::OK, "{name}: {page}");
+                assert_eq!(page["total"], found, "{name} seen from {groups}");
+            }
+        }
     }
 
     /// ADR-200 Inc.33: only a request that asks pays for the override count. The screen's two

@@ -400,6 +400,17 @@ pub(super) struct ConfigParams {
     /// Keep only the rules whose targets include this profile, folder or node id
     /// (kind=thresholds).
     scope_id: Option<Uuid>,
+    /// Case-insensitive substring of a target's name (kind=thresholds): the profile, folder or node
+    /// a rule names, or the node or port name of a port rule. A `global` rule never matches, and a
+    /// token restricted to folders matches only the names inside them.
+    scope_name: Option<String>,
+    /// Case-insensitive substring of the sentence saying what the metric measures, in English or
+    /// Japanese (kind=thresholds).
+    meaning: Option<String>,
+    /// Fewest breaches in a row the rule waits for, `dwell_samples`, inclusive (kind=thresholds).
+    dwell_min: Option<i32>,
+    /// Most breaches in a row the rule waits for, `dwell_samples`, inclusive (kind=thresholds).
+    dwell_max: Option<i32>,
     /// Comma-separated directions to keep (kind=thresholds): `above`, `below`. Absent or empty
     /// means both. A rule bounding **both** sides matches either value, so asking for `below`
     /// returns every rule that can fire as a value drops — including band rules whose reported
@@ -416,7 +427,7 @@ pub(super) struct ConfigParams {
 
 /// The owned halves of a [`crate::alerts::thresholds::ThresholdFilter`], parsed from one `get_config` call.
 ///
-/// An owning struct because `ThresholdFilter` borrows all three of its fields — building one inline
+/// An owning struct because `ThresholdFilter` borrows its fields — building one inline
 /// would borrow from temporaries that die at the end of the expression.
 #[derive(Debug, Default, PartialEq)]
 pub(super) struct ThresholdFilterOwned {
@@ -424,20 +435,33 @@ pub(super) struct ThresholdFilterOwned {
     levels: Vec<yagra_common::ScopeLevel>,
     directions: Vec<yagra_common::Direction>,
     scope_id: Option<String>,
+    scope_name: Option<String>,
+    meaning: Option<Vec<String>>,
+    dwell_min: Option<i32>,
+    dwell_max: Option<i32>,
 }
 
 impl ThresholdFilterOwned {
-    pub(super) fn as_filter(&self) -> crate::alerts::thresholds::ThresholdFilter<'_> {
+    /// `visible` is the caller's folders, from the scope the tool was handed and never from `p`.
+    pub(super) fn as_filter<'a>(
+        &'a self,
+        visible: Option<&'a [Uuid]>,
+    ) -> crate::alerts::thresholds::ThresholdFilter<'a> {
         crate::alerts::thresholds::ThresholdFilter {
             metric: self.metric.as_deref(),
             level: &self.levels,
             direction: &self.directions,
             scope_id: self.scope_id.as_deref(),
+            scope_name: self.scope_name.as_deref(),
+            meaning: self.meaning.as_deref(),
+            dwell_min: self.dwell_min,
+            dwell_max: self.dwell_max,
+            visible_groups: visible,
         }
     }
 }
 
-/// Parse `get_config(kind=thresholds)`'s three filters, in the REST edge's vocabulary (ADR-079 decision 1).
+/// Parse `get_config(kind=thresholds)`'s filters, in the REST edge's vocabulary (ADR-079 decision 1).
 ///
 /// **This replaced `&Default::default()`, and the reason the old comment gave was factually wrong.**
 /// It said `get_config` is a configuration dump whose callers ask for the ruleset rather than a slice
@@ -473,6 +497,11 @@ pub(super) fn threshold_filter_of(p: &ConfigParams) -> Result<ThresholdFilterOwn
             yagra_common::Direction::from_token,
         )?,
         scope_id: p.scope_id.map(|id| id.to_string()),
+        scope_name: crate::api::util::normalize_search(p.scope_name.as_deref()),
+        meaning: crate::api::util::normalize_search(p.meaning.as_deref())
+            .map(|term| crate::tsdb::metric_meaning::metrics_meaning_like(&term)),
+        dwell_min: p.dwell_min,
+        dwell_max: p.dwell_max,
     })
 }
 
@@ -926,7 +955,8 @@ impl YagraMcp {
         description = "Read Yagra's own configuration — what it is set up to monitor, alert on, \
                        notify and forward, and how. `kind` is one of: **alerting/notification** — \
                        thresholds (the metric alert rules; `limit` 1–500, narrowed by `search` / \
-                       `scope_level` / `direction` / `scope_id`), event_rules (with `node_id`, only the \
+                       `scope_level` / `direction` / `scope_id` / `scope_name` / `meaning` / \
+                       `dwell_min` / `dwell_max`), event_rules (with `node_id`, only the \
                        rules that reach that node: every-node rules, rules on its folders, and \
                        rules on the node itself), event_sources, \
                        notification_channels, routing_rules (each with its `severity`, the lowest it takes \
@@ -1129,7 +1159,7 @@ impl YagraMcp {
                     a,
                     &self.state.alerts,
                     p.limit,
-                    &filter.as_filter(),
+                    &filter.as_filter(scope.group_filter()),
                     // A model reading the ruleset needs to know which rules are not in force.
                     true,
                 )
@@ -1477,7 +1507,18 @@ mod tests {
             .collect();
         assert_eq!(
             declared,
-            ["metric", "level", "direction", "scope_id"],
+            [
+                "metric",
+                "level",
+                "direction",
+                "scope_id",
+                "scope_name",
+                "meaning",
+                "dwell_min",
+                "dwell_max",
+                // Not a parameter: the caller's own scope, which `as_filter` is handed.
+                "visible_groups"
+            ],
             "ThresholdFilter gained or lost a dimension — decide whether get_config should offer              it, then update this test and the tool's description"
         );
 
@@ -1499,7 +1540,7 @@ mod tests {
                 metric: Some("cpu".into()),
                 levels: vec![],
                 directions: vec![],
-                scope_id: None,
+                ..Default::default()
             },
             "search must trim and must move nothing but the metric term"
         );
@@ -1518,7 +1559,7 @@ mod tests {
                     yagra_common::ScopeLevel::Interface
                 ],
                 directions: vec![],
-                scope_id: None,
+                ..Default::default()
             },
             "scope_level must move nothing but the level set, in the order given"
         );
@@ -1534,7 +1575,7 @@ mod tests {
                 metric: None,
                 levels: vec![],
                 directions: vec![yagra_common::Direction::Below],
-                scope_id: None,
+                ..Default::default()
             },
             "direction must move nothing but the direction set"
         );
@@ -1550,6 +1591,37 @@ mod tests {
             Some(target.to_string()),
             "scope_id must reach the filter as the text the column stores"
         );
+
+        let named = threshold_filter_of(&ConfigParams {
+            scope_name: Some(" site-a ".into()),
+            dwell_min: Some(2),
+            dwell_max: Some(5),
+            ..Default::default()
+        })
+        .expect("a name and a breach range parse");
+        assert_eq!(
+            named,
+            ThresholdFilterOwned {
+                scope_name: Some("site-a".into()),
+                dwell_min: Some(2),
+                dwell_max: Some(5),
+                ..Default::default()
+            }
+        );
+        // A term no sentence contains is a filter that matches nothing, not a missing filter.
+        let meaning = |term: &str| {
+            threshold_filter_of(&ConfigParams {
+                meaning: Some(term.into()),
+                ..Default::default()
+            })
+            .expect("a sentence term parses")
+            .meaning
+        };
+        assert!(meaning("established")
+            .expect("a term filters")
+            .contains(&"bgp_peer_state".to_owned()));
+        assert_eq!(meaning("no sentence says this"), Some(vec![]));
+        assert_eq!(meaning("  "), None);
     }
 
     /// The filter accepts every token its enums define, and refuses everything else.

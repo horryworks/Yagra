@@ -12,7 +12,7 @@ import { UserMenu } from './UserMenu';
 import { GlobalSearch } from './GlobalSearch';
 import { NewBuildButton } from './NewBuildButton';
 import { ZoneClock } from './ZoneClock';
-import { AlertDialIcon, PublicBoardIcon } from '../ui/icons';
+import { BellIcon, PublicBoardIcon } from '../ui/icons';
 import './TopBar.css';
 
 export function TopBar() {
@@ -69,7 +69,7 @@ export function TopBar() {
           title={t('shell.activeAlerts', { count: alertCount })}
           aria-label={t('shell.alerts')}
         >
-          <AlertDialIcon width={16} height={16} />
+          <BellIcon width={16} height={16} />
           {alertCount > 0 && <span className="topbar-bell-badge">{alertCount}</span>}
         </button>
         {/* Beside the account badge because that is where "who am I signed in as" lives, and this

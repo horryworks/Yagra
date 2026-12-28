@@ -245,7 +245,7 @@ export function GroupDetail({
                       decision 5); the count is the server's, so it is not a capped prefix. */}
                   <Link
                     className="btn btn-outline"
-                    to={thresholdRulesHref({ tab: 'group_id', target: group.id })}
+                    to={thresholdRulesHref({ target: group.id })}
                   >
                     {folderRules.data == null
                       ? t('nav:alerts.rules')

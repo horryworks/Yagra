@@ -42215,6 +42215,21 @@ export interface operations {
                 scope_level?: string;
                 /** @description Only rules whose targets include this profile, folder or node id. */
                 scope_id?: string;
+                /**
+                 * @description Case-insensitive substring of a target's name: the profile, folder or node a rule names, or
+                 *     the node or port name of a port rule. A rule on every node names nothing and never matches.
+                 *     A caller restricted to folders matches only the names inside them.
+                 */
+                scope_name?: string;
+                /**
+                 * @description Case-insensitive substring of the sentence saying what the metric measures, in English or
+                 *     Japanese. A metric with no such sentence never matches.
+                 */
+                meaning?: string;
+                /** @description Fewest breaches in a row the rule waits for (`dwell_samples`), inclusive. */
+                dwell_min?: number;
+                /** @description Most breaches in a row the rule waits for (`dwell_samples`), inclusive. */
+                dwell_max?: number;
                 /** @description Comma-separated directions (`above` | `below`); empty or absent means both. */
                 direction?: string;
                 /** @description `true` to fill `overridden`. Off by default: the count walks every node. */

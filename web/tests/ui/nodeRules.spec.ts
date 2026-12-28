@@ -1,15 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Alerts ▸ Threshold rules: the level tabs and Check a node (ADR-230; the node view was a node-detail
+// Alerts ▸ Threshold rules: Check a node (ADR-230; the node view was a node-detail
 // tab under ADR-229, Tier1).
 //
 // Why Tier1: the grouping and which rule the button edits are decided in `nodeRules.ts`, and the
 // view's URL in `thresholdQuery.ts`, which Vitest runs. What only a browser proves is the wiring:
 // `?check=` reads the node's route, a metric row shows the rule in force with where it was decided,
-// opening the row shows the rule it beat, the button opens the rule dialog at the node level, and
-// a level tab writes the URL and brings its target picker.
+// opening the row shows the rule it beat, and the button opens the rule dialog at the node level.
 
 import { expect, test } from '../support/app';
-import type { Page } from '@playwright/test';
 import { BOOTSTRAP_OVERRIDES, deviceNode } from '../support/bootstrap';
 import { defaultBodyFor, type Json } from '../support/openapi';
 
@@ -95,31 +93,13 @@ test('a metric row shows the rule in force, the rule it beat, and starts a rule 
   expect(errors.uncaught).toEqual([]);
 });
 
-test('a level tab narrows the list in the URL and brings its target picker', async ({ page }) => {
-  await page.goto('/alerts/rules');
-  // The level tabs, not the hub's Thresholds / Events above them (ADR-232).
-  const tabs = levelTabs(page);
-  await expect(tabs).toBeVisible({ timeout: 15_000 });
-  await expect(tabs.getByRole('tab', { name: 'All', exact: true })).toHaveAttribute(
-    'aria-selected',
-    'true',
-  );
-  await tabs.getByRole('tab', { name: 'Profile', exact: true }).click();
-  await expect(page).toHaveURL(/scope_level=profile/);
-  await expect(page.locator('.thresholds-target select')).toBeVisible();
-  // A tab that names nothing has no picker.
-  await tabs.getByRole('tab', { name: 'All nodes', exact: true }).click();
-  await expect(page).toHaveURL(/scope_level=global/);
-  await expect(page.locator('.thresholds-target')).toHaveCount(0);
-});
-
 test('Check a node opens a picker, and All rules goes back to the list', async ({ page }) => {
   await page.goto('/alerts/rules');
   await page.getByRole('button', { name: 'Check a node' }).click({ timeout: 15_000 });
   await expect(page.locator('.thresholds-check-head')).toBeVisible();
-  await expect(levelTabs(page)).toHaveCount(0);
+  await expect(page.locator('.dt-head')).toHaveCount(0);
   await page.getByRole('button', { name: 'All rules' }).click();
-  await expect(levelTabs(page)).toBeVisible();
+  await expect(page.locator('.dt-head')).toBeVisible();
 });
 
 test('checking a node lists the event rules that reach it too', async ({ page }) => {
@@ -128,9 +108,3 @@ test('checking a node lists the event rules that reach it too', async ({ page })
     timeout: 15_000,
   });
 });
-
-function levelTabs(page: Page) {
-  return page
-    .getByRole('tablist')
-    .filter({ has: page.getByRole('tab', { name: 'Profile', exact: true }) });
-}

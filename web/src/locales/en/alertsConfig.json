@@ -610,15 +610,11 @@
       "interface": "interface"
     },
     "tabs": {
-      "all": "All",
       "global": "All nodes",
       "profile": "Profile",
       "group_id": "Folder",
       "node": "Node",
       "interface": "Port"
-    },
-    "target": {
-      "any": "Any"
     },
     "check": {
       "open": "Check a node",
@@ -676,6 +672,7 @@
     },
     "emptyFiltered": "No rules match these filters.",
     "filter": {
+      "allLevels": "All scope types",
       "allDirections": "Both directions"
     },
     "meaningUnknown": "No description for this metric",

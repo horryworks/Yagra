@@ -29394,6 +29394,44 @@
             }
           },
           {
+            "name": "scope_name",
+            "in": "query",
+            "description": "Case-insensitive substring of a target's name: the profile, folder or node a rule names, or\nthe node or port name of a port rule. A rule on every node names nothing and never matches.\nA caller restricted to folders matches only the names inside them.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "meaning",
+            "in": "query",
+            "description": "Case-insensitive substring of the sentence saying what the metric measures, in English or\nJapanese. A metric with no such sentence never matches.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "dwell_min",
+            "in": "query",
+            "description": "Fewest breaches in a row the rule waits for (`dwell_samples`), inclusive.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "dwell_max",
+            "in": "query",
+            "description": "Most breaches in a row the rule waits for (`dwell_samples`), inclusive.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
             "name": "direction",
             "in": "query",
             "description": "Comma-separated directions (`above` | `below`); empty or absent means both.",

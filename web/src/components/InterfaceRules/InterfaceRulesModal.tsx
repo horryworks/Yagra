@@ -242,7 +242,7 @@ export function InterfaceRulesModal({
                         leaveList();
                         setDeleting(rule);
                       }}
-                      elsewhere={thresholdRulesHref({ tab: 'interface' })}
+                      elsewhere={thresholdRulesHref({ level: 'interface' })}
                     />
                   )}
                 </span>

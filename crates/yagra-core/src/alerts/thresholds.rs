@@ -130,6 +130,21 @@ pub struct ThresholdFilter<'a> {
     /// Only rules whose targets include this id — a profile, a folder or a node (ADR-230
     /// decision 3). Compared as text against `scope_ids`, which is how the column stores them.
     pub scope_id: Option<&'a str>,
+    /// Case-insensitive substring of a target's **name**: the profile, folder or node a rule names,
+    /// or the node or port name of a port rule. A rule on every node names nothing and never matches.
+    pub scope_name: Option<&'a str>,
+    /// Only rules on one of these metrics - the ones whose sentence matched a "What it measures"
+    /// search (`metric_meaning::metrics_meaning_like`). `Some(&[])` matches no rule: a term no
+    /// sentence contains must show nothing, never everything.
+    pub meaning: Option<&'a [String]>,
+    /// Fewest breaches in a row the rule waits for, inclusive.
+    pub dwell_min: Option<i32>,
+    /// Most breaches in a row the rule waits for, inclusive.
+    pub dwell_max: Option<i32>,
+    /// The folders the caller may see, `None` when unrestricted. Bounds what `scope_name` can match:
+    /// the answer names ids only, so a search over every name would tell a folder-restricted caller
+    /// which node or folder outside their own carries a name they guessed.
+    pub visible_groups: Option<&'a [uuid::Uuid]>,
 }
 
 /// PostgreSQL-backed threshold store.
@@ -178,6 +193,10 @@ impl ThresholdStore {
     /// that matched before still matches. It has to be — a row an N-1 core wrote during a rollback
     /// window has all four bounds null, and so does a liveness rule, whose direction is a fact
     /// about the check rather than about a number.
+    ///
+    /// The name clause looks each target up by primary key, so its cost follows the rules read and
+    /// not the size of the inventory. `scope_ids` is text; the `CASE` keeps a value that is not a
+    /// UUID out of the cast, which would otherwise fail the whole page.
     const FILTER_WHERE: &'static str = "($1::text IS NULL OR metric ILIKE '%' || $1 || '%') \
          AND ($2::text[] IS NULL OR scope_level = ANY($2)) \
          AND ($3::text[] IS NULL OR direction = ANY($3) \
@@ -185,7 +204,29 @@ impl ThresholdStore {
                   AND (warning_above IS NOT NULL OR critical_above IS NOT NULL)) \
               OR ('below' = ANY($3) \
                   AND (warning_below IS NOT NULL OR critical_below IS NOT NULL))) \
-         AND ($4::text IS NULL OR $4 = ANY(scope_ids))";
+         AND ($4::text IS NULL OR $4 = ANY(scope_ids)) \
+         AND ($5::text IS NULL OR EXISTS ( \
+              SELECT 1 FROM unnest(scope_ids) AS s(target) \
+              CROSS JOIN LATERAL (SELECT CASE WHEN split_part(s.target, ':', 1) \
+                   ~* '^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$' \
+                   THEN split_part(s.target, ':', 1)::uuid END AS id) AS k \
+              WHERE (scope_level = 'profile' AND EXISTS (SELECT 1 FROM profiles p \
+                         WHERE p.id = k.id AND p.name ILIKE '%' || $5 || '%')) \
+                 OR (scope_level = 'group_id' AND EXISTS (SELECT 1 FROM node_groups g \
+                         WHERE g.id = k.id AND g.name ILIKE '%' || $5 || '%' \
+                           AND ($9::uuid[] IS NULL OR g.id = ANY($9)))) \
+                 OR (scope_level IN ('node', 'interface') AND EXISTS (SELECT 1 FROM nodes n \
+                         WHERE n.id = k.id AND n.name ILIKE '%' || $5 || '%' \
+                           AND ($9::uuid[] IS NULL OR n.group_id = ANY($9)))) \
+                 OR (scope_level = 'interface' AND EXISTS (SELECT 1 FROM interfaces i \
+                         JOIN nodes n ON n.id = i.node_id \
+                         WHERE i.node_id = k.id \
+                           AND i.ifindex::text = split_part(s.target, ':', 2) \
+                           AND i.if_name ILIKE '%' || $5 || '%' \
+                           AND ($9::uuid[] IS NULL OR n.group_id = ANY($9)))))) \
+         AND ($6::text[] IS NULL OR metric = ANY($6)) \
+         AND ($7::int4 IS NULL OR dwell_samples >= $7) \
+         AND ($8::int4 IS NULL OR dwell_samples <= $8)";
 
     /// `CASE scope_level WHEN … END` ranking the levels broadest-first, **built from
     /// [`ScopeLevel::ALL`]** rather than written out.
@@ -235,7 +276,7 @@ impl ThresholdStore {
         .try_get(0)?;
         let rows = Self::bind_filter(
             sqlx::query(&format!(
-                "SELECT {} FROM thresholds WHERE {} ORDER BY {}, metric, scope_id LIMIT $5",
+                "SELECT {} FROM thresholds WHERE {} ORDER BY {}, metric, scope_id LIMIT $10",
                 Self::COLUMNS,
                 Self::FILTER_WHERE,
                 Self::scope_level_rank()
@@ -252,7 +293,7 @@ impl ThresholdStore {
         Ok((items, total))
     }
 
-    /// Bind `$1..=$4` of [`Self::FILTER_WHERE`], in the one order that matches it.
+    /// Bind `$1..=$9` of [`Self::FILTER_WHERE`], in the one order that matches it.
     ///
     /// One helper because the sequence is positional and silent when wrong: swapping two binds
     /// still compiles, still runs, and just answers a different question. The metric goes in as a
@@ -270,6 +311,11 @@ impl ThresholdStore {
             .bind(set(f.level.iter().map(|l| l.as_str())))
             .bind(set(f.direction.iter().map(|d| d.as_str())))
             .bind(f.scope_id.map(str::to_owned))
+            .bind(f.scope_name.map(yagra_common::node_search::like_escape))
+            .bind(f.meaning.map(<[String]>::to_vec))
+            .bind(f.dwell_min)
+            .bind(f.dwell_max)
+            .bind(f.visible_groups.map(<[uuid::Uuid]>::to_vec))
     }
 
     /// Every rule that could conceivably reach one port — the input to
@@ -633,9 +679,9 @@ mod tests {
             !all_body.contains("LIMIT"),
             "list_all must stay uncapped — a truncated snapshot silently stops alerting"
         );
-        // The API page is capped and bound, never interpolated. `$5` because the filter takes the
-        // first four placeholders — see `FILTER_WHERE`.
-        assert!(src.contains("metric, scope_id LIMIT $5"), "{src}");
+        // The API page is capped and bound, never interpolated. `$10` because the filter takes the
+        // first nine placeholders — see `FILTER_WHERE`.
+        assert!(src.contains("metric, scope_id LIMIT $10"), "{src}");
     }
 
     #[test]
@@ -646,10 +692,10 @@ mod tests {
         // constants at runtime: a literal needle in a test that reads its own file matches itself
         // and passes forever.
         let src = production_source();
-        let placeholders = (1..=4)
+        let placeholders = (1..=9)
             .filter(|n| ThresholdStore::FILTER_WHERE.contains(&format!("${n}")))
             .count();
-        assert_eq!(placeholders, 4, "{}", ThresholdStore::FILTER_WHERE);
+        assert_eq!(placeholders, 9, "{}", ThresholdStore::FILTER_WHERE);
         let after = src
             .split_once("fn bind_filter")
             .expect("bind_filter exists")
@@ -703,7 +749,7 @@ mod tests {
             "{sql}"
         );
         assert!(
-            production_source().contains("ORDER BY {}, metric, scope_id LIMIT $5"),
+            production_source().contains("ORDER BY {}, metric, scope_id LIMIT $10"),
             "the page must order by the generated rank, not a hand-written CASE"
         );
     }

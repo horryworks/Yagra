@@ -253,7 +253,6 @@ import enTopology from './locales/en/topology.json';
 import jaTopology from './locales/ja/topology.json';
 import enSuppression from './locales/en/suppression.json';
 import jaSuppression from './locales/ja/suppression.json';
-import { SCOPE_TABS } from './pages/thresholdQuery';
 import { NOTE_KINDS } from './lib/alertNotes';
 import { HISTORY_ROW_PHASES, HISTORY_VIEWS } from './pages/historyRow';
 
@@ -341,8 +340,8 @@ describe('i18n coverage for enum-driven dynamic keys', () => {
   it('every threshold scope level and direction has a label (alertsConfig)', () => {
     const locales = { en: enAlertsConfig, ja: jaAlertsConfig };
     expectKeys('scope level', locales, 'thresholds.scopeLevel.', SCOPE_LEVELS);
-    // The page's tabs are `all` plus every level, built into `thresholds.tabs.${key}`.
-    expectKeys('scope tab', locales, 'thresholds.tabs.', SCOPE_TABS);
+    // The target chip and the port dialog name a level by `thresholds.tabs.${level}`.
+    expectKeys('scope name', locales, 'thresholds.tabs.', SCOPE_LEVELS);
     // The placeholder is checked over a *subset*, derived rather than listed: the scope-id input
     // is not rendered for `global` (a fleet-wide rule has nothing to point at), so demanding a
     // string there would demand one nobody can ever see — and an unread string is what drifts.

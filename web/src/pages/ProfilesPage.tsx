@@ -616,7 +616,7 @@ function ProfileTemplates({
           <p>{t('profiles.templates.gapHint')}</p>
           <Link
             className="profile-gap-link"
-            to={thresholdRulesHref({ tab: 'profile', target: profileId })}
+            to={thresholdRulesHref({ target: profileId })}
           >
             {t('profiles.templates.gapLink')}
           </Link>
@@ -633,7 +633,7 @@ function ProfileTemplates({
       {/* The rules written on this profile live on Alerts ▸ Threshold rules (ADR-230 decision 5). */}
       <Link
         className="profile-rules-link"
-        to={thresholdRulesHref({ tab: 'profile', target: profileId })}
+        to={thresholdRulesHref({ target: profileId })}
       >
         {ruleCount === null
           ? t('nav:alerts.rules')

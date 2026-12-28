@@ -421,6 +421,43 @@ pub fn metrics_named_like(term: &str) -> Vec<String> {
     out
 }
 
+/// The Japanese sentences, read from the WebUI's own translation for the reason
+/// [`JA_ALERT_NAMES_JSON`] is.
+const JA_METRIC_MEANINGS_JSON: &str =
+    include_str!("../../../../web/src/locales/ja/metricMeanings.json");
+
+static JA_METRIC_MEANINGS: std::sync::LazyLock<Vec<(String, String)>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str::<std::collections::BTreeMap<String, String>>(JA_METRIC_MEANINGS_JSON)
+            .expect("web/src/locales/ja/metricMeanings.json is a flat object of strings")
+            .into_iter()
+            .collect()
+    });
+
+/// Every metric whose sentence - English or Japanese - contains `term`, case-insensitively: the
+/// "What it measures" search over the threshold rules (ADR-230 Inc.2). Both languages whichever the
+/// reader uses, as [`metrics_named_like`] does. Empty when nothing matches, which the caller must
+/// read as "no rule", never as "no filter".
+#[must_use]
+pub fn metrics_meaning_like(term: &str) -> Vec<String> {
+    let term = term.trim().to_lowercase();
+    if term.is_empty() {
+        return Vec::new();
+    }
+    let english = METRIC_MEANINGS
+        .iter()
+        .filter(|(_, sentence, _, _)| sentence.to_lowercase().contains(&term))
+        .map(|(metric, ..)| (*metric).to_owned());
+    let japanese = JA_METRIC_MEANINGS
+        .iter()
+        .filter(|(_, sentence)| sentence.to_lowercase().contains(&term))
+        .map(|(metric, _)| metric.clone());
+    let mut out: Vec<String> = english.chain(japanese).collect();
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
 /// One sentence per metric, and what its number is, sorted by metric name.
 ///
 /// Sorted, and pinned sorted by a test: the generated locale file is written in this order, so an
@@ -643,6 +680,12 @@ mod tests {
         assert!(metrics_named_like("").is_empty());
         assert!(metrics_named_like("   ").is_empty());
         assert!(metrics_named_like("no alert is called this").is_empty());
+        // The sentence search (ADR-230 Inc.2) finds by either language and never by the raw name.
+        assert!(metrics_meaning_like(" CARRIES no bounds ").contains(&liveness));
+        assert!(metrics_meaning_like("境界値は持ちません").contains(&liveness));
+        assert!(!metrics_meaning_like("__liveness__").contains(&liveness));
+        assert!(metrics_meaning_like("").is_empty());
+        assert!(metrics_meaning_like("no sentence says this").is_empty());
         let both = metrics_named_like("o");
         assert!(both.windows(2).all(|w| w[0] < w[1]), "sorted, each once");
     }

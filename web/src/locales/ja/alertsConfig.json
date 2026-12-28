@@ -607,15 +607,11 @@
       "interface": "インターフェース"
     },
     "tabs": {
-      "all": "すべて",
       "global": "全ノード",
       "profile": "プロファイル",
       "group_id": "フォルダ",
       "node": "ノード",
       "interface": "ポート"
-    },
-    "target": {
-      "any": "指定なし"
     },
     "check": {
       "open": "ノードで確かめる",
@@ -673,6 +669,7 @@
     },
     "emptyFiltered": "この絞り込みに一致するルールがありません。",
     "filter": {
+      "allLevels": "すべての種類",
       "allDirections": "上振れ・下振れの両方"
     },
     "meaningUnknown": "このメトリクスの説明はありません",

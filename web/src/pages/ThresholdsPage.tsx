@@ -15,9 +15,9 @@
 // server caps the response. When the cap bites, the toolbar says so: a silently short ruleset reads
 // as "these are all the rules", which is exactly the wrong belief to hold about alerting config.
 //
-// **Since ADR-230 it is the one place a threshold rule is made or changed.** The level tabs and the
-// target picker say where in the five levels the operator is looking; "Check a node" shows what
-// reaches one node and which rule wins there. Node detail, Device profiles and the folder pane link
+// **Since ADR-230 it is the one place a threshold rule is made or changed.** The column filters say
+// which rules the operator is looking at; "Check a node" shows what reaches one node and which rule
+// wins there. Node detail, Device profiles and the folder pane link
 // here with the view in the URL (`thresholdQuery.ts::thresholdRulesHref`) instead of keeping lists
 // of their own.
 
@@ -47,25 +47,20 @@ import { EditIcon } from '../components/ui/icons';
 import { isAnyFiltered, specColumns } from '../lib/columnFilter';
 import { useFilterParams } from '../lib/useFilterParams';
 import { ListToolbar } from '../components/ui/ListToolbar';
-import { serverToolbarFilters } from '../lib/listToolbar';
+import { columnLabels, serverToolbarFilters } from '../lib/listToolbar';
 import {
-  SCOPE_TABS,
   queryFor,
   ruleViewFrom,
   startFormFor,
-  targetKind,
+  targetLevel,
   thresholdFilters,
   writeRuleView,
   type RuleView,
 } from './thresholdQuery';
-import { Tabs } from '../components/ui/Tabs';
 import { Inline, Stack } from '../components/ui/Page';
-import { Select } from '../components/ui/Field';
-import { GroupPicker } from '../components/ui/GroupPicker';
 import { NodePicker } from '../components/NodePicker/NodePicker';
 import { NodeRulesView } from '../components/NodeRules/NodeRulesView';
 import { NodeEventRulesView } from '../components/NodeRules/NodeEventRulesView';
-import { groupOptions } from '../lib/nodeTree';
 import { DataTable, type Column } from '../components/ui/DataTable';
 import { TrashIcon } from '../components/ui/icons';
 import './ThresholdsPage.css';
@@ -136,8 +131,8 @@ export function ThresholdsPage() {
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<StoredThreshold | null>(null);
   const [deleting, setDeleting] = useState<StoredThreshold | null>(null);
-  const { scopeName, nodeName, profiles, groups } = useEntityNames();
-  // The level, the target and the node being checked (ADR-230). Written beside the column filters
+  const { scopeName, nodeName, profiles, groups, groupsLoaded } = useEntityNames();
+  // The one target a link names and the node being checked (ADR-230). Written beside the column filters
   // into one query string; each writer starts from the current params, so neither erases the other.
   const [searchParams, setSearchParams] = useSearchParams();
   const view = useMemo(() => ruleViewFrom(searchParams), [searchParams]);
@@ -151,7 +146,16 @@ export function ThresholdsPage() {
   );
   /** "Check a node" was pressed and no node is chosen yet — the picker is showing. */
   const [checking, setChecking] = useState(false);
-  const folderItems = useMemo(() => groupOptions(groups), [groups]);
+  const target = view.target
+    ? {
+        id: view.target,
+        level: targetLevel(view.target, {
+          profiles,
+          groups,
+          loaded: groupsLoaded && profiles.length > 0,
+        }),
+      }
+    : null;
 
   // ⚠️ **`filterCols` comes from the specs, not from `filterableColumns(columns)`.**
   // `useFilterParams` derives the filter state from whatever list it is given, `load` depends on
@@ -167,7 +171,7 @@ export function ThresholdsPage() {
   // the bookmarks taken before this change still resolve. `replace: true` lives in the hook,
   // because a settled filter is not a place you navigated to.
   const { filters, setFilters } = useFilterParams(filterCols);
-  const filtered = isAnyFiltered(filterCols, filters);
+  const filtered = isAnyFiltered(filterCols, filters) || view.target !== null;
 
   // Refetch whenever the filter changes: the predicate runs in the database, so a browser-side
   // narrowing would only ever examine the 500 rules already on screen — which is the whole
@@ -177,7 +181,7 @@ export function ThresholdsPage() {
   const ruleset = useLoad(
     () => api.listThresholds({ ...queryFor(filterCols, filters, view), overridden: true }),
     // The tab and the target, not `view`: a new object on every URL write, the check included.
-    [filterCols, filters, view.tab, view.target],
+    [filterCols, filters, view.target],
     {
       initial: {
         items: [],
@@ -220,10 +224,9 @@ export function ThresholdsPage() {
         render: (row) => <Badge tone="neutral">{t(`thresholds.scopeLevel.${row.scope_level}`)}</Badge>,
       },
       {
-        // Not filterable, and the absence is the declaration: this list is capped at 500 rules
-        // server-side, so a browser-side predicate would examine that prefix and report on it —
-        // see `thresholdQuery.ts`. The API has no `scope_id` parameter to push it into.
-        key: 'scope_id',
+        // Filtered by the target's name, on the server. Not keyed `scope_id`: that query key is the
+        // one target a link names, by id (`thresholdQuery.ts`).
+        key: 'scope_name',
         header: t('thresholds.cols.scopeId'),
         // Wider since Inc.5, taken from the meaning column: stacking makes each line short, and
         // the width is what decides whether a profile name ends in an ellipsis at 1280px.
@@ -324,7 +327,7 @@ export function ThresholdsPage() {
         // What the metric measures. Every other column here is a property of the *rule*; this is
         // the only one that is a property of the metric, and without it a row like
         // `Reachability | below | (no bounds)` says how the rule behaves and nothing about what
-        // it watches. Not filterable — it is derived from the metric, which has its own filter.
+        // it watches. Its filter reads the sentence in either language, on the server.
         key: 'meaning',
         header: t('thresholds.cols.meaning'),
         width: '1.6fr',
@@ -380,7 +383,7 @@ export function ThresholdsPage() {
       {
         key: 'dwell',
         header: t('thresholds.cols.dwell'),
-        width: '100px',
+        width: '124px',
         sortValue: (row) => row.dwell_samples,
         render: (row) => (
           <span className="muted">{t('thresholds.dwellValue', { n: row.dwell_samples })}</span>
@@ -485,54 +488,28 @@ export function ThresholdsPage() {
         </Stack>
       ) : (
       <>
-      <Tabs
-        tabs={SCOPE_TABS.map((key) => ({
-          key,
-          label: t(`thresholds.tabs.${key}`),
-        }))}
-        active={view.tab}
-        onChange={(tab) => setView({ tab, target: null, check: null })}
-      />
-      {targetKind(view.tab) && (
-        <Inline gap={8} className="thresholds-target">
-          <span className="muted">{t(`thresholds.tabs.${view.tab}`)}</span>
-          {targetKind(view.tab) === 'profile' ? (
-            <Select
-              aria-label={t('thresholds.tabs.profile')}
-              value={view.target ?? ''}
-              onChange={(e) => setView({ ...view, target: e.target.value || null })}
-            >
-              <option value="">{t('thresholds.target.any')}</option>
-              {profiles.map((pr) => (
-                <option key={pr.id} value={pr.id}>
-                  {pr.name}
-                </option>
-              ))}
-            </Select>
-          ) : targetKind(view.tab) === 'folder' ? (
-            <GroupPicker
-              options={folderItems}
-              value={view.target ?? ''}
-              emptyOption={t('thresholds.target.any')}
-              onChange={(id) => setView({ ...view, target: id || null })}
-            />
-          ) : (
-            <NodePicker
-              value={view.target}
-              valueLabel={view.target ? nodeName(view.target) : undefined}
-              placeholder={t('thresholds.target.any')}
-              onChange={(n) => setView({ ...view, target: n?.id ?? null })}
-            />
-          )}
-        </Inline>
-      )}
       <LoadGate load={ruleset} permission="manage_config">
         <ListToolbar
-          list={serverToolbarFilters(filterCols, { filters, setFilters })}
-          labels={{
-            q: t('thresholds.cols.metric'),
-            direction: t('thresholds.cols.direction'),
-          }}
+          list={serverToolbarFilters(
+            filterCols,
+            { filters, setFilters },
+            {
+              active: view.target !== null,
+              clear: (params) => writeRuleView(params, { ...view, target: null }),
+            },
+          )}
+          labels={columnLabels(columns)}
+          extraChip={
+            target
+              ? {
+                  name: target.level
+                    ? t(`thresholds.tabs.${target.level}`)
+                    : t('thresholds.cols.scopeId'),
+                  value: target.level ? scopeName(target.level, target.id) : '…',
+                  onClear: () => setView({ ...view, target: null }),
+                }
+              : undefined
+          }
           count={{
             shown: rows.length,
             total: page.total,
@@ -604,9 +581,12 @@ export function ThresholdsPage() {
       {adding && (
         <ThresholdModal
           mode="add"
-          // The tab and target already chosen open the dialog there, so a rule added while looking
+          // The level and target already chosen open the dialog there, so a rule added while looking
           // at one profile is a rule on that profile unless the operator changes it.
-          start={startFormFor(view)}
+          start={startFormFor(
+            filters,
+            target?.level ? { id: target.id, level: target.level } : null,
+          )}
           onClose={() => setAdding(false)}
           onSaved={load}
         />

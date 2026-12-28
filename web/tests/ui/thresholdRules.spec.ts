@@ -555,3 +555,62 @@ test('Escape closes the metric list without throwing away the rule behind it', a
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });
+
+test('the header filters narrow the list on the server, and no level tabs stand above it', async ({
+  page,
+  mock,
+}) => {
+  // ADR-230 Inc.2. That each filter becomes the right parameter is `thresholdQuery.test.ts`; that the
+  // server narrows is a database test. What only a browser shows is that the funnels are there, that
+  // a term typed under a header leaves in the request, and that the row of tabs is gone.
+  await page.goto('/alerts/rules');
+  const head = page.locator('.dt-head');
+  await expect(page.locator('.dt-row').first()).toBeVisible();
+  // Scope type, Scope, Metric, What it measures, Direction, Breaches - not Bounds, not Actions.
+  await expect(head.locator('.hf-trigger')).toHaveCount(6);
+  await expect(page.getByRole('tablist')).toHaveCount(1);
+
+  const asked = (part: string) =>
+    mock.requests.some((r) => r.pathname === '/api/v1/thresholds' && r.search.includes(part));
+  await head.getByRole('button', { name: /Filter by What it measures/ }).click();
+  await page.getByRole('dialog').getByRole('searchbox').fill('optical');
+  await expect.poll(() => asked('meaning=optical')).toBe(true);
+  await page.keyboard.press('Escape');
+
+  await head.getByRole('button', { name: /Filter by Scope type/ }).click();
+  await page.getByRole('dialog').getByText('folder', { exact: true }).click();
+  await expect.poll(() => asked('scope_level=group_id')).toBe(true);
+});
+
+test('a link names one target, as a chip that comes off alone', async ({ page, mock }) => {
+  const [profile] = profileList();
+  await page.goto(`/alerts/rules?scope_id=${profile.id}&q=cpu`);
+  const chip = page.locator('.filter-chip').filter({ hasText: String(profile.name) });
+  await expect(chip).toContainText('Profile');
+  expect(
+    mock.requests.some(
+      (r) => r.pathname === '/api/v1/thresholds' && r.search.includes(`scope_id=${profile.id}`),
+    ),
+  ).toBe(true);
+
+  // A rule added from here is a rule on that profile.
+  await page.getByRole('button', { name: '+ Add rule' }).click();
+  await expect(
+    page.getByRole('dialog').locator('[role="option"][aria-selected="true"]'),
+  ).toHaveText(new RegExp(String(profile.name)));
+  await page.keyboard.press('Escape');
+
+  await chip.getByRole('button').click();
+  await expect(chip).toHaveCount(0);
+  await expect(page).not.toHaveURL(/scope_id/);
+  await expect(page).toHaveURL(/q=cpu/);
+});
+
+test('clearing every filter takes the linked target off too', async ({ page }) => {
+  const [profile] = profileList();
+  await page.goto(`/alerts/rules?scope_id=${profile.id}&dwell=2:5`);
+  await expect(page.locator('.filter-chip')).toHaveCount(2);
+  await page.getByRole('button', { name: /Clear all filters/ }).click();
+  await expect(page.locator('.filter-chip')).toHaveCount(0);
+  await expect(page).not.toHaveURL(/scope_id|dwell/);
+});

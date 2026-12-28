@@ -10,14 +10,16 @@
 // someone. The predicate goes in the query; `total` comes back counting the matches.
 //
 // **Since ADR-230 this screen is the one place a threshold rule is made or changed**, and the
-// other screens link into it. That is why the view (which level, which target, which node is being
-// checked) is in the URL and why the links are built here: a link that spelled the query by hand
-// would be a second copy of these keys.
+// other screens link into it. That is why the one target a link names and the node being checked
+// are in the URL and why the links are built here: a link that spelled the query by hand would be a
+// second copy of these keys. Everything else that narrows the list is a column filter (ADR-230
+// Inc.2 removed the level tabs, which were a second way of narrowing beside the headers).
 //
 // In a `.ts` because Vitest never executes a `.tsx` (testing.md).
 
 import type { TFunction } from 'i18next';
 import {
+  decodeNumberRange,
   normalizeSets,
   type ColumnFilterSpec,
   type FilterState,
@@ -29,88 +31,73 @@ import { DIRECTIONS, SCOPE_LEVELS, type ScopeLevel, type StoredThreshold } from 
 import { ALERT_RULES_PATH } from './alertRules';
 import { thresholdFormFrom, type ThresholdForm } from './thresholdRequest';
 
-/** The level tabs, in the order the precedence reads: every level, then broadest to narrowest. */
-export const SCOPE_TABS = ['all', ...SCOPE_LEVELS] as const;
-export type ScopeTab = (typeof SCOPE_TABS)[number];
+/** The query keys the view owns. The filter columns own the rest, `scope_level` among them. */
+export const VIEW_KEYS = { target: 'scope_id', check: 'check' } as const;
 
-/** The query keys the view owns. The filter columns own `q` and `direction`. */
-export const VIEW_KEYS = { level: 'scope_level', target: 'scope_id', check: 'check' } as const;
-
-/** What the screen is showing: a level tab and, for the three levels that name things, one target;
- *  or, with `check`, the rules that reach one node. */
+/** What a link opened the screen on, beside the column filters. */
 export interface RuleView {
-  tab: ScopeTab;
-  /** A profile, folder or node id. Only kept on the tab that names that kind of thing. */
+  /** A profile, folder or node id: only the rules naming it. Shown as a chip, never picked here. */
   target: string | null;
   /** A node id: show the rules that reach it rather than the list. */
   check: string | null;
 }
 
-/** What a tab's target is, or `null` for a tab that names nothing (every node, ports, all). */
-export type TargetKind = 'profile' | 'folder' | 'node';
-
-export function targetKind(tab: ScopeTab): TargetKind | null {
-  switch (tab) {
-    case 'profile':
-      return 'profile';
-    case 'group_id':
-      return 'folder';
-    case 'node':
-      return 'node';
-    case 'all':
-    case 'global':
-    case 'interface':
-      return null;
-  }
+/** The level a target id belongs to. An id says nothing about its kind, so it is looked up in the
+ *  two lists the screen already holds; what is in neither is a node, whose list is never loaded
+ *  whole. `null` until both lists have arrived, so a profile is not called a node meanwhile. */
+export function targetLevel(
+  target: string,
+  lists: {
+    profiles: readonly { id: string }[];
+    groups: readonly { id: string }[];
+    loaded: boolean;
+  },
+): 'profile' | 'group_id' | 'node' | null {
+  if (lists.profiles.some((p) => p.id === target)) return 'profile';
+  if (lists.groups.some((g) => g.id === target)) return 'group_id';
+  return lists.loaded ? 'node' : null;
 }
 
 /** A target id worth sending. The API parses `scope_id` as a UUID and answers 400 to anything
- *  else, so a hand-edited URL opens the tab unnarrowed rather than as an error. */
+ *  else, so a hand-edited URL opens the list unnarrowed rather than as an error. */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-function isTab(v: string): v is ScopeTab {
-  return (SCOPE_TABS as readonly string[]).includes(v);
-}
+const uuidOrNull = (v: string | null) => (v && UUID.test(v) ? v : null);
 
-/** Read the view from the query string. An unknown or multi-valued level (a bookmark from before
- *  the tabs, `scope_level=global,profile`) opens **All** rather than a narrower view it guessed. */
+/** Read the view from the query string. */
 export function ruleViewFrom(params: URLSearchParams): RuleView {
-  const raw = params.get(VIEW_KEYS.level) ?? '';
-  const tab: ScopeTab = isTab(raw) ? raw : 'all';
-  const target = params.get(VIEW_KEYS.target);
-  const check = params.get(VIEW_KEYS.check);
   return {
-    tab,
-    target: targetKind(tab) && target && UUID.test(target) ? target : null,
-    check: check && UUID.test(check) ? check : null,
+    target: uuidOrNull(params.get(VIEW_KEYS.target)),
+    check: uuidOrNull(params.get(VIEW_KEYS.check)),
   };
 }
 
 /** Write the view into `params`, removing what it does not set so a link stays short. */
 export function writeRuleView(params: URLSearchParams, view: RuleView): void {
   const set = (k: string, v: string | null) => (v ? params.set(k, v) : params.delete(k));
-  set(VIEW_KEYS.level, view.tab === 'all' ? null : view.tab);
-  set(VIEW_KEYS.target, targetKind(view.tab) ? view.target : null);
+  set(VIEW_KEYS.target, view.target);
   set(VIEW_KEYS.check, view.check);
 }
 
-/** The link another screen puts on a profile, a folder or a node (ADR-230 decisions 4 and 5). */
-export function thresholdRulesHref(view: Partial<RuleView>): string {
+/** The link another screen puts on a profile, a folder, a node or the port rules (ADR-230
+ *  decisions 4 and 5). `level` presets the Scope type column's filter. */
+export function thresholdRulesHref(link: Partial<RuleView> & { level?: ScopeLevel }): string {
   const params = new URLSearchParams();
-  writeRuleView(params, { tab: 'all', target: null, check: null, ...view });
+  if (link.level) params.set('scope_level', link.level);
+  writeRuleView(params, { target: link.target ?? null, check: link.check ?? null });
   const qs = params.toString();
   return qs ? `${ALERT_RULES_PATH}?${qs}` : ALERT_RULES_PATH;
 }
 
-/** The add dialog's opening state: the tab's level, and the chosen target already picked. On
- *  **All** it is the dialog's own default, because no level was chosen. */
-export function startFormFor(view: RuleView): ThresholdForm | undefined {
-  if (view.tab === 'all') return undefined;
-  return {
-    ...thresholdFormFrom(),
-    level: view.tab,
-    scopeIds: view.target && targetKind(view.tab) ? [view.target] : [],
-  };
+/** The add dialog's opening state: the target a link named, already picked, or else the one level
+ *  the list is narrowed to. Otherwise the dialog's own default, because no level was chosen. */
+export function startFormFor(
+  filters: FilterState,
+  target: { id: string; level: ScopeLevel } | null,
+): ThresholdForm | undefined {
+  if (target) return { ...thresholdFormFrom(), level: target.level, scopeIds: [target.id] };
+  const level = SCOPE_LEVELS.find((l) => l === filters.scope_level);
+  return level && { ...thresholdFormFrom(), level, scopeIds: [] };
 }
 
 /** The columns this module's functions read (ADR-053 Inc.10, decision AA). */
@@ -129,12 +116,19 @@ export type ThresholdColumns = readonly FilterableColumn<StoredThreshold>[];
  */
 export function queryFor(columns: ThresholdColumns, s: FilterState, view: RuleView) {
   const f = normalizeSets(columns, s);
-  const level: ScopeLevel | undefined = view.tab === 'all' ? undefined : view.tab;
+  // A text column stores an encoded condition; only its term reaches this API, which has neither a
+  // regex parameter nor a negated form.
+  const term = (key: string) => unset(decodeCondition(f[key] ?? '').term);
+  const dwell = decodeNumberRange(f.dwell ?? '');
   return {
-    // The text column stores an encoded condition; only its term reaches this API, which has
-    // neither a regex parameter nor a negated form for `q`.
-    q: unset(decodeCondition(f.q ?? '').term),
-    scope_level: level,
+    q: term('q'),
+    scope_level: unset(f.scope_level),
+    scope_name: term('scope_name'),
+    meaning: term('meaning'),
+    // Whole numbers only: the API answers a fraction with a 400, and rounding inwards asks the same
+    // question of a column that holds nothing else.
+    dwell_min: dwell.min === null ? undefined : Math.ceil(dwell.min),
+    dwell_max: dwell.max === null ? undefined : Math.floor(dwell.max),
     scope_id: view.target ?? undefined,
     direction: unset(f.direction),
   };
@@ -144,9 +138,8 @@ export function queryFor(columns: ThresholdColumns, s: FilterState, view: RuleVi
  * The Alerts ▸ Threshold rules filters beside the column headers, keyed by `Column.key`.
  *
  * ⚠️ The keys are the query parameters this screen already used (`q` / `direction`), so bookmarks
- * taken before the filter row shipped still resolve. The level is **not** here since ADR-230: the
- * tabs above the table own it, one level at a time, and a second control over the same key would
- * be two answers to which levels are shown.
+ * taken before the filter row shipped still resolve. The Scope column's is `scope_name`, not
+ * `scope_id`: that key holds the one target a link names, by id, and is the view's.
  *
  * ⚠️ **Declared in the table's column order.** The page derives its filter list from this record
  * rather than from the columns — a display column closes over the resolved scope name, so deriving
@@ -154,23 +147,32 @@ export function queryFor(columns: ThresholdColumns, s: FilterState, view: RuleVi
  * filters in the order it is given.
  */
 export function thresholdFilters(t: TFunction): Record<string, ColumnFilterSpec<StoredThreshold>> {
+  // Contains only — the endpoint does a substring match and has no regex parameter to carry a
+  // pattern to, and no negated form on the wire.
+  const text = (placeholder: string): ColumnFilterSpec<StoredThreshold> => ({
+    kind: 'text',
+    modes: ['contains'],
+    containsSemantics: 'substring',
+    placeholder,
+  });
   return {
     // ⚠️ **No column here carries a row accessor** (ADR-053 Inc.10). This list is capped at 500
     // server-side with a `truncated` flag, so a browser-side predicate would examine that prefix
     // and report on it — the exact failure the file header opens with, re-entered through the back
     // door. The absence is the declaration.
-    q: {
-      kind: 'text',
-      // Contains only — the endpoint does a substring match and has no regex parameter to carry a
-      // pattern to. There is also no NOT: `q` has no negated form on the wire.
-      modes: ['contains'],
-      containsSemantics: 'substring',
-      placeholder: t('thresholds.cols.metric'),
+    scope_level: {
+      kind: 'enum',
+      options: SCOPE_LEVELS.map((l) => ({ value: l, label: t(`thresholds.scopeLevel.${l}`) })),
+      allLabel: t('thresholds.filter.allLevels'),
     },
+    scope_name: text(t('thresholds.cols.scopeId')),
+    q: text(t('thresholds.cols.metric')),
+    meaning: text(t('thresholds.cols.meaning')),
     direction: {
       kind: 'enum',
       options: DIRECTIONS.map((d) => ({ value: d, label: t(`thresholds.direction.${d}`) })),
       allLabel: t('thresholds.filter.allDirections'),
     },
+    dwell: { kind: 'number', min: 1, step: 1 },
   };
 }

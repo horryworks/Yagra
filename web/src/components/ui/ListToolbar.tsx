@@ -28,6 +28,14 @@ import { filterSummaryText } from '../../lib/filterWords';
 import './FilterChips.css';
 import './Section.css';
 
+/** A narrowing that has no column to sit on, drawn as a chip before the columns' own: the one
+ *  profile or folder a link opened the threshold rules on. */
+export interface ExtraChip {
+  name: string;
+  value: string;
+  onClear: () => void;
+}
+
 interface ControlsProps<T> {
   list: ToolbarFilters<T>;
   /** What the sheet calls each filterable column — `columnLabels(columns)` for most screens. */
@@ -38,12 +46,13 @@ interface ControlsProps<T> {
   /** The list is drawn without a header row, so its filters open from one funnel here — all of
    *  them (`true`), or only the ones that have no column to sit on (Device profiles' category). */
   menu?: boolean | readonly FilterableColumn<T>[];
+  extraChip?: ExtraChip;
 }
 
 /** The filter button, the chips naming each set filter, "clear all filters", and the phone's
  *  filter sheet (ADR-228). A list with a header row filters from each column's funnel, so on a
  *  desktop it gets no button; a list drawn without one passes `menu` and gets a funnel here. */
-export function FilterControls<T>({ list, labels, onSheetOpen, menu }: ControlsProps<T>) {
+export function FilterControls<T>({ list, labels, onSheetOpen, menu, extraChip }: ControlsProps<T>) {
   const [sheet, setSheet] = useState(false);
   const sections = {
     columns: list.filterCols,
@@ -63,7 +72,7 @@ export function FilterControls<T>({ list, labels, onSheetOpen, menu }: ControlsP
         }}
         menu={menu ? { ...sections, columns: menu === true ? list.filterCols : menu } : undefined}
       />
-      <FilterChips list={list} labels={labels} />
+      <FilterChips list={list} labels={labels} extra={extraChip} />
       <ClearFilters
         columns={list.filterCols}
         filters={list.filters}
@@ -81,34 +90,44 @@ export function FilterControls<T>({ list, labels, onSheetOpen, menu }: ControlsP
 function FilterChips<T>({
   list,
   labels,
+  extra,
 }: {
   list: ToolbarFilters<T>;
   labels: Record<string, string>;
+  extra?: ExtraChip;
 }) {
   const { t } = useTranslation('common');
   const chips = filterChips(list.filterCols, list.filters);
-  if (chips.length === 0) return null;
+  if (chips.length === 0 && !extra) return null;
   return (
     <span className="filter-chips">
-      {chips.map((c) => {
-        const name = labels[c.key] ?? c.key;
-        const mark = c.not ? '≠ ' : '';
-        const value = mark + filterSummaryText(c.summary, t);
-        return (
-          <span className="filter-chip" key={c.key} title={`${name}: ${value}`}>
-            <span className="filter-chip-name">{name}</span>
-            <span className="filter-chip-value">{value}</span>
-            <button
-              type="button"
-              className="filter-chip-x"
-              aria-label={t('filter.clearAria', { column: name })}
-              onClick={() => list.setFilters(clearFilter(list.filterCols, list.filters, c.key))}
-            >
-              ✕
-            </button>
-          </span>
-        );
-      })}
+      {extra && <Chip {...extra} />}
+      {chips.map((c) => (
+        <Chip
+          key={c.key}
+          name={labels[c.key] ?? c.key}
+          value={(c.not ? '≠ ' : '') + filterSummaryText(c.summary, t)}
+          onClear={() => list.setFilters(clearFilter(list.filterCols, list.filters, c.key))}
+        />
+      ))}
+    </span>
+  );
+}
+
+function Chip({ name, value, onClear }: ExtraChip) {
+  const { t } = useTranslation('common');
+  return (
+    <span className="filter-chip" title={`${name}: ${value}`}>
+      <span className="filter-chip-name">{name}</span>
+      <span className="filter-chip-value">{value}</span>
+      <button
+        type="button"
+        className="filter-chip-x"
+        aria-label={t('filter.clearAria', { column: name })}
+        onClick={onClear}
+      >
+        ✕
+      </button>
     </span>
   );
 }
@@ -141,6 +160,7 @@ export function ListToolbar<T>({
   labels,
   onSheetOpen,
   menu,
+  extraChip,
   count,
   title,
   leading,
@@ -153,7 +173,7 @@ export function ListToolbar<T>({
     <TableToolbar>
       {title !== undefined && <h2 className="ui-section-title is-page">{title}</h2>}
       {leading}
-      <FilterControls list={list} labels={labels} onSheetOpen={onSheetOpen} menu={menu} />
+      <FilterControls list={list} labels={labels} onSheetOpen={onSheetOpen} menu={menu} extraChip={extraChip} />
       {tools}
       <TableSpacer />
       {note}

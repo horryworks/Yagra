@@ -196,22 +196,12 @@ export function ChevronDownIcon(props: IconProps) {
   );
 }
 
-/** Quarter-filled dial — the active-alerts button in both top bars. */
-export function AlertDialIcon(props: IconProps) {
-  return (
-    <svg {...base(props)} strokeWidth="1.7">
-      <circle cx="12" cy="12" r="8.5" />
-      <path d="M12 12V3.5a8.5 8.5 0 0 1 8.5 8.5z" fill="currentColor" stroke="none" />
-    </svg>
-  );
-}
-
-/** Two rings — the way to the public dashboard editor. */
+/** A screen with a graph on it — the way to the public dashboard editor. */
 export function PublicBoardIcon(props: IconProps) {
   return (
-    <svg {...base(props)} strokeWidth="1.7">
-      <circle cx="12" cy="12" r="8.5" />
-      <circle cx="12" cy="12" r="4" />
+    <svg {...base(props)} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="3" y="4" width="18" height="13" rx="2" />
+      <path d="M7 12.5l3-3 2.5 2.5L17 8M12 17v3.5M8.5 20.5h7" />
     </svg>
   );
 }
@@ -283,7 +273,7 @@ export function InfoIcon(props: IconProps) {
   );
 }
 
-/** Bell — notifications. */
+/** Bell — notifications, and the active-alerts button in both top bars. */
 export function BellIcon(props: IconProps) {
   return (
     <svg {...base(props)} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
