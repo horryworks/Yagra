@@ -138,7 +138,7 @@ type DefaultThreshold = (
     i32,
 );
 
-pub(super) const DEFAULT_THRESHOLDS: [DefaultThreshold; 40] = [
+pub(super) const DEFAULT_THRESHOLDS: [DefaultThreshold; 41] = [
     // ── Fleet-wide (ADR-075 + `icmp_rtt_ms`) ───────────────────────────────────
     // These four really do apply to every node, which is why the ADR-075 argument for
     // `global` holds for them and not for the vendor rows below.
@@ -587,6 +587,18 @@ pub(super) const DEFAULT_THRESHOLDS: [DefaultThreshold; 40] = [
         None,
         1,
     ),
+    // ── Fleet-wide: an access point left its static address (ADR-064 Inc.I) ─────────────
+    // Core computes it from the controller's AP table, so no profile collects it; only an imported
+    // AP has the metric.
+    (
+        40,
+        FLEET,
+        yagra_common::METRIC_WLAN_AP_ADDRESS_CHANGED,
+        "above",
+        Some(1.0),
+        None,
+        2,
+    ),
 ];
 
 /// The lower side of a seeded default that bounds both sides (ADR-081), by offset: (offset,
@@ -766,6 +778,8 @@ mod tests {
                 yagra_common::METRIC_SNMP_WALK_COMPLETE,
                 // Computed by core for every node that reports an uptime (ADR-048).
                 yagra_common::device_restart::METRIC,
+                // Computed by core for an imported access point (ADR-064 Inc.I).
+                yagra_common::METRIC_WLAN_AP_ADDRESS_CHANGED,
             ]
         );
     }

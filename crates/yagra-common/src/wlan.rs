@@ -70,6 +70,13 @@ pub const METRIC_WLAN_AP_CPU_TEMP_C: &str = "wlan_ap_cpu_temp_c";
 /// ⚠️ **`2` and `3` have never been observed.** Every measured AP answered `1` or `4`, so the two
 /// interesting values rest on the MIB's wording alone (ADR-064 Inc.E).
 pub const METRIC_WLAN_AP_POWER_STATE: &str = "wlan_ap_power_state";
+/// Whether an AP that is meant to have a fixed address is working from another one: `1` when it is,
+/// `0` when it is not (ADR-064 Inc.I). Judged by [`ap_address_changed`]; computed by core, which
+/// alone remembers the last static address of an AP that no longer has one.
+///
+/// A Cisco AP that cannot join its controller from its static address restarts as a DHCP client. It
+/// then serves clients as before, so nothing else Yagra reads says anything happened.
+pub const METRIC_WLAN_AP_ADDRESS_CHANGED: &str = "wlan_ap_address_changed";
 
 /// How many SSIDs the controller is broadcasting — the one node-level number the SSID walk adds.
 ///
@@ -440,7 +447,8 @@ pub const MAX_APS_PER_CONTROLLER_DEFAULT: u32 = 1024;
 /// radios is therefore **cut, and says where** ([`WlanInventory::truncated_at`]) — the designed
 /// answer, and much better than a publish silently dropped for being oversized.
 ///
-/// ⚠️ **The default cap now has about 0.4% of the budget to spare**, so a field added to
+/// ⚠️ **The default cap now has about 0.4% of the budget to spare on a Huawei controller** (a Cisco
+/// one, which answers fewer readings but the static address, takes 722 KB), so a field added to
 /// [`WlanApObservation`] or [`WlanRadioObservation`] spends headroom that is no longer there.
 /// Re-measure rather than assume; `a_controller_result_at_the_hard_cap_fits_the_bus` in the bus
 /// crate does both cases, and its realistic one is realistic about **numbers and radios** as well as
@@ -870,6 +878,16 @@ pub struct WlanApObservation {
     /// optional walk, so `None` also means the column went unanswered.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub power_state: Option<u32>,
+    /// Whether the AP is configured with a static address (`bsnAPIsStaticIP`), from the optional
+    /// walk. `None` when the controller did not answer the column, which is every Huawei one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub static_ip_enabled: Option<bool>,
+    /// The static address configured on the AP (`bsnAPStaticIPAddress`), from the optional walk.
+    ///
+    /// ⚠️ Read it only with [`Self::static_ip_enabled`]: a 9800 was measured answering the AP's
+    /// current address here for an AP with no static address (ADR-064 Inc.I).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub static_ip: Option<IpAddr>,
     /// This AP's radios, already numbered into slots (ADR-064 Inc.C).
     ///
     /// 🚨 **Inside the AP rather than beside it, and that placement does three jobs at once.**
@@ -881,7 +899,58 @@ pub struct WlanApObservation {
     pub radios: Vec<WlanRadioObservation>,
 }
 
+/// How long an AP that no longer has a static address is still held to its last one
+/// (ADR-064 Inc.I, I3).
+///
+/// A 9800 describes an AP that fell back to DHCP and one that was moved to DHCP on purpose the same
+/// way, so the first day is reported and after it the AP is taken to be a DHCP one.
+pub const WLAN_STATIC_IP_KEPT_SECS: i64 = 24 * 60 * 60;
+
+/// Whether an AP is working from an address other than its static one (ADR-064 Inc.I).
+///
+/// `static_ip` is the address configured now for an AP that has one — so changing one static
+/// address for another is no change — and the last one configured for an AP that no longer does,
+/// while it is remembered ([`WLAN_STATIC_IP_KEPT_SECS`]). [`WlanApObservation::address_changed`]
+/// picks between the two.
+///
+/// `None` is "cannot tell" — no current address, or a controller that does not say whether the AP
+/// has a static one — and must be published as nothing rather than as "unchanged".
+#[must_use]
+pub fn ap_address_changed(
+    current: Option<IpAddr>,
+    static_ip_enabled: Option<bool>,
+    static_ip: Option<IpAddr>,
+) -> Option<bool> {
+    let current = current?;
+    let enabled = static_ip_enabled?;
+    match static_ip {
+        Some(home) => Some(current != home),
+        // Enabled and not named is half an answer; not enabled and none remembered is plain DHCP.
+        None => (!enabled).then_some(false),
+    }
+}
+
 impl WlanApObservation {
+    /// The static address configured on the AP, when it has one. `static_ip` alone is not that: a
+    /// 9800 fills it with the current address of an AP that has none.
+    #[must_use]
+    pub fn configured_static_ip(&self) -> Option<IpAddr> {
+        self.static_ip
+            .filter(|_| self.static_ip_enabled == Some(true))
+    }
+
+    /// Whether the AP is working from an address other than its static one, given the last static
+    /// address `remembered` for it. See [`ap_address_changed`].
+    #[must_use]
+    pub fn address_changed(&self, remembered: Option<IpAddr>) -> Option<bool> {
+        let home = if self.static_ip_enabled == Some(true) {
+            self.static_ip
+        } else {
+            remembered
+        };
+        ap_address_changed(self.ip, self.static_ip_enabled, home)
+    }
+
     /// Re-apply the string bounds, for a reader that did not produce the observation itself
     /// (core, on receipt). A poller of another version is not trusted to have done it.
     #[must_use]
@@ -1274,6 +1343,8 @@ mod tests {
             temp_c: None,
             cpu_temp_c: None,
             power_state: None,
+            static_ip_enabled: None,
+            static_ip: None,
             radios: Vec::new(),
         }
     }
@@ -1336,6 +1407,55 @@ mod tests {
         assert_eq!(inv.truncated_at, Some(2100));
     }
 
+    /// Every shape measured or expected, as the controller answers it.
+    #[test]
+    fn an_ap_away_from_its_static_address_has_changed_and_a_readdressed_one_has_not() {
+        let ip = |s: &str| Some(s.parse::<IpAddr>().unwrap());
+        let (home, new_home, dhcp) = (ip("192.0.2.10"), ip("192.0.2.77"), ip("198.51.100.23"));
+        let judge = |current, enabled, configured, remembered| {
+            let mut ap = observation([0, 0, 0, 0, 0, 1], "ap");
+            (ap.ip, ap.static_ip_enabled, ap.static_ip) = (current, enabled, configured);
+            ap.address_changed(remembered)
+        };
+        assert_eq!(judge(home, Some(true), home, home), Some(false));
+        // One static address for another: the remembered one is not consulted.
+        assert_eq!(judge(new_home, Some(true), new_home, home), Some(false));
+        // Fallen back, as AireOS answers it (measured), on the first read and after.
+        assert_eq!(judge(dhcp, Some(true), home, None), Some(true));
+        assert_eq!(judge(dhcp, Some(true), home, home), Some(true));
+        // No longer static; a 9800 repeats the current address (measured), which must not be
+        // taken for the static one.
+        assert_eq!(judge(dhcp, Some(false), dhcp, home), Some(true));
+        assert_eq!(judge(home, Some(false), home, home), Some(false));
+        // Always DHCP, or forgotten after a day.
+        assert_eq!(judge(dhcp, Some(false), dhcp, None), Some(false));
+        // Cannot tell.
+        assert_eq!(judge(None, Some(true), home, home), None);
+        assert_eq!(judge(dhcp, None, None, home), None);
+        assert_eq!(judge(dhcp, Some(true), None, home), None);
+    }
+
+    #[test]
+    fn the_configured_address_is_only_an_enabled_one() {
+        let mut ap = observation([0, 0, 0, 0, 0, 1], "ap");
+        ap.static_ip = Some("192.0.2.10".parse().unwrap());
+        assert_eq!(ap.configured_static_ip(), None);
+        ap.static_ip_enabled = Some(false);
+        assert_eq!(ap.configured_static_ip(), None);
+        ap.static_ip_enabled = Some(true);
+        assert_eq!(ap.configured_static_ip(), ap.static_ip);
+    }
+
+    /// An N-1 poller's observation carries neither field, and one without them is sent as it was.
+    #[test]
+    fn the_static_address_is_optional_on_the_wire() {
+        let ap = observation([0, 0, 0, 0, 0, 1], "ap");
+        let wire = serde_json::to_string(&ap).unwrap();
+        assert!(!wire.contains("static_ip"), "{wire}");
+        let back: WlanApObservation = serde_json::from_str(&wire).unwrap();
+        assert_eq!((back.static_ip_enabled, back.static_ip), (None, None));
+    }
+
     #[test]
     fn a_received_observation_is_cleaned_again() {
         let raw = WlanApObservation {
@@ -1354,6 +1474,8 @@ mod tests {
             temp_c: None,
             cpu_temp_c: None,
             power_state: None,
+            static_ip_enabled: None,
+            static_ip: None,
             radios: Vec::new(),
         };
         let clean = raw.sanitized();

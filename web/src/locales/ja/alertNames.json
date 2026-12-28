@@ -140,6 +140,7 @@
   "wlan_ap_cpu_pct": "AP の CPU 使用率",
   "wlan_ap_cpu_temp_c": "AP の CPU 温度",
   "wlan_ap_mem_pct": "AP のメモリ使用率",
+  "wlan_ap_address_changed": "AP の IP アドレスが変わった",
   "wlan_ap_power_state": "AP の給電状態",
   "wlan_ap_ssid_count": "電波を出している SSID 数",
   "wlan_ap_temp_c": "AP の温度",

@@ -136,6 +136,7 @@
   "ups_charge_remaining_pct": "UPS battery charge",
   "ups_minutes_remaining": "UPS runtime remaining",
   "ups_output_load_pct": "UPS output load",
+  "wlan_ap_address_changed": "AP IP address changed",
   "wlan_ap_client_count": "AP clients",
   "wlan_ap_cpu_pct": "AP CPU usage",
   "wlan_ap_cpu_temp_c": "AP CPU temperature",

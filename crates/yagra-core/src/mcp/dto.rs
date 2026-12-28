@@ -1365,6 +1365,7 @@ mod tests {
                     model: Some("AirEngine5776-26".to_owned()),
                     sw_version: Some("V600R024C00SPC100".to_owned()),
                     ip: Some("10.0.0.27".to_owned()),
+                    static_ip_moved_from: Some("192.0.2.10".to_owned()),
                     vendor_group: Some("default".to_owned()),
                     state: Some(yagra_common::WlanApState::Associated),
                     run_state: "normal".to_owned(),

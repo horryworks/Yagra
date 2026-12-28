@@ -2476,6 +2476,8 @@ mod tests {
                 temp_c: None,
                 cpu_temp_c: None,
                 power_state: None,
+                static_ip_enabled: None,
+                static_ip: None,
                 radios: Vec::new(),
             }],
             1024,
@@ -2498,6 +2500,7 @@ mod tests {
             ap_id: yagra_common::ap_id(yagra_common::ApMac::new(mac)),
             node_id: ap_node,
             owner: None,
+            static_ip: None,
         }]);
         let mut stream = Vec::new();
         // The active serves the AP first, then reports it failed; the standby reports it standby.
@@ -2576,11 +2579,13 @@ mod tests {
                 ap_id: yagra_common::ap_id(yagra_common::ApMac::new(mac_a)),
                 node_id: ap_a,
                 owner: None,
+                static_ip: None,
             },
             crate::topology::wireless::ApBinding {
                 ap_id: yagra_common::ap_id(yagra_common::ApMac::new(mac_b)),
                 node_id: ap_b,
                 owner: None,
+                static_ip: None,
             },
         ]);
         let long_ago = now - 20 * 60_000;

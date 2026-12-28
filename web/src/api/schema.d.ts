@@ -18526,6 +18526,13 @@ export interface components {
             run_state: string;
             serial?: string | null;
             state?: null | components["schemas"]["WlanApState"];
+            /**
+             * @description The AP's static address, while the AP is in service from a different one — a Cisco AP that
+             *     cannot join its controller from its static address restarts as a DHCP client. `null` when
+             *     the AP is where it should be, has no static address, or its controller does not say. An AP
+             *     whose static address is switched off is compared with its last one for a day.
+             */
+            static_ip_moved_from?: string | null;
             /** @description Software version. */
             sw_version?: string | null;
             /** @description The vendor's own grouping of APs (a Huawei AP group). */

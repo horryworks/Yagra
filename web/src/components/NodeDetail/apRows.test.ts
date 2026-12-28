@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { WirelessApRow, WirelessApSighting, WirelessControllerSummary } from '../../types/api';
 import {
+  apAddress,
   apLabel,
   apSearchText,
   apStateKey,
@@ -43,6 +44,7 @@ function row(over: Partial<WirelessApRow> = {}): WirelessApRow {
     model: 'AP4050DN',
     sw_version: null,
     ip: '10.0.0.9',
+    static_ip_moved_from: null,
     vendor_group: null,
     state: 'associated',
     run_state: 'normal',
@@ -203,5 +205,16 @@ describe('the AP caps match yagra_common::wlan', () => {
   it('agrees on the default and the hard cap', () => {
     expect(MAX_APS_DEFAULT).toBe(rustConst('MAX_APS_PER_CONTROLLER_DEFAULT'));
     expect(MAX_APS_HARD).toBe(rustConst('MAX_APS_PER_CONTROLLER_HARD'));
+  });
+});
+
+describe('apAddress', () => {
+  it('shows the static address an AP left, and only then', () => {
+    expect(apAddress(row())).toBe('10.0.0.9');
+    expect(apAddress(row({ ip: null }))).toBeNull();
+    const moved = row({ ip: '198.51.100.23', static_ip_moved_from: '192.0.2.10' });
+    expect(apAddress(moved)).toBe('192.0.2.10 → 198.51.100.23');
+    // Both are on screen, so both are searchable.
+    expect(apSearchText(moved)).toEqual(expect.arrayContaining(['198.51.100.23', '192.0.2.10']));
   });
 });

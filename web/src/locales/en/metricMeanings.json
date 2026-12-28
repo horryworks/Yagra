@@ -131,6 +131,7 @@
   "ups_charge_remaining_pct": "Estimated battery charge remaining, in percent.",
   "ups_minutes_remaining": "Estimated run time left on battery, in minutes. Meaningful only while the UPS is actually on battery.",
   "ups_output_load_pct": "Output load as a percentage of the UPS’s rated capacity. One row per output line.",
+  "wlan_ap_address_changed": "Is this access point in service from an address other than its static one: 1 = yes, 0 = no. A Cisco access point that cannot join its controller from its static address restarts as a DHCP client and then works normally. Changing one static address for another is not a change. When the static address is switched off, the last one is compared for 24 hours. Only a Cisco controller says; nothing is recorded while the access point is down.",
   "wlan_ap_client_count": "Wireless clients online through this access point, as the controller serving it reports — or, for a Meraki access point, as the Meraki Dashboard reports. A controller's access point has it only while the controller reports the AP in service; a Meraki one that is down reads 0.",
   "wlan_ap_cpu_pct": "CPU in use on this access point, in percent, as the controller serving it reports. An HA standby's view (always 0) is never recorded.",
   "wlan_ap_cpu_temp_c": "Temperature of this access point's CPU in degrees Celsius, as the controller serving it reports. A different sensor from the operating temperature, and the one most models actually have. Absent rather than 0 when the controller reports no reading.",

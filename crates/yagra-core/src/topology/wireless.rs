@@ -116,6 +116,10 @@ pub struct ApRow {
     pub first_seen: DateTime<Utc>,
     pub last_seen: DateTime<Utc>,
     pub last_associated_at: Option<DateTime<Utc>>,
+    /// Whether the AP has a static address, as its serving controller last said.
+    pub static_ip_enabled: Option<bool>,
+    /// Its static address, or the last one of an AP that no longer has one (ADR-064 Inc.I).
+    pub static_ip: Option<IpAddr>,
     /// What each controller that reports this AP said, serving controller first.
     pub sightings: Vec<SightingRow>,
 }
@@ -171,6 +175,9 @@ pub struct ApBinding {
     pub ap_id: Uuid,
     pub node_id: Uuid,
     pub owner: Option<Ownership>,
+    /// The AP's static address as last stored — what an AP that no longer has one is held to for a
+    /// day (ADR-064 Inc.I).
+    pub static_ip: Option<IpAddr>,
 }
 
 /// What one pass of the importer did.
@@ -454,6 +461,8 @@ impl WirelessRepo {
         let mut col_clients: Vec<Option<i32>> = Vec::with_capacity(n);
         let mut col_owner: Vec<Option<Uuid>> = Vec::with_capacity(n);
         let mut col_associated: Vec<Option<DateTime<Utc>>> = Vec::with_capacity(n);
+        let mut col_static_enabled: Vec<Option<bool>> = Vec::with_capacity(n);
+        let mut col_static_ip: Vec<Option<String>> = Vec::with_capacity(n);
         let mut sight_state = Vec::with_capacity(n);
         let mut sight_run_state = Vec::with_capacity(n);
         let mut sight_clients: Vec<Option<i32>> = Vec::with_capacity(n);
@@ -518,6 +527,15 @@ impl WirelessRepo {
             }
             col_owner.push(verdict.owner.map(|o| o.controller));
             col_associated.push(verdict.owner.map(|o| o.last_associated_at));
+            // Only the controller serving the AP says how it is addressed; NULL leaves what is
+            // stored alone.
+            let serving = ap.state == WlanApState::Associated;
+            col_static_enabled.push(ap.static_ip_enabled.filter(|_| serving));
+            col_static_ip.push(
+                ap.configured_static_ip()
+                    .filter(|_| serving)
+                    .map(|ip| ip.to_string()),
+            );
             sight_state.push(ap.state.as_str().to_owned());
             sight_run_state.push(ap.run_state.clone());
             sight_clients.push(clients);
@@ -526,17 +544,23 @@ impl WirelessRepo {
 
         // Descriptive strings keep what was stored when this controller did not report one, so a
         // controller that answers fewer columns never blanks a name another one read.
+        //
+        // The static address (ADR-064 Inc.I) is the configured one for as long as the AP has one,
+        // so changing it is followed at once. When the AP stops having one the last is kept, with
+        // the time it was first seen gone, and forgotten `WLAN_STATIC_IP_KEPT_SECS` later.
         sqlx::query(
             "INSERT INTO wireless_aps \
                  (ap_id, mac, name, serial, model, sw_version, ip, vendor_group, run_state, state, \
-                  clients, owner_controller_id, last_associated_at, first_seen, last_seen) \
+                  clients, owner_controller_id, last_associated_at, static_ip_enabled, static_ip, \
+                  first_seen, last_seen) \
              SELECT u.ap_id, u.mac, u.name, u.serial, u.model, u.sw_version, u.ip::inet, \
-                    u.vendor_group, u.run_state, u.state, u.clients, u.owner, u.associated, $14, $14 \
+                    u.vendor_group, u.run_state, u.state, u.clients, u.owner, u.associated, \
+                    u.static_enabled, u.static_ip::inet, $14, $14 \
              FROM UNNEST($1::uuid[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[], \
                          $7::text[], $8::text[], $9::text[], $10::text[], $11::int4[], $12::uuid[], \
-                         $13::timestamptz[]) \
+                         $13::timestamptz[], $15::bool[], $16::text[]) \
                   AS u(ap_id, mac, name, serial, model, sw_version, ip, vendor_group, run_state, \
-                       state, clients, owner, associated) \
+                       state, clients, owner, associated, static_enabled, static_ip) \
              ON CONFLICT (ap_id) DO UPDATE SET \
                  name = COALESCE(EXCLUDED.name, wireless_aps.name), \
                  serial = COALESCE(EXCLUDED.serial, wireless_aps.serial), \
@@ -550,6 +574,17 @@ impl WirelessRepo {
                  owner_controller_id = EXCLUDED.owner_controller_id, \
                  last_associated_at = COALESCE(EXCLUDED.last_associated_at, \
                                                wireless_aps.last_associated_at), \
+                 static_ip_enabled = COALESCE(EXCLUDED.static_ip_enabled, \
+                                              wireless_aps.static_ip_enabled), \
+                 static_ip = CASE \
+                     WHEN EXCLUDED.static_ip_enabled IS FALSE \
+                          AND wireless_aps.static_ip_gone_at <= $17 THEN NULL \
+                     ELSE COALESCE(EXCLUDED.static_ip, wireless_aps.static_ip) END, \
+                 static_ip_gone_at = CASE \
+                     WHEN EXCLUDED.static_ip_enabled IS NULL THEN wireless_aps.static_ip_gone_at \
+                     WHEN EXCLUDED.static_ip_enabled OR wireless_aps.static_ip IS NULL \
+                          OR wireless_aps.static_ip_gone_at <= $17 THEN NULL \
+                     ELSE COALESCE(wireless_aps.static_ip_gone_at, EXCLUDED.last_seen) END, \
                  last_seen = EXCLUDED.last_seen",
         )
         .bind(&col_id)
@@ -566,6 +601,9 @@ impl WirelessRepo {
         .bind(&col_owner)
         .bind(&col_associated)
         .bind(now)
+        .bind(&col_static_enabled)
+        .bind(&col_static_ip)
+        .bind(now - ChronoDuration::seconds(yagra_common::WLAN_STATIC_IP_KEPT_SECS))
         .execute(&mut *tx)
         .await?;
 
@@ -653,7 +691,8 @@ impl WirelessRepo {
                          THEN a.node_id END AS node_id, \
                     CASE WHEN $1::UUID[] IS NULL OR ocn.group_id = ANY($1) \
                          THEN oc.node_id END AS owner_node_id, \
-                    a.first_seen, a.last_seen, a.last_associated_at \
+                    a.first_seen, a.last_seen, a.last_associated_at, \
+                    a.static_ip_enabled, host(a.static_ip) AS static_ip \
              FROM wireless_aps a \
              LEFT JOIN wireless_controllers oc ON oc.id = a.owner_controller_id \
              LEFT JOIN nodes ocn ON ocn.id = oc.node_id \
@@ -696,6 +735,7 @@ impl WirelessRepo {
         let mut out: Vec<ApRow> = Vec::with_capacity(rows.len());
         for row in rows {
             let ip: Option<String> = row.try_get("ip")?;
+            let static_ip: Option<String> = row.try_get("static_ip")?;
             let state: String = row.try_get("state")?;
             out.push(ApRow {
                 ap_id: row.try_get("ap_id")?,
@@ -714,6 +754,8 @@ impl WirelessRepo {
                 first_seen: row.try_get("first_seen")?,
                 last_seen: row.try_get("last_seen")?,
                 last_associated_at: row.try_get("last_associated_at")?,
+                static_ip_enabled: row.try_get("static_ip_enabled")?,
+                static_ip: static_ip.and_then(|s| s.parse().ok()),
                 sightings: Vec::new(),
             });
         }
@@ -862,7 +904,8 @@ impl WirelessRepo {
     /// before it publishes anything, and refreshes while it runs.
     pub async fn ap_bindings(&self) -> anyhow::Result<Vec<ApBinding>> {
         let rows = sqlx::query(
-            "SELECT ap_id, node_id, owner_controller_id, last_associated_at \
+            "SELECT ap_id, node_id, owner_controller_id, last_associated_at, \
+                    host(static_ip) AS static_ip \
              FROM wireless_aps WHERE node_id IS NOT NULL",
         )
         .fetch_all(&self.pool)
@@ -871,7 +914,9 @@ impl WirelessRepo {
             .map(|row| {
                 let owner: Option<Uuid> = row.try_get("owner_controller_id")?;
                 let associated: Option<DateTime<Utc>> = row.try_get("last_associated_at")?;
+                let static_ip: Option<String> = row.try_get("static_ip")?;
                 Ok(ApBinding {
+                    static_ip: static_ip.and_then(|s| s.parse().ok()),
                     ap_id: row.try_get("ap_id")?,
                     node_id: row.try_get("node_id")?,
                     owner: owner
@@ -1248,6 +1293,8 @@ mod tests {
             first_seen: at(0),
             last_seen: at(0),
             last_associated_at: None,
+            static_ip_enabled: None,
+            static_ip: None,
             sightings: Vec::new(),
         };
         assert_eq!(WirelessRepo::sort_key(&row), "site-ap-1");
@@ -1282,6 +1329,8 @@ mod tests {
             temp_c: None,
             cpu_temp_c: None,
             power_state: None,
+            static_ip_enabled: None,
+            static_ip: None,
             radios: Vec::new(),
         }
     }
@@ -1294,6 +1343,78 @@ mod tests {
         let mut inv = WlanInventory::bounded(WlanFlavor::CiscoAirespace, aps, 1024);
         inv.controller_uptime_secs = uptime;
         inv
+    }
+
+    /// ADR-064 Inc.I through the database: the static address follows the controller while the AP
+    /// has one, is kept for a day once it has none, and is then forgotten — and neither a standby
+    /// nor a poll that did not answer the columns moves any of it.
+    #[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn the_static_address_is_followed_then_kept_a_day_then_forgotten(pool: sqlx::PgPool) {
+        let wlc = pgtest::node(&pool, "wlc01", 1, None).await;
+        let other = pgtest::node(&pool, "wlc02", 2, None).await;
+        let repo = WirelessRepo::new(pool.clone());
+        let mac = [0, 0x5d, 0x73, 0, 0, 9];
+        let ip = |s: &str| Some(s.parse::<IpAddr>().unwrap());
+        let (first, second, dhcp) = (ip("192.0.2.10"), ip("192.0.2.77"), ip("198.51.100.23"));
+        let report = |controller, state, current, enabled, configured, secs| {
+            let mut ap = observation(mac, "ap09", "associated", state, 2);
+            (ap.ip, ap.static_ip_enabled, ap.static_ip) = (current, enabled, configured);
+            let repo = repo.clone();
+            async move {
+                repo.record_inventory(controller, &cisco_inventory(vec![ap], None), at(secs))
+                    .await
+                    .unwrap();
+                let row = repo
+                    .list_page(None, &ApFilter::default(), None, 10)
+                    .await
+                    .unwrap()
+                    .remove(0);
+                (row.static_ip_enabled, row.static_ip)
+            }
+        };
+        let up = WlanApState::Associated;
+        let day = yagra_common::WLAN_STATIC_IP_KEPT_SECS;
+        let on = Some(true);
+        let off = Some(false);
+        assert_eq!(report(wlc, up, first, on, first, 0).await, (on, first));
+        // Readdressed from one static address to another: followed.
+        assert_eq!(report(wlc, up, second, on, second, 300).await, (on, second));
+        // Not answered, and a standby's word: nothing moves.
+        assert_eq!(report(wlc, up, second, None, None, 600).await, (on, second));
+        let backup = WlanApState::Backup;
+        assert_eq!(
+            report(other, backup, None, off, None, 700).await,
+            (on, second)
+        );
+        // No longer static, the column repeating the current address: the last one is kept...
+        assert_eq!(report(wlc, up, dhcp, off, dhcp, 900).await, (off, second));
+        assert_eq!(
+            report(wlc, up, dhcp, off, dhcp, 900 + day - 1).await,
+            (off, second)
+        );
+        // ...for a day from when it went, and not brought back afterwards.
+        assert_eq!(
+            report(wlc, up, dhcp, off, dhcp, 900 + day).await,
+            (off, None)
+        );
+        assert_eq!(
+            report(wlc, up, dhcp, off, dhcp, 1200 + day).await,
+            (off, None)
+        );
+        // Static again, then not: a fresh day.
+        assert_eq!(
+            report(wlc, up, first, on, first, 1500 + day).await,
+            (on, first)
+        );
+        assert_eq!(
+            report(wlc, up, dhcp, off, dhcp, 1800 + day).await,
+            (off, first)
+        );
+        assert_eq!(
+            report(wlc, up, dhcp, off, dhcp, 2100 + day).await,
+            (off, first)
+        );
     }
 
     /// ADR-064 Inc.F, F9, through the database: an AP a Cisco controller served and no longer

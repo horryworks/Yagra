@@ -82,7 +82,7 @@ impl CheckFamily {
 ///
 /// `__liveness__` is the one row with no family: it is the liveness rule's sentinel, not a
 /// series, so the catalog generator skips it and no Overview card can ever carry it.
-pub const CHECK_FAMILIES: [(&str, Option<CheckFamily>); 41] = [
+pub const CHECK_FAMILIES: [(&str, Option<CheckFamily>); 42] = [
     ("__liveness__", None),
     ("icmp_rtt_ms", Some(CheckFamily::Icmp)),
     ("icmp_loss_pct", Some(CheckFamily::Icmp)),
@@ -129,6 +129,7 @@ pub const CHECK_FAMILIES: [(&str, Option<CheckFamily>); 41] = [
     ("wlan_ap_temp_c", Some(CheckFamily::Wlan)),
     ("wlan_ap_cpu_temp_c", Some(CheckFamily::Wlan)),
     ("wlan_ap_power_state", Some(CheckFamily::Wlan)),
+    ("wlan_ap_address_changed", Some(CheckFamily::Wlan)),
     // A Meraki access point's two readings no controller walk has (ADR-168), published by the
     // poller from the Dashboard. The MR's other radio readings share the walked radios' names,
     // which the built-in radio template declares, so they are not listed here.
@@ -142,10 +143,10 @@ pub const CHECK_FAMILIES: [(&str, Option<CheckFamily>); 41] = [
 /// that makes [`METRIC_MEANINGS`] checkable — without the list, a sentence for a metric nothing
 /// collects would look identical to a sentence for one that does. Derived from the family table
 /// so the two cannot disagree about a name.
-pub const CHECK_METRICS: [&str; 41] = check_names(&CHECK_FAMILIES);
+pub const CHECK_METRICS: [&str; 42] = check_names(&CHECK_FAMILIES);
 
-const fn check_names(rows: &[(&'static str, Option<CheckFamily>); 41]) -> [&'static str; 41] {
-    let mut out = [""; 41];
+const fn check_names(rows: &[(&'static str, Option<CheckFamily>); 42]) -> [&'static str; 42] {
+    let mut out = [""; 42];
     let mut i = 0;
     while i < rows.len() {
         out[i] = rows[i].0;
@@ -429,7 +430,7 @@ pub fn metrics_named_like(term: &str) -> Vec<String> {
 /// already pins this table to the collection catalogue in **both** directions, so a new metric now
 /// fails to compile until someone decides its unit. That guarantee is bought, not built — there is
 /// no separate check for units and there should not be one.
-pub const METRIC_MEANINGS: [(&str, &str, MetricUnit, AlertName); 166] = [
+pub const METRIC_MEANINGS: [(&str, &str, MetricUnit, AlertName); 167] = [
     ("__liveness__", "Did the node answer its checks at all. Carries no bounds — a node either responded or it did not — so only the breach count applies. It is the only rule covering a monitor Yagra never pings (a URL, a DNS name, a Meraki device), and the only one whose alerts roll up under a failed parent instead of paging once per affected node.", MetricUnit::None, AlertName::Flag("Node not responding")),
     ("asa_current_connections", "Connections currently held by the ASA, one row per connection statistic the firewall reports (CISCO-FIREWALL-MIB).", MetricUnit::Counted("connections"), AlertName::Value("Firewall connections")),
     ("bgp_peer_admin_status", "Whether the BGP session is administratively started. 1 = stop, 2 = start. A peer down while this reads 2 is an unplanned outage.", MetricUnit::None, AlertName::Value("BGP session admin state")),
@@ -562,6 +563,7 @@ pub const METRIC_MEANINGS: [(&str, &str, MetricUnit, AlertName); 166] = [
     ("ups_charge_remaining_pct", "Estimated battery charge remaining, in percent.", MetricUnit::Symbol("%"), AlertName::Value("UPS battery charge")),
     ("ups_minutes_remaining", "Estimated run time left on battery, in minutes. Meaningful only while the UPS is actually on battery.", MetricUnit::Counted("minutes"), AlertName::Value("UPS runtime remaining")),
     ("ups_output_load_pct","Output load as a percentage of the UPS’s rated capacity. One row per output line.", MetricUnit::Symbol("%"), AlertName::Value("UPS output load")),
+    ("wlan_ap_address_changed", "Is this access point in service from an address other than its static one: 1 = yes, 0 = no. A Cisco access point that cannot join its controller from its static address restarts as a DHCP client and then works normally. Changing one static address for another is not a change. When the static address is switched off, the last one is compared for 24 hours. Only a Cisco controller says; nothing is recorded while the access point is down.", MetricUnit::None, AlertName::FlagOnOne("AP IP address changed")),
     ("wlan_ap_client_count", "Wireless clients online through this access point, as the controller serving it reports — or, for a Meraki access point, as the Meraki Dashboard reports. A controller's access point has it only while the controller reports the AP in service; a Meraki one that is down reads 0.", MetricUnit::Counted("clients"), AlertName::Value("AP clients")),
     ("wlan_ap_cpu_pct", "CPU in use on this access point, in percent, as the controller serving it reports. An HA standby's view (always 0) is never recorded.", MetricUnit::Symbol("%"), AlertName::Value("AP CPU usage")),
     ("wlan_ap_cpu_temp_c", "Temperature of this access point's CPU in degrees Celsius, as the controller serving it reports. A different sensor from the operating temperature, and the one most models actually have. Absent rather than 0 when the controller reports no reading.", MetricUnit::Symbol("°C"), AlertName::Value("AP CPU temperature")),

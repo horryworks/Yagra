@@ -5013,6 +5013,8 @@ mod tests {
                 temp_c: Some(i32::MIN),
                 cpu_temp_c: Some(i32::MIN),
                 power_state: Some(u32::MAX),
+                static_ip_enabled: Some(true),
+                static_ip: Some(ip.parse().unwrap()),
                 // Three radios, every field at its widest: the byte budget has to hold against an
                 // AP that reports the most a radio can say, not the least.
                 radios: (0..3)
@@ -5046,6 +5048,9 @@ mod tests {
             obs.temp_c = None;
             obs.cpu_temp_c = Some(66);
             obs.power_state = Some(1);
+            // A Huawei controller has no static-address columns; the Cisco load is measured below.
+            obs.static_ip_enabled = None;
+            obs.static_ip = None;
             // Two radios with the numbers the measured controller answers. The worst case above
             // gives every AP three at their widest, which is the bound; this is the load.
             obs.radios = [
@@ -5130,6 +5135,36 @@ mod tests {
             bytes < 900_000,
             "a realistic controller result at the default cap is {bytes} bytes"
         );
+
+        // The same for a Cisco controller, which answers the static address (ADR-064 Inc.I) and
+        // none of the readings only Huawei has: CPU temperature, power state, radio octets.
+        let cisco = (0..default_cap)
+            .map(|i| {
+                let mut obs = realistic_observation(i, "AIR-AP3802I-Q-K9-S9000", "10.225.171.227");
+                obs.run_state = "associated".into();
+                obs.cpu_temp_c = None;
+                obs.power_state = None;
+                obs.static_ip_enabled = Some(true);
+                obs.static_ip = obs.ip;
+                for radio in &mut obs.radios {
+                    radio.in_octets = None;
+                    radio.out_octets = None;
+                }
+                obs
+            })
+            .collect();
+        let mut result = empty();
+        result.wlan = Some(yagra_common::WlanInventory::bounded(
+            yagra_common::WlanFlavor::CiscoAirespace,
+            cisco,
+            default_cap,
+        ));
+        let inv = result.wlan.as_ref().unwrap();
+        let bytes = serde_json::to_vec(&result).unwrap().len();
+        println!("a realistic Cisco result at the default cap is {bytes} bytes");
+        assert_eq!(inv.aps.len(), default_cap as usize, "{bytes} bytes");
+        assert_eq!(inv.truncated_at, None, "the default cap is carried whole");
+        assert!(bytes < 900_000, "{bytes} bytes");
 
         // At the hard cap it truncates rather than overflowing, and says so.
         let mut result = empty();

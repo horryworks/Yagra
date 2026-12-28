@@ -905,6 +905,13 @@
   {
     "family": "wlan",
     "metric_kind": "gauge",
+    "metric_name": "wlan_ap_address_changed",
+    "per_interface": false,
+    "source": "check"
+  },
+  {
+    "family": "wlan",
+    "metric_kind": "gauge",
     "metric_name": "wlan_ap_client_count",
     "per_interface": false,
     "source": "check"

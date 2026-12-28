@@ -76,6 +76,11 @@ pub(crate) struct WirelessApRow {
     /// Management address. `null` when the controller reports none, which it does for an AP that is
     /// down.
     pub ip: Option<String>,
+    /// The AP's static address, while the AP is in service from a different one — a Cisco AP that
+    /// cannot join its controller from its static address restarts as a DHCP client. `null` when
+    /// the AP is where it should be, has no static address, or its controller does not say. An AP
+    /// whose static address is switched off is compared with its last one for a day.
+    pub static_ip_moved_from: Option<String>,
     /// The vendor's own grouping of APs (a Huawei AP group).
     pub vendor_group: Option<String>,
     /// What the serving controller says: `associated` (in service), `backup` (a standby controller's
@@ -344,7 +349,11 @@ fn rfc(t: chrono::DateTime<chrono::Utc>) -> String {
 
 /// One stored AP as the API shows it.
 fn ap_dto(r: ApRow) -> WirelessApRow {
+    // The same question the fan-out's metric asks, and only of an AP in service, as there.
+    let moved = r.state == Some(WlanApState::Associated)
+        && yagra_common::ap_address_changed(r.ip, r.static_ip_enabled, r.static_ip) == Some(true);
     WirelessApRow {
+        static_ip_moved_from: r.static_ip.filter(|_| moved).map(|ip| ip.to_string()),
         ap_id: r.ap_id,
         mac: r.mac,
         name: r.name,
@@ -700,6 +709,8 @@ mod tests {
             temp_c: None,
             cpu_temp_c: None,
             power_state: None,
+            static_ip_enabled: None,
+            static_ip: None,
             radios: Vec::new(),
         };
         // A fault AP that has never been in service: the importer leaves it alone.
@@ -778,6 +789,22 @@ mod tests {
         let (status, _) = send(&st, "POST", &unknown, &admin, None).await;
         assert_eq!(status, StatusCode::NOT_FOUND);
 
+        // In service away from its static address, it names the address it left (Inc.I).
+        let mut moved = obs(9, WlanApState::Associated);
+        moved.ip = Some("198.51.100.23".parse().unwrap());
+        moved.static_ip_enabled = Some(true);
+        moved.static_ip = Some("192.0.2.10".parse().unwrap());
+        repo.record_inventory(
+            wac,
+            &WlanInventory::bounded(WlanFlavor::CiscoAirespace, vec![moved], 1024),
+            chrono::Utc::now(),
+        )
+        .await
+        .unwrap();
+        let (_, body) = send(&st, "GET", "/api/v1/wireless/aps", &admin, None).await;
+        assert_eq!(body["aps"][0]["ip"], "198.51.100.23");
+        assert_eq!(body["aps"][0]["static_ip_moved_from"], "192.0.2.10");
+
         // The imported AP's node detail says what it is.
         let (status, body) = send(
             &st,
@@ -821,6 +848,8 @@ mod tests {
             temp_c: None,
             cpu_temp_c: None,
             power_state: None,
+            static_ip_enabled: None,
+            static_ip: None,
             radios: Vec::new(),
         };
         let now = chrono::Utc::now();
@@ -931,6 +960,8 @@ mod tests {
             temp_c: None,
             cpu_temp_c: None,
             power_state: None,
+            static_ip_enabled: None,
+            static_ip: None,
             radios: Vec::new(),
         };
         let inv = |aps| WlanInventory::bounded(WlanFlavor::Huawei, aps, 1024);

@@ -49,6 +49,13 @@ export function apLabel(row: WirelessApRow): string {
   return row.name?.trim() || row.mac;
 }
 
+/** The AP's address, led by its static one while it is in service from another
+ *  (`static_ip_moved_from`, ADR-064 Inc.I). `null` when the controller reports no address. */
+export function apAddress(row: WirelessApRow): string | null {
+  if (row.ip == null) return null;
+  return row.static_ip_moved_from ? `${row.static_ip_moved_from} → ${row.ip}` : row.ip;
+}
+
 /** Which controllers can see this AP, serving one first.
  *
  *  🚨 An HA pair reports the same AP twice, and that is the fact this column exists for: the
@@ -94,6 +101,7 @@ export function apSearchText(row: WirelessApRow): string[] {
     row.mac,
     row.mac.replace(/:/g, ''),
     row.ip ?? '',
+    row.static_ip_moved_from ?? '',
     row.model ?? '',
     row.serial ?? '',
     row.sw_version ?? '',

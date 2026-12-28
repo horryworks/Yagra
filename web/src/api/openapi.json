@@ -55844,6 +55844,13 @@
               }
             ]
           },
+          "static_ip_moved_from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The AP's static address, while the AP is in service from a different one — a Cisco AP that\ncannot join its controller from its static address restarts as a DHCP client. `null` when\nthe AP is where it should be, has no static address, or its controller does not say. An AP\nwhose static address is switched off is compared with its last one for a day."
+          },
           "sw_version": {
             "type": [
               "string",

@@ -94,10 +94,16 @@ const CISCO_COLUMNS: [(u32, Field); 6] = [
 /// `.30` (AP group) is here and not in [`CISCO_COLUMNS`] because the 9800 recording has no such
 /// column: in the required walk it would empty every 9800's AP list. The PoC's controller answers
 /// all three (group `default-group`, CPU 0 %, memory 38 %).
-const CISCO_OPTIONAL_COLUMNS: [(&str, Field); 3] = [
+///
+/// `.25` and `.28` (the static address, ADR-064 Inc.I) were answered for every AP by the two AireOS
+/// controllers and the 9800 they were asked of, and are here all the same: a release that does not
+/// answer them must lose the reading and not the AP list.
+const CISCO_OPTIONAL_COLUMNS: [(&str, Field); 5] = [
     ("1.3.6.1.4.1.14179.2.2.1.1.30", Field::Group),
     ("1.3.6.1.4.1.9.9.513.1.1.1.1.57", Field::Cpu),
     ("1.3.6.1.4.1.9.9.513.1.1.1.1.55", Field::Mem),
+    ("1.3.6.1.4.1.14179.2.2.1.1.25", Field::StaticIpEnabled),
+    ("1.3.6.1.4.1.14179.2.2.1.1.28", Field::StaticIp),
 ];
 
 /// What a column contributes to an observation.
@@ -116,6 +122,8 @@ enum Field {
     Temp,
     CpuTemp,
     PowerState,
+    StaticIpEnabled,
+    StaticIp,
 }
 
 /// Huawei's `hwWlanApTemperature` for an AP with no sensor. Measured: 36 of the PoC's 38 APs.
@@ -357,6 +365,8 @@ fn observations(
                 temp_c: None,
                 cpu_temp_c: None,
                 power_state: None,
+                static_ip_enabled: None,
+                static_ip: None,
                 radios: Vec::new(),
             };
             for (field, value) in rest.remove(&mac).unwrap_or_default() {
@@ -374,6 +384,8 @@ fn observations(
                     Field::Temp => obs.temp_c = temperature(value),
                     Field::CpuTemp => obs.cpu_temp_c = temperature(value),
                     Field::PowerState => obs.power_state = non_negative(value),
+                    Field::StaticIpEnabled => obs.static_ip_enabled = enabled(value),
+                    Field::StaticIp => obs.static_ip = address(value),
                 }
             }
             obs
@@ -410,6 +422,15 @@ fn temperature(value: &SnmpValue) -> Option<i32> {
         SnmpValue::Int(HUAWEI_NO_TEMPERATURE) => None,
         SnmpValue::Int(v) => i32::try_from(*v).ok(),
         SnmpValue::Bytes(_) | SnmpValue::Oid(_) => None,
+    }
+}
+
+/// An Airespace `disable(0)` / `enable(1)` column. Any other value is not an answer.
+fn enabled(value: &SnmpValue) -> Option<bool> {
+    match value {
+        SnmpValue::Int(0) => Some(false),
+        SnmpValue::Int(1) => Some(true),
+        SnmpValue::Int(_) | SnmpValue::Bytes(_) | SnmpValue::Oid(_) => None,
     }
 }
 
@@ -1689,7 +1710,13 @@ mod tests {
         let optional = optional_columns(WlanFlavor::CiscoAirespace);
         assert_eq!(
             optional,
-            vec![at_root(30), format!("{CLAP}.57"), format!("{CLAP}.55")]
+            vec![
+                at_root(30),
+                format!("{CLAP}.57"),
+                format!("{CLAP}.55"),
+                at_root(25),
+                at_root(28)
+            ]
         );
         for oid in &optional {
             assert!(!columns(WlanFlavor::CiscoAirespace).contains(oid), "{oid}");
@@ -1704,6 +1731,16 @@ mod tests {
             at(CISCO_AP, 30, &SERVING, bytes("default-group")),
             at(CLAP, 57, &SERVING, SnmpValue::Int(0)),
             at(CLAP, 55, &SERVING, SnmpValue::Int(38)),
+            // Static, and working from another address: what AireOS answers for a fallen-back AP.
+            at(CISCO_AP, 25, &SERVING, SnmpValue::Int(1)),
+            at(
+                CISCO_AP,
+                28,
+                &SERVING,
+                SnmpValue::Bytes(vec![198, 51, 100, 31]),
+            ),
+            at(CISCO_AP, 25, &UPGRADING, SnmpValue::Int(0)),
+            at(CISCO_AP, 28, &UPGRADING, SnmpValue::Bytes(vec![0; 4])),
         ];
         let inv = inventory(
             WlanFlavor::CiscoAirespace,
@@ -1722,6 +1759,8 @@ mod tests {
         assert_eq!(ap.sw_version.as_deref(), Some("8.5.140.0"));
         assert_eq!(ap.ip, Some("192.0.2.11".parse().unwrap()));
         assert_eq!(ap.vendor_group.as_deref(), Some("default-group"));
+        assert_eq!(ap.static_ip_enabled, Some(true));
+        assert_eq!(ap.static_ip, Some("198.51.100.31".parse().unwrap()));
         assert_eq!(
             (ap.run_state.as_str(), ap.state),
             ("associated", WlanApState::Associated)
@@ -1750,6 +1789,10 @@ mod tests {
 
         let other = &inv.aps[1];
         assert_eq!(other.mac.to_string(), "70:6d:15:0a:04:c0");
+        assert_eq!(
+            (other.static_ip_enabled, other.static_ip),
+            (Some(false), None)
+        );
         assert_eq!(
             (other.run_state.as_str(), other.state),
             ("downloading", WlanApState::NotAssociated)

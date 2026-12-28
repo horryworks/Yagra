@@ -46,6 +46,7 @@
 //! getting results, and how a deleted AP node stops.
 
 use std::collections::HashMap;
+use std::net::IpAddr;
 use std::sync::{Arc, PoisonError, RwLock};
 use std::time::Duration;
 
@@ -54,9 +55,9 @@ use uuid::Uuid;
 use yagra_bus::DiscoveredInterface;
 use yagra_bus::{CheckOutcome, PollResult, RadioReadings, Sample};
 use yagra_common::{
-    ap_id, NodeId, WlanApObservation, WlanApState, METRIC_WLAN_AP_CLIENT_COUNT,
-    METRIC_WLAN_AP_CPU_PCT, METRIC_WLAN_AP_CPU_TEMP_C, METRIC_WLAN_AP_MEM_PCT,
-    METRIC_WLAN_AP_POWER_STATE, METRIC_WLAN_AP_TEMP_C, METRIC_WLAN_AP_UP,
+    ap_id, NodeId, WlanApObservation, WlanApState, METRIC_WLAN_AP_ADDRESS_CHANGED,
+    METRIC_WLAN_AP_CLIENT_COUNT, METRIC_WLAN_AP_CPU_PCT, METRIC_WLAN_AP_CPU_TEMP_C,
+    METRIC_WLAN_AP_MEM_PCT, METRIC_WLAN_AP_POWER_STATE, METRIC_WLAN_AP_TEMP_C, METRIC_WLAN_AP_UP,
     METRIC_WLAN_CONTROLLER_APS_MISSING,
 };
 
@@ -86,6 +87,8 @@ pub(crate) enum Replay {
 struct ApEntry {
     node: Option<NodeId>,
     owner: Option<Ownership>,
+    /// The static address PostgreSQL holds for the AP (ADR-064 Inc.I).
+    static_ip: Option<IpAddr>,
 }
 
 /// The fan-out's state: every AP it has heard of, its node when imported, and who serves it.
@@ -114,6 +117,7 @@ impl ApFanout {
         for b in bindings {
             let entry = aps.entry(b.ap_id).or_default();
             entry.node = Some(NodeId::from(b.node_id));
+            entry.static_ip = b.static_ip;
             if entry.owner.is_none() {
                 entry.owner = b.owner;
             }
@@ -151,7 +155,7 @@ impl ApFanout {
         let mut decide = |entry: ApEntry, ap: &WlanApObservation| {
             let verdict = ownership(entry.owner, controller, ap.state, at, stale_after);
             if let (Some(node), true) = (entry.node, verdict.take_state) {
-                if let Some(r) = ap_result(result, node, ap) {
+                if let Some(r) = ap_result(result, node, ap, entry.static_ip) {
                     out.push(r);
                 }
             }
@@ -232,7 +236,14 @@ fn absent_result(controller: &PollResult, node: NodeId) -> PollResult {
 }
 
 /// One AP's result, or `None` for a standby's view, which says nothing about the AP.
-fn ap_result(controller: &PollResult, node: NodeId, ap: &WlanApObservation) -> Option<PollResult> {
+///
+/// `static_ip` is the last static address stored for the AP, for one that no longer has any.
+fn ap_result(
+    controller: &PollResult,
+    node: NodeId,
+    ap: &WlanApObservation,
+    static_ip: Option<IpAddr>,
+) -> Option<PollResult> {
     let (outcome, samples) = match ap.state {
         WlanApState::Associated => {
             let mut samples = vec![Sample::gauge(METRIC_WLAN_AP_UP, 1.0)];
@@ -246,6 +257,13 @@ fn ap_result(controller: &PollResult, node: NodeId, ap: &WlanApObservation) -> O
                 // and would publish a power fault where the real fact is that the AP is down —
                 // `wlan_ap_up` says that, and says it once.
                 (METRIC_WLAN_AP_POWER_STATE, ap.power_state.map(f64::from)),
+                // Absent, never 0, when the controller does not say: an open alert must not be
+                // closed by a poll that lost the column (ADR-064 Inc.I).
+                (
+                    METRIC_WLAN_AP_ADDRESS_CHANGED,
+                    ap.address_changed(static_ip)
+                        .map(|changed| f64::from(u8::from(changed))),
+                ),
             ];
             samples.extend(
                 readings
@@ -377,6 +395,8 @@ mod tests {
             temp_c: None,
             cpu_temp_c: None,
             power_state: None,
+            static_ip_enabled: None,
+            static_ip: None,
             radios: Vec::new(),
         }
     }
@@ -434,6 +454,7 @@ mod tests {
                 ap_id: ap_id(mac(*n)),
                 node_id: node_of(*n),
                 owner: None,
+                static_ip: None,
             })
             .collect();
         fanout.install(&bindings);
@@ -588,6 +609,7 @@ mod tests {
                 controller: Uuid::from_u128(ACTIVE),
                 last_associated_at: now,
             }),
+            static_ip: None,
         }]);
         // Straight after a restart the standby's view arrives first: the stored owner keeps it out.
         let standby = inventory_result(
@@ -605,6 +627,34 @@ mod tests {
             vec![ap(1, WlanApState::Associated, 7)],
         );
         assert!(fanout.results_for(&active, Replay::Live).is_empty());
+    }
+
+    /// ADR-064 Inc.I: an AP away from its static address says so on its own node, readdressing it
+    /// from one static address to another does not, and an unanswered column publishes nothing.
+    #[test]
+    fn an_ap_away_from_its_static_address_says_so_on_its_node() {
+        let ip = |s: &str| Some(s.parse::<IpAddr>().unwrap());
+        let (home, new_home, dhcp) = (ip("192.0.2.10"), ip("192.0.2.77"), ip("198.51.100.23"));
+        let fanout = ApFanout::new();
+        let published = |current, enabled, configured, stored| {
+            fanout.install(&[ApBinding {
+                ap_id: ap_id(mac(1)),
+                node_id: node_of(1),
+                owner: None,
+                static_ip: stored,
+            }]);
+            let mut a = ap(1, WlanApState::Associated, 5);
+            (a.ip, a.static_ip_enabled, a.static_ip) = (current, enabled, configured);
+            let out = fanout.results_for(&inventory_result(ACTIVE, 60, vec![a]), Replay::Live);
+            sample(&out[0], METRIC_WLAN_AP_ADDRESS_CHANGED)
+        };
+        assert_eq!(published(home, Some(true), home, home), Some(0.0));
+        assert_eq!(published(new_home, Some(true), new_home, home), Some(0.0));
+        assert_eq!(published(dhcp, Some(true), home, home), Some(1.0));
+        assert_eq!(published(dhcp, Some(false), dhcp, home), Some(1.0));
+        // Forgotten in PostgreSQL: the next refresh ends it here too.
+        assert_eq!(published(dhcp, Some(false), dhcp, None), Some(0.0));
+        assert_eq!(published(dhcp, None, None, home), None);
     }
 
     #[test]

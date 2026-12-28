@@ -117,6 +117,7 @@ import { CheckConfigActions } from './CheckConfigActions';
 import { useCan, useRangeStore } from '../../store';
 import { useRefreshTick } from '../../lib/refreshTick';
 import { addressText, hasAddress } from '../../lib/nodeAddress';
+import { apAddress } from './apRows';
 import './OverviewTab.css';
 
 interface Props {
@@ -1124,7 +1125,8 @@ function useFacts(
   const groupName = (id: string) => groups.find((g) => g.id === id)?.name;
   // Null for an AP whose serving controller is outside the caller's scope: `node_wireless` blanks
   // the id rather than naming a node the token may not see.
-  const controllerNode = node.wireless?.ap?.controller_node_id ?? null;
+  const ap = node.wireless?.ap;
+  const controllerNode = ap?.controller_node_id ?? null;
   return {
     group: { label: t('field.group'), value: path.length ? path.join(' / ') : t('ungrouped') },
     // Placement facts sit together: which folder, which pool, which poller.
@@ -1148,7 +1150,10 @@ function useFacts(
           },
     address: {
       label: t('field.ipAddress'),
-      value: addressText(node.address, t, { meshRepeater: node.meraki_repeater }),
+      // An AP working away from its static address shows both (ADR-064 Inc.I).
+      value: ap?.static_ip_moved_from
+        ? apAddress(ap)
+        : addressText(node.address, t, { meshRepeater: node.meraki_repeater }),
       mono: hasAddress(node.address),
     },
     maker: { label: t('field.maker'), value: node.vendor || '—' },

@@ -12,6 +12,7 @@
   "meraki_uplink_failed": 1,
   "snmp_up": 0,
   "snmp_walk_complete": 0,
+  "wlan_ap_address_changed": 1,
   "wlan_ap_up": 0,
   "wlan_ap_walk_complete": 0,
   "wlan_ssid_walk_complete": 0
