@@ -244,8 +244,8 @@
       "why": "before ADR-246"
     },
     "pages/AboutPage.css": {
-      "lines": 8,
-      "why": "before ADR-246"
+      "lines": 111,
+      "why": "the brand band with the network drawn behind the name, and the link tiles"
     },
     "pages/ActiveAlertsPage.css": {
       "lines": 18,

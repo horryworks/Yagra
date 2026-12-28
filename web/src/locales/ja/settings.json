@@ -28,10 +28,11 @@
   },
   "about": {
     "title": "バージョン情報",
-    "tagline": "ネットワーク監視 — ICMP・SNMP・URL、数万ノード規模に対応",
-    "coreVersion": "コア / API バージョン",
-    "webuiVersion": "WebUI バージョン",
-    "repository": "リポジトリ",
+    "tagline": "数万ノードに対応するネットワーク監視",
+    "coreVersion": "コア / API",
+    "webuiVersion": "WebUI",
+    "website": "Web サイト",
+    "docs": "ドキュメント",
     "license": "ライセンス",
     "unavailable": "利用不可"
   }

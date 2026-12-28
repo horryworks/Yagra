@@ -52,6 +52,34 @@ export function PinIcon(props: IconProps) {
   );
 }
 
+/** A globe — a web site outside Yagra. */
+export function GlobeIcon(props: IconProps) {
+  return (
+    <svg {...base(props)} strokeWidth="1.8" strokeLinecap="round">
+      <circle cx="12" cy="12" r="9" />
+      <path d="M3.6 9h16.8M3.6 15h16.8M12 3c-5 5.5-5 12.5 0 18M12 3c5 5.5 5 12.5 0 18" />
+    </svg>
+  );
+}
+
+/** An open book — documentation. */
+export function BookIcon(props: IconProps) {
+  return (
+    <svg {...base(props)} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M12 6.5c-2.5-1.6-6-1.9-9-.5v13c3-1.4 6.5-1.1 9 .5 2.5-1.6 6-1.9 9-.5V6c-3-1.4-6.5-1.1-9 .5zM12 6.5v13" />
+    </svg>
+  );
+}
+
+/** The GitHub mark, drawn in the set's own line style. */
+export function GitHubIcon(props: IconProps) {
+  return (
+    <svg {...base(props)} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M9 19c-4.3 1.4-4.3-2.5-6-3m12 5v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1.1-.3-3.5 1.3a12.3 12.3 0 0 0-6.2 0C6.5 2.8 5.4 3.1 5.4 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21" />
+    </svg>
+  );
+}
+
 export function HashIcon(props: IconProps) {
   return (
     <svg {...base(props)} strokeWidth="1.8" strokeLinecap="round">

@@ -125,7 +125,7 @@ export const PROSE_CEILING: Record<string, number> = {
   '/nodes/duplicates': 50,
   '/nodes/missing-prefixes': 145,
   '/nodes/subnet-overlaps': 163,
-  '/settings/about': 77,
+  '/settings/about': 49,
   '/settings/config-bundle': 94,
   // + the Yagra Census tile's one line, the same shape as the Meraki and NetBox ones (ADR-286).
   '/settings/integrations': 211,

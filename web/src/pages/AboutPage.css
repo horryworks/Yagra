@@ -1,8 +1,111 @@
-/* Settings ▸ About. The frame and the facts are the shared parts (ADR-246); what is left is the
-   measure of the one paragraph of prose. */
+/* Settings ▸ About: the brand band, with the versions and the ways out of the product under it.
+   The band is a physical brand surface, like the login panel: the same orange in both themes. */
+.about {
+  border: var(--border-width) solid var(--border-color);
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: var(--bg-secondary);
+}
+
+.about-band {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-5);
+  background: var(--brand-fixed);
+  color: var(--on-brand);
+}
+
+.about-band > :not(.about-net) {
+  position: relative;
+  flex: none;
+}
+
+.about-band > .about-id {
+  flex: 1;
+  min-width: 0;
+}
+
+.about-net {
+  position: absolute;
+  inset: 0 0 0 auto;
+  height: 100%;
+  opacity: 0.28;
+}
+
+.about-name {
+  margin: 0;
+  font-size: var(--font-7xl);
+  line-height: 36px;
+  font-weight: var(--weight-medium);
+}
+
 .about-tagline {
   margin: 0;
-  max-width: 60ch;
-  font-size: var(--font-sm);
-  line-height: 1.5;
+  font-size: var(--font-lg);
+  line-height: 22px;
+}
+
+.about-facts {
+  padding: var(--space-4) var(--space-5);
+}
+
+.about-value {
+  font-size: var(--font-3xl);
+  line-height: 28px;
+}
+
+.about-links {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-top: var(--border-width) solid var(--border-color);
+}
+
+.about-link {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-5);
+  color: var(--text-primary);
+  text-decoration: none;
+}
+
+.about-link + .about-link {
+  border-left: var(--border-width) solid var(--border-color);
+}
+
+.about-link:hover {
+  background: var(--bg-tertiary);
+}
+
+.about-link svg {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  color: var(--text-secondary);
+}
+
+.about-link-name,
+.about-link-url {
+  display: block;
+  line-height: 20px;
+}
+
+.about-link-url {
+  color: var(--text-secondary);
+}
+
+/* On a phone the tiles stack, and the network would run behind the name. */
+html[data-viewport='mobile'] .about-links {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+html[data-viewport='mobile'] .about-link + .about-link {
+  border-left: 0;
+  border-top: var(--border-width) solid var(--border-color);
+}
+
+html[data-viewport='mobile'] .about-net {
+  display: none;
 }

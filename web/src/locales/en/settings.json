@@ -28,10 +28,11 @@
   },
   "about": {
     "title": "About",
-    "tagline": "Network monitoring — ICMP, SNMP and URL, built for tens of thousands of nodes",
-    "coreVersion": "Core / API version",
-    "webuiVersion": "WebUI version",
-    "repository": "Repository",
+    "tagline": "Network monitoring for tens of thousands of nodes",
+    "coreVersion": "Core / API",
+    "webuiVersion": "WebUI",
+    "website": "Website",
+    "docs": "Documentation",
     "license": "License",
     "unavailable": "unavailable"
   }
