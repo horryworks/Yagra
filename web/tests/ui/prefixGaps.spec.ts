@@ -65,7 +65,7 @@ test.use({
   },
 });
 
-test("a folder's pane lists the subnets missing from its IP prefixes, with why", async ({
+test("a folder's pane lists the subnets missing from its IP ranges, with why", async ({
   page,
   errors,
 }) => {
@@ -73,7 +73,7 @@ test("a folder's pane lists the subnets missing from its IP prefixes, with why",
   const section = page
     .locator('section')
     .filter({
-      has: page.getByRole('heading', { name: 'Subnets missing from the IP prefixes', exact: true }),
+      has: page.getByRole('heading', { name: 'Subnets missing from the IP ranges', exact: true }),
     });
   await expect(section).toHaveCount(1);
 
@@ -82,7 +82,7 @@ test("a folder's pane lists the subnets missing from its IP prefixes, with why",
   await expect(rows).toHaveCount(2);
 
   await expect(rows.nth(0).locator('.nd-prefix-cidr')).toHaveText('192.0.2.0/24');
-  await expect(rows.nth(0).locator('.nd-gap-kind')).toHaveText('Not in any IP prefix');
+  await expect(rows.nth(0).locator('.nd-gap-kind')).toHaveText('Not in any IP range');
   await expect(rows.nth(0)).toContainText('Vlan10 192.0.2.1');
   await expect(rows.nth(0)).toContainText('+2 more devices');
 

@@ -130,7 +130,12 @@ test.describe('a level too large for its nodes, none of them linked', () => {
     test(`${where} says why nothing is drawn, not that there are no nodes`, async ({ page }) => {
       await page.goto(url);
       await expect(page.getByText('The 2500 nodes here have no link and are too many to draw.')).toBeVisible();
-      await expect(page.getByText(/^No nodes (on this level|in this folder)\.$/)).toHaveCount(0);
+      // The health legend above the map counts the mock's empty tree in the same words; it is not
+      // the map's answer.
+      const saysEmpty = page
+        .getByText(/^No nodes (on this level|in this folder)\.$/)
+        .and(page.locator(':not(.nd-grp-legend) > *'));
+      await expect(saysEmpty).toHaveCount(0);
     });
   }
 });

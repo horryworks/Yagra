@@ -29,7 +29,7 @@ async function openEditFolder(page: Page) {
   await page.goto(`/nodes?sel=group:${CHILD_ID}`);
   await page
     .locator('.nd-actions')
-    .getByRole('button', { name: 'Edit group', exact: true })
+    .getByRole('button', { name: 'Edit folder', exact: true })
     .click();
   const dialog = page.getByRole('dialog');
   return { dialog, pool: dialog.getByRole('combobox', { name: 'Poller pool (optional)' }) };

@@ -230,7 +230,7 @@ test('a keyboard focus may still scroll a row into view', async ({ page }) => {
 
 test('sorting a folder leaves the tree where it was (ADR-203)', async ({ page }) => {
   // 🚨 THE REGRESSION for the report that opened ADR-203. Every write re-reads the inventory, and the
-  // re-read used to empty every loaded folder first: the sixty Ungrouped rows became one loading row,
+  // re-read used to empty every loaded folder first: the sixty No folder rows became one loading row,
   // the scroller got shorter than its own offset, and the browser clamped `scrollTop` to fit. When
   // the rows came back the operator was at the top. No scroll call is involved, so only a browser
   // measuring the offset after the write can see it.

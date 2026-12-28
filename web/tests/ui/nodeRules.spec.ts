@@ -78,7 +78,7 @@ test('a metric row shows the rule in force, the rule it beat, and starts a rule 
   await expect(row).toBeVisible({ timeout: 15_000 });
   // The bounds in force are the folder's, not the profile's.
   await expect(row).toContainText('70');
-  await expect(row).toContainText('folder group');
+  await expect(row).toContainText('folder');
   await expect(row).not.toContainText('95');
 
   // Opening the row shows what it beat.

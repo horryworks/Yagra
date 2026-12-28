@@ -402,7 +402,7 @@ pub(crate) async fn current_neighbors(
         .current(node_id)
         .await
         .map_err(|e| {
-            ApiError::from_internal(e.as_ref(), "get neighbors", "failed to load neighbours")
+            ApiError::from_internal(e.as_ref(), "get neighbors", "failed to load neighbors")
         })?
         .ok_or_else(|| {
             ApiError::not_found(
@@ -1077,7 +1077,7 @@ pub(crate) async fn neighbor_history(
             ApiError::from_internal(
                 e.as_ref(),
                 "list neighbor history",
-                "failed to load neighbour history",
+                "failed to load neighbor history",
             )
         })?;
     let unnamed: Vec<u32> = rows
@@ -1278,7 +1278,7 @@ async fn update_neighbor_settings(
         return Err(ApiError::bad_request(
             "invalid_neighbor_interval",
             format!(
-                "the neighbour and interface-address intervals must be between {} and {} seconds",
+                "the neighbor and interface-address intervals must be between {} and {} seconds",
                 adjacency_settings::MIN_NEIGHBOR_INTERVAL_SECS,
                 adjacency_settings::MAX_NEIGHBOR_INTERVAL_SECS,
             ),
@@ -1289,7 +1289,7 @@ async fn update_neighbor_settings(
             return Err(ApiError::bad_request(
                 "invalid_scan_max_targets",
                 format!(
-                    "the sweep limit must be between {} and {} addresses",
+                    "the scan limit must be between {} and {} addresses",
                     repo::MIN_DISCOVERY_MAX_TARGETS,
                     repo::MAX_DISCOVERY_MAX_TARGETS,
                 ),
@@ -1306,7 +1306,7 @@ async fn update_neighbor_settings(
             ApiError::from_internal(
                 e.as_ref(),
                 "set neighbor settings",
-                "failed to update neighbour settings",
+                "failed to update neighbor settings",
             )
         })?;
     Ok(StatusCode::NO_CONTENT)

@@ -50,7 +50,7 @@ const DIALOGS: DialogShot[] = [
     // The inventory page hides the tree's own toolbar, so a folder's menu is the way in.
     name: 'group-add',
     path: '/nodes',
-    open: 'Add subgroup',
+    open: 'Add subfolder',
     before: async (page) => {
       await page.locator('.ntree-grow').first().click({ button: 'right' });
     },

@@ -124,7 +124,7 @@ async fn pin(admin: &Admin, username: &str, target: PinTarget) -> ApiResult<Stat
         PinOutcome::NoTarget => Err(match target {
             PinTarget::Node(id) => ApiError::not_found("node_not_found", format!("no node {id}")),
             PinTarget::Group(id) => {
-                ApiError::not_found("group_not_found", format!("no group {id}"))
+                ApiError::not_found("group_not_found", format!("no folder {id}"))
             }
         }),
         PinOutcome::NoUser => Err(ApiError::not_found(

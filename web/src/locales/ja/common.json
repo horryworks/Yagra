@@ -146,14 +146,14 @@
   "scope": {
     "all": "全ノード",
     "modeAria": "範囲の種類",
-    "groupsAria": "グループ",
-    "noGroups": "ノードグループはまだありません。",
+    "groupsAria": "フォルダ",
+    "noGroups": "フォルダはまだありません。",
     "modes": {
       "all": "全て",
-      "group": "グループ",
+      "group": "フォルダ",
       "node": "ノード"
     },
-    "groupLabel": "グループ: {{name}}（サブグループを含む）",
+    "groupLabel": "フォルダ: {{name}}（サブフォルダを含む）",
     "nodeLabel": "ノード: {{name}}"
   },
   "info": {
@@ -202,7 +202,7 @@
     "none": "一致するタイムゾーンはありません。",
     "tag": {
       "mine": "自分",
-      "site": "拠点",
+      "site": "サイト",
       "recent": "最近"
     }
   },

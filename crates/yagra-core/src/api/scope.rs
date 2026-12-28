@@ -319,7 +319,7 @@ pub fn require_visible_group(scope: &NodeScope, group: Uuid) -> Result<(), ApiEr
     } else {
         Err(ApiError::not_found(
             "group_not_found",
-            format!("no group {group}"),
+            format!("no folder {group}"),
         ))
     }
 }

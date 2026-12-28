@@ -179,8 +179,8 @@
           "desc": "ノードを監視しているアドレス"
         },
         "group": {
-          "label": "グループ",
-          "desc": "ノードが入っているインベントリのグループ"
+          "label": "フォルダ",
+          "desc": "ノードが入っているインベントリのフォルダ"
         },
         "profile": {
           "label": "プロファイル",
@@ -188,7 +188,7 @@
         },
         "tags": {
           "label": "タグ",
-          "desc": "ノードのラベル。グループから継いだものも含む。「, 」でつないで出す"
+          "desc": "ノードのラベル。フォルダから継いだものも含む。「, 」でつないで出す"
         },
         "subject_kind": {
           "label": "対象の種類",
@@ -603,7 +603,7 @@
       "global": "全ノード",
       "profile": "プロファイル",
       "node": "ノード",
-      "group_id": "グループ",
+      "group_id": "フォルダ",
       "interface": "インターフェース"
     },
     "tabs": {
@@ -634,7 +634,7 @@
       "scopeIdPlaceholder": {
         "profile": "デバイスプロファイルを選択",
         "node": "ノードを選択",
-        "group_id": "グループを選択"
+        "group_id": "フォルダを選択"
       },
       "removeTarget": "{{name}} を対象から外す",
       "metric": "メトリクス",
@@ -643,7 +643,7 @@
       "flagAlert": "アラート",
       "flagSeverity": "重大度",
       "add": "ルールを追加",
-      "folderGroupHint": "中のグループもすべて対象です。",
+      "folderGroupHint": "中のフォルダもすべて対象です。",
       "port": "ポート",
       "portPlaceholder": "ポートを選択",
       "noPorts": "このノードはポートを報告していません。",
@@ -846,7 +846,7 @@
       "off": "まとめない",
       "certain": "確実なものだけ",
       "links": "線から読めるもの",
-      "site": "拠点ごと"
+      "site": "サイトごと"
     },
     "levelWithCount": "{{level}}（通知 {{count}} 件）",
     "now": "いま応答なし {{down}} 台 → 通知 {{count}} 件",

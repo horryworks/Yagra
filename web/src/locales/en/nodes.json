@@ -1,5 +1,5 @@
 {
-  "ungrouped": "Ungrouped",
+  "ungrouped": "No folder",
   "field": {
     "name": "Name",
     "url": "URL",
@@ -12,7 +12,7 @@
     "serialNumber": "Serial number",
     "deviceClass": "Device class",
     "osVersion": "OS version",
-    "group": "Group",
+    "group": "Folder",
     "uptime": "Uptime",
     "makerPlaceholder": "e.g. Cisco",
     "modelPlaceholder": "e.g. C2960",
@@ -97,24 +97,24 @@
     "device_type": "Device type",
     "service": "Service",
     "generic": "Generic",
-    "genericFolder": "Group"
+    "genericFolder": "Folder"
   },
   "count": {
-    "subgroup_one": "{{count}} subgroup",
-    "subgroup_other": "{{count}} subgroups",
+    "subgroup_one": "{{count}} subfolder",
+    "subgroup_other": "{{count}} subfolders",
     "memberNode_one": "{{count}} member node",
     "memberNode_other": "{{count}} member nodes"
   },
   "inventory": {
-    "groupCount": "{{count}} groups",
+    "groupCount": "{{count}} folders",
     "needAttention": "{{count}} need attention",
     "filterTruncated": "Showing the first {{count}} matches — narrow the search to see the rest.",
-    "groupTruncated": "Some large groups are showing a partial member list. Use search to find a specific node.",
-    "revealTruncated": "Too many groups matched to open them all — narrow the search to see their members.",
+    "groupTruncated": "Some large folders are showing a partial member list. Use search to find a specific node.",
+    "revealTruncated": "Too many folders matched to open them all — narrow the search to see their members.",
     "searchPlaceholder": "Name, IP or folder",
     "treeLabel": "Inventory tree",
     "loadingInventory": "Loading inventory…",
-    "selectPrompt": "Select a node or group to see its detail.",
+    "selectPrompt": "Select a node or folder to see its detail.",
     "backToList": "Inventory",
     "hideTree": "Collapse inventory",
     "showTree": "Show inventory",
@@ -190,16 +190,16 @@
     "trigger": "Add",
     "label": "Add to inventory",
     "nodeIn": "Add node to \"{{name}}\"…",
-    "groupIn": "Add subgroup in \"{{name}}\"…"
+    "groupIn": "Add subfolder in \"{{name}}\"…"
   },
   "group": {
-    "add": "Add group",
-    "edit": "Edit group",
-    "delete": "Delete group",
-    "addSubgroup": "Add subgroup",
+    "add": "Add folder",
+    "edit": "Edit folder",
+    "delete": "Delete folder",
+    "addSubgroup": "Add subfolder",
     "sort": "Sort",
     "type": "Type",
-    "parentGroup": "Parent group",
+    "parentGroup": "Parent folder",
     "topLevelOption": "— top level —",
     "pool": "Poller pool (optional)",
     "latitude": "Latitude (optional)",
@@ -220,14 +220,14 @@
       "info": "Every folder and node inside this one carries these tags, including nodes discovered later. A node can refuse one in its Edit node dialog."
     },
     "prefixesUse": {
-      "info": "Discovery can sweep these ranges, and an import files each device into the folder whose range holds its address."
+      "info": "Discovery can scan these ranges, and an import files each device into the folder whose range holds its address."
     },
     "timeZone": "Time zone (optional)",
     "timeZoneInherit": "Inherit",
     "timeZoneFromNetbox": "{{zone}} (NetBox)"
   },
   "deleteGroup": {
-    "confirm": "Delete group <b>{{name}}</b>? {{impact}} — <b>this cannot be undone</b>.",
+    "confirm": "Delete folder <b>{{name}}</b>? {{impact}} — <b>this cannot be undone</b>.",
     "impact": "{{subgroups}} and {{members}} beneath it are deleted too",
     "impactUncounted": "{{subgroups}} and every node beneath it (still being counted) are deleted too"
   },
@@ -244,11 +244,11 @@
     "addNode": "failed to add node",
     "moveNode": "failed to move node",
     "movePartial": "Moved {{moved}} of {{requested}} nodes. The rest have been deleted, or are outside your scope.",
-    "moveGroup": "failed to move group",
-    "reorderGroup": "failed to reorder group",
+    "moveGroup": "failed to move folder",
+    "reorderGroup": "failed to reorder folder",
     "sortChildren": "failed to sort this folder",
-    "deleteGroup": "failed to delete group",
-    "saveGroup": "failed to save group",
+    "deleteGroup": "failed to delete folder",
+    "saveGroup": "failed to save folder",
     "geoPair": "enter both latitude and longitude, or leave both blank",
     "geoNumber": "latitude and longitude must be numbers",
     "geoRange": "latitude must be between -90 and 90, longitude between -180 and 180",
@@ -274,7 +274,7 @@
   "detail": {
     "polling": "Polling…",
     "pollNow": "Poll now",
-    "move": "Move to group…",
+    "move": "Move to folder…",
     "openDetail": "Open detail",
     "editNode": "Edit node",
     "pin": "Pin",
@@ -829,9 +829,9 @@
     "censusMissing": "The last <lnk>Yagra Census sync</lnk> did not include this folder.",
     "health": "Health",
     "members": "Members",
-    "noNodes": "No nodes in this group.",
+    "noNodes": "No nodes in this folder.",
     "noMembers": "No subfolders or nodes in this folder.",
-    "prefixes": "IP prefixes",
+    "prefixes": "IP ranges",
     "tags": "Tags",
     "map": {
       "title": "Network map",
@@ -857,22 +857,22 @@
     "thresholdRules_other": "{{count}} threshold rules"
   },
   "prefixGaps": {
-    "title": "Subnets missing from the IP prefixes",
-    "loading": "Comparing the devices' subnets with the IP prefixes…",
-    "err": "failed to compare the subnets with the IP prefixes",
+    "title": "Subnets missing from the IP ranges",
+    "loading": "Comparing the devices' subnets with the IP ranges…",
+    "err": "failed to compare the subnets with the IP ranges",
     "tooMany": "This folder holds too many devices to compare at once. Open a folder further down.",
     "noData": "No device here has reported its addresses yet.",
-    "clean": "Every subnet on these devices is in an IP prefix.",
+    "clean": "Every subnet on these devices is in an IP range.",
     "read": "Addresses read from {{read}} of {{total}} devices.",
     "truncated_one": "{{count}} device reported more addresses than are kept.",
     "truncated_other": "{{count}} devices reported more addresses than are kept.",
     "more_one": "+{{count}} more device",
     "more_other": "+{{count}} more devices",
     "kind": {
-      "unregistered": "Not in any IP prefix",
-      "partial": "Only partly covered by an IP prefix",
-      "other_folder": "In another folder's IP prefix",
-      "parent_only": "Only in a parent folder's IP prefix"
+      "unregistered": "Not in any IP range",
+      "partial": "Only partly covered by an IP range",
+      "other_folder": "In another folder's IP range",
+      "parent_only": "Only in a parent folder's IP range"
     },
     "reason": {
       "partial": "Only partly covered by {{range}}",
@@ -901,8 +901,8 @@
       },
       "from": {
         "node": "This node",
-        "group": "This group",
-        "ancestor": "From group \"{{name}}\"",
+        "group": "This folder",
+        "ancestor": "From folder \"{{name}}\"",
         "elsewhere": "From a profile, tag or fleet-wide window"
       },
       "until": "until {{time}}",
@@ -913,18 +913,18 @@
         "undoMaintenance": "Put back in maintenance",
         "releaseSelected": "Release maintenance"
       },
-      "releaseOnAncestor": "Release it on group \"{{name}}\"",
+      "releaseOnAncestor": "Release it on folder \"{{name}}\"",
       "none": "Nothing is suppressing this any more."
     },
     "maintenance": "Maintenance",
     "custom": "Custom…",
-    "editMoveGroup": "Edit / move group",
-    "moveToGroup": "Move to group…",
+    "editMoveGroup": "Edit / move folder",
+    "moveToGroup": "Move to folder…",
     "dropHere": "Will be placed here",
     "dropMore": "+{{count}} more",
     "pickCount": "{{count}} selected",
     "pickCountTitle": "{{count}} of the nodes you have selected are in this folder",
-    "dragHint": "Drag onto a group to nest/assign; drag between rows to reorder.",
+    "dragHint": "Drag onto a folder to nest/assign; drag between rows to reorder.",
     "loadingNodes": "Loading nodes…",
     "loadFailed": "Could not load this folder's nodes.",
     "retry": "Retry",
@@ -940,7 +940,7 @@
     "rediscoverEllipsis": "Rediscover…",
     "rediscoverNamed": "Rediscover \"{{name}}\"…",
     "addNodeEllipsis": "Add node…",
-    "addGroupEllipsis": "Add group…",
+    "addGroupEllipsis": "Add folder…",
     "deleteEllipsis": "Delete…",
     "deleteNodeNamed": "Delete \"{{name}}\"…",
     "deleteSelected": "Delete {{count}} selected…",
@@ -954,7 +954,7 @@
     "moveSelected": "Move {{count}} selected…",
     "moveSelectedByPrefix": "Move {{count}} selected by IP range…",
     "tagSelected": "Tag {{count}} selected…",
-    "moveNodeToGroup": "Move \"{{name}}\" to group…",
+    "moveNodeToGroup": "Move \"{{name}}\" to folder…",
     "moveNodeByPrefix": "Move \"{{name}}\" by IP range…",
     "pin": "Pin",
     "unpin": "Unpin",
@@ -999,7 +999,7 @@
   "moveNode": {
     "title": "Move {{name}}",
     "move": "Move",
-    "ungroupedOption": "— Ungrouped —",
+    "ungroupedOption": "— No folder —",
     "titleMany": "Move {{count}} nodes",
     "partial": "Moved {{moved}} of {{requested}}. The rest could not be found."
   },
@@ -1233,7 +1233,7 @@
       "lldp": "LLDP",
       "cdp": "CDP"
     },
-    "capabilityFromListing": "Not advertised by the neighbour: what the Meraki organization lists this device as",
+    "capabilityFromListing": "Not advertised by the neighbor: what the Meraki organization lists this device as",
     "capability": {
       "router": "Router",
       "bridge": "Bridge",
@@ -1261,7 +1261,7 @@
     },
     "filter": {
       "searchPlaceholder": "Search peer or port…",
-      "searchAria": "Search neighbours",
+      "searchAria": "Search neighbors",
       "allProtos": "LLDP and CDP",
       "protoAria": "Filter by protocol"
     },

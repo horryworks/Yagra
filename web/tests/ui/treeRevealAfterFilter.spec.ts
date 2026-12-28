@@ -30,11 +30,11 @@ const selected = (page: Page) => new URL(page.url()).searchParams.get('sel');
 const searchBox = (page: Page) => page.getByRole('searchbox', { name: 'Search' });
 const rowById = (page: Page, id: string) => page.locator(`[id="ntree-n:${id}"]`);
 const ungroupedHeader = (page: Page) =>
-  page.locator('.ntree-body .ntree-row').filter({ hasText: 'Ungrouped' });
+  page.locator('.ntree-body .ntree-row').filter({ hasText: 'No folder' });
 
 /** Clear the box with its ✕ and wait until the term has left the URL.
  *
- *  ⚠️ Not "the Ungrouped header is back", which is how `treeFilterCollapse` waits: on the long list
+ *  ⚠️ Not "the No folder header is back", which is how `treeFilterCollapse` waits: on the long list
  *  the header is row 0, and a reveal that works scrolls it out of the virtualizer's window — so that
  *  wait fails precisely when the feature does its job. */
 async function clearSearch(page: Page) {

@@ -1,5 +1,5 @@
 {
-  "ungrouped": "未分類",
+  "ungrouped": "フォルダなし",
   "field": {
     "name": "名前",
     "url": "URL",
@@ -12,7 +12,7 @@
     "serialNumber": "シリアル番号",
     "deviceClass": "機器の種類",
     "osVersion": "OS バージョン",
-    "group": "グループ",
+    "group": "フォルダ",
     "uptime": "稼働時間",
     "makerPlaceholder": "例: Cisco",
     "modelPlaceholder": "例: C2960",
@@ -40,8 +40,8 @@
     "tagSuggestions": "登録済みのタグ",
     "tagNoNode": "ノードなし",
     "tagExclude": "このノードではタグ {{label}} を継承しない",
-    "tagsInherited": "グループから継承",
-    "tagsInheritedFrom": "グループから",
+    "tagsInherited": "フォルダから継承",
+    "tagsInheritedFrom": "フォルダから",
     "tagsExcluded": "ここでは継承しない",
     "tagErr": {
       "empty": "空のタグは付けられません。",
@@ -50,7 +50,7 @@
       "tooMany": "このノードのタグはもう上限に達しています。"
     },
     "resolver": "リゾルバ",
-    "poolInheritFolder": "グループから継承",
+    "poolInheritFolder": "フォルダから継承",
     "sentWithAlerts": "アラートと一緒に送信",
     "groupNotesPlaceholder": "例: 入館は 1F 警備室で受付。ラックの鍵は総務"
   },
@@ -97,34 +97,34 @@
     "device_type": "デバイスタイプ",
     "service": "サービス",
     "generic": "汎用",
-    "genericFolder": "グループ"
+    "genericFolder": "フォルダ"
   },
   "count": {
-    "subgroup_one": "サブグループ {{count}} 件",
-    "subgroup_other": "サブグループ {{count}} 件",
+    "subgroup_one": "サブフォルダ {{count}} 件",
+    "subgroup_other": "サブフォルダ {{count}} 件",
     "memberNode_one": "メンバーノード {{count}} 件",
     "memberNode_other": "メンバーノード {{count}} 件"
   },
   "inventory": {
-    "groupCount": "グループ {{count}} 件",
+    "groupCount": "フォルダ {{count}} 件",
     "needAttention": "要対応 {{count}} 件",
     "filterTruncated": "一致した先頭 {{count}} 件を表示中 — 検索語を絞ると残りも見られます。",
-    "groupTruncated": "大きなグループはメンバーを一部しか表示していません。目的のノードは検索から探してください。",
-    "revealTruncated": "一致したグループが多すぎるため、一部はメンバーを表示していません。検索語を絞ってください。",
+    "groupTruncated": "大きなフォルダはメンバーを一部しか表示していません。目的のノードは検索から探してください。",
+    "revealTruncated": "一致したフォルダが多すぎるため、一部はメンバーを表示していません。検索語を絞ってください。",
     "searchPlaceholder": "名前・IP・フォルダ",
     "treeLabel": "インベントリツリー",
     "loadingInventory": "インベントリを読み込み中…",
-    "selectPrompt": "詳細を表示するにはノードまたはグループを選択してください。",
+    "selectPrompt": "詳細を表示するにはノードまたはフォルダを選択してください。",
     "backToList": "インベントリ",
     "hideTree": "インベントリを折りたたむ",
     "showTree": "インベントリを表示",
     "resizePane": "ドラッグでインベントリの幅を変更（ダブルクリックで既定に戻す）",
     "pinnedOnly": "ピン留めのみ",
-    "pinnedOnlyHint": "ピン留めした項目と、その上のグループ",
-    "withNodesOnly": "空のグループを隠す",
-    "withNodesOnlyHint": "この画面で作ったグループは開き直すまで表示",
-    "syncMissing": "同期されなくなったグループ",
-    "netboxMissing": "NetBox から同期されなくなったグループ",
+    "pinnedOnlyHint": "ピン留めした項目と、その上のフォルダ",
+    "withNodesOnly": "空のフォルダを隠す",
+    "withNodesOnlyHint": "この画面で作ったフォルダは開き直すまで表示",
+    "syncMissing": "同期されなくなったフォルダ",
+    "netboxMissing": "NetBox から同期されなくなったフォルダ",
     "censusMissing": "Yagra Census に無くなった",
     "needAttentionOnly": "要対応",
     "filterMenu": {
@@ -142,7 +142,7 @@
     "chips": {
       "label": "有効な絞り込み",
       "remove": "「{{name}}」を外す",
-      "emptyHidden": "空のグループを非表示"
+      "emptyHidden": "空のフォルダを非表示"
     },
     "needAttentionOnlyHint": "警告・重大・到達不能（メンテナンス中を除く）",
     "filterScanTruncated": "一致するノードの一部は表示されていません（絞り込みが調べられる上限まで調べた結果です）。検索語を足して絞り込んでください。",
@@ -190,21 +190,21 @@
     "trigger": "追加",
     "label": "インベントリに追加",
     "nodeIn": "「{{name}}」にノードを追加…",
-    "groupIn": "「{{name}}」にサブグループを追加…"
+    "groupIn": "「{{name}}」にサブフォルダを追加…"
   },
   "group": {
-    "add": "グループを追加",
-    "edit": "グループを編集",
-    "delete": "グループを削除",
-    "addSubgroup": "サブグループを追加",
+    "add": "フォルダを追加",
+    "edit": "フォルダを編集",
+    "delete": "フォルダを削除",
+    "addSubgroup": "サブフォルダを追加",
     "sort": "並べ替え",
     "type": "タイプ",
-    "parentGroup": "親グループ",
+    "parentGroup": "親フォルダ",
     "topLevelOption": "— トップレベル —",
     "pool": "ポーラープール（任意）",
     "latitude": "緯度（任意）",
     "longitude": "経度（任意）",
-    "geoInherited": "上位グループから継承して、すでに「{{name}}」の位置で地図に載っています。",
+    "geoInherited": "上位フォルダから継承して、すでに「{{name}}」の位置で地図に載っています。",
     "tags": "タグ",
     "prefixes": "IP レンジ",
     "prefixAdd": "+ レンジを追加",
@@ -217,17 +217,17 @@
     },
     "prefixSyncHint": "NetBox 同期が管理しています。変更は NetBox 側で行います。",
     "tagsInherit": {
-      "info": "配下のグループとノードすべてがこのタグを持ちます（あとから見つかったノードも含みます）。不要なノードは「ノードを編集」で個別に外せます。"
+      "info": "配下のフォルダとノードすべてがこのタグを持ちます（あとから見つかったノードも含みます）。不要なノードは「ノードを編集」で個別に外せます。"
     },
     "prefixesUse": {
-      "info": "ディスカバリでこの IP レンジをスキャンできます。取り込みでは、アドレスを含む IP レンジを持つグループへノードを振り分けます。"
+      "info": "ディスカバリでこの IP レンジをスキャンできます。取り込みでは、アドレスを含む IP レンジを持つフォルダへノードを振り分けます。"
     },
     "timeZone": "タイムゾーン（任意）",
     "timeZoneInherit": "上のフォルダと同じ",
     "timeZoneFromNetbox": "{{zone}}（NetBox）"
   },
   "deleteGroup": {
-    "confirm": "グループ <b>{{name}}</b> を削除しますか？{{impact}} — <b>元に戻せません</b>。",
+    "confirm": "フォルダ <b>{{name}}</b> を削除しますか？{{impact}} — <b>元に戻せません</b>。",
     "impact": "その下の{{subgroups}} と {{members}} も削除されます",
     "impactUncounted": "その下の{{subgroups}} と、すべてのノード（台数は集計中）も削除されます"
   },
@@ -244,11 +244,11 @@
     "addNode": "ノードの追加に失敗しました",
     "moveNode": "ノードの移動に失敗しました",
     "movePartial": "{{requested}} 台のうち {{moved}} 台を移動しました。残りは削除済みか、スコープの外です。",
-    "moveGroup": "グループの移動に失敗しました",
-    "reorderGroup": "グループの並べ替えに失敗しました",
-    "sortChildren": "グループの並べ替えに失敗しました",
-    "deleteGroup": "グループの削除に失敗しました",
-    "saveGroup": "グループの保存に失敗しました",
+    "moveGroup": "フォルダの移動に失敗しました",
+    "reorderGroup": "フォルダの並べ替えに失敗しました",
+    "sortChildren": "フォルダの並べ替えに失敗しました",
+    "deleteGroup": "フォルダの削除に失敗しました",
+    "saveGroup": "フォルダの保存に失敗しました",
     "geoPair": "緯度と経度は両方入力するか、両方空欄にしてください",
     "geoNumber": "緯度と経度は数値で入力してください",
     "geoRange": "緯度は -90〜90、経度は -180〜180 の範囲で入力してください",
@@ -259,12 +259,12 @@
     "deleteNodes": "ノードの一括削除に失敗しました",
     "saveNode": "ノードの保存に失敗しました",
     "addDnsMonitor": "DNS 監視の追加に失敗しました",
-    "movePreview": "アドレスとグループの IP レンジの照合に失敗しました",
+    "movePreview": "アドレスとフォルダの IP レンジの照合に失敗しました",
     "moveByPrefix": "移動に失敗しました。1 台も移動していません",
     "prefixEmpty": "レンジが空です。",
     "prefixDuplicate": "{{prefix}} が 2 回書かれています。",
     "prefixOwnedBySync": "{{prefix}} は同期が管理しているため、ここでは編集できません。",
-    "prefixTooMany": "1 つのグループが持てる IP レンジは最大 64 件です。",
+    "prefixTooMany": "1 つのフォルダが持てる IP レンジは最大 64 件です。",
     "prefixDescTooLong": "{{prefix}} の呼び名が長すぎます（最大 200 文字）。",
     "savePrefixes": "IP レンジを保存できませんでした",
     "setPoolPartial": "{{requested}} 台のうち {{applied}} 台にプールを設定しました。残りは削除済みか、スコープの外です。",
@@ -274,7 +274,7 @@
   "detail": {
     "polling": "ポーリング中…",
     "pollNow": "今すぐポーリング",
-    "move": "グループへ移動…",
+    "move": "フォルダへ移動…",
     "openDetail": "詳細を開く",
     "editNode": "ノードを編集",
     "pin": "ピン留め",
@@ -344,8 +344,8 @@
       "title": "アクセスポイントの監視",
       "importAps": "一度接続したアクセスポイントを自動で監視に入れる",
       "maxAps": "上限",
-      "group": "新しいノードのグループ",
-      "groupDefault": "— このコントローラと同じグループ —",
+      "group": "新しいノードのフォルダ",
+      "groupDefault": "— このコントローラと同じフォルダ —",
       "save": "保存"
     },
     "empty": {
@@ -434,7 +434,7 @@
     "title_other": "{{count}} 件のノードを削除",
     "body": "次のノードを削除しますか？インベントリの項目とインターフェースが消えます。元に戻せません。",
     "more": "ほか {{count}} 件",
-    "partial": "{{requested}} 件のうち {{deleted}} 件を削除しました。残りは既に無いか、見えないグループにあります。"
+    "partial": "{{requested}} 件のうち {{deleted}} 件を削除しました。残りは既に無いか、見えないフォルダにあります。"
   },
   "deleteNode": {
     "title": "ノードを削除",
@@ -823,20 +823,20 @@
     "deliveringUntil": "{{time}} まで配信"
   },
   "groupDetail": {
-    "netboxMissing": "<lnk>NetBox の最後の同期</lnk>に、このグループは含まれていませんでした。",
-    "censusMissing": "前回の <lnk>Yagra Census の同期</lnk> にこのグループは含まれていませんでした。",
+    "netboxMissing": "<lnk>NetBox の最後の同期</lnk>に、このフォルダは含まれていませんでした。",
+    "censusMissing": "前回の <lnk>Yagra Census の同期</lnk> にこのフォルダは含まれていませんでした。",
     "health": "ヘルス",
     "members": "メンバー",
-    "noNodes": "このグループにはノードがありません。",
-    "noMembers": "このグループにはサブグループもノードもありません。",
+    "noNodes": "このフォルダにはノードがありません。",
+    "noMembers": "このフォルダにはサブフォルダもノードもありません。",
     "prefixes": "IP レンジ",
     "tags": "タグ",
     "map": {
       "title": "ネットワークマップ",
       "open": "大きく開く",
       "loading": "地図を読み込んでいます…",
-      "empty": "このグループにノードはありません。",
-      "overflow": "このグループは大きすぎて、ここには描けません。大きく開くと、サブグループに分けて見られます。",
+      "empty": "このフォルダにノードはありません。",
+      "overflow": "このフォルダは大きすぎて、ここには描けません。大きく開くと、サブフォルダに分けて見られます。",
       "wheelHint": "Ctrl（Mac は ⌘）を押しながらホイールで拡大します",
       "summaryNodes_one": "線のあるノード {{count}} 台",
       "summaryNodes_other": "線のあるノード {{count}} 台",
@@ -858,7 +858,7 @@
     "title": "IP レンジに無いサブネット",
     "loading": "ノードのサブネットと IP レンジを比べています…",
     "err": "サブネットと IP レンジを比べられませんでした",
-    "tooMany": "このグループはノードが多すぎて、一度に比べられません。下のグループを開いてください。",
+    "tooMany": "このフォルダはノードが多すぎて、一度に比べられません。下のフォルダを開いてください。",
     "noData": "ここのノードから、まだアドレスが取れていません。",
     "clean": "ここのノードが持つサブネットは、すべて IP レンジに入っています。",
     "read": "{{total}} 台中 {{read}} 台からアドレスを読みました。",
@@ -867,13 +867,13 @@
     "kind": {
       "unregistered": "どの IP レンジにも無い",
       "partial": "IP レンジで一部だけ登録されている",
-      "other_folder": "別のグループの IP レンジに入っている",
-      "parent_only": "上のグループの IP レンジにだけ入っている"
+      "other_folder": "別のフォルダの IP レンジに入っている",
+      "parent_only": "上のフォルダの IP レンジにだけ入っている"
     },
     "reason": {
       "partial": "{{range}} で一部だけ登録されている",
       "otherFolder": "{{name}} の {{range}} に入っている",
-      "parentOnly": "上のグループ {{name}} の {{range}} にだけ入っている"
+      "parentOnly": "上のフォルダ {{name}} の {{range}} にだけ入っている"
     }
   },
   "bulkTag": {
@@ -883,7 +883,7 @@
     "remove": "削除",
     "removePlaceholder": "owner",
     "apply": "選択したノードに適用",
-    "partial": "{{requested}} 件中 {{applied}} 件にタグを付けました。残りは削除済みか、操作できるグループの外にあります。",
+    "partial": "{{requested}} 件中 {{applied}} 件にタグを付けました。残りは削除済みか、操作できるフォルダの外にあります。",
     "err": "選択したノードにタグを付けられませんでした",
     "removeDirect": "削除（直接付けたタグのみ）"
   },
@@ -897,8 +897,8 @@
       },
       "from": {
         "node": "このノード",
-        "group": "このグループ",
-        "ancestor": "グループ「{{name}}」から",
+        "group": "このフォルダ",
+        "ancestor": "フォルダ「{{name}}」から",
         "elsewhere": "プロファイル・タグ・システム全体のウィンドウによる"
       },
       "until": "{{time}} まで",
@@ -909,20 +909,20 @@
         "undoMaintenance": "メンテナンス対象に戻す",
         "releaseSelected": "メンテナンスを解除"
       },
-      "releaseOnAncestor": "グループ「{{name}}」側で解除してください",
+      "releaseOnAncestor": "フォルダ「{{name}}」側で解除してください",
       "none": "現在この行を抑止しているものはありません。"
     },
     "maintenance": "メンテナンス",
     "custom": "カスタム…",
-    "editMoveGroup": "グループを編集 / 移動",
-    "moveToGroup": "グループへ移動…",
+    "editMoveGroup": "フォルダを編集 / 移動",
+    "moveToGroup": "フォルダへ移動…",
     "dropHere": "ここに入ります",
     "dropMore": "ほか {{count}} 件",
     "pickCount": "選択 {{count}}",
-    "pickCountTitle": "選んでいるノードのうち {{count}} 台がこのグループの中にあります",
-    "dragHint": "グループの上にドラッグすると入れ子・割り当て、行と行の間にドラッグすると並べ替えになります。",
+    "pickCountTitle": "選んでいるノードのうち {{count}} 台がこのフォルダの中にあります",
+    "dragHint": "フォルダの上にドラッグすると入れ子・割り当て、行と行の間にドラッグすると並べ替えになります。",
     "loadingNodes": "ノードを読み込み中…",
-    "loadFailed": "このグループのノードを読み込めませんでした。",
+    "loadFailed": "このフォルダのノードを読み込めませんでした。",
     "retry": "再試行",
     "emptyInventory": "インベントリにノードがありません。",
     "addNodeHere": "ここにノードを追加…",
@@ -936,7 +936,7 @@
     "rediscoverEllipsis": "再検出…",
     "rediscoverNamed": "「{{name}}」を再検出…",
     "addNodeEllipsis": "ノードを追加…",
-    "addGroupEllipsis": "グループを追加…",
+    "addGroupEllipsis": "フォルダを追加…",
     "deleteEllipsis": "削除…",
     "deleteNodeNamed": "「{{name}}」を削除…",
     "deleteSelected": "選択した {{count}} 件を削除…",
@@ -950,7 +950,7 @@
     "moveSelected": "選択した {{count}} 件を移動…",
     "moveSelectedByPrefix": "選択した {{count}} 件を IP レンジで移動…",
     "tagSelected": "選択した {{count}} 件にタグを付ける…",
-    "moveNodeToGroup": "「{{name}}」をグループへ移動…",
+    "moveNodeToGroup": "「{{name}}」をフォルダへ移動…",
     "moveNodeByPrefix": "「{{name}}」を IP レンジで移動…",
     "pin": "ピン留め",
     "unpin": "ピン留めを外す",
@@ -958,10 +958,10 @@
     "unpinNamed": "「{{name}}」のピン留めを外す",
     "pinnedMark": "ピン留め中",
     "unreachableCount": "到達不能 {{count}} 台",
-    "withNodesEmpty": "すべてのグループが空のため、隠れています。",
-    "pinnedEmpty": "ピン留めはまだありません（ノードかグループの右クリックで付けられます）。",
-    "syncMissingEmpty": "同期で作ったグループは、すべて同期元にあります。",
-    "showAllFolders": "すべてのグループを表示",
+    "withNodesEmpty": "すべてのフォルダが空のため、隠れています。",
+    "pinnedEmpty": "ピン留めはまだありません（ノードかフォルダの右クリックで付けられます）。",
+    "syncMissingEmpty": "同期で作ったフォルダは、すべて同期元にあります。",
+    "showAllFolders": "すべてのフォルダを表示",
     "pinFailed": "ピン留めを変更できませんでした",
     "menuFor": "{{name}} の操作",
     "menuRoot": "ツリーの操作",
@@ -972,13 +972,13 @@
     "pollSelected": "選択した {{count}} 件を今すぐポーリング",
     "pollDispatched": "{{requested}} 台のうち {{dispatched}} 台をポーリング待ちに入れました。",
     "origin": {
-      "meraki": "Cisco Meraki 連携が作ったグループ",
-      "netbox": "NetBox 連携が作ったグループ",
-      "census": "Yagra Census 連携が作ったグループ"
+      "meraki": "Cisco Meraki 連携が作ったフォルダ",
+      "netbox": "NetBox 連携が作ったフォルダ",
+      "census": "Yagra Census 連携が作ったフォルダ"
     },
-    "moveGroupByPrefix": "このグループの中を IP レンジで振り分け…",
+    "moveGroupByPrefix": "このフォルダの中を IP レンジで振り分け…",
     "showOnMap": "ネットワークマップで表示",
-    "showEmptyFolders": "空のグループを表示",
+    "showEmptyFolders": "空のフォルダを表示",
     "nameFromDevice": "名前を sysName に合わせる…",
     "nameFromDeviceNamed": "「{{name}}」の名前を sysName に合わせる…",
     "nameFromDeviceSelected": "選択した {{count}} 件の名前を sysName に合わせる…",
@@ -995,7 +995,7 @@
   "moveNode": {
     "title": "{{name}} を移動",
     "move": "移動",
-    "ungroupedOption": "— 未分類 —",
+    "ungroupedOption": "— フォルダなし —",
     "titleMany": "{{count}} 件のノードを移動",
     "partial": "{{requested}} 件のうち {{moved}} 件を移動しました。残りは見つかりませんでした。"
   },
@@ -1169,7 +1169,7 @@
     "peer": {
       "state": {
         "node": "監視中",
-        "outside_scope": "監視中（見えないグループ）",
+        "outside_scope": "監視中（見えないフォルダ）",
         "ambiguous": "複数のノード",
         "unregistered": "未登録",
         "none": "アドレスなし"
@@ -1179,7 +1179,7 @@
         "heading_other": "ほかに {{count}} 台がこのアドレスを持っています",
         "chipAll_other": "このアドレスを持つノード {{count}} 台",
         "headingAll_other": "{{count}} 台がこのアドレスを持っています",
-        "more_other": "ほかに {{count}} 台あります（見られないグループにあるか、11 台目以降のため表示していません）。",
+        "more_other": "ほかに {{count}} 台あります（見られないフォルダにあるか、11 台目以降のため表示していません）。",
         "port": {
           "up": "リンク up",
           "link_down": "リンクダウン",
@@ -1260,8 +1260,8 @@
         "not_listed_yet": "まだ未登録のノードの一覧に載っていません。一覧は 5 分ごとに更新されます。",
         "end_station": "端末（電話など）と名乗っているため、一覧に載せていません。",
         "not_a_device_address": "このアドレスはノードを特定できない種類（ループバックなど）です。",
-        "found_outside_your_folders": "あなたのグループの外にあるノードが見つけたものです。",
-        "controller_hidden": "あなたのグループの外にあるコントローラーが管理している AP です。"
+        "found_outside_your_folders": "あなたのフォルダの外にあるノードが見つけたものです。",
+        "controller_hidden": "あなたのフォルダの外にあるコントローラーが管理している AP です。"
       },
       "open": "監視を設定",
       "title": "監視の設定",
@@ -1302,33 +1302,33 @@
     "backup": "config のバックアップをオンにする…"
   },
   "groupPicker": {
-    "none": "グループなし",
-    "noMatch": "一致するグループなし",
-    "listAria": "グループ",
-    "searchPlaceholder": "グループを絞り込む",
-    "searchAria": "グループ名で絞り込む"
+    "none": "フォルダなし",
+    "noMatch": "一致するフォルダなし",
+    "listAria": "フォルダ",
+    "searchPlaceholder": "フォルダを絞り込む",
+    "searchAria": "フォルダ名で絞り込む"
   },
   "moveByPrefix": {
     "title": "{{count}} 件を IP レンジで移動",
-    "loading": "アドレスをグループの IP レンジと照合しています…",
+    "loading": "アドレスをフォルダの IP レンジと照合しています…",
     "willMove": "移動する（{{count}} 件）",
-    "ambiguous": "複数のグループが該当（{{count}} 件）",
-    "ambiguousHint": "2 つのグループが同じだけ該当するため、これらは動かしません。",
+    "ambiguous": "複数のフォルダが該当（{{count}} 件）",
+    "ambiguousHint": "2 つのフォルダが同じだけ該当するため、これらは動かしません。",
     "unmatched": "どのレンジにも入らない（{{count}} 件）",
     "apply": "{{count}} 件を移動",
     "result": "{{requested}} 件のうち {{moved}} 件を移動しました。",
     "empty": {
-      "noPrefixes": "IP レンジを持つグループが 1 つもありません。照合する相手がありません。",
-      "noMatch": "どのアドレスもグループの IP レンジに入りません。",
-      "allAmbiguous": "該当したものはすべて、複数のグループが同じだけ該当しました。",
-      "allInPlace": "該当したノードは、すべてすでに正しいグループにあります。"
+      "noPrefixes": "IP レンジを持つフォルダが 1 つもありません。照合する相手がありません。",
+      "noMatch": "どのアドレスもフォルダの IP レンジに入りません。",
+      "allAmbiguous": "該当したものはすべて、複数のフォルダが同じだけ該当しました。",
+      "allInPlace": "該当したノードは、すべてすでに正しいフォルダにあります。"
     },
     "titleAll": "全ノードを IP レンジで振り分け",
     "titleFolder": "{{name}} の中を IP レンジで振り分け",
     "more": "ほか {{count}} 件",
     "firstBatch": "今回は最初の {{shown}} 件を移動します。残りの {{rest}} 件は、移動のあとで続けて振り分けられます。",
     "continue": "続きを振り分ける（残り {{count}} 件）",
-    "inPlace": "すでに正しいグループにある: {{count}} 件（動かしません）。"
+    "inPlace": "すでに正しいフォルダにある: {{count}} 件（動かしません）。"
   },
   "moreMenu": {
     "trigger": "その他の操作",

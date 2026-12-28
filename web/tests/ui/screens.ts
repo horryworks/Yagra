@@ -118,7 +118,7 @@ export const PROSE_CEILING: Record<string, number> = {
   '/alerts/routing': 173,
   '/events': 93,
   '/events/forwarding': 97,
-  '/nodes': 41,
+  '/nodes': 42,
   // ADR-244: +54 for the folded Scan settings line, which names what the sweep will use in place
   // of the four controls it folds away (the mock's pool has no poller, so it opens itself).
   '/nodes/discovery': 307,
@@ -133,7 +133,7 @@ export const PROSE_CEILING: Record<string, number> = {
   [MERAKI_ORG_SCREEN]: 378,
   '/settings/integrations/netbox': 58,
   '/settings/pollers': 113,
-  '/settings/relocation': 1393,
+  '/settings/relocation': 1394,
   '/settings/upgrade': 300,
   // The unresolved count names ports shared through a hub, which it now counts (ADR-043 Inc.5).
   '/topology/map': 131,

@@ -13,7 +13,7 @@
       "grouping": "Holds grouped nodes",
       "snmpFailure": "SNMP failure",
       "flapping": "Flapping",
-      "waitingNeighbour": "Waiting for a neighbour",
+      "waitingNeighbour": "Waiting for a neighbor",
       "held": "Held"
     },
     "filter": {
@@ -44,7 +44,7 @@
     },
     "heldUntil": "held until {{until}}",
     "held": "held",
-    "waitingNeighbour": "waiting for a neighbour"
+    "waitingNeighbour": "waiting for a neighbor"
   },
   "history": {
     "empty": "No alert history yet.",

@@ -55,18 +55,18 @@ test.describe('a folder with a time zone', () => {
     // Beside Edit group, as on a node's header. Both wait for the permissions to resolve (`useCan`
     // answers false until then), and `allTextContents` does not wait at all.
     const actions = page.locator('.nd-actions');
-    await expect(actions.getByRole('button', { name: 'Edit group', exact: true })).toBeVisible();
+    await expect(actions.getByRole('button', { name: 'Edit folder', exact: true })).toBeVisible();
     await expect(actions.getByRole('button', { name: 'Maintenance…', exact: true })).toBeVisible();
     const labels = await actions.getByRole('button').allTextContents();
-    const edit = labels.indexOf('Edit group');
+    const edit = labels.indexOf('Edit folder');
     expect(edit).toBeGreaterThanOrEqual(0);
     expect(labels[edit + 1]).toBe('Maintenance…');
 
     const dialog = await openFolderMaintenance(page);
     // The scope is the folder, named, and not a control the operator could change.
-    await expect(dialog.getByText('Folder group', { exact: false })).toBeVisible();
+    await expect(dialog.getByText(/^Folder:/)).toBeVisible();
     await expect(dialog.locator('strong', { hasText: CHILD_NAME })).toBeVisible();
-    await expect(dialog.getByText('(incl. subgroups)', { exact: false })).toBeVisible();
+    await expect(dialog.getByText('(incl. subfolders)', { exact: false })).toBeVisible();
 
     const post = page.waitForRequest(
       (r) => r.method() === 'POST' && new URL(r.url()).pathname === '/api/v1/maintenance-windows',

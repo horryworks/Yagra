@@ -348,7 +348,7 @@ test('the scope id is a picker, and which picker follows the level', async ({ pa
   await level.selectOption('group_id');
   await expect(scope.locator('[role="listbox"]')).toHaveCount(1);
   await expect.poll(() => scope.locator('[role="option"]').count()).toBeGreaterThan(1);
-  await expect(scope).toContainText('every group inside it');
+  await expect(scope).toContainText('every folder inside it');
   // Switching levels clears the targets — profile UUIDs left on a folder-group rule match nothing.
   await expect(scope.locator('[role="option"][aria-selected="true"]')).toHaveCount(0);
 

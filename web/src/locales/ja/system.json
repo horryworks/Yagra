@@ -49,7 +49,7 @@
       "renameFailed": "名前を変更できませんでした",
       "deleteTitle": "ポーラープールを削除 — {{pool}}",
       "deleteBlocked": "削除できません。このプールは今も使われています。",
-      "deleteBlockedWhy": "先に移してください。ノードとグループは <lnk/> の右クリックから、ポーラーはこの画面のプール列から移せます。",
+      "deleteBlockedWhy": "先に移してください。ノードとフォルダは <lnk/> の右クリックから、ポーラーはこの画面のプール列から移せます。",
       "deleteConfirm": "<code>{{pool}}</code> を削除します。参照しているものは無いので、監視は何も止まりません。",
       "deleteFailed": "プールを削除できませんでした",
       "usedByNodes_other": "ノード {{count}} 台",
@@ -450,7 +450,7 @@
         "range": "{{name}}: {{min}}〜{{max}} の範囲で整数を入力してください。",
         "save": "保持期間の保存に失敗しました"
       },
-      "confirm": "保持期間を短くすると、次の掃引でそれより古いデータが削除されます。元に戻せません。",
+      "confirm": "保持期間を短くすると、次の整理でそれより古いデータが削除されます。元に戻せません。",
       "confirmSave": "保存して古いデータを削除"
     }
   },
@@ -467,10 +467,10 @@
       "desc": "Meraki 組織を Dashboard API で読み取り専用に監視"
     },
     "netbox": {
-      "desc": "NetBox の Region と Site をグループのツリーへ読み取り専用で取り込み"
+      "desc": "NetBox の Region と Site をフォルダのツリーへ読み取り専用で取り込み"
     },
     "census": {
-      "desc": "Yagra Census の拠点と IP レンジをグループへ読み取り専用で取り込む"
+      "desc": "Yagra Census の拠点と IP レンジをフォルダへ読み取り専用で取り込む"
     },
     "git": {
       "desc": "config のバックアップを Git に送る"
@@ -597,7 +597,7 @@
     },
     "delete": {
       "title": "組織を削除",
-      "confirmText": "<b>{{name}}</b> を削除しますか？インポートしたノード・ネットワーク範囲・HostTree グループが削除されます。TSDB 内のメトリクス履歴は残ります。この操作は取り消せません。"
+      "confirmText": "<b>{{name}}</b> を削除しますか？インポートしたノード・ネットワーク範囲・HostTree フォルダが削除されます。TSDB 内のメトリクス履歴は残ります。この操作は取り消せません。"
     },
     "orgPage": {
       "note": "この組織のデバイスと、新しいデバイスのインポート方法",
@@ -607,7 +607,7 @@
     "settings": {
       "title": "デバイスのインポート",
       "importDevices": "監視対象のネットワークでオンラインになったデバイスを自動でインポートする",
-      "fileByPrefix": "IP レンジに合うグループへ入れる（他は {{folder}} の下）",
+      "fileByPrefix": "IP レンジに合うフォルダへ入れる（他は {{folder}} の下）",
       "maxDevices": "インポートする台数の上限",
       "maxDevicesInvalid": "{{min}} から {{max}} までの整数を入力してください。",
       "unwatched_other": "{{count}} 個のネットワークが監視対象外のため、そのデバイスはインポートされません。",
@@ -638,12 +638,12 @@
       },
       "filing": {
         "matched": "IP レンジ {{prefix}} に一致",
-        "ambiguous": "{{count}} 個のグループが同じ長さで一致",
+        "ambiguous": "{{count}} 個のフォルダが同じ長さで一致",
         "unmatched": "一致する IP レンジなし",
         "no_address": "アドレスなし",
         "not_asked": "IP レンジでの振り分けはオフ",
         "lan_pending": "LAN のアドレスをまだ読んでいません。次の同期のあとにインポートできます",
-        "address_pending": "Meraki がまだアドレスを返していません。返った時点で自動でインポートします。今インポートすると、ネットワークのグループに入ります"
+        "address_pending": "Meraki がまだアドレスを返していません。返った時点で自動でインポートします。今インポートすると、ネットワークのフォルダに入ります"
       },
       "allStates": "すべての状態",
       "notWatched": "監視対象外",
@@ -657,10 +657,10 @@
       "done_other": "{{count}} 台のデバイスをインポートしました。",
       "doneNone": "インポートしたデバイスはありません — 選んだデバイスはすべて監視済みでした。",
       "filed": {
-        "all": "すべて IP レンジに合うグループへ入れました。",
+        "all": "すべて IP レンジに合うフォルダへ入れました。",
         "none": "すべて {{folder}} の下へ入れました。",
-        "some": "{{matched}} 台は IP レンジに合うグループへ、{{rest}} 台は {{folder}} の下へ入れました。",
-        "ambiguous_other": "{{count}} 台は複数のグループが同じ長さで一致したため、IP レンジでは入れていません。IP レンジの重なりを確認してください。"
+        "some": "{{matched}} 台は IP レンジに合うフォルダへ、{{rest}} 台は {{folder}} の下へ入れました。",
+        "ambiguous_other": "{{count}} 台は複数のフォルダが同じ長さで一致したため、IP レンジでは入れていません。IP レンジの重なりを確認してください。"
       },
       "waitingLan_other": "MX {{count}} 台は、LAN のアドレスをまだ読んでいないためインポートしていません。次の同期のあとにインポートしてください。",
       "boundElsewhere_other": "{{count}} 台は別の組織で監視中のため、飛ばしました。",
@@ -720,7 +720,7 @@
       "collection_template_items": "メトリクスセットの項目",
       "profile_collection_templates": "プロファイル → メトリクスセットの紐付け",
       "classification_rules": "分類ルール",
-      "node_groups": "グループ",
+      "node_groups": "フォルダ",
       "nodes": "ノード",
       "thresholds": "しきい値",
       "url_checks": "URL 監視",
@@ -765,7 +765,7 @@
       "tokenNewAddressHint": "アドレスが別のホストを指しています。API トークンをもう一度入力してください。保存済みのトークンを新しい宛先へ送ることはありません。",
       "caCert": "CA 証明書 (任意)",
       "caCertIsKey": "これは秘密鍵です。代わりに CA 証明書を貼り付けてください。",
-      "siteIdField": "サイト ID の取得元（Site のグループ名の頭に付く）",
+      "siteIdField": "サイト ID の取得元（Site のフォルダ名の頭に付く）",
       "siteIdFieldKeyInvalid": "カスタムフィールドの名前に使えるのは英数字とアンダースコアだけです。",
       "siteIdFieldUnreadable": "このトークンではこの NetBox のカスタムフィールドの定義を読めないため、一覧に出ていません。使うには「その他」を選び、フィールド名を入力してください。",
       "interval": "同期の間隔 (秒)",
@@ -795,8 +795,8 @@
       "ok": "前回の同期 {{at}}",
       "requested": "同期を依頼しました。まもなく始まります",
       "running": "同期中…",
-      "missing_one": "NetBox から同期されなくなったグループ {{count}} 件",
-      "missing_other": "NetBox から同期されなくなったグループ {{count}} 件",
+      "missing_one": "NetBox から同期されなくなったフォルダ {{count}} 件",
+      "missing_other": "NetBox から同期されなくなったフォルダ {{count}} 件",
       "failed": "前回の同期に失敗",
       "siteId": {
         "none": "{{sites}} 件の Site すべてでサイト ID が空でした。取得元のフィールドを確認してください",
@@ -805,8 +805,8 @@
     },
     "delete": {
       "title": "NetBox の登録を削除",
-      "body": "「{{name}}」を削除しますか？ グループとノードは残ります。",
-      "censusStarts": "次に Yagra Census が別のグループを作ります。"
+      "body": "「{{name}}」を削除しますか？ フォルダとノードは残ります。",
+      "censusStarts": "次に Yagra Census が別のフォルダを作ります。"
     },
     "err": {
       "test": "接続テストを実行できませんでした",
@@ -816,7 +816,7 @@
       "delete": "NetBox の登録を削除できませんでした"
     },
     "ownership": {
-      "info": "グループの名前・親・地図上の位置は同期が上書きします。グループに設定したポーラープールは残り、NetBox で消えた Site は削除せずに印を付けます。"
+      "info": "フォルダの名前・親・地図上の位置は同期が上書きします。フォルダに設定したポーラープールは残り、NetBox で消えた Site は削除せずに印を付けます。"
     }
   },
   "census": {
@@ -825,7 +825,7 @@
     "status": {
       "connected_other": "接続済み · {{count}} 台",
       "syncFailed": "前回の同期に失敗",
-      "blocked": "待機中 — NetBox のグループがある"
+      "blocked": "待機中 — NetBox のフォルダがある"
     },
     "servers": {
       "title": "Yagra Census の接続先",
@@ -843,7 +843,7 @@
       "tokenNewAddressHint": "別のホストです。トークンを入れ直すか、送らない設定にしてください。",
       "caCert": "CA 証明書（任意）",
       "caCertIsKey": "これは秘密鍵です。CA 証明書を貼ってください。",
-      "depth": "グループにする深さ",
+      "depth": "フォルダにする深さ",
       "siteCodePrefix": "拠点名の前に拠点コードを付ける",
       "interval": "同期の間隔（秒）",
       "test": "接続テスト"
@@ -852,9 +852,9 @@
       "site": "拠点",
       "building": "建物",
       "room": "部屋",
-      "confirmTitle": "新しい深さより下のグループを消す",
+      "confirmTitle": "新しい深さより下のフォルダを消す",
       "confirm": "消して保存",
-      "confirmBody_other": "新しい深さより下のグループ {{folders}} 個を消します。中のノード {{nodes}} 台は 1 つ上のグループへ移ります。消したグループの設定は戻せません。"
+      "confirmBody_other": "新しい深さより下のフォルダ {{folders}} 個を消します。中のノード {{nodes}} 台は 1 つ上のフォルダへ移ります。消したフォルダの設定は戻せません。"
     },
     "test": {
       "unreachable": "そのアドレスで Yagra Census が応答しませんでした。",
@@ -862,16 +862,16 @@
       "ok": "Yagra Census {{version}} に接続しました。"
     },
     "row": {
-      "depth": "グループは{{depth}}まで"
+      "depth": "フォルダは{{depth}}まで"
     },
     "sync": {
       "ok_other": "前回の同期 {{at}} · 拠点 {{count}} 件",
-      "missing_other": "Yagra Census に無くなったグループ {{count}} 個",
-      "blockedByNetbox": "NetBox のグループがある間は同期しません。"
+      "missing_other": "Yagra Census に無くなったフォルダ {{count}} 個",
+      "blockedByNetbox": "NetBox のフォルダがある間は同期しません。"
     },
     "delete": {
       "title": "Yagra Census の接続先を削除",
-      "body": "「{{name}}」を削除しますか？グループは普通のグループとして残り、IP レンジは消えます。"
+      "body": "「{{name}}」を削除しますか？フォルダは普通のフォルダとして残り、IP レンジは消えます。"
     },
     "err": {
       "save": "Yagra Census の接続先を保存できませんでした",

@@ -612,8 +612,8 @@
       "signals_one": "{{count}} signal",
       "signals_other": "{{count}} signals",
       "began": "began {{time}}",
-      "peers_one": "{{count}} neighbour",
-      "peers_other": "{{count}} neighbours",
+      "peers_one": "{{count}} neighbor",
+      "peers_other": "{{count}} neighbors",
       "lane": {
         "metric": "Metric",
         "event": "Events",
@@ -660,7 +660,7 @@
     "anomaly": {
       "name": "Anomaly Detection",
       "est": "~2–4 min",
-      "scope": "node group · metric families",
+      "scope": "folder · metric families",
       "desc": "Metrics that left their own learned baseline — drifts and odd shapes",
       "reveal": "spikes · level shifts · stuck counters · seasonality breaks"
     },

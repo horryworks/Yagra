@@ -664,7 +664,7 @@ async fn site_folders(
     if let Some(s) = sites.iter().find(|s| !scope.allows_group_row(**s)) {
         return Err(ApiError::not_found(
             "group_not_found",
-            format!("no group {s}"),
+            format!("no folder {s}"),
         ));
     }
     let Some(admin) = st.admin.as_ref() else {

@@ -185,11 +185,11 @@
       },
       "site-matrix": {
         "title": "Site health matrix",
-        "blurb": "A tile per node-group: worst member state + up/total."
+        "blurb": "A tile per folder: worst member state + up/total."
       },
       "region-rollup": {
         "title": "Region rollup",
-        "blurb": "Percent healthy per top-level group."
+        "blurb": "Percent healthy per top-level folder."
       },
       "geo-map": {
         "title": "Geo map",
@@ -416,15 +416,15 @@
     },
     "siteMatrix": {
       "error": "Couldn’t load site health.",
-      "empty": "No grouped nodes yet."
+      "empty": "No nodes in a folder yet."
     },
     "regionRollup": {
       "error": "Couldn’t load region rollup.",
-      "empty": "No top-level groups with members yet."
+      "empty": "No top-level folders with members yet."
     },
     "geoMap": {
       "error": "Couldn’t load the map.",
-      "empty": "No geo-located sites. Set coordinates on a group to plot it.",
+      "empty": "No geo-located sites. Set coordinates on a folder to plot it.",
       "aria": "sites positioned by coordinates, colored by worst state",
       "pinTitleEmpty": "{{name}}: no nodes",
       "pinTitle_one": "{{name}}: {{state}} ({{count}} node)",
@@ -558,7 +558,7 @@
     },
     "rankedBars": {
       "empty": "No data yet…",
-      "partial": "This ranking covers only the groups your account can see, and may be missing entries."
+      "partial": "This ranking covers only the folders your account can see, and may be missing entries."
     },
     "deltaBars": {
       "empty": "No change yet…"

@@ -674,7 +674,7 @@ pub(crate) async fn topology_map_level(
         if !edges.iter().any(|(id, _)| *id == g) {
             return Err(ApiError::not_found(
                 "group_not_found",
-                format!("no group {g}"),
+                format!("no folder {g}"),
             ));
         }
     }
@@ -798,7 +798,7 @@ async fn put_map_placement(
             if !edges.iter().any(|(id, _)| *id == g) {
                 return Err(ApiError::not_found(
                     "group_not_found",
-                    format!("no group {g}"),
+                    format!("no folder {g}"),
                 ));
             }
         }

@@ -9,9 +9,9 @@ const t = i18n.t;
 
 describe('scope labels', () => {
   it('distinguishes a recursive group scope from a single node', () => {
-    // The "(incl. subgroups)" is not decoration — a group scope covers its subtree (ADR-022), and
-    // an operator reading "group: Tokyo" would reasonably expect only Tokyo's direct members.
-    expect(groupScopeLabel('Tokyo', t)).toBe('group: Tokyo (incl. subgroups)');
+    // The "(incl. subfolders)" is not decoration — a group scope covers its subtree (ADR-022), and
+    // an operator reading "folder: Tokyo" would reasonably expect only Tokyo's direct members.
+    expect(groupScopeLabel('Tokyo', t)).toBe('folder: Tokyo (incl. subfolders)');
     expect(nodeScopeLabel('edge-tok-fw01', t)).toBe('node: edge-tok-fw01');
   });
 

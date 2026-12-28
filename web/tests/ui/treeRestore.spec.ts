@@ -85,7 +85,7 @@ test.describe('a reload', () => {
   test('keeps the tree where it was', async ({ page }) => {
     await page.goto('/nodes');
     await expect(page.locator(`[id="ntree-n:${runNodeId(0)}"]`)).toHaveCount(1);
-    // Row 0 is the Ungrouped header, so node i is row i + 1. Part-way into a row on purpose.
+    // Row 0 is the No folder header, so node i is row i + 1. Part-way into a row on purpose.
     const at = 31 * ROW_H + 12;
     await scrollTreeTo(page, at);
 

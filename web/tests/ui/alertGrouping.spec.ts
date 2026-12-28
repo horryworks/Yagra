@@ -26,11 +26,11 @@ test('each grouping level reads on one line', async ({ page }) => {
 
 test('the wait switch reads on one line and the last seven days are shown', async ({ page }) => {
   await page.goto('/alerts/routing');
-  const wait = page.getByRole('group', { name: 'When a neighbour is failing' });
+  const wait = page.getByRole('group', { name: 'When a neighbor is failing' });
   await expect(wait).toBeVisible();
   const buttons = wait.getByRole('button');
   await expect(buttons).toHaveCount(2);
-  await expect(buttons.nth(1)).toHaveText('Wait for the neighbour');
+  await expect(buttons.nth(1)).toHaveText('Wait for the neighbor');
   for (const b of await buttons.all()) {
     const lines = await b.evaluate((el) => {
       const line = parseFloat(getComputedStyle(el).lineHeight) || 16;

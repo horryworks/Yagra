@@ -19,7 +19,7 @@
       "scheduled": "scheduled"
     },
     "scope": {
-      "group": "group",
+      "group": "folder",
       "node": "node",
       "profile": "profile",
       "system": "whole deployment"
@@ -58,16 +58,16 @@
     "scope": "Scope",
     "scopeLevel": "Scope type",
     "lockedNode": "Node",
-    "lockedGroup": "Folder group",
-    "inclSubgroups": " (incl. subgroups)",
+    "lockedGroup": "Folder",
+    "inclSubgroups": " (incl. subfolders)",
     "level": {
       "node": "node",
-      "groupId": "folder group",
+      "groupId": "folder",
       "profile": "device profile"
     },
     "pickNode": "(pick a node)",
     "pickProfile": "(pick a profile)",
-    "pickGroup": "(pick a group)",
+    "pickGroup": "(pick a folder)",
     "err": {
       "add": "failed to add window",
       "edit": "failed to save window",

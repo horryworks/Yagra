@@ -254,7 +254,7 @@
       "intentional": "Intentional"
     },
     "empty": {
-      "gaps": "No site has a subnet missing from its IP prefixes.",
+      "gaps": "No site has a subnet missing from its IP ranges.",
       "clean": "No site is complete yet.",
       "no_data": "Every site has been compared.",
       "intentional": "No gap is marked as intentional."
@@ -275,7 +275,7 @@
       "site": "Site",
       "gaps": "Gaps",
       "read": "Addresses read",
-      "prefixes": "IP prefixes",
+      "prefixes": "IP ranges",
       "subnet": "Subnet",
       "reason": "Reason",
       "devices": "Devices",
@@ -526,14 +526,14 @@
   },
   "discovery": {
     "scans": {
-      "title": "Recent sweeps",
-      "resumed": "Showing a sweep that was already running.",
-      "resumedDone": "Showing the most recent sweep.",
-      "unknownScan": "This core does not know that sweep — it restarted, or the sweep aged out. A poller may still be running it.",
+      "title": "Recent scans",
+      "resumed": "Showing a scan that was already running.",
+      "resumedDone": "Showing the most recent scan.",
+      "unknownScan": "This core does not know that scan — it restarted, or the scan aged out. A poller may still be running it.",
       "progress": "{{probed}}/{{total}} probed",
       "candidates_one": "{{count}} device",
       "candidates_other": "{{count}} devices",
-      "pollFailed": "Stopped checking this sweep after repeated errors. Reload to try again.",
+      "pollFailed": "Stopped checking this scan after repeated errors. Reload to try again.",
       "state": {
         "queued": "Waiting for a poller",
         "running": "Running",
@@ -542,35 +542,35 @@
         "done": "Finished",
         "unknown": "Unknown"
       },
-      "queuedNote": "Waiting for a poller to pick this sweep up. Nothing has been probed yet.",
-      "stop": "Stop sweep",
+      "queuedNote": "Waiting for a poller to pick this scan up. Nothing has been probed yet.",
+      "stop": "Stop scan",
       "stopRequested": "Stop requested. The poller finishes what it is already probing, so this takes a few seconds.",
-      "stopUnsupported": "Stop requested, but a poller that could be running this sweep is too old to act on it — the sweep may run to completion.",
-      "stoppedNote": "Sweep stopped. The devices found before it stopped are below and can be imported.",
-      "finishedAnyway": "The sweep finished before the stop reached the poller.",
+      "stopUnsupported": "Stop requested, but a poller that could be running this scan is too old to act on it — the scan may run to completion.",
+      "stoppedNote": "Scan stopped. The devices found before it stopped are below and can be imported.",
+      "finishedAnyway": "The scan finished before the stop reached the poller.",
       "stopErr": "Failed to request the stop"
     },
     "site": {
       "rangesLabel": "Ranges at this site",
       "hosts_one": "{{count}} address",
       "hosts_other": "{{count}} addresses",
-      "addresses_one": "{{count}} address (limit {{max}} per sweep)",
-      "addresses_other": "{{count}} addresses (limit {{max}} per sweep)",
+      "addresses_one": "{{count}} address (limit {{max}} per scan)",
+      "addresses_other": "{{count}} addresses (limit {{max}} per scan)",
       "noneTicked": "No range selected.",
-      "overLimit": "{{count}} addresses — more than the {{max}} one sweep can carry. Clear a range or two.",
+      "overLimit": "{{count}} addresses — more than the {{max}} one scan can carry. Clear a range or two.",
       "cannot": {
-        "v6": "IPv6 — a sweep tries every address in a range, and this one has far too many",
-        "tooLarge": "too wide for one sweep (limit {{max}} addresses)"
+        "v6": "IPv6 — a scan tries every address in a range, and this one has far too many",
+        "tooLarge": "too wide for one scan (limit {{max}} addresses)"
       },
       "err": {
-        "nothingTicked": "Select at least one range to sweep."
+        "nothingTicked": "Select at least one range to scan."
       }
     },
     "pool": {
-      "label": "Sweep from",
+      "label": "Scan from",
       "any": "Any poller",
-      "anyHint": "Any poller may take this sweep, including one that cannot reach these addresses.",
-      "deadHint": "No live poller serves this site, so the sweep will go to whichever poller answers first instead."
+      "anyHint": "Any poller may take this scan, including one that cannot reach these addresses.",
+      "deadHint": "No live poller serves this site, so the scan will go to whichever poller answers first instead."
     },
     "seen": {
       "title": "Seen on the network",

@@ -46,10 +46,10 @@
     "actions": "Actions"
   },
   "scope": {
-    "all": "All groups",
-    "groups_one": "{{count}} group",
-    "groups_other": "{{count}} groups",
-    "none": "No groups"
+    "all": "All folders",
+    "groups_one": "{{count}} folder",
+    "groups_other": "{{count}} folders",
+    "none": "No folders"
   },
   "state": {
     "active": "Active",

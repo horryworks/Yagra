@@ -217,7 +217,7 @@ async fn validate_group_scope(admin: &super::AdminState, scope_id: &str) -> Resu
     } else {
         Err(ApiError::not_found(
             "group_not_found",
-            format!("no group {gid}"),
+            format!("no folder {gid}"),
         ))
     }
 }

@@ -112,7 +112,7 @@
   "snmp_arp_entry_count": "ARP entries",
   "snmp_engine_time_seconds": "SNMP engine uptime",
   "snmp_l3_address_count": "L3 addresses",
-  "snmp_neighbor_count": "CDP/LLDP neighbours",
+  "snmp_neighbor_count": "CDP/LLDP neighbors",
   "snmp_routing_adjacency_count": "OSPF/BGP adjacencies",
   "snmp_sys_uptime_ticks": "SNMP agent uptime",
   "snmp_up": "SNMP not responding",

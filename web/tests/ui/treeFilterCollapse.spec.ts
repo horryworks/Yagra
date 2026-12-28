@@ -49,13 +49,13 @@ const member = (page: Page) => page.locator('.ntree-body').getByText(NODE_NAME, 
 const childRow = (page: Page) => page.locator('.ntree-grow').filter({ hasText: CHILD_NAME });
 const childTwisty = (page: Page) => childRow(page).locator('.ntree-twisty');
 const ungroupedHeader = (page: Page) =>
-  page.locator('.ntree-body .ntree-row').filter({ hasText: 'Ungrouped' });
+  page.locator('.ntree-body .ntree-row').filter({ hasText: 'No folder' });
 
 /** Wait until the typed term has actually reached the tree — the search is debounced.
  *
  *  🚨 **Not "two folder rows".** The first version waited for that, and the unfiltered tree has
  *  exactly two folder rows too, so the wait passed at once: the arrow was pressed while the tree
- *  was still browsing. The Ungrouped header is what only browsing draws (with nothing ungrouped
+ *  was still browsing. The No folder header is what only browsing draws (with nothing ungrouped
  *  matching, a filtered tree has none). */
 async function filterApplied(page: Page) {
   await expect(ungroupedHeader(page)).toHaveCount(0);

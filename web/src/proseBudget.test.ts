@@ -84,7 +84,7 @@ const PROSE_CEILING: Record<string, [number, number]> = {
   'settings-ai': [1000, 565],
   'settings-auth': [3540, 2095],
   'settings-forwarding': [1695, 900],
-  'settings-relocation': [3661, 1820], // the JA term sweep: one word per concept, longer in places (ADR-209, 2026-10-21)
+  'settings-relocation': [3662, 1820], // the JA term sweep: one word per concept, longer in places (ADR-209, 2026-10-21)
   'settings-tls': [1592, 857],
   'settings-tokens': [857, 458],
   'settings-upgrade': [3291, 1856], // the JA term sweep: one word per concept, longer in places (ADR-209, 2026-10-21)

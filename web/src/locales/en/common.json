@@ -155,14 +155,14 @@
   "scope": {
     "all": "All nodes",
     "modeAria": "Scope type",
-    "groupsAria": "Groups",
-    "noGroups": "No node groups yet.",
+    "groupsAria": "Folders",
+    "noGroups": "No folders yet.",
     "modes": {
       "all": "All",
-      "group": "Group",
+      "group": "Folder",
       "node": "Node"
     },
-    "groupLabel": "group: {{name}} (incl. subgroups)",
+    "groupLabel": "folder: {{name}} (incl. subfolders)",
     "nodeLabel": "node: {{name}}"
   },
   "info": {

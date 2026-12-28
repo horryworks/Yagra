@@ -4,8 +4,8 @@
     "emptyInventory": "No nodes in the inventory yet.",
     "legend": "Legend",
     "suppressed": "Suppressed (upstream cause)",
-    "unresolved_one": "{{count}} observation could not be resolved to a link (an unmatched neighbour, a segment with no known router, or a port shared through a hub).",
-    "unresolved_other": "{{count}} observations could not be resolved to links (unmatched neighbours, segments with no known router, or ports shared through a hub).",
+    "unresolved_one": "{{count}} observation could not be resolved to a link (an unmatched neighbor, a segment with no known router, or a port shared through a hub).",
+    "unresolved_other": "{{count}} observations could not be resolved to links (unmatched neighbors, segments with no known router, or ports shared through a hub).",
     "nodeTitle": "{{name}} — {{state}}",
     "nodeTitleSuppressed": "{{name}} — {{state}} · suppressed, root cause: {{cause}}",
     "control": {
@@ -132,7 +132,7 @@
   },
   "geo": {
     "title": "Geo map",
-    "empty": "No group has coordinates yet. Set latitude and longitude on a group in <lnk/>.",
+    "empty": "No folder has coordinates yet. Set latitude and longitude on a folder in <lnk/>.",
     "error": "Could not load site health.",
     "aria": "World map with {{count}} placed site(s)",
     "pinTitleEmpty": "{{name}} — no nodes",

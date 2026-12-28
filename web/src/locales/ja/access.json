@@ -183,16 +183,16 @@
       "delete": "ユーザーを削除"
     },
     "scope": {
-      "all": "全グループ",
-      "groups_other": "グループ {{count}} 件",
-      "none": "グループなし"
+      "all": "すべてのフォルダ",
+      "groups_other": "フォルダ {{count}} 件",
+      "none": "フォルダなし"
     },
     "scopeModal": {
       "title": "可視範囲 — {{name}}",
-      "groups": "グループ",
-      "noGroups": "グループがまだありません。制限する対象がない状態です。",
+      "groups": "フォルダ",
+      "noGroups": "フォルダがまだありません。制限する対象がない状態です。",
       "hintAll": "未選択 — このアカウントはフリート全体を参照できます。",
-      "hintGroups_other": "このアカウントはグループ {{count}} 件とその配下を参照できます。",
+      "hintGroups_other": "このアカウントはフォルダ {{count}} 件とその配下を参照できます。",
       "revokes": "保存すると、このアカウントは現在のセッションからサインアウトします。"
     },
     "field": {
@@ -224,7 +224,7 @@
       "delete": "ユーザーの削除に失敗しました",
       "changePw": "パスワードの変更に失敗しました",
       "changeScope": "可視範囲の変更に失敗しました",
-      "loadGroups": "グループの取得に失敗しました"
+      "loadGroups": "フォルダの取得に失敗しました"
     },
     "kindInfo": {
       "oidc": {

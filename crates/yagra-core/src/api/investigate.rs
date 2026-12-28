@@ -220,7 +220,7 @@ pub(crate) async fn folder_running_out_of(
         .await
         .map_err(fail("investigate: list node groups"))?;
     if !groups.iter().any(|g| g.id == id) {
-        return Err(ApiError::not_found("group_not_found", "no such node group"));
+        return Err(ApiError::not_found("group_not_found", "no such folder"));
     }
     let edges: Vec<(Uuid, Option<Uuid>)> = groups.iter().map(|g| (g.id, g.parent_id)).collect();
     let nodes = admin

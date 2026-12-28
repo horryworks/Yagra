@@ -363,7 +363,7 @@ pub(super) fn checked_scope(scope: &Scope, known: &HashSet<Uuid>) -> ApiResult<(
         if !known.contains(&id) {
             return Err(ApiError::bad_request(
                 "unknown_group",
-                format!("no node group {id}"),
+                format!("no folder {id}"),
             ));
         }
     }

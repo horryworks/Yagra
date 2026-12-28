@@ -38,9 +38,9 @@ const searchBox = (page: Page) => page.getByRole('searchbox', { name: 'Search' }
 const member = (page: Page) => page.locator('.ntree-body').getByText(NODE_NAME, { exact: true });
 
 /** The filter has reached the tree. Not "a folder row is drawn" — the unfiltered tree draws the same
- *  folders; the Ungrouped header is what only browsing draws (`treeFilterCollapse.spec.ts`). */
+ *  folders; the No folder header is what only browsing draws (`treeFilterCollapse.spec.ts`). */
 async function filterApplied(page: Page) {
-  await expect(page.locator('.ntree-body .ntree-row').filter({ hasText: 'Ungrouped' })).toHaveCount(0);
+  await expect(page.locator('.ntree-body .ntree-row').filter({ hasText: 'No folder' })).toHaveCount(0);
 }
 
 const termInUrl = new RegExp(`[?&]q=${encodeURIComponent(PARENT_NAME)}(&|$)`);

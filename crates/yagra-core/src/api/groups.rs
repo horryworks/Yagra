@@ -223,7 +223,7 @@ pub(super) async fn require_group_exists(
     if !known {
         return Err(ApiError::bad_request(
             "invalid_group",
-            format!("no node group {group}"),
+            format!("no folder {group}"),
         ));
     }
     Ok(())
@@ -248,13 +248,13 @@ fn parse_group_body(body: &GroupBody) -> Result<GroupType, ApiError> {
     if body.name.trim().is_empty() {
         return Err(ApiError::bad_request(
             "invalid_group",
-            "group name must not be empty",
+            "folder name must not be empty",
         ));
     }
     GroupType::from_key(body.group_type.trim()).ok_or_else(|| {
         ApiError::bad_request(
             "invalid_group",
-            format!("unknown group type {:?}", body.group_type),
+            format!("unknown folder type {:?}", body.group_type),
         )
     })
 }
@@ -271,7 +271,7 @@ async fn reject_cycle(admin: &Admin, id: Uuid, parent_id: Option<Uuid>) -> Resul
     if would_create_cycle(&edges, id, parent_id) {
         return Err(ApiError::bad_request(
             "invalid_group",
-            "that move would nest the group inside itself",
+            "that move would nest the folder inside itself",
         ));
     }
     Ok(())
@@ -352,7 +352,7 @@ async fn update_node_group(
     } else {
         Err(ApiError::not_found(
             "group_not_found",
-            format!("no group {id}"),
+            format!("no folder {id}"),
         ))
     }
 }
@@ -422,7 +422,7 @@ async fn place_group(
     } else {
         Err(ApiError::not_found(
             "group_not_found",
-            format!("no group {id}"),
+            format!("no folder {id}"),
         ))
     }
 }
@@ -483,7 +483,7 @@ async fn sort_group_children(
     } else {
         Err(ApiError::not_found(
             "group_not_found",
-            format!("no group {id}"),
+            format!("no folder {id}"),
         ))
     }
 }
@@ -522,7 +522,7 @@ async fn set_node_group_pool(
     } else {
         Err(ApiError::not_found(
             "group_not_found",
-            format!("no group {id}"),
+            format!("no folder {id}"),
         ))
     }
 }
@@ -592,7 +592,7 @@ async fn set_node_group_time_zone(
     } else {
         Err(ApiError::not_found(
             "group_not_found",
-            format!("no group {id}"),
+            format!("no folder {id}"),
         ))
     }
 }
@@ -658,7 +658,7 @@ async fn set_node_group_geo(
     } else {
         Err(ApiError::not_found(
             "group_not_found",
-            format!("no group {id}"),
+            format!("no folder {id}"),
         ))
     }
 }
@@ -698,7 +698,7 @@ async fn delete_node_group(
         }
         Ok(None) => Err(ApiError::not_found(
             "group_not_found",
-            format!("no group {id}"),
+            format!("no folder {id}"),
         )),
         Err(e) => Err(ApiError::from_internal(
             e.as_ref(),
@@ -775,7 +775,7 @@ async fn set_node_group_tags(
     if found {
         Ok(StatusCode::NO_CONTENT)
     } else {
-        Err(ApiError::not_found("group_not_found", "no such node group"))
+        Err(ApiError::not_found("group_not_found", "no such folder"))
     }
 }
 
@@ -813,7 +813,7 @@ async fn set_node_group_notes(
     if found {
         Ok(StatusCode::NO_CONTENT)
     } else {
-        Err(ApiError::not_found("group_not_found", "no such node group"))
+        Err(ApiError::not_found("group_not_found", "no such folder"))
     }
 }
 
@@ -875,7 +875,7 @@ async fn set_node_group_prefixes(
     if !admin.groups.exists(id).await.map_err(|e| {
         ApiError::from_internal(e.as_ref(), "check node group", "failed to read node groups")
     })? {
-        return Err(ApiError::not_found("group_not_found", "no such node group"));
+        return Err(ApiError::not_found("group_not_found", "no such folder"));
     }
 
     // 🚨 Canonicalise one row at a time, on the pool, **before** the transaction opens.
@@ -999,7 +999,7 @@ pub(crate) async fn prefix_gap_report(
         ApiError::from_internal(e.as_ref(), "list node groups", "failed to read node groups")
     })?;
     if !groups.iter().any(|g| g.id == id) {
-        return Err(ApiError::not_found("group_not_found", "no such node group"));
+        return Err(ApiError::not_found("group_not_found", "no such folder"));
     }
     let edges: Vec<(Uuid, Option<Uuid>)> = groups.iter().map(|g| (g.id, g.parent_id)).collect();
     let subtree: std::collections::HashSet<Uuid> = group_subtree(&edges, id).into_iter().collect();

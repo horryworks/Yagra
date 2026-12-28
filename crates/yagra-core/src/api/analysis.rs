@@ -1158,7 +1158,7 @@ pub(crate) fn require_launchable_scope(
         }
         _ => Err(ApiError::forbidden_code(
             "scope_unsupported",
-            "a group-scoped account must run an analysis against a node or a folder group, \
+            "a group-scoped account must run an analysis against a node or a folder, \
              not the whole fleet",
         )),
     }

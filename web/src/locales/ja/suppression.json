@@ -19,7 +19,7 @@
       "scheduled": "予定"
     },
     "scope": {
-      "group": "グループ",
+      "group": "フォルダ",
       "node": "ノード",
       "profile": "プロファイル",
       "system": "システム全体"
@@ -57,16 +57,16 @@
     "scope": "スコープ",
     "scopeLevel": "スコープの種類",
     "lockedNode": "ノード",
-    "lockedGroup": "グループ",
-    "inclSubgroups": "（サブグループを含む）",
+    "lockedGroup": "フォルダ",
+    "inclSubgroups": "（サブフォルダを含む）",
     "level": {
       "node": "ノード",
-      "groupId": "グループ",
+      "groupId": "フォルダ",
       "profile": "デバイスプロファイル"
     },
     "pickNode": "（ノードを選択）",
     "pickProfile": "（プロファイルを選択）",
-    "pickGroup": "（グループを選択）",
+    "pickGroup": "（フォルダを選択）",
     "err": {
       "add": "ウィンドウの追加に失敗しました",
       "edit": "ウィンドウの保存に失敗しました",

@@ -606,7 +606,7 @@
       "global": "every node",
       "profile": "profile",
       "node": "node",
-      "group_id": "folder group",
+      "group_id": "folder",
       "interface": "interface"
     },
     "tabs": {
@@ -637,7 +637,7 @@
       "scopeIdPlaceholder": {
         "profile": "Pick a device profile",
         "node": "Pick a node",
-        "group_id": "Pick a folder group"
+        "group_id": "Pick a folder"
       },
       "removeTarget": "Remove {{name}}",
       "metric": "Metric",
@@ -646,7 +646,7 @@
       "flagAlert": "Alert",
       "flagSeverity": "Severity",
       "add": "Add rule",
-      "folderGroupHint": "Also covers every group inside it.",
+      "folderGroupHint": "Also covers every folder inside it.",
       "port": "Port",
       "portPlaceholder": "Pick a port",
       "noPorts": "This node reports no ports.",
@@ -846,7 +846,7 @@
   },
   "grouping": {
     "title": "Alert grouping",
-    "info": "When nodes go down together, those with no live neighbour are rolled up into the node at the outage's edge, which alone pages. Their alerts stay open and page again if the edge recovers first.",
+    "info": "When nodes go down together, those with no live neighbor are rolled up into the node at the outage's edge, which alone pages. Their alerts stay open and page again if the edge recovers first.",
     "level": {
       "off": "Off",
       "certain": "Certain only",
@@ -872,10 +872,10 @@
       "save": "Could not add the folder level.",
       "wait": "Could not change whether to wait."
     },
-    "waitTitle": "When a neighbour is failing",
+    "waitTitle": "When a neighbor is failing",
     "wait": {
       "now": "Send at once",
-      "wait": "Wait for the neighbour"
+      "wait": "Wait for the neighbor"
     },
     "last7": "Last 7 days: {{fired}} down → {{count}} notifications, {{waiting}} if waiting",
     "last7Delay": "Last 7 days: {{fired}} down → {{count}} notifications, {{waiting}} if waiting (up to {{delay}} late)",

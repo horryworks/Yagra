@@ -34,7 +34,7 @@
     "again": "Decide again on the new server",
     "yesItem": {
       "1": "The encryption key, and the session and bus keys beside it",
-      "2": "The whole database — nodes, groups, thresholds, users, alert history, the audit log",
+      "2": "The whole database — nodes, folders, thresholds, users, alert history, the audit log",
       "3": "The metrics, if you leave that ticked",
       "4": "Events and flows, if you leave that ticked",
       "5": "This deployment's .env and composition, including any local changes",

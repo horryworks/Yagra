@@ -177,10 +177,10 @@ test.describe('a folder inside a folder', () => {
   });
 });
 
-test.describe('three nodes in Ungrouped', () => {
+test.describe('three nodes in no folder', () => {
   test.use({ mockConfig: { overrides: BOOTSTRAP_OVERRIDES } });
 
-  test('Down walks over the Ungrouped header, and Space and Shift build a working set', async ({ page }) => {
+  test('Down walks over the No folder header, and Space and Shift build a working set', async ({ page }) => {
     await page.goto('/nodes');
     const [first, second, third] = TREE_SIBLING_IDS;
     await expect(rowById(page, 'n', third)).toBeVisible();
@@ -193,7 +193,7 @@ test.describe('three nodes in Ungrouped', () => {
     await page.keyboard.press('ArrowRight');
     await expect(folder).not.toHaveAttribute('aria-expanded', /.*/);
 
-    // The next row down is the Ungrouped header, which is not something to select.
+    // The next row down is the No folder header, which is not something to select.
     await page.keyboard.press('ArrowDown');
     await expect.poll(() => selected(page)).toBe(`node:${first}`);
 
@@ -247,7 +247,7 @@ test.describe('a tree taller than its pane', () => {
     await expect(runRow(page, last)).toBeInViewport();
     expect(await scrollTop(page)).toBeGreaterThan(0);
 
-    // Home is the first row of the tree — the bootstrap mock's empty folder, above the Ungrouped
+    // Home is the first row of the tree — the bootstrap mock's empty folder, above the No folder
     // header — not the first node.
     await page.keyboard.press('Home');
     await expect.poll(() => selected(page)).toMatch(/^group:/);

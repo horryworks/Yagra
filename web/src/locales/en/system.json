@@ -387,7 +387,7 @@
         },
         "l3": {
           "name": "Interface addresses",
-          "info": "Which IP prefixes each device has an address in. The network map derives links from shared subnets."
+          "info": "Which subnets each device has an address in. The network map derives links from shared subnets."
         },
         "arp": {
           "name": "ARP / IPv6 neighbor cache",
@@ -462,7 +462,7 @@
         "range": "{{name}}: enter a whole number between {{min}} and {{max}}.",
         "save": "failed to save retention settings"
       },
-      "confirm": "Shorter retention deletes older data on the next sweep. This cannot be undone.",
+      "confirm": "Shorter retention deletes older data at the next cleanup. This cannot be undone.",
       "confirmSave": "Save and delete older data"
     }
   },
@@ -614,7 +614,7 @@
     },
     "delete": {
       "title": "Delete organization",
-      "confirmText": "Delete <b>{{name}}</b>? Its imported device nodes, network scope, and HostTree groups are removed. Metric history in the TSDB is left. This cannot be undone."
+      "confirmText": "Delete <b>{{name}}</b>? Its imported device nodes, network scope, and folders are removed. Metric history in the TSDB is left. This cannot be undone."
     },
     "orgPage": {
       "note": "The devices Meraki lists for this organization, and how new ones are imported",
@@ -746,7 +746,7 @@
       "collection_template_items": "Metric set entries",
       "profile_collection_templates": "Profile → metric set links",
       "classification_rules": "Classification rules",
-      "node_groups": "Node groups",
+      "node_groups": "Folders",
       "nodes": "Nodes",
       "thresholds": "Thresholds",
       "url_checks": "URL monitors",

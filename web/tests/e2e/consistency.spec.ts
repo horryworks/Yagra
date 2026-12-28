@@ -86,7 +86,7 @@ test('the inventory header agrees with the list it is a summary of', async ({ pa
   // reading "1 nodes" is the kind of thing only a real deployment with one node ever shows.
   const noun = summary.total === 1 ? 'node' : 'nodes';
   await expect(note).toContainText(`${summary.total} ${noun}`);
-  await expect(note).toContainText(`${groups.length} groups`);
+  await expect(note).toContainText(`${groups.length} folders`);
 
   const attention = summary.states.warning + summary.states.critical + summary.states.unreachable;
   if (attention > 0) await expect(note).toContainText(`${attention} need attention`);

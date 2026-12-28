@@ -519,7 +519,7 @@ async fn set_wireless_controller(
         if !exists {
             return Err(ApiError::not_found(
                 "group_not_found",
-                format!("no group {group}"),
+                format!("no folder {group}"),
             ));
         }
     }

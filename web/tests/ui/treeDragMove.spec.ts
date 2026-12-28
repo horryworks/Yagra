@@ -307,7 +307,7 @@ test('a folder dragged onto an ungrouped node is refused, and the same drag work
   page,
 }) => {
   // ADR-162 decision 6, in the browser. A folder may now be dropped beside a node — but NOT beside
-  // a node in the "Ungrouped" bucket, which is drawn apart from the top-level folders. The server
+  // a node in the "No folder" bucket, which is drawn apart from the top-level folders. The server
   // would compute a real position there (both live in the same sibling scope), and the folder would
   // then appear somewhere the operator did not drop it.
   //
@@ -318,7 +318,7 @@ test('a folder dragged onto an ungrouped node is refused, and the same drag work
   // other specs that count `.ntree-node`.
   //
   // 🚨 **The second half is what makes the first half mean anything.** "No request was sent" is
-  // also what a broken drag looks like, so the same drag is then dropped on the Ungrouped header
+  // also what a broken drag looks like, so the same drag is then dropped on the No folder header
   // and must produce one — a positive control in the same test, on the same payload.
   const placements: string[] = [];
   await page.route(
@@ -345,7 +345,7 @@ test('a folder dragged onto an ungrouped node is refused, and the same drag work
   expect(placements, 'a folder was placed among the ungrouped nodes').toHaveLength(0);
   expect(moves, 'a folder drop must never send a node move').toHaveLength(0);
 
-  // The positive control, same gesture: the Ungrouped header is the root drop zone and re-parents
+  // The positive control, same gesture: the No folder header is the root drop zone and re-parents
   // the folder to the top level. The drag has to be started again — a drop ends it, which is the
   // behaviour every other test on this page relies on.
   await startDragOn(page, folder);

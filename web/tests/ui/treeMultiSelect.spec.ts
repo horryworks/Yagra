@@ -161,7 +161,7 @@ test('the menu on a checked row moves the whole batch, and offers nothing that m
   page,
 }) => {
   // 🚨 THE REGRESSION (Inc.2), in the gesture the report used: Shift-select three rows, right-click
-  // one of them, take the first "Move" you see. The menu used to put "Move to group…" — this one
+  // one of them, take the first "Move" you see. The menu used to put "Move to folder…" — this one
   // row — above "Move 3 selected…", and on a menu that ran off the bottom of the screen the single
   // one was the only one visible. Ctrl and Shift were identical.
   await page.goto('/nodes');
@@ -174,7 +174,7 @@ test('the menu on a checked row moves the whole batch, and offers nothing that m
   await rows.nth(1).click({ button: 'right' });
   const menu = page.getByRole('menu');
   await expect(menu).toBeVisible();
-  await expect(menu.getByRole('button', { name: 'Move to group…', exact: true })).toHaveCount(0);
+  await expect(menu.getByRole('button', { name: 'Move to folder…', exact: true })).toHaveCount(0);
   const bulk = menu.getByRole('button', { name: 'Move 3 selected…', exact: true });
   await expect(bulk).toBeVisible();
   // And it sits where the single item used to — the first move item in the menu, not below a
@@ -203,10 +203,10 @@ test('the menu on a row outside the batch names the row, and still offers the ba
   await rows.nth(2).click({ button: 'right' });
   const menu = page.getByRole('menu');
   await expect(menu).toBeVisible();
-  // ADR-055 R1: with a batch on screen, an unqualified "Move to group…" reads as the batch.
-  await expect(menu.getByRole('button', { name: 'Move to group…', exact: true })).toHaveCount(0);
+  // ADR-055 R1: with a batch on screen, an unqualified "Move to folder…" reads as the batch.
+  await expect(menu.getByRole('button', { name: 'Move to folder…', exact: true })).toHaveCount(0);
   await expect(
-    menu.getByRole('button', { name: `Move "${name}" to group…`, exact: true }),
+    menu.getByRole('button', { name: `Move "${name}" to folder…`, exact: true }),
   ).toBeVisible();
   await expect(menu.getByRole('button', { name: 'Move 2 selected…', exact: true })).toBeVisible();
 });

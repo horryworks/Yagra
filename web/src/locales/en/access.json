@@ -188,18 +188,18 @@
       "delete": "Delete user"
     },
     "scope": {
-      "all": "All groups",
-      "groups_one": "{{count}} group",
-      "groups_other": "{{count}} groups",
-      "none": "No groups"
+      "all": "All folders",
+      "groups_one": "{{count}} folder",
+      "groups_other": "{{count}} folders",
+      "none": "No folders"
     },
     "scopeModal": {
       "title": "Visibility scope — {{name}}",
-      "groups": "Node groups",
-      "noGroups": "No node groups exist yet, so there is nothing to limit this account to.",
+      "groups": "Folders",
+      "noGroups": "No folders exist yet, so there is nothing to limit this account to.",
       "hintAll": "Nothing selected — this account sees the whole fleet.",
-      "hintGroups_one": "This account will see {{count}} group and everything beneath it.",
-      "hintGroups_other": "This account will see {{count}} groups and everything beneath them.",
+      "hintGroups_one": "This account will see {{count}} folder and everything beneath it.",
+      "hintGroups_other": "This account will see {{count}} folders and everything beneath them.",
       "revokes": "Saving signs the account out of its current sessions."
     },
     "field": {
@@ -231,7 +231,7 @@
       "delete": "failed to delete user",
       "changePw": "failed to change password",
       "changeScope": "failed to change scope",
-      "loadGroups": "failed to load node groups"
+      "loadGroups": "failed to load folders"
     },
     "kindInfo": {
       "oidc": {

@@ -46,9 +46,9 @@
     "actions": "操作"
   },
   "scope": {
-    "all": "全グループ",
-    "groups_other": "グループ {{count}} 件",
-    "none": "グループなし"
+    "all": "すべてのフォルダ",
+    "groups_other": "フォルダ {{count}} 件",
+    "none": "フォルダなし"
   },
   "state": {
     "active": "有効",
