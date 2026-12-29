@@ -10,6 +10,8 @@
 
 ## Unreleased
 
+## v0.3.116 — Alert notifications that failed are sent again, incidents close when an alert changes severity, and a cleared alert shows when it cleared
+
 ### Improvements
 
 - **Boxes on the network map can be placed further left and up.** In Edit layout they used to stop at the edge where the automatic layout starts. Fit now shows every box, whichever side it was put on.
