@@ -169,6 +169,7 @@ async fn read(
         over: ranges::never(),
         silences: 0,
         complaints: 0,
+        tables: 0,
         stopped: None,
         last_error: None,
     };
@@ -214,6 +215,8 @@ struct Walk<'a> {
     over: Vec<Vec<u32>>,
     silences: u32,
     complaints: u32,
+    /// Tables that were not read to their end.
+    tables: u32,
     stopped: Option<DeviceReadStop>,
     last_error: Option<RawReadError>,
 }
@@ -260,7 +263,14 @@ impl Walk<'_> {
                     if missed == 0 {
                         // The table only: an index can hold a name.
                         let table = after.get(..COLUMN_ARCS).unwrap_or(&after);
-                        tracing::info!(?table, reason = ?e, "a part of a device could not be read");
+                        // One line a read in an ordinary log: a device that is wrong in one
+                        // table is wrong in every column of it.
+                        if self.tables == 0 {
+                            tracing::info!(?table, reason = ?e, "a part of a device could not be read");
+                        } else {
+                            tracing::debug!(?table, reason = ?e, "another part could not be read");
+                        }
+                        self.tables += 1;
                     }
                     missed += 1;
                     answer.progress_if_due().await;
@@ -664,8 +674,8 @@ mod tests {
         assert_eq!(got.last().unwrap().stopped, Some(DeviceReadStop::Silent));
     }
 
-    /// Measured on a wireless controller: behind a table whose index spells out a name, it refused
-    /// every request until the next maker's range, and the steps ran out inside the index.
+    /// Measured on a wireless controller, which gives the rows of a table indexed by a name out of
+    /// order: the steps over it ran out inside the index, and nothing behind it was read.
     #[tokio::test]
     async fn a_broken_table_behind_a_long_index_does_not_end_the_read() {
         let mut a = agent();

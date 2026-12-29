@@ -151,8 +151,8 @@ const COMMON_WORDS: &[&str] = &[
 pub(super) struct Masker {
     /// Lower-cased value -> replacement, longest first.
     known: Vec<(Vec<u8>, String)>,
-    /// The ones among them that are also the model's name. They are replaced where they are the
-    /// whole value, and not inside another one.
+    /// The ones among them that are also the model's name. They tell nobody apart, so they are
+    /// replaced in the columns that hold a name and nowhere else.
     also_model: Vec<Vec<u8>>,
     counts: HashMap<&'static str, usize>,
     /// Words of the device's own description that name its maker or model.

@@ -73,6 +73,9 @@ const NEVER: &[&[u32]] = &[
     &[1, 3, 6, 1, 4, 1, 9, 9, 599], // wireless clients
     &[1, 3, 6, 1, 4, 1, 9, 9, 513, 1, 4], // the access points' login
     &[1, 3, 6, 1, 4, 1, 9, 9, 517, 1, 3], // the groups' local login, with its keys
+    &[1, 3, 6, 1, 4, 1, 9, 9, 610], // neighbours' access points and network names
+    &[1, 3, 6, 1, 4, 1, 9, 9, 622], // wireless clients as they sign in
+    &[1, 3, 6, 1, 4, 1, 9, 9, 842], // who may use what
     &[1, 3, 6, 1, 4, 1, 14179, 1, 1, 2], // the trap log
     &[1, 3, 6, 1, 4, 1, 14179, 1, 2], // management: sessions, users, communities
     &[1, 3, 6, 1, 4, 1, 14179, 2, 1], // networks with their keys, clients, neighbours' networks
@@ -192,6 +195,7 @@ mod tests {
             &[1, 3, 6, 1, 4, 1, 9, 9, 96, 1, 1, 1, 1, 8][..], // ccCopyUserPassword
             &[1, 3, 6, 1, 4, 1, 2011, 6, 10, 1, 2, 4, 1, 6][..],
             &[1, 3, 6, 1, 4, 1, 14179, 2, 1, 7, 1, 11][..], // a neighbour's network name
+            &[1, 3, 6, 1, 4, 1, 9, 9, 610, 1, 1, 8, 1, 1][..], // the same, in Cisco's own range
             &[1, 3, 6, 1, 4, 1, 9, 9, 513, 1, 4, 1, 0][..], // the access points' login name
         ] {
             assert!(never.iter().any(|n| oid.starts_with(n)), "{oid:?}");
