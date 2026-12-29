@@ -94,7 +94,7 @@ struct V2c(Snmp2cClient);
 impl RawSnmpSession for V2c {
     async fn page_after(&mut self, after: &[u32], max_rows: u32) -> Result<RawPage, RawReadError> {
         let cursor = ObjectIdentifier::try_from(after).map_err(|()| RawReadError::Complained)?;
-        match self.0.get_bulk(&cursor, max_rows).await {
+        match self.0.get_bulk_or_end(&cursor, max_rows).await {
             Ok(page) => Ok(page_of(page)),
             Err(e) if matches!(crate::snmp::outcome_of(&e), ColumnOutcome::Failed) => {
                 Err(RawReadError::Silent)
@@ -140,7 +140,7 @@ impl RawSnmpSession for V3 {
             Ok(Ok(pdu)) => bindings_of(pdu.varbinds)
                 .and_then(|b| {
                     let from = ObjectIdentifier::try_from(after).ok()?;
-                    crate::snmp_v2c::bulk_result(&from, b).ok()
+                    crate::snmp_v2c::bulk_result_or_end(&from, b).ok()
                 })
                 .map(page_of)
                 .ok_or(RawReadError::Complained),

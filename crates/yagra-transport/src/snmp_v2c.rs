@@ -242,6 +242,18 @@ impl Snmp2cClient {
         bulk_result(cursor, bindings)
     }
 
+    /// [`Self::get_bulk`] for a reader of a whole device, which also asks where nothing is left.
+    pub(crate) async fn get_bulk_or_end(
+        &self,
+        cursor: &ObjectIdentifier,
+        max_repetitions: u32,
+    ) -> Result<BulkResult, SnmpClientError> {
+        let bindings = self
+            .exchange(snmp::MSG_GET_BULK, cursor, 0, max_repetitions)
+            .await?;
+        bulk_result_or_end(cursor, bindings)
+    }
+
     /// Send one request and wait for its reply.
     async fn exchange(
         &self,
@@ -372,9 +384,43 @@ pub(crate) fn bulk_result(
     Ok(page)
 }
 
+/// [`bulk_result`], for a cursor behind which the device has nothing. The reply then names the
+/// cursor itself (RFC 3416 §4.2.3), which that function refuses as an agent going round in circles.
+///
+/// Beside it rather than in it: every table walk goes through that one, and there "nothing after
+/// this" would turn from an error into a table that was read and is empty.
+pub(crate) fn bulk_result_or_end(
+    cursor: &ObjectIdentifier,
+    bindings: Vec<(ObjectIdentifier, Binding)>,
+) -> Result<BulkResult, SnmpClientError> {
+    let end = |b: &Binding| matches!(b, Binding::Exception(BindingValue::EndOfMibView));
+    if !bindings.is_empty() && bindings.iter().all(|(_, b)| end(b)) {
+        return Ok(BulkResult {
+            end_of_mib_view: true,
+            ..BulkResult::default()
+        });
+    }
+    bulk_result(cursor, bindings)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nothing_behind_the_cursor_is_the_end_and_not_an_error() {
+        let at = oid("1.3.6.1.4.1.2021");
+        let end = || Binding::Exception(BindingValue::EndOfMibView);
+        let reply = || vec![(at.clone(), end()), (at.clone(), end())];
+        let page = bulk_result_or_end(&at, reply()).unwrap();
+        assert!(page.end_of_mib_view && page.values.is_empty());
+        assert!(
+            bulk_result(&at, reply()).is_err(),
+            "a table walk is as it was"
+        );
+        let back = vec![(at.clone(), Binding::Value(ObjectValue::Integer(1)))];
+        assert!(bulk_result_or_end(&at, back).is_err());
+    }
 
     fn oid(s: &str) -> ObjectIdentifier {
         let arcs: Vec<u32> = s.split('.').map(|p| p.parse().unwrap()).collect();
