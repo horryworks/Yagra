@@ -104,6 +104,7 @@ mod session;
 pub(crate) mod subnet_overlaps;
 mod support;
 mod support_collect;
+mod support_history;
 pub(crate) mod system;
 #[cfg(test)]
 pub(crate) mod tests_support;

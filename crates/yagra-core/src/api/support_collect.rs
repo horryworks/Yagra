@@ -187,6 +187,13 @@ pub(super) async fn build(
         "Every currently-active alert",
         &st.alerts.active_alerts(),
     )?;
+    super::support_history::add(
+        &mut b,
+        st,
+        admin,
+        now - chrono::Duration::hours(i64::from(hours)),
+    )
+    .await?;
     match admin
         .audit
         .list(&yagra_auth::audit::AuditFilter::newest(AUDIT_ROWS))

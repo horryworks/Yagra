@@ -481,6 +481,15 @@ impl BundleBuilder {
         self.files.iter().map(|f| f.path.as_str()).collect()
     }
 
+    /// One file as it stands so far. Test-only, like [`Self::paths`].
+    #[cfg(any(test, feature = "test-util"))]
+    pub fn bytes_of(&self, path: &str) -> Option<&[u8]> {
+        self.files
+            .iter()
+            .find(|f| f.path == path)
+            .map(|f| f.bytes.as_slice())
+    }
+
     /// What has been declared missing so far, as `(what, why)`. Test-only, and the counterpart to
     /// [`Self::paths`]: for this bundle an omission is a *result*, not an absence, so a collector
     /// that records none is as wrong as one that records the wrong file.

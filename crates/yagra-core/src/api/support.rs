@@ -670,6 +670,7 @@ mod tests {
             .map(|e| e["path"].as_str().unwrap())
             .collect();
         assert_eq!(listed[..2], ["report.json", "public.json"]);
+        assert!(listed.contains(&"alerts/history.json"), "{listed:?}");
 
         let res = router(st.clone())
             .oneshot(

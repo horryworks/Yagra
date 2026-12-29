@@ -23,6 +23,7 @@
 - **One secret in one log no longer stops the whole support bundle.** Only the file that holds it is left out, and `MANIFEST.json` names the file and the reason, never the value. `GET /api/v1/system/support-bundle` no longer answers `500 support_bundle_redaction_failed`.
   - The bundle's files are now also checked for the credentials stored in Yagra. If one of them cannot be decrypted, every log is left out.
   - More is recognized: a password that holds a `/` inside a URL, stored password hashes, and, in a remote poller's log, URLs with a password and Yagra API tokens.
+- **A support bundle now says what happened, not only how things stand.** It also carries the alert history, the notifications that were sent and how each ended, the routing rules, the maintenance windows, config backup's state and login attempts, and the state of upgrades. History covers the same time as the logs. A notification channel goes in as its name and kind; its address and key are left out.
 - **"Configuration bundle" is now called "Copy settings".** It copies settings to another Yagra; "Move to another server" moves everything. The screen, its address and the file are unchanged.
 
 ### Bug Fixes
