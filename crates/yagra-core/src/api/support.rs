@@ -41,8 +41,7 @@ use serde::Deserialize;
 use yagra_common::NodeId;
 use yagra_ops::poller_logs::RemoteLogs;
 use yagra_ops::support_bundle::{
-    self, BundleBuilder, BundleError, SecretScan, DEFAULT_SINCE_HOURS, MAX_LOG_BYTES,
-    MAX_SINCE_HOURS,
+    self, BundleBuilder, BundleError, DEFAULT_SINCE_HOURS, MAX_LOG_BYTES, MAX_SINCE_HOURS,
 };
 
 /// This domain's slice of the OpenAPI document (ADR-035), merged by [`super::openapi::document`].
@@ -74,16 +73,16 @@ pub(crate) struct BundleQuery {
 /// A downloadable archive of this deployment's logs and status.
 ///
 /// Written for a deployment behind an air gap: every entry is text, `MANIFEST.json` lists what is
-/// carried **and what is deliberately not**, and a redaction scan over the assembled bytes aborts
-/// the export rather than shipping a secret.
+/// carried **and what is deliberately not**, and a redaction scan leaves out any file that holds a
+/// secret, naming it and the rule there.
 #[utoipa::path(
     get, path = "/api/v1/system/support-bundle", tag = "system",
     params(BundleQuery),
     responses(
-        (status = 200, description = "A gzipped tar of JSON and text files: build provenance, every system-health section, the environment allow-list, applied migrations, table sizes, active alerts, the audit tail, the Prometheus scrape, and rotated log files — core's, any co-located poller's, and any remote-site poller's that answered a request on the bus within the collection deadline. With `node_id`, also a `node/` section describing that one node — its inventory row and owning poller, its stored interface rows, the metrics it is configured to collect, which of those are arriving, and its alerts. Carries no secrets — see MANIFEST.json's `omitted` and `redaction` sections", content_type = "application/gzip"),
+        (status = 200, description = "A gzipped tar of JSON and text files: build provenance, every system-health section, the environment allow-list, applied migrations, table sizes, active alerts, the audit tail, the Prometheus scrape, and rotated log files — core's, any co-located poller's, and any remote-site poller's that answered a request on the bus within the collection deadline. With `node_id`, also a `node/` section describing that one node — its inventory row and owning poller, its stored interface rows, the metrics it is configured to collect, which of those are arriving, and its alerts. A file that matches the redaction scan is left out — see MANIFEST.json's `omitted` and `redaction` sections", content_type = "application/gzip"),
         (status = 401, description = "No valid bearer token", body = super::error::ErrorBody),
         (status = 403, description = "Role lacks any of ManageSystem, ManageCredentials or ViewAudit", body = super::error::ErrorBody),
-        (status = 500, description = "The redaction scan matched, so nothing was released. The rule and the file are named in the log, never the value", body = super::error::ErrorBody),
+        (status = 500, description = "The archive could not be assembled", body = super::error::ErrorBody),
         (status = 503, description = "Inventory storage is unavailable (skeleton mode)", body = super::error::ErrorBody),
     ),
 )]
@@ -324,7 +323,23 @@ async fn build(
     // awaits: a fan-out to every site plus a bounded wait for the answers. The result is moved into
     // the blocking closure below, which decides which of them to keep — that decision needs the
     // on-disk file list, and reading it is itself blocking.
-    let remote = collect_remote_poller_logs(st, admin, hours).await;
+    //
+    // The stored credentials are read first (ADR-297 decision 3). A log checked for some of them is
+    // not a checked log, so when they cannot all be read every log is left out instead.
+    let scan = support_bundle::env_scan();
+    let (scan, logs) = match admin.creds.secret_literals().await {
+        Ok(values) => (
+            scan.with_literals(
+                "the secret of a credential stored in this deployment",
+                values,
+            ),
+            Some(collect_remote_poller_logs(st, admin, hours).await),
+        ),
+        Err(e) => {
+            tracing::warn!(error = %e, "support bundle: stored credentials unreadable, logs left out");
+            (scan, None)
+        }
+    };
 
     // ── Logs, then assembly ───────────────────────────────────────────────────────────────────
     // Everything from here is synchronous and unbounded-ish: `collect_logs` reads up to
@@ -334,9 +349,15 @@ async fn build(
     // exactly when the deployment is already unwell and someone is watching. Onto the blocking
     // pool, the same discipline the IP→ASN reloader (`ipasn::start_reload`) and the store-and-forward disk
     // read (`yagra-poller`) already follow.
-    let scan = SecretScan::from_env();
     tokio::task::spawn_blocking(move || {
-        collect_logs(&mut b, hours, remote);
+        match logs {
+            Some(remote) => collect_logs(&mut b, hours, remote),
+            None => b.omit(
+                "logs/",
+                "at least one stored credential could not be decrypted, so the logs could not be \
+                 checked for it and none is carried. health/credentials.json says which",
+            ),
+        }
         b.finish(&scan, now)
     })
     .await
@@ -722,7 +743,11 @@ fn add_remote_poller_logs(
             continue;
         }
         said_something = true;
-        b.omit(format!("logs/remote/ ({})", gap.poller_id), gap.why);
+        let what = match gap.file {
+            Some(file) => format!("logs/remote/{file} ({})", gap.poller_id),
+            None => format!("logs/remote/ ({})", gap.poller_id),
+        };
+        b.omit(what, gap.why);
     }
     if said_something {
         return;
@@ -763,25 +788,9 @@ fn is_plain_file_name(name: &str) -> bool {
 
 /// Map assembly failures onto the API envelope.
 ///
-/// The redaction hit is the one worth its own code: it is not a server fault the operator should
-/// retry past, it is the export refusing to release something. The message names the file and the
-/// rule and **never the matched value** — this text reaches a log and a screen.
+/// Neither says what failed: the detail goes to the log.
 fn to_api_error(e: BundleError) -> ApiError {
     match e {
-        BundleError::SecretDetected { file, rule } => {
-            tracing::error!(
-                file = %file,
-                rule = %rule,
-                "support bundle refused: the redaction scan matched"
-            );
-            ApiError::internal_with_code(
-                "support_bundle_redaction_failed",
-                format!(
-                    "the redaction scan matched {rule} in {file}, so no bundle was produced. \
-                     This is a leak to fix, not a check to bypass."
-                ),
-            )
-        }
         BundleError::Archive(e) => ApiError::from_internal(
             &e,
             "support bundle",
@@ -975,6 +984,7 @@ mod tests {
                 // why the counts have to carry the fact instead.
                 gaps: vec![RemoteLogGap {
                     poller_id: "edge-1".to_owned(),
+                    file: None,
                     why: "it did not finish answering".to_owned(),
                 }],
                 asked: 1,
@@ -1060,8 +1070,11 @@ mod tests {
         let omitted: Vec<&str> = b.omissions().iter().map(|(what, _)| *what).collect();
         assert!(omitted.contains(&"logs/remote/ (edge-1)"), "{omitted:?}");
         assert!(omitted.contains(&"logs/remote/ (edge-2)"), "{omitted:?}");
-        b.finish(&SecretScan::patterns_only(), chrono::Utc::now())
-            .expect("the bundle still builds");
+        b.finish(
+            &yagra_common::secret_scan::SecretScan::new(),
+            chrono::Utc::now(),
+        )
+        .expect("the bundle still builds");
     }
 
     async fn send(st: ApiState, token: Option<&str>) -> Response {
@@ -1131,23 +1144,7 @@ mod tests {
         );
     }
 
-    /// The redaction refusal carries a code the UI can branch on, and its message names the rule
-    /// and the file without ever naming the value — this string reaches a log and a screen.
-    #[test]
-    fn a_redaction_hit_is_a_typed_refusal_that_discloses_nothing() {
-        let err = to_api_error(BundleError::SecretDetected {
-            file: "logs/yagra-core.2026-08-06-14.log".to_owned(),
-            rule: "a URL carrying user:password@ userinfo",
-        });
-        assert_eq!(err.status(), StatusCode::INTERNAL_SERVER_ERROR);
-        assert_eq!(err.code(), "support_bundle_redaction_failed");
-        assert!(err.message().contains("logs/yagra-core.2026-08-06-14.log"));
-        assert!(err.message().contains("userinfo"));
-    }
-
-    /// An I/O or serialization failure reveals nothing about itself (security.md), unlike the
-    /// redaction refusal above — which is deliberately specific because the operator has to act on
-    /// it.
+    /// An I/O or serialization failure reveals nothing about itself (security.md).
     #[test]
     fn an_internal_failure_reveals_nothing_about_itself() {
         let err = to_api_error(BundleError::Archive(std::io::Error::other(

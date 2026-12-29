@@ -81,6 +81,8 @@ pub struct RemoteLogFile {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RemoteLogGap {
     pub poller_id: String,
+    /// The one file this is about, when the poller sent its others. `None` for the whole poller.
+    pub file: Option<String>,
     /// Written for the manifest, so it reads as an explanation rather than a status code.
     pub why: String,
 }
@@ -89,7 +91,8 @@ pub struct RemoteLogGap {
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct RemoteLogs {
     pub files: Vec<RemoteLogFile>,
-    /// One entry per poller that was asked and produced nothing usable. **Never left empty by
+    /// One entry per poller that was asked and produced nothing usable, and one per file a poller
+    /// left out. **Never left empty by
     /// accident**: a site that says nothing has to be named, because "no file from Tokyo" and "no
     /// poller in Tokyo" look identical in an archive (ADR-045 decision 3).
     pub gaps: Vec<RemoteLogGap>,
@@ -119,6 +122,8 @@ struct Pending {
     /// Next sequence number expected, so a hole is detected rather than silently concatenated.
     next_seq: u32,
     refused: Option<String>,
+    /// `(name, rule)` of each file this poller's own scan left out.
+    withheld: Vec<(String, String)>,
     gap: Option<String>,
     done: bool,
     /// Whether this poller sent anything at all. Distinct from `done`, which is also set by a
@@ -278,6 +283,10 @@ async fn gather(
         if chunk.last {
             p.done = true;
         }
+        if let Some(rule) = chunk.withheld {
+            p.withheld.push((chunk.name, rule));
+            continue;
+        }
         let Some(slice) = chunk.slice() else {
             p.gap = Some(
                 "part of its reply was not decodable, so nothing from this poller was kept"
@@ -314,16 +323,15 @@ fn assemble(pending: HashMap<String, Pending>) -> RemoteLogs {
         if let Some(why) = &p.refused {
             out.gaps.push(RemoteLogGap {
                 poller_id: id,
-                why: format!(
-                    "the poller refused: {why}. Its own scan runs there because core cannot see a \
-                     device credential — see the ADR-045 note in yagra-poller's support_logs."
-                ),
+                file: None,
+                why: format!("the poller refused: {why}"),
             });
             continue;
         }
         if let Some(why) = &p.gap {
             out.gaps.push(RemoteLogGap {
                 poller_id: id,
+                file: None,
                 why: why.clone(),
             });
             continue;
@@ -331,6 +339,7 @@ fn assemble(pending: HashMap<String, Pending>) -> RemoteLogs {
         if !p.done {
             out.gaps.push(RemoteLogGap {
                 poller_id: id,
+                file: None,
                 why: format!(
                     "it did not finish answering within {}s. It may be unreachable, mid-restart, or \
                      on a link too slow for its log — health/pollers.json says when core last heard \
@@ -340,9 +349,20 @@ fn assemble(pending: HashMap<String, Pending>) -> RemoteLogs {
             });
             continue;
         }
-        if p.files.is_empty() {
+        for (name, rule) in &p.withheld {
+            out.gaps.push(RemoteLogGap {
+                poller_id: id.clone(),
+                file: Some(name.clone()),
+                why: format!(
+                    "the poller's own scan matched {rule} in this file, so the file was left out. \
+                     The value is recorded nowhere"
+                ),
+            });
+        }
+        if p.files.is_empty() && p.withheld.is_empty() {
             out.gaps.push(RemoteLogGap {
                 poller_id: id,
+                file: None,
                 why: "it answered, and had no log file in the requested window. That is a real \
                       answer: the site is reachable and simply wrote nothing that recently."
                     .to_owned(),
@@ -353,6 +373,7 @@ fn assemble(pending: HashMap<String, Pending>) -> RemoteLogs {
             if total.saturating_add(bytes.len()) > TOTAL_MAX_BYTES {
                 out.gaps.push(RemoteLogGap {
                     poller_id: id.clone(),
+                    file: None,
                     why: format!(
                         "the {TOTAL_MAX_BYTES}-byte ceiling on remote poller logs was reached \
                          before this file. Request a shorter window, or take a second bundle."
@@ -424,6 +445,7 @@ mod tests {
             name: name.to_owned(),
             bytes: encode_raw(body),
             refused: None,
+            withheld: None,
         }
     }
 
@@ -517,6 +539,28 @@ mod tests {
         assert!(out.files.is_empty());
         assert_eq!(out.gaps.len(), 1);
         assert!(out.gaps[0].why.contains("found a credential"));
+    }
+
+    /// A file the poller left out is named with its rule, and the others are kept.
+    #[tokio::test]
+    async fn a_file_left_out_is_named_and_the_rest_is_kept() {
+        let req = Uuid::from_u128(7);
+        let mut left_out = chunk(req, "edge-1", 0, false, "a.log", b"");
+        left_out.withheld = Some("a PEM private key block".to_owned());
+        let out = reassemble(
+            &["edge-1"],
+            vec![
+                left_out,
+                chunk(req, "edge-1", 1, false, "b.log", b"fine\n"),
+                chunk(req, "edge-1", 2, true, "", b""),
+            ],
+        )
+        .await;
+        assert_eq!(out.files.len(), 1);
+        assert_eq!(out.files[0].name, "b.log");
+        assert_eq!(out.gaps.len(), 1);
+        assert_eq!(out.gaps[0].file.as_deref(), Some("a.log"));
+        assert!(out.gaps[0].why.contains("PEM"), "{}", out.gaps[0].why);
     }
 
     /// A site that never answers is named. This is the property the whole gap list exists for:

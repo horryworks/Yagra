@@ -26,21 +26,21 @@
 //! `README.txt` for whoever has to sign off on it. A single giant JSON blob would satisfy none of
 //! that, and a binary format would fail the review outright.
 //!
-//! # Secrets: allow-list in, fail-closed out
+//! # Secrets: allow-list in, scan out
 //!
 //! Two mechanisms, because either alone has a known hole:
 //!
 //! 1. **[`ENV_ALLOWLIST`]** — environment is carried by name, never by sweep. A deny-list would
 //!    catch `YAGRA_NATS_POLLER_PASSWORD` and miss the password embedded in `YAGRA_DATABASE_URL`'s
 //!    userinfo, which is the one that actually ships.
-//! 2. **[`SecretScan`]** — every assembled byte is scanned before the archive is written, and a hit
-//!    **fails the whole bundle** rather than redacting it. Redact-and-continue is the wrong default
-//!    here: it assumes the pattern set is complete, and the cost of being wrong is a credential
-//!    crossing an air gap. A refusal is recoverable; a leak is not.
+//! 2. **[`SecretScan`]** — every file is scanned before the archive is written, and one that matches
+//!    is **left out whole**, named with its rule in the manifest (ADR-297 decision 2). Not blanked:
+//!    that would assume the match is the only secret in the file. Not the whole bundle refused
+//!    either, which is what ADR-045 did: one bad log line then meant nothing could be sent at all.
 //!
-//! The scanner's strongest rule is not a pattern at all — it is the set of *literal* secret values
-//! this process can see in its own environment. That catches a credential arriving through a path
-//! nobody anticipated, which is the failure a pattern list cannot describe in advance.
+//! The scan's strongest rule is not a pattern — it is the set of *literal* secrets core knows: its
+//! own environment ([`env_scan`]) and, added by the caller, every stored credential. That catches
+//! one arriving through a path nobody anticipated, which a pattern list cannot describe in advance.
 
 use crate::tar_writer::TarWriter;
 use chrono::{DateTime, Utc};
@@ -48,6 +48,7 @@ use serde::Serialize;
 use sqlx::{PgPool, Row};
 use std::io::Write;
 use std::time::SystemTime;
+use yagra_common::secret_scan::{SecretScan, MIN_SECRET_LEN};
 
 /// Names the archive so a file on disk is identifiable without the tool that wrote it — the same
 /// reasoning as core's `config_bundle::BUNDLE_FORMAT`.
@@ -69,27 +70,11 @@ pub const MAX_SINCE_HOURS: u32 = 168;
 /// which is a wrong answer rather than a missing one.
 pub const MAX_LOG_BYTES: usize = 24 * 1024 * 1024;
 
-/// A value shorter than this is never treated as a secret literal by [`SecretScan`].
-///
-/// Without a floor, a `POSTGRES_PASSWORD=yagra` in a lab deployment forbids the substring `yagra`,
-/// which appears in every path, table name and log line in the bundle — the scan would refuse
-/// every bundle forever and the feature would be turned off rather than fixed.
-const MIN_SECRET_LEN: usize = 8;
-
 // ── Errors ────────────────────────────────────────────────────────────────────────────────────
 
 /// What can stop a bundle being produced.
 #[derive(Debug, thiserror::Error)]
 pub enum BundleError {
-    /// The redaction scan found something. **Deliberately carries no value** — naming the offending
-    /// string in an error message would copy the secret into the log that error is written to.
-    #[error("redaction scan matched {rule} in {file}")]
-    SecretDetected {
-        /// Archive path of the entry that matched.
-        file: String,
-        /// Which rule fired, for diagnosis without disclosure.
-        rule: &'static str,
-    },
     #[error("assembling the archive failed")]
     Archive(#[from] std::io::Error),
     #[error(transparent)]
@@ -238,28 +223,6 @@ pub fn env_snapshot() -> Vec<EnvEntry> {
 
 // ── Redaction scan ────────────────────────────────────────────────────────────────────────────
 
-/// The fail-closed check that runs over every assembled byte before the archive is written.
-///
-/// Two rule families, and the order of value between them is worth stating: the **literals** are
-/// stronger than the patterns. A pattern set can only describe leaks somebody imagined; the literal
-/// set is built from the secrets this process can actually see, so it catches one arriving through
-/// a path nobody anticipated — a library that logged a connection string, a future section that
-/// serialized a config row without thinking.
-pub struct SecretScan {
-    /// Exact values that must appear nowhere. Never logged, never put in an error.
-    literals: Vec<String>,
-    /// How many candidate secrets were seen and **not** enforced because they were shorter than
-    /// [`MIN_SECRET_LEN`].
-    ///
-    /// Reported in the manifest, and the reason is worth stating: without it, `literals = 0` has
-    /// three meanings a reviewer cannot tell apart — this process holds no secrets, it holds some
-    /// that were too short to enforce safely, or the collection is broken. The first is a clean
-    /// bill of health and the third is a silent failure of the strongest rule in the scan. Found
-    /// on the first real bundle (2026-08-06), where establishing which of the three it was took an
-    /// SSH session into the deployment — exactly the work this artefact exists to remove.
-    skipped_short: usize,
-}
-
 /// Environment-variable name fragments whose value is treated as a secret literal. Matched
 /// case-insensitively against the **name**, so the value never has to look like anything.
 const SECRET_NAME_MARKERS: &[&str] = &[
@@ -273,138 +236,37 @@ const SECRET_NAME_MARKERS: &[&str] = &[
     "CREDENTIAL",
 ];
 
-impl SecretScan {
-    /// Build the scan from the process environment.
-    ///
-    /// Collects two things: the value of every variable whose *name* marks it secret, and the
-    /// password out of the userinfo of every URL-shaped value (which is how the database and bus
-    /// credentials actually reach this process).
-    #[must_use]
-    pub fn from_env() -> Self {
-        let (literals, skipped_short) = literals_from(std::env::vars());
-        Self {
-            literals,
-            skipped_short,
-        }
-    }
-
-    /// A scan with no literals — the shape a deployment with no secrets in its environment gets,
-    /// and what the unit tests use so they exercise the patterns without touching process state.
-    #[cfg(any(test, feature = "test-util"))]
-    #[must_use]
-    pub fn patterns_only() -> Self {
-        Self {
-            literals: Vec::new(),
-            skipped_short: 0,
-        }
-    }
-
-    /// How many literal values this scan is enforcing, and how many candidates it declined as too
-    /// short. **Read as a pair** — see [`SecretScan::skipped_short`].
-    #[must_use]
-    pub fn literal_counts(&self) -> (usize, usize) {
-        (self.literals.len(), self.skipped_short)
-    }
-
-    /// Scan one entry. `Some(rule)` names the rule that fired; the matched text is deliberately not
-    /// returned, so a caller cannot accidentally log it.
-    #[must_use]
-    pub fn check(&self, bytes: &[u8]) -> Option<&'static str> {
-        // Non-UTF-8 cannot occur — every entry is JSON or text this process produced — but a
-        // lossy read is the safe reaction rather than skipping the scan for that entry.
-        let text = String::from_utf8_lossy(bytes);
-        if self.literals.iter().any(|lit| text.contains(lit.as_str())) {
-            return Some("a secret value from this process's environment");
-        }
-        if text.contains("PRIVATE KEY-----") {
-            return Some("a PEM private key block");
-        }
-        if contains_pat(&text) {
-            return Some("a Yagra personal access token (yat_…)");
-        }
-        if contains_url_userinfo(&text) {
-            return Some("a URL carrying user:password@ userinfo");
-        }
-        None
-    }
+/// The scan for what this process's environment holds: the value of every variable whose *name*
+/// marks it secret, and the password out of the userinfo of every URL-shaped value (which is how
+/// the database and bus credentials actually reach it). The caller adds what else it knows.
+#[must_use]
+pub fn env_scan() -> SecretScan {
+    env_scan_of(std::env::vars())
 }
 
-/// The literal secret values implied by a set of environment variables, and how many candidates
-/// were declined for being shorter than [`MIN_SECRET_LEN`].
-///
-/// Split out from [`SecretScan::from_env`] so it is testable without `std::env::set_var`, which
-/// races every other test in the binary.
-///
-/// Two sources, and the second is the one that earns the function: a variable whose **name** marks
-/// it secret, and the password inside the userinfo of any URL-shaped value. `YAGRA_DATABASE_URL`
-/// carries a credential under a name no marker list would flag.
-///
-/// The skip count exists so that "nothing to enforce" and "something to enforce that we declined"
-/// are distinguishable in the manifest. Counting is the whole fix — **the floor itself must not be
-/// lowered**: a lab `POSTGRES_PASSWORD=yagra` would forbid the substring `yagra`, which is in every
-/// path and table name in the bundle, and the scan would refuse every bundle forever.
-fn literals_from(vars: impl Iterator<Item = (String, String)>) -> (Vec<String>, usize) {
+/// Split from [`env_scan`] so it is testable without `std::env::set_var`, which races every other
+/// test in the binary.
+fn env_scan_of(vars: impl Iterator<Item = (String, String)>) -> SecretScan {
+    SecretScan::new().with_literals(
+        "a secret value from this process's environment",
+        env_literals(vars),
+    )
+}
+
+/// The secret values a set of environment variables implies. The second source is the one that
+/// earns the function: `YAGRA_DATABASE_URL` carries a credential under a name no marker would flag.
+fn env_literals(vars: impl Iterator<Item = (String, String)>) -> Vec<String> {
     let mut literals = Vec::new();
-    let mut skipped_short = 0usize;
     for (name, value) in vars {
         let upper = name.to_ascii_uppercase();
-        let named_secret = SECRET_NAME_MARKERS.iter().any(|m| upper.contains(m));
-        // An empty value is *absence*, not a secret too short to enforce — counting it would
-        // report a skip on every deployment that simply leaves an optional variable unset.
-        if named_secret && !value.is_empty() {
-            if value.len() >= MIN_SECRET_LEN {
-                literals.push(value.clone());
-            } else {
-                skipped_short += 1;
-            }
+        if SECRET_NAME_MARKERS.iter().any(|m| upper.contains(m)) {
+            literals.push(value.clone());
         }
         if value.contains("://") {
-            if let (_, Some(password)) = yagra_bus::split_userinfo_password(&value) {
-                if password.len() >= MIN_SECRET_LEN {
-                    literals.push(password);
-                } else if !password.is_empty() {
-                    skipped_short += 1;
-                }
-            }
+            literals.extend(yagra_bus::split_userinfo_password(&value).1);
         }
     }
-    literals.sort_unstable();
-    literals.dedup();
-    (literals, skipped_short)
-}
-
-/// Whether the text holds something shaped like a Yagra PAT: the `yat_` prefix followed by enough
-/// token characters to be a real one rather than the prose word.
-fn contains_pat(text: &str) -> bool {
-    text.match_indices("yat_").any(|(i, _)| {
-        let tail = &text[i + 4..];
-        tail.chars()
-            .take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
-            .count()
-            >= 16
-    })
-}
-
-/// Whether the text holds a URL whose authority carries `user:password@`.
-///
-/// Scoped to the authority — the span between `://` and the first `/`, `?` or `#` — for the same
-/// reason [`yagra_bus::redact_url`] is: a `:` and an `@` elsewhere in a URL (a path, a query
-/// string, an email address in a log line) are not credentials, and treating them as such would
-/// refuse bundles over ordinary text.
-fn contains_url_userinfo(text: &str) -> bool {
-    text.match_indices("://").any(|(i, _)| {
-        let rest = &text[i + 3..];
-        let authority_end = rest
-            .find(['/', '?', '#', ' ', '"', '\n', '\r', '\t'])
-            .unwrap_or(rest.len());
-        let authority = &rest[..authority_end];
-        match authority.rsplit_once('@') {
-            // `user@host` with no colon is a username, not a credential — redact_url strips it
-            // anyway, but on its own it is not worth refusing a bundle over.
-            Some((userinfo, _)) => userinfo.contains(':'),
-            None => false,
-        }
-    })
+    literals
 }
 
 // ── Manifest ──────────────────────────────────────────────────────────────────────────────────
@@ -444,13 +306,15 @@ impl Omission {
 #[derive(Debug, Clone, Serialize)]
 pub struct RedactionReport {
     pub files_scanned: usize,
+    /// How many of them matched and were left out. Each is named in `omitted` with its rule.
+    pub files_left_out: usize,
     pub bytes_scanned: usize,
-    /// How many literal secret values from this process's environment the scan was enforcing.
+    /// How many literal secret values the scan was enforcing.
     pub secret_literals_enforced: usize,
     /// How many candidate secrets were declined for being too short to enforce safely.
     ///
-    /// **Read this next to `secret_literals_enforced`, never alone.** `0 / 0` means this process
-    /// genuinely holds no secrets in its environment; `0 / 2` means it holds two and the scan is
+    /// **Read this next to `secret_literals_enforced`, never alone.** `0 / 0` means core
+    /// genuinely knows no secret value; `0 / 2` means it holds two and the scan is
     /// running on patterns alone, which is a materially weaker check and worth knowing before the
     /// archive leaves the building.
     pub secret_literals_skipped_short: usize,
@@ -533,9 +397,9 @@ pub struct BundleFile {
 
 /// Accumulates the bundle's files, then scans and writes the archive.
 ///
-/// The two-phase shape is the point: **everything is assembled in memory and scanned as a whole
-/// before a single byte of the archive is produced**, so a detection can still refuse the bundle
-/// rather than having already streamed half of it to the client.
+/// The two-phase shape is the point: **everything is assembled in memory and scanned before a
+/// single byte of the archive is produced**, so a file that matches is left out rather than already
+/// streamed to the client, and the manifest at the front can name it.
 pub struct BundleBuilder {
     files: Vec<BundleFile>,
     omitted: Vec<Omission>,
@@ -603,14 +467,25 @@ impl BundleBuilder {
     /// `now` is passed in rather than read here so the timestamp in the manifest, the archive
     /// headers and the download filename are one value.
     pub fn finish(mut self, scan: &SecretScan, now: DateTime<Utc>) -> Result<Vec<u8>, BundleError> {
-        let mut bytes_scanned = 0usize;
-        for f in &self.files {
-            bytes_scanned += f.bytes.len();
-            if let Some(rule) = scan.check(&f.bytes) {
-                return Err(BundleError::SecretDetected {
-                    file: f.path.clone(),
-                    rule,
-                });
+        let files_scanned = self.files.len();
+        let bytes_scanned = self.files.iter().map(|f| f.bytes.len()).sum();
+        for f in std::mem::take(&mut self.files) {
+            match scan.check(&f.bytes) {
+                None => self.files.push(f),
+                Some(rule) => {
+                    tracing::error!(
+                        file = %f.path,
+                        rule = %rule,
+                        "left a file out of the support bundle: the redaction scan matched"
+                    );
+                    self.omit(
+                        f.path,
+                        format!(
+                            "the redaction scan matched {rule} in this file, so the file was left \
+                             out. The value is recorded nowhere"
+                        ),
+                    );
+                }
             }
         }
 
@@ -631,17 +506,12 @@ impl BundleBuilder {
                 .collect(),
             omitted: std::mem::take(&mut self.omitted),
             redaction: RedactionReport {
-                files_scanned: self.files.len(),
+                files_scanned,
+                files_left_out: files_scanned - self.files.len(),
                 bytes_scanned,
                 secret_literals_enforced: scan.literal_counts().0,
                 secret_literals_skipped_short: scan.literal_counts().1,
-                rules: vec![
-                    "no value of a secret-named environment variable of the core process",
-                    "no password from the userinfo of any URL the core process holds",
-                    "no PEM private key block",
-                    "no Yagra personal access token",
-                    "no URL carrying user:password@ userinfo",
-                ],
+                rules: scan.rules(),
             },
         };
         // The manifest and README describe the files, so they are built last and placed first.
@@ -706,9 +576,12 @@ fn readme_text(m: &Manifest) -> String {
     }
     s.push_str(&format!(
         "\nREDACTION\n---------\n\
-         {} file(s) / {} byte(s) were scanned before this archive was written, enforcing {} literal\n\
-         secret value(s) taken from the core process's own environment plus these rules:\n",
-        m.redaction.files_scanned, m.redaction.bytes_scanned, m.redaction.secret_literals_enforced
+         {} file(s) / {} byte(s) were scanned before this archive was written, and {} left out.\n\
+         The scan looked for {} literal secret value(s) core knows, and for:\n",
+        m.redaction.files_scanned,
+        m.redaction.bytes_scanned,
+        m.redaction.files_left_out,
+        m.redaction.secret_literals_enforced
     ));
     // The two counts are only meaningful together, so the sentence that interprets them is written
     // here rather than left to the reader. A bare "0" reads as a clean bill of health and can mean
@@ -717,18 +590,16 @@ fn readme_text(m: &Manifest) -> String {
         m.redaction.secret_literals_enforced,
         m.redaction.secret_literals_skipped_short,
     ) {
-        (0, 0) => "  (no literal values to enforce: this core process holds no secrets in its \
-                   environment)\n"
-            .to_owned(),
+        (0, 0) => "  (no literal values to enforce: core knows no secret value)\n".to_owned(),
         (_, 0) => String::new(),
         // Line breaks are placed so no phrase straddles one — a reader scanning this paragraph
         // should be able to take any single line at face value.
         (0, n) => format!(
-            "  ⚠ {n} secret value(s) in this environment are under {MIN_SECRET_LEN} characters, \
+            "  ⚠ {n} secret value(s) core knows are under {MIN_SECRET_LEN} characters, \
              so they were NOT\n\
              \x20   enforced as literals: a short value occurs by chance in ordinary text and \
              would\n\
-             \x20   refuse every bundle. The strongest rule therefore did not run, and this\n\
+             \x20   drop every file. The strongest rule therefore did not run, and this\n\
              \x20   archive was checked by pattern matching alone.\n\
              \x20   Lengthen those secrets to restore it.\n"
         ),
@@ -741,7 +612,7 @@ fn readme_text(m: &Manifest) -> String {
         s.push_str(&format!("  - {rule}\n"));
     }
     s.push_str(
-        "\nA match on any rule aborts the export: this archive exists, therefore no rule matched.\n\
+        "\nA file that matched any of these was left out and is listed above.\n\
          That is a guarantee about the rules listed, not a proof that the archive is harmless.\n\
          Read it before releasing it.\n",
     );
@@ -938,73 +809,10 @@ pub fn provenance(started: SystemTime) -> Provenance {
 mod tests {
     use super::*;
 
-    fn scan_with(literals: &[&str]) -> SecretScan {
-        SecretScan {
-            literals: literals.iter().map(|s| (*s).to_owned()).collect(),
-            skipped_short: 0,
-        }
-    }
-
-    /// Run `literals_from` over a fixture without touching process state.
-    fn literals_of(vars: &[(&str, &str)]) -> (Vec<String>, usize) {
-        literals_from(vars.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())))
-    }
-
-    /// The rule that matters most, and the one a pattern list cannot express: a literal secret from
-    /// this process's environment appearing anywhere at all, in any shape, in any file.
-    #[test]
-    fn a_literal_environment_secret_is_caught_wherever_it_appears() {
-        let scan = scan_with(&["hunter2-correct-horse"]);
-        assert!(scan
-            .check(b"{\"detail\":\"connect failed for hunter2-correct-horse\"}")
-            .is_some());
-        // …and an unrelated body is not a false positive.
-        assert!(scan.check(b"{\"detail\":\"connect failed\"}").is_none());
-    }
-
-    /// The three patterns, each on the shape that actually ships.
-    #[test]
-    fn the_patterns_catch_the_shapes_that_actually_leak() {
-        let scan = SecretScan::patterns_only();
-        assert_eq!(
-            scan.check(b"-----BEGIN PRIVATE KEY-----\nMIIE"),
-            Some("a PEM private key block")
-        );
-        assert!(scan
-            .check(b"Authorization: Bearer yat_A1b2C3d4E5f6G7h8J9k0")
-            .is_some_and(|r| r.contains("personal access token")));
-        assert_eq!(
-            scan.check(b"postgres://yagra:s3cretpw@postgres:5432/yagra"),
-            Some("a URL carrying user:password@ userinfo")
-        );
-    }
-
-    /// The false positives that would make the scan unusable if it were naive. Each of these
-    /// appears in ordinary bundle content, and refusing on any of them would get the feature
-    /// switched off rather than fixed.
-    #[test]
-    fn ordinary_bundle_text_is_not_refused() {
-        let scan = SecretScan::patterns_only();
-        for benign in [
-            // A URL with no userinfo — every store URL after redact_url has run.
-            &b"postgres://postgres:5432/yagra"[..],
-            // A colon and an @ outside the authority: a path, a query, an address in a log line.
-            b"https://example.com/a:b@c?x=y",
-            b"{\"msg\":\"mail from ops:team@example.com queued\"}",
-            // The prose word, not a token.
-            b"the yat_ prefix identifies a personal access token",
-            // A short yat_-like id that is not long enough to be a real token.
-            b"yat_short",
-            // The words, without the PEM block.
-            b"{\"detail\":\"the private key file is not mounted\"}",
-        ] {
-            assert_eq!(
-                scan.check(benign),
-                None,
-                "{:?}",
-                String::from_utf8_lossy(benign)
-            );
-        }
+    /// Run the environment reader over a fixture without touching process state.
+    fn literals_of(vars: &[(&str, &str)]) -> (Vec<String>, SecretScan) {
+        let vars = || vars.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned()));
+        (env_literals(vars()), env_scan_of(vars()))
     }
 
     /// Where the literals come from, and the two cases that are easy to get wrong.
@@ -1016,7 +824,7 @@ mod tests {
     /// would be switched off rather than fixed.
     #[test]
     fn literals_come_from_names_and_from_url_userinfo_but_never_from_short_values() {
-        let (got, skipped) = literals_of(&[
+        let (got, scan) = literals_of(&[
             ("YAGRA_NATS_POLLER_PASSWORD", "poller-secret-value"),
             (
                 "YAGRA_DATABASE_URL",
@@ -1032,9 +840,12 @@ mod tests {
             got.contains(&"db-secret-value".to_owned()),
             "the password inside a URL is the one a name-marker list misses"
         );
-        assert!(!got.contains(&"yagra".to_owned()), "too short to enforce");
         assert!(!got.iter().any(|l| l.contains("0.0.0.0")));
-        assert_eq!(skipped, 1, "the declined short secret is counted, not lost");
+        assert_eq!(
+            scan.literal_counts(),
+            (2, 1),
+            "the short one is counted and not enforced"
+        );
     }
 
     /// The three states of `secret_literals_enforced` must be distinguishable, because a bare `0`
@@ -1048,22 +859,24 @@ mod tests {
     fn an_empty_literal_set_says_whether_there_was_nothing_or_something_declined() {
         // Nothing to enforce — a genuinely clean environment.
         assert_eq!(
-            literals_of(&[("YAGRA_API_ADDR", "0.0.0.0:8080")]),
-            (vec![], 0)
+            literals_of(&[("YAGRA_API_ADDR", "0.0.0.0:8080")])
+                .1
+                .literal_counts(),
+            (0, 0)
         );
 
         // Something to enforce, declined: the shape the test server actually produced — a 5-char
         // database password inside a URL, and an unset admin password beside it.
-        let (literals, skipped) = literals_of(&[
+        let (_, scan) = literals_of(&[
             (
                 "YAGRA_DATABASE_URL",
                 "postgres://yagra:yagra@postgres/yagra",
             ),
             ("YAGRA_ADMIN_PASSWORD", ""),
         ]);
-        assert!(literals.is_empty());
         assert_eq!(
-            skipped, 1,
+            scan.literal_counts(),
+            (0, 1),
             "the short URL password counts; the UNSET admin password does not — absence is not a \
              declined secret, and counting it would report a skip on every default deployment"
         );
@@ -1108,6 +921,7 @@ mod tests {
             omitted: Vec::new(),
             redaction: RedactionReport {
                 files_scanned: 1,
+                files_left_out: 0,
                 bytes_scanned: 2,
                 secret_literals_enforced: enforced,
                 secret_literals_skipped_short: skipped,
@@ -1143,11 +957,9 @@ mod tests {
         assert_eq!(before, names.len(), "duplicate name in ENV_ALLOWLIST");
     }
 
-    /// A detection aborts the whole export. Not "redacts the file and continues" — the archive must
-    /// not exist at all, because its whole purpose is to be carried out of a place data does not
-    /// leave.
+    /// A file that matches is left out whole and named with its rule; the rest is still carried.
     #[test]
-    fn a_detection_refuses_the_bundle_rather_than_redacting_it() {
+    fn a_file_that_matches_is_left_out_and_named() {
         let mut b = BundleBuilder::new(6);
         b.add_bytes("health/x.json", "a section", b"{\"ok\":true}".to_vec());
         b.add_bytes(
@@ -1155,18 +967,40 @@ mod tests {
             "the log",
             b"connecting to postgres://yagra:s3cretpw@db:5432/yagra".to_vec(),
         );
-        let err = b
-            .finish(&SecretScan::patterns_only(), Utc::now())
-            .expect_err("must refuse");
-        match err {
-            BundleError::SecretDetected { file, rule } => {
-                assert_eq!(file, "logs/core.log");
-                assert!(rule.contains("userinfo"));
-                // The error names the rule and the file, never the value — it is itself logged.
-                assert!(!rule.contains("s3cretpw"));
+        let out = b.finish(&SecretScan::new(), Utc::now()).unwrap();
+
+        let mut whole = String::new();
+        let mut paths = Vec::new();
+        let mut manifest = serde_json::Value::Null;
+        for entry in tar::Archive::new(flate2::read::GzDecoder::new(&out[..]))
+            .entries()
+            .unwrap()
+        {
+            use std::io::Read as _;
+            let mut entry = entry.unwrap();
+            let path = entry.path().unwrap().display().to_string();
+            let mut body = String::new();
+            entry.read_to_string(&mut body).unwrap();
+            if path == "MANIFEST.json" {
+                manifest = serde_json::from_str(&body).unwrap();
             }
-            other => panic!("wrong error: {other}"),
+            whole.push_str(&body);
+            paths.push(path);
         }
+        assert_eq!(paths, ["MANIFEST.json", "README.txt", "health/x.json"]);
+        assert!(!whole.contains("s3cretpw"), "the value is nowhere at all");
+        assert_eq!(manifest["redaction"]["files_scanned"], 2);
+        assert_eq!(manifest["redaction"]["files_left_out"], 1);
+        assert_eq!(manifest["files"].as_array().unwrap().len(), 1);
+        let why = manifest["omitted"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|o| o["what"] == "logs/core.log")
+            .expect("the file left out is named")["why"]
+            .as_str()
+            .unwrap();
+        assert!(why.contains("userinfo"), "{why}");
     }
 
     /// A clean bundle produces a real gzip archive whose manifest lists every file, and whose
@@ -1179,7 +1013,7 @@ mod tests {
             .unwrap();
         b.add_bytes("metrics/core.prom", "the scrape", b"yagra_up 1\n".to_vec());
         b.omit("something", "a reason");
-        let out = b.finish(&SecretScan::patterns_only(), Utc::now()).unwrap();
+        let out = b.finish(&SecretScan::new(), Utc::now()).unwrap();
 
         // gzip magic — the response really is an archive, not a JSON error rendered as one.
         assert_eq!(&out[..2], &[0x1f, 0x8b]);
@@ -1229,7 +1063,7 @@ mod tests {
         for i in 0..5 {
             b.add_bytes(&format!("s/{i}.json"), "a section", vec![b'x'; 10 + i]);
         }
-        let out = b.finish(&SecretScan::patterns_only(), Utc::now()).unwrap();
+        let out = b.finish(&SecretScan::new(), Utc::now()).unwrap();
         let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(&out[..]));
         let mut in_archive: Vec<(String, u64)> = archive
             .entries()
@@ -1273,7 +1107,7 @@ mod tests {
     fn the_readme_states_both_halves_of_the_contract() {
         let mut b = BundleBuilder::new(6);
         b.add_bytes("health/version.json", "the running version", b"{}".to_vec());
-        let out = b.finish(&SecretScan::patterns_only(), Utc::now()).unwrap();
+        let out = b.finish(&SecretScan::new(), Utc::now()).unwrap();
         let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(&out[..]));
         let mut readme = String::new();
         for entry in archive.entries().unwrap() {

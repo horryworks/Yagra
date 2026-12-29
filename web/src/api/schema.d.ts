@@ -5950,8 +5950,8 @@ export interface paths {
         /**
          * A downloadable archive of this deployment's logs and status.
          * @description Written for a deployment behind an air gap: every entry is text, `MANIFEST.json` lists what is
-         *     carried **and what is deliberately not**, and a redaction scan over the assembled bytes aborts
-         *     the export rather than shipping a secret.
+         *     carried **and what is deliberately not**, and a redaction scan leaves out any file that holds a
+         *     secret, naming it and the rule there.
          */
         get: operations["support_bundle"];
         put?: never;
@@ -41803,7 +41803,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description A gzipped tar of JSON and text files: build provenance, every system-health section, the environment allow-list, applied migrations, table sizes, active alerts, the audit tail, the Prometheus scrape, and rotated log files — core's, any co-located poller's, and any remote-site poller's that answered a request on the bus within the collection deadline. With `node_id`, also a `node/` section describing that one node — its inventory row and owning poller, its stored interface rows, the metrics it is configured to collect, which of those are arriving, and its alerts. Carries no secrets — see MANIFEST.json's `omitted` and `redaction` sections */
+            /** @description A gzipped tar of JSON and text files: build provenance, every system-health section, the environment allow-list, applied migrations, table sizes, active alerts, the audit tail, the Prometheus scrape, and rotated log files — core's, any co-located poller's, and any remote-site poller's that answered a request on the bus within the collection deadline. With `node_id`, also a `node/` section describing that one node — its inventory row and owning poller, its stored interface rows, the metrics it is configured to collect, which of those are arriving, and its alerts. A file that matches the redaction scan is left out — see MANIFEST.json's `omitted` and `redaction` sections */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -41830,7 +41830,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
-            /** @description The redaction scan matched, so nothing was released. The rule and the file are named in the log, never the value */
+            /** @description The archive could not be assembled */
             500: {
                 headers: {
                     [name: string]: unknown;

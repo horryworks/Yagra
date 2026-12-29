@@ -10,6 +10,12 @@
 
 ## Unreleased
 
+### Improvements
+
+- **One secret in one log no longer stops the whole support bundle.** Only the file that holds it is left out, and `MANIFEST.json` names the file and the reason, never the value. `GET /api/v1/system/support-bundle` no longer answers `500 support_bundle_redaction_failed`.
+  - The bundle's files are now also checked for the credentials stored in Yagra. If one of them cannot be decrypted, every log is left out.
+  - More is recognized: a password that holds a `/` inside a URL, stored password hashes, and, in a remote poller's log, URLs with a password and Yagra API tokens.
+
 ### Bug Fixes
 
 - **Flow storage is set up even when ClickHouse starts late.** After a host reboot ClickHouse can take longer to start than Yagra, which stopped trying after about 15 seconds. On a deployment whose flow tables did not exist yet, no flow was stored until Yagra was restarted. Yagra now keeps trying until ClickHouse answers. The retention of ClickHouse's own logs, which was skipped in the same case, is applied then too.

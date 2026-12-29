@@ -386,6 +386,18 @@ pub enum HttpAuth {
 }
 
 impl HttpAuth {
+    /// The secret half: the password, the token or the header's value. The user name and the header
+    /// *name* say which account, not how to use it, and a log has to keep saying them. The arms are
+    /// exhaustive so a new scheme has to be classified. **Never log the result.**
+    #[must_use]
+    pub fn secret_literal(&self) -> &str {
+        match self {
+            Self::Basic { password, .. } => password,
+            Self::Bearer { token } => token,
+            Self::Header { value, .. } => value,
+        }
+    }
+
     /// The scheme token, matching the serde tag and [`HTTP_AUTH_SCHEMES`].
     #[must_use]
     pub const fn scheme(&self) -> &'static str {

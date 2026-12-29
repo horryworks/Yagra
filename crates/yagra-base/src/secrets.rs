@@ -784,6 +784,30 @@ impl CredentialStore {
         Ok(Some((kind, plaintext)))
     }
 
+    /// The secret part of every stored credential, for the support bundle's scan to look for
+    /// (ADR-297 decision 3). `Err` when even one cannot be opened: a scan missing a value it
+    /// should look for must not pass for a complete one.
+    ///
+    /// 🚨 Plaintext, for `yagra_common::secret_scan::SecretScan` and nothing else. Never log it,
+    /// return it from a handler, or keep it past the bundle it was read for.
+    pub async fn secret_literals(&self) -> anyhow::Result<Vec<String>> {
+        let rows = sqlx::query(
+            "SELECT kind, key_id, wrapped_dek, dek_nonce, ciphertext, ct_nonce FROM credentials",
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        let mut out = Vec::new();
+        for row in rows {
+            let kind: String = row.try_get("kind")?;
+            let plaintext = self
+                .cipher
+                .open(&sealed_from_row(&row)?)
+                .map_err(|e| anyhow::anyhow!("open credential: {e}"))?;
+            out.extend(literals_in(&kind, &plaintext));
+        }
+        Ok(out)
+    }
+
     /// Try to unseal **every** stored credential and report which ones the current KEK cannot open.
     ///
     /// This is the "did the restore actually work" check (ADR-040). Losing the KEK is the one
@@ -810,6 +834,41 @@ impl CredentialStore {
         }
         Ok(out)
     }
+}
+
+/// The values in one decrypted credential that must never be written out. A user name, a header name
+/// and an SNMPv3 security level are not secrets, and a log has to keep saying them.
+///
+/// A document that does not parse, and a kind this version does not know, are taken whole: the
+/// text is then the only thing known about the secret.
+fn literals_in(kind: &str, plaintext: &[u8]) -> Vec<String> {
+    let parsed: Option<Vec<String>> = match kind {
+        KIND_SNMP_V3 => SnmpV3Secret::parse(plaintext).ok().map(|s| {
+            let auth = s.auth();
+            auth.secret_literals()
+                .into_iter()
+                .map(str::to_owned)
+                .collect()
+        }),
+        KIND_CLI_LOGIN => CliLoginSecret::parse(plaintext)
+            .ok()
+            .map(|s| std::iter::once(s.password).chain(s.enable).collect()),
+        KIND_MERAKI_API => MerakiApiSecret::parse(plaintext)
+            .ok()
+            .map(|s| vec![s.api_key]),
+        KIND_NETBOX_TOKEN | KIND_CENSUS_TOKEN => NetboxTokenSecret::parse(plaintext)
+            .ok()
+            .map(|s| vec![s.token]),
+        KIND_HTTP_AUTH | KIND_API_TOKEN => parse_http_auth(kind, plaintext)
+            .ok()
+            .map(|a| vec![a.secret_literal().to_owned()]),
+        KIND_GIT_REMOTE => GitRemoteSecret::parse(plaintext).ok().map(|s| match s {
+            GitRemoteSecret::HttpsToken { token, .. } => vec![token],
+            GitRemoteSecret::SshKey { private_key } => vec![private_key],
+        }),
+        _ => None,
+    };
+    parsed.unwrap_or_else(|| vec![String::from_utf8_lossy(plaintext).trim().to_owned()])
 }
 
 /// Every table that stores an envelope-sealed secret, in migration order.
@@ -1162,6 +1221,65 @@ mod tests {
 
     /// The ids of one kind are the ones `list` would give for that kind, in the same order, and
     /// nothing of another kind (the config backup schedule reads its logins this way, ADR-222).
+    /// Only the secret half of each kind is looked for, so an ordinary user name costs no file.
+    #[test]
+    fn the_literals_of_a_credential_are_its_secret_half() {
+        for (kind, doc, want) in [
+            ("snmp_v2c", "community-1", &["community-1"][..]),
+            (
+                KIND_SNMP_V3,
+                r#"{"user":"monitor","security_level":"authpriv","auth_key":"auth-pass","priv_key":"priv-pass"}"#,
+                &["auth-pass", "priv-pass"],
+            ),
+            (
+                KIND_CLI_LOGIN,
+                r#"{"username":"ops","password":"login-pass","enable":"enable-pass"}"#,
+                &["login-pass", "enable-pass"],
+            ),
+            (KIND_MERAKI_API, r#"{"api_key":"a-key"}"#, &["a-key"]),
+            (KIND_NETBOX_TOKEN, r#"{"token":"a-token"}"#, &["a-token"]),
+            (KIND_CENSUS_TOKEN, r#"{"token":"a-token"}"#, &["a-token"]),
+            (
+                KIND_HTTP_AUTH,
+                r#"{"scheme":"basic","username":"ops","password":"web-pass"}"#,
+                &["web-pass"],
+            ),
+            (KIND_API_TOKEN, "a-bearer", &["a-bearer"]),
+            (
+                KIND_GIT_REMOTE,
+                r#"{"auth":"https_token","username":"git","token":"a-token"}"#,
+                &["a-token"],
+            ),
+            // Not parseable, or a kind from a newer version: the text is all that is known.
+            (KIND_CLI_LOGIN, "not json", &["not json"]),
+            ("from_the_future", "whole text", &["whole text"]),
+        ] {
+            assert_eq!(literals_in(kind, doc.as_bytes()), want, "{kind}");
+        }
+    }
+
+    /// A credential that cannot be opened fails the read, so the caller never scans with part of
+    /// the list and takes the result for a complete check.
+    #[sqlx::test(migrator = "crate::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn one_unreadable_credential_fails_the_whole_read(pool: PgPool) {
+        let right: Kek = Arc::new(StaticKeyProvider::single([7u8; 32]));
+        let wrong: Kek = Arc::new(StaticKeyProvider::single([8u8; 32]));
+        let store = CredentialStore::new(pool.clone(), right);
+        store.create("a", "snmp_v2c", b"community-1").await.unwrap();
+        assert_eq!(store.secret_literals().await.unwrap(), ["community-1"]);
+
+        CredentialStore::new(pool, wrong)
+            .create("b", "snmp_v2c", b"community-2")
+            .await
+            .unwrap();
+        let err = store
+            .secret_literals()
+            .await
+            .expect_err("one is sealed by another key");
+        assert!(!format!("{err:#}").contains("community"));
+    }
+
     #[sqlx::test(migrator = "crate::repo::MIGRATIONS")]
     #[ignore = "needs DATABASE_URL"]
     async fn ids_of_kind_match_the_list_for_that_kind(pool: PgPool) {

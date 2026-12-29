@@ -1019,6 +1019,7 @@ mod tests {
             name: "yagra-poller-edge-tokyo-1.2026-08-16-10.log".to_owned(),
             bytes: encode_raw(b"{\"message\":\"hi\"}\n"),
             refused: None,
+            withheld: None,
         };
         LogBus::publish_poller_log_chunk(&bus, chunk.clone())
             .await

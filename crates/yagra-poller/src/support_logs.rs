@@ -21,29 +21,23 @@
 //!
 //! # The secret scan runs **here**, and that is the security decision of the increment
 //!
-//! Core's redaction scan (`support_bundle::SecretScan`) is built from the literal secret values core
-//! can see — its own environment. That set **structurally cannot** contain a monitored device's SNMP
-//! community or SNMPv3 passphrase: core decrypts those from the credential store and inlines them
-//! into a job, and from that moment the plaintext lives in the poller. So a scan of a poller's log
-//! run on core would be checking for the wrong secrets.
+//! The shapes and the length floor are [`yagra_common::secret_scan`]'s, the same ones core runs
+//! (ADR-297 decision 1). What this side adds is the values: a working set holds every credential
+//! this poller polls with, in plaintext, and a log line can only have leaked one of those. Scanning
+//! before the bytes leave also means a hit never crosses the site's own link.
 //!
-//! The scan therefore runs on the side that holds the knowledge, and it is **fail-closed exactly as
-//! core's is**: a match refuses this poller's whole contribution rather than redacting a line, and
-//! the refusal names the rule and never the value. Redact-and-continue would assume the pattern set
-//! is complete, and the cost of being wrong is a device credential crossing an air gap.
+//! **A match leaves out that file and names the rule, never the value** (ADR-297 decision 2). The
+//! file goes whole rather than having a line blanked: blanking would assume the match is the only
+//! secret in it.
 //!
-//! Two limits, both stated rather than hidden:
-//!
-//! * The literal set comes from the **current** working set. A credential removed since a log line
-//!   was written is not in it. Same class of gap as core's, one level down.
-//! * [`MIN_SECRET_LEN`] applies for the same reason it does in core: a lab community of `public` is
-//!   six characters and would forbid an ordinary English word, refusing every reply forever — and a
-//!   check that always refuses gets switched off rather than fixed.
+//! One limit, stated rather than hidden: the values come from the **current** working set, so a
+//! credential removed since a log line was written is not among them.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use yagra_bus::{encode_raw, LogBus, NatsBus, PollerLogChunk, PollerLogRequest};
+use yagra_common::secret_scan::SecretScan;
 use yagra_telemetry::{spawn_cancellable, CancellationToken};
 
 use crate::working_set::WorkingSet;
@@ -59,54 +53,14 @@ pub(crate) const SERVICE_NAME: &str = "yagra-poller";
 /// somewhat, without paying a message per kilobyte.
 const CHUNK_BYTES: usize = 256 * 1024;
 
-/// A value shorter than this is never enforced as a secret literal.
-///
-/// Deliberately the same floor as `support_bundle::MIN_SECRET_LEN` in core, and for the identical
-/// reason: a short value occurs by chance in ordinary text, so enforcing one would refuse every
-/// reply forever. The lab community `public` is exactly the case — six characters, and the word
-/// appears in prose.
-const MIN_SECRET_LEN: usize = 8;
-
-/// What a scan of one poller's own log found. `Some` names the rule that fired; the matched text is
-/// deliberately not carried, so a caller cannot log it by accident.
-type ScanHit = Option<&'static str>;
-
-/// The literal credentials to look for, plus the patterns that apply regardless.
-///
-/// A struct rather than a bare `Vec` so the pattern half cannot be forgotten by a caller that has no
-/// literals to enforce — which is the common case on a poller whose working set is all ICMP.
-pub(crate) struct LogScan {
-    literals: Vec<String>,
+/// The scan for this poller's own log: the shared shapes, and every credential it polls with.
+fn scan_for(ws: &WorkingSet) -> SecretScan {
+    scan_of(ws.secret_literals())
 }
 
-impl LogScan {
-    /// Build from the working set's current credentials, applying the length floor.
-    pub(crate) fn from_working_set(ws: &WorkingSet) -> Self {
-        Self::from_literals(ws.secret_literals())
-    }
-
-    /// Split from [`Self::from_working_set`] so the floor is testable without a working set.
-    pub(crate) fn from_literals(candidates: Vec<String>) -> Self {
-        Self {
-            literals: candidates
-                .into_iter()
-                .filter(|v| v.len() >= MIN_SECRET_LEN)
-                .collect(),
-        }
-    }
-
-    /// Scan one file's bytes. Mirrors core's rule order — literals first, because they are the
-    /// strongest rule and the one a pattern list cannot express.
-    pub(crate) fn check(&self, bytes: &[u8]) -> ScanHit {
-        let text = String::from_utf8_lossy(bytes);
-        if self.literals.iter().any(|lit| text.contains(lit.as_str())) {
-            return Some("a device credential this poller currently holds");
-        }
-        if text.contains("PRIVATE KEY-----") {
-            return Some("a PEM private key block");
-        }
-        None
-    }
+/// Split from [`scan_for`] so a test can name the values without a working set.
+fn scan_of(literals: Vec<String>) -> SecretScan {
+    SecretScan::new().with_literals("a device credential this poller currently holds", literals)
 }
 
 /// Serve support-log requests for the lifetime of the process (ADR-045 Inc.4).
@@ -140,10 +94,7 @@ pub(crate) async fn run_log_request_loop<S>(
         // released in this statement — a `MutexGuard` alive across the `.await` below would make
         // the whole loop `!Send` and so unspawnable, which is the compiler enforcing the rule that
         // the poll loop must never wait behind a support request.
-        let scan = working_set
-            .lock()
-            .ok()
-            .map(|ws| LogScan::from_working_set(&ws));
+        let scan = working_set.lock().ok().map(|ws| scan_for(&ws));
         let reply = match scan {
             Some(scan) => build_reply(&req, &poller_id, &dir, &scan),
             // A poisoned lock means another task panicked holding it. Refuse rather than ship with
@@ -165,13 +116,13 @@ pub(crate) async fn run_log_request_loop<S>(
 
 /// Collect, scan and chunk this poller's log into the messages that answer one request.
 ///
-/// Pure apart from the filesystem read, so the whole decision — which files, the cap, the refusal,
-/// the terminal marker — is reachable from a test without a bus.
+/// Pure apart from the filesystem read, so the whole decision — which files, the cap, what is left
+/// out, the terminal marker — is reachable from a test without a bus.
 pub(crate) fn build_reply(
     req: &PollerLogRequest,
     poller_id: &str,
     dir: &Path,
-    scan: &LogScan,
+    scan: &SecretScan,
 ) -> Vec<PollerLogChunk> {
     let since = std::time::UNIX_EPOCH
         + std::time::Duration::from_secs(u64::try_from(req.since_unix_s).unwrap_or(0));
@@ -188,38 +139,52 @@ pub(crate) fn build_reply(
     );
     let collected = yagra_telemetry::collect_logs(dir, &prefix, since, max);
 
-    // Scan every byte **before** a single chunk is built — the two-phase shape core's
-    // `BundleBuilder` uses, and for the same reason: a detection must still be able to refuse the
-    // whole answer rather than having already published half of it.
-    for (name, bytes) in &collected.files {
-        if let Some(rule) = scan.check(bytes) {
-            tracing::error!(
-                file = %name,
-                rule = %rule,
-                "support-log reply refused: this poller's own scan matched"
-            );
-            return refusal(
-                req,
-                poller_id,
-                "this poller's own scan found a credential in its log; the rule and the file are in \
-                 this poller's log, the value is nowhere",
-            );
-        }
+    // Every file is scanned before a single chunk is built, so "nothing is fit to send" is known in
+    // time to answer with a refusal — the one thing an N-1 core can report.
+    let files: Vec<(String, Vec<u8>, Option<&'static str>)> = collected
+        .files
+        .into_iter()
+        .map(|(name, bytes)| {
+            let hit = scan.check(&bytes);
+            if let Some(rule) = hit {
+                tracing::error!(
+                    file = %name,
+                    rule = %rule,
+                    "left a log file out of a support-log reply: this poller's own scan matched"
+                );
+            }
+            (name, bytes, hit)
+        })
+        .collect();
+    if !files.is_empty() && files.iter().all(|(_, _, hit)| hit.is_some()) {
+        return refusal(
+            req,
+            poller_id,
+            "this poller's own scan matched in every log file it had, so none was sent; the rules \
+             and the files are in this poller's log, the values are nowhere",
+        );
     }
 
+    let chunk = |seq: u32, name: &str, bytes: String, withheld: Option<&str>| PollerLogChunk {
+        request_id: req.request_id,
+        poller_id: poller_id.to_owned(),
+        seq,
+        last: false,
+        name: name.to_owned(),
+        bytes,
+        refused: None,
+        withheld: withheld.map(str::to_owned),
+    };
     let mut out = Vec::new();
     let mut seq = 0u32;
-    for (name, bytes) in collected.files {
+    for (name, bytes, hit) in files {
+        if let Some(rule) = hit {
+            out.push(chunk(seq, &name, String::new(), Some(rule)));
+            seq += 1;
+            continue;
+        }
         for slice in bytes.chunks(CHUNK_BYTES) {
-            out.push(PollerLogChunk {
-                request_id: req.request_id,
-                poller_id: poller_id.to_owned(),
-                seq,
-                last: false,
-                name: name.clone(),
-                bytes: encode_raw(slice),
-                refused: None,
-            });
+            out.push(chunk(seq, &name, encode_raw(slice), None));
             seq += 1;
         }
     }
@@ -234,6 +199,7 @@ pub(crate) fn build_reply(
         name: String::new(),
         bytes: String::new(),
         refused: None,
+        withheld: None,
     });
     out
 }
@@ -248,6 +214,7 @@ fn refusal(req: &PollerLogRequest, poller_id: &str, why: &str) -> Vec<PollerLogC
         name: String::new(),
         bytes: String::new(),
         refused: Some(why.to_owned()),
+        withheld: None,
     }]
 }
 
@@ -321,7 +288,7 @@ mod tests {
         )
         .unwrap();
 
-        let out = build_reply(&request(), "edge-1", &dir, &LogScan::from_literals(vec![]));
+        let out = build_reply(&request(), "edge-1", &dir, &scan_of(vec![]));
         assert_eq!(out.len(), 3, "two data chunks plus the terminal marker");
         assert_eq!(out[0].name, "yagra-poller-edge-1.2026-08-16-10.log");
         assert_eq!(out[0].seq, 0);
@@ -339,7 +306,7 @@ mod tests {
     #[test]
     fn a_poller_with_no_log_still_answers() {
         let dir = scratch("empty");
-        let out = build_reply(&request(), "edge-1", &dir, &LogScan::from_literals(vec![]));
+        let out = build_reply(&request(), "edge-1", &dir, &scan_of(vec![]));
         assert_eq!(out.len(), 1);
         assert!(out[0].last);
         assert!(out[0].refused.is_none(), "nothing to send is not a refusal");
@@ -361,7 +328,7 @@ mod tests {
         ] {
             std::fs::write(dir.join(name), b"{}\n").unwrap();
         }
-        let out = build_reply(&request(), "edge-1", &dir, &LogScan::from_literals(vec![]));
+        let out = build_reply(&request(), "edge-1", &dir, &scan_of(vec![]));
         let names: Vec<&str> = out
             .iter()
             .filter(|c| !c.last)
@@ -370,10 +337,10 @@ mod tests {
         assert_eq!(names, vec!["yagra-poller-edge-1.2026-08-16-10.log"]);
     }
 
-    /// The security property of the increment: a device credential in the log refuses the **whole**
-    /// reply, and the refusal names the rule and never the value.
+    /// A device credential in one file leaves out that file, names it and the rule, never the
+    /// value, and the poller's other files still travel (ADR-297 decision 2).
     #[test]
-    fn a_credential_in_the_log_refuses_the_whole_reply() {
+    fn a_credential_in_one_file_leaves_out_that_file_alone() {
         let dir = scratch("secret");
         std::fs::write(
             dir.join("yagra-poller-edge-1.2026-08-16-10.log"),
@@ -386,16 +353,35 @@ mod tests {
         )
         .unwrap();
 
-        let scan = LogScan::from_literals(vec!["s3cret-community".to_owned()]);
+        let scan = scan_of(vec!["s3cret-community".to_owned()]);
         let out = build_reply(&request(), "edge-1", &dir, &scan);
-        assert_eq!(out.len(), 1, "not even the clean hour travels");
+        assert_eq!(out.len(), 3, "the file left out, the clean hour, the end");
+        assert_eq!(out[0].name, "yagra-poller-edge-1.2026-08-16-10.log");
+        assert!(out[0].bytes.is_empty());
+        let rule = out[0].withheld.as_deref().expect("it says why");
+        assert!(!rule.contains("s3cret-community"), "{rule}");
+        assert_eq!(out[1].name, "yagra-poller-edge-1.2026-08-16-09.log");
+        assert!(out[1].withheld.is_none() && !out[1].bytes.is_empty());
+        assert!(out[2].last && out.iter().all(|c| c.refused.is_none()));
+        assert_eq!(out.iter().map(|c| c.seq).collect::<Vec<_>>(), [0, 1, 2]);
+    }
+
+    /// With nothing left to send the answer is a refusal: an N-1 core reports that one, and would
+    /// otherwise say this site had no log at all.
+    #[test]
+    fn a_credential_in_every_file_refuses_the_reply() {
+        let dir = scratch("all-secret");
+        std::fs::write(
+            dir.join("yagra-poller-edge-1.2026-08-16-10.log"),
+            b"{\"community\":\"s3cret-community\"}\n",
+        )
+        .unwrap();
+        let scan = scan_of(vec!["s3cret-community".to_owned()]);
+        let out = build_reply(&request(), "edge-1", &dir, &scan);
+        assert_eq!(out.len(), 1);
         assert!(out[0].last);
         let why = out[0].refused.as_deref().expect("a refusal is an answer");
-        assert!(
-            !why.contains("s3cret-community"),
-            "the refusal is logged and then written into a bundle a human reads: {why}"
-        );
-        assert!(out[0].bytes.is_empty());
+        assert!(!why.contains("s3cret-community"), "{why}");
     }
 
     /// And the receiving half of the same guard: a scan whose every input is refused is
@@ -408,41 +394,20 @@ mod tests {
             b"{\"message\":\"snmp table walk failed\",\"node\":\"core-sw-1\"}\n",
         )
         .unwrap();
-        let scan = LogScan::from_literals(vec!["s3cret-community".to_owned()]);
+        let scan = scan_of(vec!["s3cret-community".to_owned()]);
         let out = build_reply(&request(), "edge-1", &dir, &scan);
         assert_eq!(out.len(), 2, "one data chunk plus the terminal marker");
         assert!(out.iter().all(|c| c.refused.is_none()));
     }
 
-    /// The length floor, and why it is not a nicety: a six-character lab community would forbid an
-    /// ordinary English word and refuse every reply forever — at which point the feature gets
-    /// switched off rather than fixed. Same floor, same reasoning, as core's `MIN_SECRET_LEN`.
+    /// The values this poller looks for are the ones its working set holds.
     #[test]
-    fn a_short_credential_is_not_enforced_as_a_literal() {
-        let short = LogScan::from_literals(vec!["public".to_owned()]);
-        assert!(short
-            .check(b"{\"message\":\"a public interface went down\"}")
-            .is_none());
-
-        // …but a long one is, wherever it appears and in whatever shape.
-        let long = LogScan::from_literals(vec!["private-community-1".to_owned()]);
-        assert!(long
-            .check(b"{\"detail\":\"tried private-community-1\"}")
-            .is_some());
-    }
-
-    /// A PEM block is refused regardless of what this poller currently holds — the pattern half of
-    /// the scan, which is the only rule left when the working set is all ICMP.
-    #[test]
-    fn the_pattern_rules_apply_with_no_literals_at_all() {
-        let scan = LogScan::from_literals(vec![]);
+    fn the_scan_names_a_credential_as_this_pollers() {
+        let scan = scan_of(vec!["private-community-1".to_owned()]);
         assert_eq!(
-            scan.check(b"-----BEGIN PRIVATE KEY-----\nMIIE"),
-            Some("a PEM private key block")
+            scan.check(b"{\"detail\":\"tried private-community-1\"}"),
+            Some("a device credential this poller currently holds")
         );
-        assert!(scan
-            .check(b"{\"message\":\"the private key file is not mounted\"}")
-            .is_none());
     }
 
     /// Newest first, so the hour being debugged is the one that survives the cap. The same ordering
@@ -460,7 +425,7 @@ mod tests {
         }
         let mut req = request();
         req.max_bytes = 250;
-        let out = build_reply(&req, "edge-1", &dir, &LogScan::from_literals(vec![]));
+        let out = build_reply(&req, "edge-1", &dir, &scan_of(vec![]));
         let names: Vec<&str> = out
             .iter()
             .filter(|c| !c.last)

@@ -45,6 +45,7 @@ mod rbac;
 pub mod retry;
 pub mod routing;
 pub mod row_names;
+pub mod secret_scan;
 pub mod severity;
 #[cfg(test)]
 mod shared_guards;

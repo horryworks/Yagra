@@ -1246,6 +1246,15 @@ pub struct PollerLogChunk {
     /// redacts for the reason ADR-045 decision 4 gives: redacting assumes the pattern set is complete.
     #[serde(default)]
     pub refused: Option<String>,
+    /// Set on a chunk that stands for a file the poller left out: the rule its scan matched. The
+    /// chunk carries that file's `name` and no bytes, and the poller's other files still follow
+    /// (ADR-297 decision 2).
+    ///
+    /// An N-1 core ignores the field and sees an empty slice, so it carries the other files and
+    /// does not say this one is missing. When every file is left out the poller also sends
+    /// [`Self::refused`], which that core does report.
+    #[serde(default)]
+    pub withheld: Option<String>,
 }
 
 impl PollerLogChunk {
@@ -1572,16 +1581,12 @@ impl CheckSpec {
             Self::SnmpV3Routing(c) => c.auth.secret_literals(),
             Self::SnmpV3WlanAp(c) => c.auth.secret_literals(),
             Self::SnmpV3Vlans(c) => c.auth.secret_literals(),
-            // Only the secret half of each scheme. The username, the header *name* and the URL are
-            // structural — they identify which account, not how to use it — and are exactly what a
-            // log has to keep saying for a misconfiguration to stay diagnosable. `HttpAuth`'s manual
-            // `Debug` draws the same line.
-            Self::Http(c) => match c.auth.as_ref() {
-                Some(yagra_common::HttpAuth::Basic { password, .. }) => vec![password.as_str()],
-                Some(yagra_common::HttpAuth::Bearer { token }) => vec![token.as_str()],
-                Some(yagra_common::HttpAuth::Header { value, .. }) => vec![value.as_str()],
-                None => Vec::new(),
-            },
+            Self::Http(c) => c
+                .auth
+                .as_ref()
+                .map(yagra_common::HttpAuth::secret_literal)
+                .into_iter()
+                .collect(),
             Self::MerakiCollect(c) => vec![c.api_key.as_str()],
         }
     }

@@ -22,6 +22,7 @@
 //! Everything here is pure, so the whole rule is tested without oxidized.
 
 use regex::{Regex, RegexBuilder};
+use yagra_common::secret_scan::{looks_encrypted, url_userinfo};
 
 /// What a blanked value reads as.
 pub(crate) const REDACTED: &str = "<redacted>";
@@ -85,16 +86,10 @@ fn opens_unnamed_secret(line: &str, spans: &[(usize, usize)], i: usize) -> bool 
 }
 
 /// `scheme://user:password@host…` with the user and password blanked, or `None` for a token
-/// carrying no credentials in a URL.
-///
-/// The delimiter is the **last** `@` after `://`, not the last one before the first `/`: a
-/// password may hold a `/` itself, and cutting at it would leave the password standing. A path
-/// that happens to hold an `@` loses its host as well, which is the safe direction.
-fn url_userinfo(token: &str) -> Option<String> {
-    let scheme_end = token.find("://")? + 3;
-    let rest = &token[scheme_end..];
-    let at = rest.rfind('@')?;
-    Some(format!("{}{REDACTED}{}", &token[..scheme_end], &rest[at..]))
+/// carrying no credentials in a URL. Where they end is [`url_userinfo`]'s to say.
+fn blank_url_userinfo(token: &str) -> Option<String> {
+    let (start, at) = url_userinfo(token)?;
+    Some(format!("{}{REDACTED}{}", &token[..start], &token[at..]))
 }
 
 /// Whether a URL's query names a secret in any parameter (`?key=…`, `&community=…`), which
@@ -113,7 +108,7 @@ fn clean_token(token: &str) -> Option<String> {
     if looks_encrypted(token) {
         Some(REDACTED.to_owned())
     } else {
-        url_userinfo(token)
+        blank_url_userinfo(token)
     }
 }
 
@@ -134,26 +129,6 @@ fn clean_range(line: &str, spans: &[(usize, usize)], upto: usize) -> (String, bo
     }
     out.push_str(&line[last..upto]);
     (out, changed)
-}
-
-/// Whether `token` is shaped like a stored hash or an encrypted secret, whatever word precedes it:
-/// crypt (`$1$`, `$5$`, `$6$`), Cisco type 8/9 (`$8$`, `$9$`), Comware (`$h$`, `$c$`), Huawei's
-/// wrapped cipher text (`%^%#…`, `%$%$…`, `@%@%…`).
-fn looks_encrypted(token: &str) -> bool {
-    let t = token.trim_matches(|c: char| c == '"' || c == '\'' || c == ';');
-    if ["%^%#", "%$%$", "@%@%", "%@%@"]
-        .iter()
-        .any(|p| t.starts_with(p))
-    {
-        return true;
-    }
-    let Some(rest) = t.strip_prefix('$') else {
-        return false;
-    };
-    match rest.find('$') {
-        Some(n) => (1..=3).contains(&n) && rest[..n].bytes().all(|b| b.is_ascii_alphanumeric()),
-        None => false,
-    }
 }
 
 /// The byte spans of the whitespace-separated tokens of `line`.
