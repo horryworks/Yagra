@@ -19,7 +19,7 @@
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
@@ -30,7 +30,7 @@ use yagra_common::{CheckId, NodeId, Severity};
 
 use crate::alerts::delivery_hours::HeldEvent;
 use crate::alerts::notification_log::{attempt_entry, failure_of, millis, DeliveryResult};
-use crate::alerts::notify::{grouped_in, members_by_border, DefaultRouteKind};
+use crate::alerts::notify::DefaultRouteKind;
 
 /// How often the leader looks for something to send again.
 const TICK: Duration = Duration::from_secs(15);
@@ -47,8 +47,9 @@ const FIRE_KEPT_HOURS: i64 = 24;
 const CLOSE_KEPT_DAYS: i64 = 7;
 /// Requests to one target in one round, so what an outage left does not arrive all at once.
 const ROUND_MAX: usize = 20;
-/// A round to one target starts no further request after this long.
-const ROUND_TIME: Duration = Duration::from_secs(30);
+/// A round to one target starts no further request after this long. One [`TICK`], because the next
+/// round waits for the slowest target of this one.
+const ROUND_TIME: Duration = TICK;
 /// Failures in a row that end a round: the target is down again.
 const ROUND_FAILURES: u32 = 2;
 /// Rows read per target in one round, most severe first. The rest wait for a later round.
@@ -84,14 +85,6 @@ impl RetryTarget {
             "default:webhook" => Some(Self::Default(DefaultRouteKind::Webhook)),
             "default:email" => Some(Self::Default(DefaultRouteKind::Email)),
             id => Uuid::parse_str(id).ok().map(Self::Channel),
-        }
-    }
-
-    /// The `route` label [`super::notify`] counts the same target under.
-    fn metric_label(self) -> String {
-        match self {
-            Self::Channel(id) => id.to_string(),
-            Self::Default(_) => "default".to_owned(),
         }
     }
 }
@@ -170,8 +163,9 @@ pub(crate) trait RetryStore: Send + Sync {
     async fn put(&self, row: &RetryRow) -> anyhow::Result<()>;
     /// Withdraw every fire waiting for this alert, at any severity.
     async fn clear_fires(&self, subject: &Subject, check: CheckId) -> anyhow::Result<()>;
-    /// What is owed, at most [`READ_PER_TARGET`] rows for each target, most severe first.
-    async fn list(&self) -> anyhow::Result<Vec<RetryRow>>;
+    /// What is owed to every target but `except`, at most [`READ_PER_TARGET`] rows for each, most
+    /// severe first.
+    async fn list(&self, except: &[RetryTarget]) -> anyhow::Result<Vec<RetryRow>>;
     /// Whether this notification is still owed.
     async fn exists(&self, id: Uuid) -> anyhow::Result<bool>;
     /// It was sent again and failed again: keep it, and say so in the delivery log.
@@ -243,18 +237,20 @@ impl RetryStore for RetryRepo {
         Ok(())
     }
 
-    async fn list(&self) -> anyhow::Result<Vec<RetryRow>> {
+    async fn list(&self, except: &[RetryTarget]) -> anyhow::Result<Vec<RetryRow>> {
+        let except: Vec<String> = except.iter().map(ToString::to_string).collect();
         let by_severity: Vec<&str> = Severity::ALL.iter().rev().map(|s| s.as_str()).collect();
         let rows = sqlx::query(
             "SELECT id, target, event, alert, created_at, last_attempt_at, attempts FROM ( \
                SELECT *, row_number() OVER ( \
                  PARTITION BY target \
                  ORDER BY array_position($1::text[], severity), created_at, id) AS place \
-               FROM notification_retries) r \
+               FROM notification_retries WHERE target <> ALL($3::text[])) r \
              WHERE place <= $2 ORDER BY target, place",
         )
         .bind(by_severity)
         .bind(READ_PER_TARGET)
+        .bind(except)
         .fetch_all(&self.pool)
         .await?;
         let mut out = Vec::with_capacity(rows.len());
@@ -427,19 +423,55 @@ async fn log_attempt(
 /// How a failing target is paced. In memory: a restart tries again at once, which is right because
 /// nothing says the target is still down.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct Pace {
+struct Pace {
     failures: u32,
     next_at: DateTime<Utc>,
 }
 
-/// Every target's [`Pace`], kept by the loop between rounds.
-pub(crate) type Paces = HashMap<RetryTarget, Pace>;
+/// A notification that was delivered while the store could not be told so.
+struct Unsettled {
+    id: Uuid,
+    at: DateTime<Utc>,
+    attempt: Option<Attempt>,
+}
 
-/// The open alerts, asked anew each time: what is owed depends on now, not on when a round began.
-pub(crate) type OpenAlerts<'a> = &'a (dyn Fn() -> Vec<Alert> + Send + Sync);
+/// What the loop remembers between rounds.
+#[derive(Default)]
+pub(crate) struct Memory {
+    /// Every failing target's [`Pace`].
+    paces: HashMap<RetryTarget, Pace>,
+    /// Delivered, but still in the table: never sent again, and settled as soon as the store
+    /// answers.
+    unsettled: Vec<Unsettled>,
+}
 
-fn same_check(a: &Alert, b: &Alert) -> bool {
-    a.subject == b.subject && a.check == b.check
+/// What a round asks the alert engine, anew each time: what is owed depends on now, not on when the
+/// round began.
+pub(crate) trait OpenAlerts: Send + Sync {
+    /// The open alert of a check.
+    fn open(&self, check: CheckId) -> Option<Alert>;
+    /// The nodes rolled up into `border`'s outage, when it is one (ADR-270).
+    fn members(&self, border: &Alert) -> Vec<NodeId>;
+    /// Whether nothing is to be said about this node now.
+    fn in_maintenance(&self, node: NodeId) -> bool;
+}
+
+impl OpenAlerts for super::AlertManager {
+    fn open(&self, check: CheckId) -> Option<Alert> {
+        self.open_alert(check)
+    }
+
+    fn members(&self, border: &Alert) -> Vec<NodeId> {
+        border
+            .node()
+            .filter(|_| border.metric == super::LIVENESS)
+            .map(|node| self.grouped_under(node))
+            .unwrap_or_default()
+    }
+
+    fn in_maintenance(&self, node: NodeId) -> bool {
+        Self::in_maintenance(self, node, Utc::now().timestamp_millis())
+    }
 }
 
 /// What is known about whether a notification is still owed.
@@ -447,7 +479,7 @@ enum Owed {
     /// Send this alert.
     Yes(Box<Alert>),
     No,
-    /// It could not be read.
+    /// Not to be decided now: it could not be read, or its node is in maintenance.
     Unknown,
 }
 
@@ -456,7 +488,14 @@ enum Owed {
 /// The engine's open alerts answer first. It may not know an alert that is open - a standby that
 /// was just promoted restored its alerts when it started - so a fire it does not list is looked up
 /// in the history before it is withdrawn.
-async fn still_owed(store: &dyn RetryStore, open: &[Alert], row: &RetryRow) -> Owed {
+///
+/// A fire waits while its node is in a maintenance window, and goes out afterwards if its alert is
+/// still open (ADR-295 Inc.2). A close does not wait: it wakes nobody.
+async fn still_owed(store: &dyn RetryStore, open: &dyn OpenAlerts, row: &RetryRow) -> Owed {
+    let silenced = |node| open.in_maintenance(node);
+    if row.event == HeldEvent::Fire && row.alert.node().is_some_and(silenced) {
+        return Owed::Unknown;
+    }
     match store.exists(row.id).await {
         Ok(true) => {}
         Ok(false) => return Owed::No,
@@ -465,13 +504,15 @@ async fn still_owed(store: &dyn RetryStore, open: &[Alert], row: &RetryRow) -> O
             return Owed::Unknown;
         }
     }
-    let live = open.iter().find(|a| same_check(a, &row.alert));
+    let live = open
+        .open(row.alert.check)
+        .filter(|a| a.subject == row.alert.subject);
     let pages_as_before = |a: &Alert| a.root_cause.is_none() && a.severity == row.alert.severity;
     match (row.event, live) {
-        (HeldEvent::Fire, Some(a)) if pages_as_before(a) => return Owed::Yes(Box::new(a.clone())),
+        (HeldEvent::Fire, Some(a)) if pages_as_before(&a) => return Owed::Yes(Box::new(a)),
         // Rolled into an outage, or at another severity: that is another notification's to say.
         (HeldEvent::Fire, Some(_)) => return Owed::No,
-        (HeldEvent::Resolve | HeldEvent::Suppress, Some(a)) if pages_as_before(a) => {
+        (HeldEvent::Resolve | HeldEvent::Suppress, Some(a)) if pages_as_before(&a) => {
             return Owed::No
         }
         (HeldEvent::Resolve | HeldEvent::Suppress, Some(_)) => {
@@ -508,9 +549,11 @@ async fn still_owed(store: &dyn RetryStore, open: &[Alert], row: &RetryRow) -> O
 /// What became of one notification a round looked at.
 enum Outcome {
     Delivered,
+    /// Asked and refused for good: the target is up, and this notification is given up.
+    Refused,
     /// Failed in a way that may pass; the wait the target asked for, when it said.
     Failing(Option<Duration>),
-    /// Settled without telling anything about the target: withdrawn, refused for good, unreadable.
+    /// Nothing was asked of the target: withdrawn, or not to be decided now.
     Other,
     /// This core has no such channel at the moment, so nothing was tried.
     NoTarget,
@@ -520,10 +563,20 @@ enum Outcome {
 pub(crate) async fn retry_round(
     notifier: &super::Notifier,
     store: &dyn RetryStore,
-    open: OpenAlerts<'_>,
-    paces: &mut Paces,
+    open: &dyn OpenAlerts,
+    memory: &mut Memory,
     now: DateTime<Utc>,
 ) {
+    // First, or the sweep's reading of the log would come before the truth about these.
+    let mut unsettled = Vec::new();
+    for u in std::mem::take(&mut memory.unsettled) {
+        let sent = u.attempt.as_ref().map(|a| (u.at, a));
+        if !settle(store, u.id, DeliveryResult::Delivered, sent).await {
+            unsettled.push(u);
+        }
+    }
+    memory.unsettled = unsettled;
+    let paces = &mut memory.paces;
     match store.sweep(now).await {
         Ok(swept) => {
             metrics::gauge!(M_PENDING).set(swept.waiting as f64);
@@ -545,7 +598,13 @@ pub(crate) async fn retry_round(
             return;
         }
     }
-    let rows = match store.list().await {
+    // A target that is still to be left alone: its rows are not even read.
+    let resting: Vec<RetryTarget> = paces
+        .iter()
+        .filter(|(target, pace)| now < pace.next_at && notifier.is_failing(**target))
+        .map(|(target, _)| *target)
+        .collect();
+    let rows = match store.list(&resting).await {
         Ok(rows) => rows,
         Err(e) => {
             tracing::warn!(error = %e, "failed to read the notifications waiting to be sent again");
@@ -554,15 +613,21 @@ pub(crate) async fn retry_round(
     };
     let mut by_target: BTreeMap<RetryTarget, Vec<RetryRow>> = BTreeMap::new();
     for row in rows {
-        by_target.entry(row.target).or_default().push(row);
+        if memory.unsettled.iter().all(|u| u.id != row.id) {
+            by_target.entry(row.target).or_default().push(row);
+        }
     }
-    paces.retain(|target, _| by_target.contains_key(target));
+    paces.retain(|target, _| by_target.contains_key(target) || resting.contains(target));
+    let round = Round {
+        notifier,
+        store,
+        open,
+        unsettled: Mutex::default(),
+    };
     let rounds = by_target.into_iter().map(|(target, rows)| {
         let pace = paces.get(&target).copied();
-        async move {
-            let pace = target_round(notifier, store, open, target, rows, pace, now).await;
-            (target, pace)
-        }
+        let round = &round;
+        async move { (target, round.target(target, rows, pace, now).await) }
     });
     for (target, pace) in futures::future::join_all(rounds).await {
         match pace {
@@ -570,73 +635,186 @@ pub(crate) async fn retry_round(
             None => paces.remove(&target),
         };
     }
+    let new = round.unsettled.into_inner();
+    memory
+        .unsettled
+        .extend(new.expect("unsettled lock poisoned"));
 }
 
-/// One target's share of a round, and how it is paced from here (`None` while it is answering).
-async fn target_round(
-    notifier: &super::Notifier,
-    store: &dyn RetryStore,
-    open: OpenAlerts<'_>,
-    target: RetryTarget,
-    mut rows: Vec<RetryRow>,
-    pace: Option<Pace>,
-    now: DateTime<Utc>,
-) -> Option<Pace> {
-    let started = std::time::Instant::now();
-    let clock = || now + chrono::Duration::from_std(started.elapsed()).unwrap_or_default();
-    let failing = notifier.is_failing(target);
-    let pace = pace.or_else(|| {
-        // First seen failing: wait from the latest failure, not from this round.
-        let last = rows.iter().map(|r| r.last_attempt_at).max()?;
-        failing.then(|| Pace {
-            failures: 1,
-            next_at: last + wait_after(1),
-        })
-    });
-    if failing {
-        if pace.is_some_and(|p| now < p.next_at) {
-            return pace;
-        }
-        // One probe. The one tried longest ago, so a notification the target refuses every time
-        // cannot be the only thing it is ever asked with. One found to be no longer owed says
-        // nothing about the target, so the next is asked instead.
-        rows.sort_by_key(|r| Reverse((r.last_attempt_at, r.created_at)));
-        loop {
-            let row = rows.pop()?;
-            match resend(notifier, store, open, &row, clock()).await {
-                Outcome::Delivered => break,
-                Outcome::Failing(asked) => return Some(next_pace(pace, asked, now)),
-                Outcome::Other => {}
-                Outcome::NoTarget => return pace,
+/// What every target's share of one round works with.
+struct Round<'a> {
+    notifier: &'a super::Notifier,
+    store: &'a dyn RetryStore,
+    open: &'a dyn OpenAlerts,
+    unsettled: Mutex<Vec<Unsettled>>,
+}
+
+impl Round<'_> {
+    /// One target's share, and how it is paced from here (`None` while it is answering).
+    async fn target(
+        &self,
+        target: RetryTarget,
+        mut rows: Vec<RetryRow>,
+        pace: Option<Pace>,
+        now: DateTime<Utc>,
+    ) -> Option<Pace> {
+        let started = std::time::Instant::now();
+        let clock = || now + chrono::Duration::from_std(started.elapsed()).unwrap_or_default();
+        let failing = self.notifier.is_failing(target);
+        let pace = pace.or_else(|| {
+            // First seen failing: wait from the latest failure, not from this round.
+            let last = rows.iter().map(|r| r.last_attempt_at).max()?;
+            failing.then(|| Pace {
+                failures: 1,
+                next_at: last + wait_after(1),
+            })
+        });
+        let mut requests = 0;
+        if failing {
+            if pace.is_some_and(|p| now < p.next_at) {
+                return pace;
             }
-        }
-    } else {
-        rows.retain(|r| r.due(now));
-    }
-    rows.sort_by_key(|r| (Reverse(r.alert.severity), r.created_at));
-    let mut requests = usize::from(failing);
-    let mut failures = 0;
-    for row in &rows {
-        if requests >= ROUND_MAX || started.elapsed() >= ROUND_TIME {
-            break;
-        }
-        match resend(notifier, store, open, row, clock()).await {
-            Outcome::Delivered => {
-                requests += 1;
-                failures = 0;
-            }
-            Outcome::Failing(asked) => {
-                requests += 1;
-                failures += 1;
-                if failures >= ROUND_FAILURES || asked.is_some() {
-                    return Some(next_pace(None, asked, now));
+            // One probe. The one tried longest ago, so a notification the target refuses every time
+            // cannot be the only thing it is ever asked with. One for which nothing was asked says
+            // nothing about the target, so the next is tried instead.
+            rows.sort_by_key(|r| Reverse((r.last_attempt_at, r.created_at)));
+            loop {
+                if started.elapsed() >= ROUND_TIME {
+                    return pace;
+                }
+                let Some(row) = rows.pop() else {
+                    return pace;
+                };
+                match self.resend(&row, clock()).await {
+                    Outcome::Delivered | Outcome::Refused => break,
+                    Outcome::Failing(asked) => return Some(next_pace(pace, asked, now)),
+                    Outcome::Other => {}
+                    Outcome::NoTarget => return pace,
                 }
             }
-            Outcome::Other => {}
-            Outcome::NoTarget => break,
+            requests += 1;
+        } else {
+            rows.retain(|r| r.due(now));
+        }
+        rows.sort_by_key(|r| (Reverse(r.alert.severity), r.created_at));
+        let mut failures = 0;
+        for row in &rows {
+            if requests >= ROUND_MAX || started.elapsed() >= ROUND_TIME {
+                break;
+            }
+            match self.resend(row, clock()).await {
+                // A refusal is a request too: the limit is on what the target is asked.
+                Outcome::Delivered | Outcome::Refused => {
+                    requests += 1;
+                    failures = 0;
+                }
+                Outcome::Failing(asked) => {
+                    requests += 1;
+                    failures += 1;
+                    if failures >= ROUND_FAILURES || asked.is_some() {
+                        return Some(next_pace(None, asked, now));
+                    }
+                }
+                Outcome::Other => {}
+                Outcome::NoTarget => break,
+            }
+        }
+        None
+    }
+
+    /// Send one notification again if it is still owed, and record what came of it.
+    async fn resend(&self, row: &RetryRow, now: DateTime<Utc>) -> Outcome {
+        if !self.notifier.has_target(row.target) {
+            return Outcome::NoTarget;
+        }
+        let mut alert = match still_owed(self.store, self.open, row).await {
+            Owed::Yes(alert) => alert,
+            Owed::No => return self.withdraw(row).await,
+            Owed::Unknown => return Outcome::Other,
+        };
+        if row.event == HeldEvent::Fire {
+            // The outage as it is now (ADR-270), not as it was when the page failed.
+            alert.grouped = self.open.members(&alert);
+        }
+        // Asked once more under the channel's lock: the alert may have closed since.
+        let ask = || async {
+            match still_owed(self.store, self.open, row).await {
+                Owed::Yes(_) => Some(true),
+                Owed::No => Some(false),
+                Owed::Unknown => None,
+            }
+        };
+        let sent = self
+            .notifier
+            .redeliver_to(row.target, row.event, &alert, ask)
+            .await;
+        match sent {
+            None => Outcome::NoTarget,
+            Some(Redelivered::Unknown) => Outcome::Other,
+            Some(Redelivered::Stale) => self.withdraw(row).await,
+            Some(Redelivered::Sent(report)) => self.record(row, &report, now).await,
         }
     }
-    None
+
+    async fn withdraw(&self, row: &RetryRow) -> Outcome {
+        count(row, "withdrawn");
+        settle(self.store, row.id, DeliveryResult::Withdrawn, None).await;
+        Outcome::Other
+    }
+
+    /// Store what one request came to.
+    async fn record(&self, row: &RetryRow, report: &DispatchReport, now: DateTime<Utc>) -> Outcome {
+        let attempt = report.attempts.last();
+        match (report.outcome, attempt) {
+            (DispatchOutcome::Delivered { .. }, _) => {
+                count(row, "delivered");
+                tracing::info!(subject = %row.alert.subject, target = %row.target, "a notification that had failed was delivered");
+                let sent = attempt.map(|a| (now, a));
+                if !settle(self.store, row.id, DeliveryResult::Delivered, sent).await {
+                    let mut unsettled = self.unsettled.lock().expect("unsettled lock poisoned");
+                    unsettled.push(Unsettled {
+                        id: row.id,
+                        at: now,
+                        attempt: attempt.cloned(),
+                    });
+                }
+                Outcome::Delivered
+            }
+            (DispatchOutcome::Failed { .. }, Some(attempt)) => {
+                count(row, "failed");
+                let failure = attempt.failure.as_ref();
+                tracing::warn!(
+                    subject = %row.alert.subject,
+                    target = %row.target,
+                    error = failure.map_or("", |f| f.message.as_str()),
+                    "sending a notification again failed"
+                );
+                match failure.map(|f| f.retry) {
+                    Some(Retry::Later { after }) => {
+                        if let Err(e) = self.store.failed(row.id, now, attempt).await {
+                            tracing::warn!(error = %e, "could not record a failed notification attempt");
+                        }
+                        Outcome::Failing(after)
+                    }
+                    // Refused for good since: the key was changed, say. Trying on would not help.
+                    Some(Retry::Never) | None => {
+                        let sent = Some((now, attempt));
+                        settle(self.store, row.id, DeliveryResult::Failed, sent).await;
+                        Outcome::Refused
+                    }
+                }
+            }
+            // The channel has nothing to send for it, so nothing was owed.
+            (DispatchOutcome::Failed { .. } | DispatchOutcome::Skipped, _)
+            | (DispatchOutcome::Suppressed, _) => self.withdraw(row).await,
+        }
+    }
+}
+
+/// Count one notification a round settled or tried.
+fn count(row: &RetryRow, outcome: &'static str) {
+    metrics::counter!(M_RETRY, "route" => row.target.to_string(), "outcome" => outcome)
+        .increment(1);
 }
 
 /// The pace after one more failed round.
@@ -652,126 +830,19 @@ fn next_pace(pace: Option<Pace>, asked: Option<Duration>, now: DateTime<Utc>) ->
     }
 }
 
-/// Send one notification again if it is still owed, and record what came of it.
-async fn resend(
-    notifier: &super::Notifier,
-    store: &dyn RetryStore,
-    open: OpenAlerts<'_>,
-    row: &RetryRow,
-    now: DateTime<Utc>,
-) -> Outcome {
-    let label = |outcome: &'static str| {
-        metrics::counter!(M_RETRY, "route" => row.target.metric_label(), "outcome" => outcome)
-            .increment(1);
-    };
-    if !notifier.has_target(row.target) {
-        return Outcome::NoTarget;
-    }
-    let active = open();
-    let mut alert = match still_owed(store, &active, row).await {
-        Owed::Yes(alert) => alert,
-        Owed::No => {
-            label("withdrawn");
-            settle(store, row, DeliveryResult::Withdrawn, None).await;
-            return Outcome::Other;
-        }
-        Owed::Unknown => return Outcome::Other,
-    };
-    if row.event == HeldEvent::Fire {
-        // The outage as it is now (ADR-270), not as it was when the page failed.
-        let members: HashMap<NodeId, Vec<NodeId>> = members_by_border(&active);
-        alert.grouped = grouped_in(&members, &alert);
-    }
-    drop(active);
-    // Asked once more under the channel's lock: the alert may have closed since.
-    let ask = || async {
-        match still_owed(store, &open(), row).await {
-            Owed::Yes(_) => Some(true),
-            Owed::No => Some(false),
-            Owed::Unknown => None,
-        }
-    };
-    let Some(sent) = notifier
-        .redeliver_to(row.target, row.event, &alert, ask)
-        .await
-    else {
-        return Outcome::NoTarget;
-    };
-    let report = match sent {
-        Redelivered::Unknown => return Outcome::Other,
-        Redelivered::Stale => {
-            label("withdrawn");
-            settle(store, row, DeliveryResult::Withdrawn, None).await;
-            return Outcome::Other;
-        }
-        Redelivered::Sent(report) => report,
-    };
-    record(store, row, &report, now, label).await
-}
-
-/// Store what one request came to.
-async fn record(
-    store: &dyn RetryStore,
-    row: &RetryRow,
-    report: &DispatchReport,
-    now: DateTime<Utc>,
-    label: impl Fn(&'static str),
-) -> Outcome {
-    let attempt = report.attempts.last();
-    match (report.outcome, attempt) {
-        (DispatchOutcome::Delivered { .. }, _) => {
-            label("delivered");
-            tracing::info!(subject = %row.alert.subject, target = %row.target, "a notification that had failed was delivered");
-            settle(
-                store,
-                row,
-                DeliveryResult::Delivered,
-                attempt.map(|a| (now, a)),
-            )
-            .await;
-            Outcome::Delivered
-        }
-        (DispatchOutcome::Failed { .. }, Some(attempt)) => {
-            label("failed");
-            let failure = attempt.failure.as_ref();
-            tracing::warn!(
-                subject = %row.alert.subject,
-                target = %row.target,
-                error = failure.map_or("", |f| f.message.as_str()),
-                "sending a notification again failed"
-            );
-            match failure.map(|f| f.retry) {
-                Some(Retry::Later { after }) => {
-                    if let Err(e) = store.failed(row.id, now, attempt).await {
-                        tracing::warn!(error = %e, "could not record a failed notification attempt");
-                    }
-                    Outcome::Failing(after)
-                }
-                // Refused for good since: the key was changed, say. Trying on would not help.
-                Some(Retry::Never) | None => {
-                    settle(store, row, DeliveryResult::Failed, Some((now, attempt))).await;
-                    Outcome::Other
-                }
-            }
-        }
-        // The channel has nothing to send for it, so nothing was owed.
-        (DispatchOutcome::Failed { .. } | DispatchOutcome::Skipped, _)
-        | (DispatchOutcome::Suppressed, _) => {
-            label("withdrawn");
-            settle(store, row, DeliveryResult::Withdrawn, None).await;
-            Outcome::Other
-        }
-    }
-}
-
+/// Take a notification off what is owed, and say whether the store did.
 async fn settle(
     store: &dyn RetryStore,
-    row: &RetryRow,
+    id: Uuid,
     result: DeliveryResult,
     sent: Option<(DateTime<Utc>, &Attempt)>,
-) {
-    if let Err(e) = store.finish(row.id, result, sent).await {
-        tracing::warn!(error = %e, "could not forget a notification that is no longer owed");
+) -> bool {
+    match store.finish(id, result, sent).await {
+        Ok(()) => true,
+        Err(e) => {
+            tracing::warn!(error = %e, "could not forget a notification that is no longer owed");
+            false
+        }
     }
 }
 
@@ -782,14 +853,14 @@ pub(crate) async fn run_retry_loop(
     store: Arc<RetryRepo>,
     alerts: Arc<super::AlertManager>,
 ) {
-    let mut paces = Paces::new();
+    let mut memory = Memory::default();
     loop {
         tokio::time::sleep(TICK).await;
         retry_round(
             &notifier,
             store.as_ref(),
-            &|| alerts.active_alerts(),
-            &mut paces,
+            alerts.as_ref(),
+            &mut memory,
             Utc::now(),
         )
         .await;
@@ -801,7 +872,6 @@ mod tests {
     use super::*;
     use crate::alerts::notification_log::{DeliveryFilter, DeliveryLogRepo, DeliveryRow};
     use crate::alerts::{Notifier, NotifyAction};
-    use std::sync::Mutex;
     use yagra_alert::rules::check_id;
     use yagra_alert::{DeliveryFailure, Notification, NotifyChannel, NotifyError, ResolveSent};
     use yagra_common::NodeState;
@@ -816,6 +886,40 @@ mod tests {
         ended: Mutex<Vec<DeliveryResult>>,
         history: Mutex<HashMap<CheckId, LastTransition>>,
         history_broken: std::sync::atomic::AtomicBool,
+        /// Settling fails, as a database that went away after the request did.
+        finish_broken: std::sync::atomic::AtomicBool,
+        /// How many rows each `list` returned.
+        listed: Mutex<Vec<usize>>,
+    }
+
+    /// The engine as a round asks it: what is open, and whether every node is in maintenance.
+    #[derive(Default)]
+    struct Open {
+        alerts: Mutex<Vec<Alert>>,
+        maintenance: std::sync::atomic::AtomicBool,
+    }
+
+    impl Open {
+        fn lock(&self) -> std::sync::LockResult<std::sync::MutexGuard<'_, Vec<Alert>>> {
+            self.alerts.lock()
+        }
+        fn maintenance(&self, on: bool) {
+            self.maintenance
+                .store(on, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+
+    impl OpenAlerts for Open {
+        fn open(&self, check: CheckId) -> Option<Alert> {
+            let alerts = self.alerts.lock().unwrap();
+            alerts.iter().find(|a| a.check == check).cloned()
+        }
+        fn members(&self, _: &Alert) -> Vec<NodeId> {
+            Vec::new()
+        }
+        fn in_maintenance(&self, _: NodeId) -> bool {
+            self.maintenance.load(std::sync::atomic::Ordering::Relaxed)
+        }
     }
 
     impl Mem {
@@ -841,8 +945,11 @@ mod tests {
             });
             Ok(())
         }
-        async fn list(&self) -> anyhow::Result<Vec<RetryRow>> {
-            Ok(self.rows.lock().unwrap().clone())
+        async fn list(&self, except: &[RetryTarget]) -> anyhow::Result<Vec<RetryRow>> {
+            let mut rows = self.rows.lock().unwrap().clone();
+            rows.retain(|r| !except.contains(&r.target));
+            self.listed.lock().unwrap().push(rows.len());
+            Ok(rows)
         }
         async fn exists(&self, id: Uuid) -> anyhow::Result<bool> {
             Ok(self.rows.lock().unwrap().iter().any(|r| r.id == id))
@@ -860,6 +967,12 @@ mod tests {
             result: DeliveryResult,
             _: Option<(DateTime<Utc>, &Attempt)>,
         ) -> anyhow::Result<()> {
+            anyhow::ensure!(
+                !self
+                    .finish_broken
+                    .load(std::sync::atomic::Ordering::Relaxed),
+                "the database said no"
+            );
             self.rows.lock().unwrap().retain(|r| r.id != id);
             self.ended.lock().unwrap().push(result);
             Ok(())
@@ -975,8 +1088,8 @@ mod tests {
     struct Bench {
         notifier: Arc<Notifier>,
         store: Arc<Mem>,
-        open: Mutex<Vec<Alert>>,
-        paces: Paces,
+        open: Open,
+        memory: Memory,
         now: DateTime<Utc>,
     }
 
@@ -993,8 +1106,8 @@ mod tests {
             Self {
                 notifier: Arc::new(notifier),
                 store,
-                open: Mutex::default(),
-                paces: Paces::new(),
+                open: Open::default(),
+                memory: Memory::default(),
                 now: Utc::now(),
             }
         }
@@ -1006,17 +1119,16 @@ mod tests {
             self.notifier.handle(NotifyAction::Fire(a.clone())).await;
         }
         async fn resolve(&self, a: &Alert) {
-            self.open.lock().unwrap().retain(|o| !same_check(o, a));
+            self.open.lock().unwrap().retain(|o| o.check != a.check);
             self.notifier.handle(NotifyAction::Resolve(a.clone())).await;
         }
         async fn round(&mut self, after_secs: i64) {
             self.now += chrono::Duration::seconds(after_secs);
-            let open = &self.open;
             retry_round(
                 &self.notifier,
                 self.store.as_ref(),
-                &|| open.lock().unwrap().clone(),
-                &mut self.paces,
+                &self.open,
+                &mut self.memory,
                 self.now,
             )
             .await;
@@ -1236,6 +1348,107 @@ mod tests {
         assert_eq!(b.store.ended(), [DeliveryResult::Failed]);
     }
 
+    /// The limit is on what a service is asked, so a service that refuses everything is asked no
+    /// more often than one that takes everything.
+    #[tokio::test(start_paused = true)]
+    async fn refusals_count_towards_the_requests_of_a_round() {
+        let s = Service::new(Answer::Down);
+        let mut b = Bench::one(&s);
+        for n in 1..=50 {
+            b.fire(&alert(n, Severity::Critical)).await;
+        }
+        s.set(Answer::Refuse);
+        for left in [30, 10, 0] {
+            let asked = s.asked();
+            b.round(60).await;
+            assert!(s.asked() - asked <= ROUND_MAX);
+            assert_eq!(b.store.len(), left);
+        }
+    }
+
+    /// ADR-295 Inc.2: nobody is paged about a device being worked on. The page goes out when the
+    /// window ends, if its alert is still open.
+    #[tokio::test(start_paused = true)]
+    async fn a_waiting_page_waits_for_a_maintenance_window_to_end() {
+        for closed_meanwhile in [false, true] {
+            let s = Service::new(Answer::Down);
+            let mut b = Bench::one(&s);
+            let a = alert(1, Severity::Critical);
+            b.fire(&a).await;
+            s.set(Answer::Accept);
+            b.open.maintenance(true);
+            b.round(60).await;
+            b.round(600).await;
+            assert_eq!((s.got().len(), b.store.len()), (0, 1), "kept, not sent");
+            if closed_meanwhile {
+                b.resolve(&a).await;
+            }
+            b.open.maintenance(false);
+            b.round(15).await;
+            let expected = if closed_meanwhile { "close" } else { "fire" };
+            assert_eq!(s.got(), [expected]);
+        }
+    }
+
+    /// A close wakes nobody, so it does not wait for the window.
+    #[tokio::test(start_paused = true)]
+    async fn a_waiting_close_goes_out_during_maintenance() {
+        let s = Service::new(Answer::Accept);
+        let mut b = Bench::one(&s);
+        let a = alert(1, Severity::Critical);
+        b.fire(&a).await;
+        s.set(Answer::Down);
+        b.resolve(&a).await;
+        b.open.maintenance(true);
+        s.set(Answer::Accept);
+        b.round(60).await;
+        assert_eq!(s.got(), ["fire", "close"]);
+    }
+
+    /// The database went away between the request and the note that it arrived.
+    #[tokio::test(start_paused = true)]
+    async fn a_delivered_page_that_could_not_be_settled_is_not_sent_twice() {
+        let s = Service::new(Answer::Down);
+        let mut b = Bench::one(&s);
+        b.fire(&alert(1, Severity::Critical)).await;
+        s.set(Answer::Accept);
+        let broken = |b: &Bench, on| {
+            b.store
+                .finish_broken
+                .store(on, std::sync::atomic::Ordering::Relaxed);
+        };
+        broken(&b, true);
+        b.round(60).await;
+        b.round(600).await;
+        assert_eq!(s.got(), ["fire"]);
+        assert_eq!(b.store.len(), 1);
+        broken(&b, false);
+        b.round(15).await;
+        assert_eq!(s.got(), ["fire"]);
+        assert_eq!(b.store.ended(), [DeliveryResult::Delivered]);
+    }
+
+    /// While a target is left alone its rows are not read; its wait still grows afterwards.
+    #[tokio::test(start_paused = true)]
+    async fn a_resting_target_is_not_read() {
+        let s = Service::new(Answer::Down);
+        let mut b = Bench::one(&s);
+        b.fire(&alert(1, Severity::Critical)).await;
+        b.round(35).await;
+        let asked = s.asked();
+        for _ in 0..3 {
+            b.round(15).await;
+        }
+        assert_eq!(s.asked(), asked);
+        assert_eq!(*b.store.listed.lock().unwrap(), [1, 0, 0, 0]);
+        b.round(20).await;
+        assert_eq!(s.asked(), asked + 1);
+        b.round(115).await;
+        assert_eq!(s.asked(), asked + 1, "two minutes after the third failure");
+        b.round(10).await;
+        assert_eq!(s.asked(), asked + 2);
+    }
+
     /// The email being down neither posts the webhook again nor keeps it from the next page.
     #[tokio::test(start_paused = true)]
     async fn one_target_down_leaves_the_other_alone() {
@@ -1396,9 +1609,16 @@ mod tests {
         drop(first);
 
         let (second, store) = live(&pool, &s);
-        let mut paces = Paces::new();
+        let mut memory = Memory::default();
         let later = |secs| Utc::now() + chrono::Duration::seconds(secs);
-        retry_round(&second, store.as_ref(), &Vec::new, &mut paces, later(40)).await;
+        retry_round(
+            &second,
+            store.as_ref(),
+            &Open::default(),
+            &mut memory,
+            later(40),
+        )
+        .await;
         let rows = log_rows(&pool).await;
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].result, DeliveryResult::Retrying);
@@ -1406,7 +1626,14 @@ mod tests {
         assert!(rows[0].attempt_log[3].at.is_some());
 
         s.set(Answer::Accept);
-        retry_round(&second, store.as_ref(), &Vec::new, &mut paces, later(400)).await;
+        retry_round(
+            &second,
+            store.as_ref(),
+            &Open::default(),
+            &mut memory,
+            later(400),
+        )
+        .await;
         assert_eq!(s.got(), ["fire"]);
         let rows = log_rows(&pool).await;
         assert_eq!(rows.len(), 1, "one delivery, one row");
@@ -1438,7 +1665,9 @@ mod tests {
             .put(&RetryRow::new(WEBHOOK, HeldEvent::Resolve, &other, now))
             .await
             .unwrap();
-        let listed = store.list().await.unwrap();
+        assert!(store.list(&[WEBHOOK]).await.unwrap().is_empty());
+        let email = RetryTarget::Default(DefaultRouteKind::Email);
+        let listed = store.list(&[email]).await.unwrap();
         assert_eq!(listed.len(), 2);
         assert_eq!(listed[0].alert, other, "most severe first");
         assert_eq!(listed[1].target, WEBHOOK);
@@ -1448,7 +1677,7 @@ mod tests {
             .clear_fires(&other.subject, other.check)
             .await
             .unwrap();
-        assert_eq!(store.list().await.unwrap().len(), 1, "the resolve stays");
+        assert_eq!(store.list(&[]).await.unwrap().len(), 1, "the resolve stays");
 
         store.put(&newer).await.unwrap();
         let days = |n| now + chrono::Duration::days(n);
@@ -1479,7 +1708,7 @@ mod tests {
         .unwrap();
         store.clear_fires(&a.subject, a.check).await.unwrap();
         store.sweep(Utc::now()).await.unwrap();
-        assert!(store.list().await.unwrap().is_empty());
+        assert!(store.list(&[]).await.unwrap().is_empty());
         let mut results: Vec<_> = log_rows(&pool).await.iter().map(|r| r.result).collect();
         results.sort_by_key(|r| r.as_str());
         assert_eq!(results, [DeliveryResult::Failed, DeliveryResult::Withdrawn]);
@@ -1495,7 +1724,7 @@ mod tests {
         let mut a = alert(1, Severity::Critical);
         n.handle(NotifyAction::Fire(a.clone())).await;
         log_with(&pool, 1).await;
-        let id = store.list().await.unwrap()[0].id;
+        let id = store.list(&[]).await.unwrap()[0].id;
         let attempt = Attempt {
             duration: Duration::from_millis(10),
             failure: Some(DeliveryFailure::network("timed out")),
@@ -1506,7 +1735,7 @@ mod tests {
         let row = &log_rows(&pool).await[0];
         assert_eq!((row.attempts, row.attempt_log.len()), (33, 20));
         assert_eq!(row.error.as_deref(), Some("timed out"));
-        assert_eq!(store.list().await.unwrap()[0].attempts, 31);
+        assert_eq!(store.list(&[]).await.unwrap()[0].attempts, 31);
 
         let history = crate::alerts::history::AlertHistoryStore::new(pool.clone());
         assert_eq!(store.last_transition(a.check).await.unwrap(), None);

@@ -8,7 +8,7 @@
 
 import type { Placement } from './placement';
 
-export interface PlacementStep {
+interface PlacementStep {
   before: Placement;
   after: Placement;
 }
@@ -21,10 +21,24 @@ export const HISTORY_MAX = 50;
 type Point = { x: number; y: number } | undefined;
 const same = (a: Point, b: Point) => a?.x === b?.x && a?.y === b?.y;
 
-/** Add a move. `merge` folds it into the last one, so a run of arrow keys is one step. */
+/** The boxes a step moved. */
+function moved({ before, after }: PlacementStep): Set<string> {
+  const keys = [...before.keys(), ...after.keys()];
+  return new Set(keys.filter((k) => !same(before.get(k), after.get(k))));
+}
+
+function movedTheSame(a: PlacementStep, b: PlacementStep): boolean {
+  const [x, y] = [moved(a), moved(b)];
+  return x.size === y.size && [...x].every((k) => y.has(k));
+}
+
+/** Add a move. `merge` folds it into the last one when it moves the same boxes, so a run of arrow
+ *  keys is one step and a second box moved right after the first is another. */
 export function recordStep(history: PlacementHistory, step: PlacementStep, merge = false): PlacementHistory {
   const last = history[history.length - 1];
-  if (merge && last) return [...history.slice(0, -1), { before: last.before, after: step.after }];
+  if (merge && last && movedTheSame(last, step)) {
+    return [...history.slice(0, -1), { before: last.before, after: step.after }];
+  }
   return [...history, step].slice(-HISTORY_MAX);
 }
 

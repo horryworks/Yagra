@@ -411,6 +411,8 @@ say "  removed backup/, tier2/ and images.tar from this directory"
 WEB_PORT="$(sed -n 's/^YAGRA_WEB_PORT=//p' .env | head -1)"
 IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
 [ -n "$IP" ] || IP="$(hostname)"
+# An IPv6 address needs brackets in front of a port.
+case "$IP" in *:*) IP="[$IP]" ;; esac
 URL="https://$IP:${WEB_PORT:-443}"
 
 cat <<EOF

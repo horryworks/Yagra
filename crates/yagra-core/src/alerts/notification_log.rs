@@ -82,8 +82,8 @@ pub enum DeliveryResult {
     Failed,
     /// It has not arrived yet, and will be sent again.
     Retrying,
-    /// It did not arrive, and is no longer owed: its alert closed, or a newer notification took
-    /// its place.
+    /// It did not arrive, and is no longer owed: its alert closed, changed severity or was rolled
+    /// into an outage, a newer notification took its place, or its channel was deleted.
     Withdrawn,
     /// Written by a newer core with a result this one does not know.
     Unknown,

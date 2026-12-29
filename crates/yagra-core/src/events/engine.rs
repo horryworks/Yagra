@@ -112,12 +112,12 @@ impl Runtime {
 /// each tagged with the metric reason for a resolve ("clear"; ignored for a fire).
 #[derive(Default)]
 struct Planned {
+    /// The strongest outcome among the rules that matched.
     row_action: EventAction,
     matched_rule: Option<Uuid>,
     actions: Vec<(NotifyAction, &'static str)>,
 }
 
-/// Row-action precedence: the strongest outcome describes the event.
 /// The webhook source binding the ingest endpoint resolved (token already verified).
 pub struct SourceBinding {
     pub source_id: Uuid,
@@ -317,8 +317,8 @@ impl EventEngine {
         let snap = self.snapshot.read().expect("snapshot rwlock poisoned");
         let mut runtime = self.runtime.lock().expect("runtime mutex poisoned");
         let mut planned = Planned::default();
-        // The strongest outcome wins when several rules match one event — a plain  now that
-        // EventAction derives Ord from its declaration order.
+        // The strongest outcome wins when several rules match one event: `EventAction` derives Ord
+        // from its declaration order.
         let bump = |planned: &mut Planned, action: EventAction, rule: Uuid| {
             if action > planned.row_action {
                 planned.row_action = action;
@@ -389,10 +389,14 @@ impl EventEngine {
 
             let deadline = now_ms + i64::from(rule.ttl_secs) * 1000;
             if let Some(active) = runtime.active.get_mut(&check) {
-                // Already alerting: extend the TTL, no re-notification.
+                // Already alerting: extend the TTL, no re-notification - unless the rule's severity
+                // was edited since, which this event is the first to carry (ADR-296 Inc.2).
                 active.expires_at_ms = deadline;
-                bump(&mut planned, EventAction::Refreshed, rule.id);
-                continue;
+                let edited = |open| open != rule.severity;
+                if !self.alerts.open_severity(check).is_some_and(edited) {
+                    bump(&mut planned, EventAction::Refreshed, rule.id);
+                    continue;
+                }
             }
             // The device's own uptime already raised this restart (ADR-048): one restart, one alert.
             if rule.id == yagra_common::device_restart::COLD_START_RULE
@@ -516,24 +520,47 @@ impl EventEngine {
     ///
     /// The caller holds the runtime lock, so no alert can close between the read and the insert;
     /// a deadline left behind for a closed alert would swallow the rule's next fire.
-    fn adopt_restored(&self, snap: &Snapshot, runtime: &mut Runtime, now_ms: i64) {
+    /// `known` is [`Self::restored_ttls`]' answer from just before; an alert it does not have is
+    /// worked out here.
+    fn adopt_restored(
+        &self,
+        snap: &Snapshot,
+        known: &HashMap<CheckId, u32>,
+        runtime: &mut Runtime,
+        now_ms: i64,
+    ) {
         let Some(ttls) = snap.ttls.as_ref() else {
             return;
         };
         for (check, node) in self.alerts.open_event_alerts() {
             runtime.active.entry(check).or_insert_with(|| {
-                // By rule id, through the check: the alert carries only the rule's name.
-                let ttl_secs = ttls
-                    .iter()
-                    .find(|(rule, _)| {
-                        check_id(node, &format!("{EVENT_METRIC_PREFIX}{rule}")) == check
-                    })
-                    .map_or(DEFAULT_TTL_SECS.into(), |(_, ttl)| *ttl);
+                let ttl_secs = known
+                    .get(&check)
+                    .copied()
+                    .unwrap_or_else(|| ttl_of(ttls, check, node));
                 ActiveEvent {
                     expires_at_ms: now_ms + i64::from(ttl_secs) * 1000,
                 }
             });
         }
+    }
+
+    /// The TTL of every open event alert that has no deadline. Asked before the runtime lock is
+    /// taken: after a restart it hashes every such alert against every rule, and the matcher
+    /// waits for that lock.
+    fn restored_ttls(&self, snap: &Snapshot) -> HashMap<CheckId, u32> {
+        let Some(ttls) = snap.ttls.as_ref() else {
+            return HashMap::new();
+        };
+        let mut unknown = self.alerts.open_event_alerts();
+        {
+            let runtime = self.runtime.lock().expect("runtime mutex poisoned");
+            unknown.retain(|(check, _)| !runtime.active.contains_key(check));
+        }
+        unknown
+            .into_iter()
+            .map(|(check, node)| (check, ttl_of(ttls, check, node)))
+            .collect()
     }
 
     /// One sweeper pass: resolve TTL-expired alerts, prune stale gate counters. The
@@ -544,8 +571,9 @@ impl EventEngine {
         let actions: Vec<(NotifyAction, &'static str)> = {
             // Snapshot before runtime, the order `plan` takes them in.
             let snap = self.snapshot.read().expect("snapshot rwlock poisoned");
+            let known = self.restored_ttls(&snap);
             let mut runtime = self.runtime.lock().expect("runtime mutex poisoned");
-            self.adopt_restored(&snap, &mut runtime, now_ms);
+            self.adopt_restored(&snap, &known, &mut runtime, now_ms);
             let expired: Vec<CheckId> = runtime
                 .active
                 .iter()
@@ -586,6 +614,14 @@ impl EventEngine {
         #[allow(clippy::cast_precision_loss)]
         metrics::gauge!("yagra_event_alerts_active").set(n as f64);
     }
+}
+
+/// The TTL of the rule that raised `check` on `node`, by rule id through the check: the alert
+/// carries only the rule's name. The default for a rule that is gone.
+fn ttl_of(ttls: &HashMap<Uuid, u32>, check: CheckId, node: NodeId) -> u32 {
+    ttls.iter()
+        .find(|(rule, _)| check_id(node, &format!("{EVENT_METRIC_PREFIX}{rule}")) == check)
+        .map_or(DEFAULT_TTL_SECS.into(), |(_, ttl)| *ttl)
 }
 
 #[cfg(test)]
@@ -980,6 +1016,41 @@ mod tests {
             assert_eq!(open(&after), 1);
             after.sweep(1_090_000).await;
             assert_eq!(open(&after), 0);
+        }
+    }
+
+    /// ADR-296 Inc.2: an edited severity reaches the open alert with the next matching event, up
+    /// or down, and once.
+    #[tokio::test]
+    async fn an_edited_severity_reaches_the_open_alert_with_the_next_event() {
+        for (from, to) in [("critical", "warning"), ("warning", "critical")] {
+            let node = Uuid::new_v4();
+            let mut stored = stored_rule("link down", from);
+            stored.ttl_secs = 60;
+            let engine = engine_for_plan();
+            set_rules(&engine, vec![compile_rule(&stored).unwrap()]);
+            engine.plan(&syslog_msg("link down"), None, node, 1_000);
+
+            stored.severity = stored_rule("", to).severity;
+            let rule = compile_rule(&stored).unwrap();
+            set_rules(&engine, vec![rule.clone()]);
+            assert_eq!(open(&engine), 1, "the edit alone changes nothing");
+            let p = engine.plan(&syslog_msg("link down"), None, node, 31_000);
+            assert_eq!(p.row_action, EventAction::Fired);
+            assert!(matches!(
+                p.actions.as_slice(),
+                [(NotifyAction::Fire(new), _), (NotifyAction::Supersede(old), _)]
+                    if new.severity == rule.severity && old.severity != rule.severity
+            ));
+            assert_eq!(open(&engine), 1);
+
+            let p = engine.plan(&syslog_msg("link down"), None, node, 32_000);
+            assert_eq!(p.row_action, EventAction::Refreshed);
+            assert!(p.actions.is_empty());
+            engine.sweep(91_999).await;
+            assert_eq!(open(&engine), 1, "the TTL counts from the latest event");
+            engine.sweep(92_000).await;
+            assert_eq!(open(&engine), 0);
         }
     }
 

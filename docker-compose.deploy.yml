@@ -1004,7 +1004,7 @@ services:
         # unparseable, and the Upgrade page reads that file to show what went wrong. Backslashes go
         # for the same reason. The tail is what carries the diagnosis (`no space left on device`,
         # `i/o timeout`, `denied`), so this keeps the END of the output, not the beginning.
-        sanitize() { tr -d '"\\' | tr '\n\r\t' '   ' | tail -c 240; }
+        sanitize() { tr -d '"\\' | tr '\n\r\t' '   ' | tr -c -d ' -~' | tail -c 240; }
 
         # What a SUCCEEDED apply leaves behind, and what it takes away (ADR-050 decision 17).
         #
@@ -1857,8 +1857,13 @@ services:
           "RESULT ok"*)
             # The WebUI turns this into a link, so only an https address is taken from the new
             # server; anything else falls back to the host this run was given.
-            NEWURL=$$(printf '%s' "$$VERDICT" | sed -n 's/.*url=\(https:\/\/[A-Za-z0-9._:-]*\).*/\1/p')
-            URL="\"$${NEWURL:-https://$$HOST}\""
+            NEWURL=$$(printf '%s' "$$VERDICT" | sed -n \
+              -e 's/^.* url=\(https:\/\/[A-Za-z0-9._-][A-Za-z0-9._-]*\)$$/\1/p' \
+              -e 's/^.* url=\(https:\/\/[A-Za-z0-9._-][A-Za-z0-9._-]*:[0-9][0-9]*\)$$/\1/p' \
+              -e 's/^.* url=\(https:\/\/\[[0-9A-Fa-f:][0-9A-Fa-f:]*\]\)$$/\1/p' \
+              -e 's/^.* url=\(https:\/\/\[[0-9A-Fa-f:][0-9A-Fa-f:]*\]:[0-9][0-9]*\)$$/\1/p')
+            case "$$HOST" in *:*) GIVEN="[$$HOST]" ;; *) GIVEN="$$HOST" ;; esac
+            URL="\"$${NEWURL:-https://$$GIVEN}\""
             # The archive is every secret this deployment holds, and it has now been delivered.
             rm -f "$$R/$$FILE"; FILE_JSON=null; SIZE=null
             FIN=$$(date +%s); rsay done push "the new server is up"
@@ -1945,8 +1950,11 @@ services:
         # because a request that never reaches the relocation container never reaches its `trap`.
         reject_relocation() {
           rm -rf "$$D/relocation/secret"
+          # Called before the mode and the host are checked, so only their own characters go in.
+          BADMODE=$$(printf '%s' "$${RMODE:-}" | tr -c -d 'a-z' | head -c 16)
+          BADHOST=$$(printf '%s' "$${RHOST:-}" | tr -c -d 'A-Za-z0-9.:-' | head -c 253)
           printf '{"id":"%s","mode":"%s","state":"failed","stage":"validate","message":"%s","target_host":"%s","host_key_fingerprint":null,"docker_installed":false,"target_url":null,"filename":null,"size_bytes":null,"started_at":%s,"finished_at":%s,"requested_by":null,"metrics":false,"images":false,"tier2":false}\n' \
-            "$${1:-unknown}" "$${RMODE:-unknown}" "$$2" "$${RHOST:-}" "$$(date +%s)" "$$(date +%s)" > "$$D/relocation/relocation.json.tmp"
+            "$${1:-unknown}" "$${BADMODE:-unknown}" "$$2" "$$BADHOST" "$$(date +%s)" "$$(date +%s)" > "$$D/relocation/relocation.json.tmp"
           mv "$$D/relocation/relocation.json.tmp" "$$D/relocation/relocation.json"
           chown 10001:10001 "$$D/relocation/relocation.json" 2>/dev/null || true
         }

@@ -671,6 +671,17 @@ impl AlertManager {
             .collect()
     }
 
+    /// The open alert of one check. For a caller that asks about one: [`Self::active_alerts`]
+    /// copies them all.
+    #[must_use]
+    pub fn open_alert(&self, check: CheckId) -> Option<Alert> {
+        self.active
+            .lock()
+            .expect("alerts mutex poisoned")
+            .get(&check)
+            .cloned()
+    }
+
     /// The open passive-event alerts, by check and node. What the event engine reads to take over
     /// the alerts a restart gave back (ADR-296).
     #[must_use]
@@ -1238,7 +1249,8 @@ impl AlertManager {
     /// With grouping off everywhere nothing can be rolled up, so it answers without reading the
     /// active set: a mass outage on a deployment that does not group would otherwise read every
     /// open alert once per node that went down.
-    fn grouped_under(&self, border: NodeId) -> Vec<NodeId> {
+    #[must_use]
+    pub fn grouped_under(&self, border: NodeId) -> Vec<NodeId> {
         let groups = self
             .config
             .read()

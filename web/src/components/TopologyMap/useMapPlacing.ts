@@ -7,7 +7,7 @@
 // `useMapPlacementPending` comes first and is handed to `useTopologyLevel`; `useMapPlacing` then
 // takes the level and the placement that reader drew.
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api } from '../../services/api';
 import { useCan, useMapSnapStore, useScope } from '../../store';
@@ -140,7 +140,8 @@ export function useMapPlacing(
   useEffect(() => flushSettling, [group, flushSettling]);
   // The moves that can be taken back, per level (Inc.7), for as long as this map is open.
   const [histories, setHistories] = useState<ReadonlyMap<string | null, PlacementHistory>>(new Map());
-  const undone = undoStep(histories.get(group) ?? [], placement);
+  const history = histories.get(group);
+  const undone = useMemo(() => (history ? undoStep(history, placement) : null), [history, placement]);
   // `prev` is what a move is taken back to; null for the taking back itself, which is not a move.
   const save = useCallback(
     (next: Placement, prev: Placement | null, text: string | null, settle = false) => {
@@ -148,7 +149,7 @@ export function useMapPlacing(
       ackedAt.current = null;
       const s = settling.current;
       if (prev) {
-        // A run of key presses is one move.
+        // A run of key presses on the same boxes is one move.
         const merge = settle && s?.group === group;
         setHistories((all) =>
           new Map(all).set(group, recordStep(all.get(group) ?? [], { before: prev, after: next }, merge)),

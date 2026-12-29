@@ -71,7 +71,7 @@ html[data-viewport='mobile'] .mfilt-clear {
 
 .mfilt-clear:disabled {
   opacity: 0.5;
-  cursor: default;
+  cursor: not-allowed;
 }
 
 /* The desktop funnel of a list drawn without a header (ADR-228): the same sections as the sheet,

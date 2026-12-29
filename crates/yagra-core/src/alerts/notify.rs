@@ -3,8 +3,9 @@
 //!
 //! Routing rules, template selection, and the four channels (Webhook / PagerDuty / JSM /
 //! Email) with their vendor wire formats and the SSRF guard. Takes a [`super::NotifyAction`] and
-//! turns it into an outbound request; **it names no engine type at all**, which is the property
-//! that made ADR-083's split provably behaviour-free and the one to preserve.
+//! turns it into an outbound request; **it holds no engine state**, which is the property that made
+//! ADR-083's split provably behaviour-free and the one to preserve. (It calls one pure function of
+//! the engine crate, `members_by_border`.)
 //!
 //! The neighbouring notification modules and what each owns: [`crate::alerts::notifications`] the stored
 //! channel and routing rows, [`crate::alerts::notify_facts`] the facts a template may reference,
@@ -1218,7 +1219,8 @@ const M_DELIVERY_SECONDS: &str = "yagra_notification_delivery_seconds";
 
 /// The `outcome` label for one dispatch result: `delivered`, `suppressed` (a duplicate of a
 /// still-active alert, so the channel was never called), `skipped` (a resolve on a channel that
-/// has nothing to close, because it was never sent the alert) or `failed` (every retry exhausted).
+/// has nothing to close, because it was never sent the alert) or `failed` (this round of attempts
+/// did not arrive; it may still be sent again later, which `notify_retry` counts - ADR-295).
 ///
 /// A named function rather than a `match` inside [`record_dispatch`] so the mapping is testable,
 /// and exhaustive rather than wildcarded so a new outcome cannot be filed under whichever arm
@@ -1234,7 +1236,8 @@ fn outcome_label(outcome: DispatchOutcome) -> &'static str {
 
 /// Record one dispatch: its outcome and how long it took.
 ///
-/// ⚠️ **`route` is `default` or a channel UUID, so this label is bounded but not constant.**
+/// ⚠️ **`route` is `default:webhook`, `default:email` or a channel UUID, so this label is bounded
+/// but not constant.**
 /// Channels are operator-created and there are single digits of them in practice; a deployment
 /// with hundreds would pay for it (`monitoring-conventions.md` — every label is a cardinality
 /// cost). It is the useful grouping precisely because two PagerDuty channels are two on-call
@@ -1338,7 +1341,7 @@ pub struct Notifier {
     /// whose side differs from the one recorded here clears the channels' dedup first, so it is
     /// delivered like an escalation. Cleared by a resolve or a roll-up; empty after a restart,
     /// which is right because the dispatchers' dedup state is empty then too.
-    sides: std::sync::Mutex<HashMap<DedupKey, Direction>>,
+    sides: std::sync::Mutex<HashMap<DedupKey, Side>>,
     /// Which kinds of channel make up the env default route, in the order [`Self::from_env`]
     /// adds them (ADR-200 Inc.28). Fixed for the process's life, like the route itself.
     default_kinds: Vec<DefaultRouteKind>,
@@ -1366,6 +1369,19 @@ impl Notifier {
     /// email via `YAGRA_SMTP_*`). DB channels/rules are layered on later via `set_routing`.
     #[must_use]
     pub fn from_env() -> Self {
+        Self::from_defaults(
+            std::env::var("YAGRA_WEBHOOK_URL").ok(),
+            EmailChannel::from_env(),
+            std::env::var("YAGRA_SMTP_TO").ok(),
+        )
+    }
+
+    /// The default route from what the environment said: a webhook, an email, both or neither.
+    fn from_defaults(
+        webhook: Option<String>,
+        email: Option<EmailChannel>,
+        email_to: Option<String>,
+    ) -> Self {
         let mut routes = Vec::new();
         let route = |kind, channel: Arc<dyn NotifyChannel>, destination: Option<String>| {
             tracing::info!(?kind, "alert notifier default route enabled");
@@ -1375,19 +1391,16 @@ impl Notifier {
                 destination: destination.map(|d| d.chars().take(DESTINATION_MAX).collect()),
             }
         };
-        if let Ok(url) = std::env::var("YAGRA_WEBHOOK_URL") {
-            if !url.is_empty() {
-                let origin = url_origin(&url);
-                routes.push(route(
-                    DefaultRouteKind::Webhook,
-                    Arc::new(WebhookChannel::new(url)),
-                    origin,
-                ));
-            }
+        if let Some(url) = webhook.filter(|u| !u.is_empty()) {
+            let origin = url_origin(&url);
+            routes.push(route(
+                DefaultRouteKind::Webhook,
+                Arc::new(WebhookChannel::new(url)),
+                origin,
+            ));
         }
-        if let Some(email) = EmailChannel::from_env() {
-            let to = std::env::var("YAGRA_SMTP_TO")
-                .ok()
+        if let Some(email) = email {
+            let to = email_to
                 .map(|to| to.trim().to_owned())
                 .filter(|to| !to.is_empty());
             routes.push(route(DefaultRouteKind::Email, Arc::new(email), to));
@@ -1842,7 +1855,7 @@ impl Notifier {
         let Some(store) = self.held_store() else {
             return false;
         };
-        let rows = match store.take(&alert.subject, alert.check).await {
+        let rows = match store.held_for(&alert.subject, alert.check).await {
             Ok(rows) => rows,
             Err(e) => {
                 tracing::warn!(error = %e, "could not read held notifications; delivering");
@@ -1851,21 +1864,30 @@ impl Notifier {
         };
         let key = alert.dedup_key();
         let (mut fire_held, mut was_sent) = (false, false);
+        let mut ends = Vec::new();
         for row in rows {
-            let end = match row.event {
-                HeldEvent::Fire => {
-                    fire_held = true;
-                    continue;
-                }
+            let id = row.id;
+            match row.event {
+                HeldEvent::Fire => fire_held = true,
                 // This alert's own incident was open: the end being handled closes it.
                 HeldEvent::Resolve | HeldEvent::Suppress if row.alert.dedup_key() == key => {
                     was_sent = true;
+                }
+                HeldEvent::Resolve => {
+                    ends.push((id, NotifyAction::Resolve(row.alert)));
                     continue;
                 }
-                HeldEvent::Resolve => NotifyAction::Resolve(row.alert),
-                HeldEvent::Suppress => NotifyAction::Suppress(row.alert),
-            };
+                HeldEvent::Suppress => {
+                    ends.push((id, NotifyAction::Suppress(row.alert)));
+                    continue;
+                }
+            }
+            forget_held(store.as_ref(), id).await;
+        }
+        // Forgotten only once handled: a core that stops in between sends it after it starts.
+        for (id, end) in ends {
             self.deliver_at(end, now, false).await;
+            forget_held(store.as_ref(), id).await;
         }
         if !fire_held || was_sent {
             return false;
@@ -1883,7 +1905,7 @@ impl Notifier {
     async fn supersede(&self, old: Alert, now: chrono::DateTime<chrono::Utc>) {
         let key = old.dedup_key();
         let held = match self.held_store() {
-            Some(store) => match store.list().await {
+            Some(store) => match store.held_for(&old.subject, old.check).await {
                 Ok(rows) => Some((store, rows)),
                 Err(e) => {
                     tracing::warn!(error = %e, "could not read held notifications; closing now");
@@ -1895,18 +1917,12 @@ impl Notifier {
         // The old severity's own fire was still held, so rules sent it nowhere.
         let mut never_sent = false;
         if let Some((store, rows)) = held {
-            let rows: Vec<HeldRow> = rows
-                .into_iter()
-                .filter(|r| r.alert.subject == old.subject && r.alert.check == old.check)
-                .collect();
             let (own, others): (Vec<&HeldRow>, Vec<&HeldRow>) =
                 rows.iter().partition(|r| r.alert.dedup_key() == key);
             let close_held = own.iter().any(|r| r.event != HeldEvent::Fire);
             for row in own.iter().filter(|r| r.event == HeldEvent::Fire) {
                 never_sent = !close_held;
-                if let Err(e) = store.remove(row.id).await {
-                    tracing::warn!(error = %e, id = row.id, "could not forget a held notification");
-                }
+                forget_held(store.as_ref(), row.id).await;
             }
             if let Some(fire) = others.iter().find(|r| r.event == HeldEvent::Fire) {
                 let routing = self.routing();
@@ -1918,7 +1934,12 @@ impl Notifier {
                 for d in routing.channels.values() {
                     somebody_has_it = somebody_has_it || d.is_active(&key).await;
                 }
-                if close_held || !somebody_has_it {
+                if !somebody_has_it {
+                    self.forget_side(&old);
+                    return;
+                }
+                // The incident stays open, and so does what is known about its side.
+                if close_held {
                     return;
                 }
                 match store.hold(HeldEvent::Resolve, &old, fire.release_at).await {
@@ -1927,6 +1948,11 @@ impl Notifier {
                         tracing::warn!(error = %e, "could not hold a close; sending it now");
                     }
                 }
+            }
+            // The close goes out below, so one that was waiting for this severity's own held fire
+            // has nothing left to do.
+            for row in own.iter().filter(|r| r.event != HeldEvent::Fire) {
+                forget_held(store.as_ref(), row.id).await;
             }
         }
         if never_sent {
@@ -2015,9 +2041,7 @@ impl Notifier {
                         .await;
                 }
             }
-            if let Err(e) = store.remove(row.id).await {
-                tracing::warn!(error = %e, id = row.id, "could not forget a released notification");
-            }
+            forget_held(store.as_ref(), row.id).await;
         }
     }
 
@@ -2080,6 +2104,7 @@ impl Notifier {
                 // catch-all and from being held.
                 let hears = |id: &Uuid| routing.channels.contains_key(id);
                 let decision = decide_at(&rules, &catch_all, &hears, &clock, node, now);
+                let mut held = false;
                 // The channels it goes to now, and why it goes to each (ADR-269).
                 let (matched, why): (BTreeSet<Uuid>, FireRoute) = match decision.route {
                     RouteNow::Held if releasing => return false,
@@ -2095,6 +2120,14 @@ impl Notifier {
                         match self.held_store() {
                             Some(store) => match store.hold(HeldEvent::Fire, &alert, until).await {
                                 Ok(()) => {
+                                    held = true;
+                                    self.hold_close_of_open_incident(
+                                        store.as_ref(),
+                                        &routing,
+                                        &alert,
+                                        until,
+                                    )
+                                    .await;
                                     metrics::counter!(M_HELD, "event" => HeldEvent::Fire.as_str())
                                         .increment(1);
                                     tracing::info!(subject = %alert.subject, "notification held until a routing rule opens");
@@ -2115,16 +2148,19 @@ impl Notifier {
                     RouteNow::CatchAll(channels) => (channels, FireRoute::CatchAll),
                     RouteNow::Nowhere => (BTreeSet::new(), FireRoute::CatchAll),
                 };
-                if self.side_changed(&alert) {
+                let side = self.note_side(&alert, held);
+                if side.changed {
+                    for d in &routing.defaults {
+                        d.dispatcher.mark_resolved(&alert.dedup_key()).await;
+                    }
+                }
+                if side.repage {
                     // Only the channels this fire goes to forget it, so each is paged again. A
                     // channel the first side reached and no rule matches now - the node lost the
                     // tag its rule names - is not re-paged, and must stay marked as holding the
                     // incident, or the close skips it and its incident never closes (ADR-259
                     // decision 5).
                     let key = alert.dedup_key();
-                    for d in &routing.defaults {
-                        d.dispatcher.mark_resolved(&key).await;
-                    }
                     for (id, d) in &routing.channels {
                         if matched.contains(id) {
                             d.mark_resolved(&key).await;
@@ -2226,17 +2262,49 @@ impl Notifier {
         true
     }
 
-    /// Record the side `alert` is being delivered with, and say whether that differs from the
-    /// side it was last delivered with. A breach-less alert (liveness) has no side and never
-    /// changes one.
-    fn side_changed(&self, alert: &Alert) -> bool {
+    /// A fire is held although a channel already has this alert's incident open (the value crossed
+    /// to the other side of its band). Keep its close beside it, so that the alert's end closes
+    /// the incident even after a restart has forgotten which channel has it. The release drops the
+    /// close while the alert is open.
+    async fn hold_close_of_open_incident(
+        &self,
+        store: &dyn HeldStore,
+        routing: &Routing,
+        alert: &Alert,
+        until: Option<chrono::DateTime<chrono::Utc>>,
+    ) {
+        let key = alert.dedup_key();
+        let mut open = false;
+        for d in routing.channels.values() {
+            open = open || d.is_active(&key).await;
+        }
+        if open {
+            if let Err(e) = store.hold(HeldEvent::Resolve, alert, until).await {
+                tracing::warn!(error = %e, "could not hold a close beside its fire");
+            }
+        }
+    }
+
+    /// Record the side `alert` is being delivered with, and say who has to be paged again because
+    /// of it. `held` says that the rules' channels are not hearing it now. A breach-less alert
+    /// (liveness) has no side and never changes one.
+    fn note_side(&self, alert: &Alert, held: bool) -> SideChange {
         let Some(breach) = alert.breach.as_ref() else {
-            return false;
+            return SideChange::default();
         };
+        let direction = breach.direction;
         let mut sides = self.sides.lock().expect("notifier sides lock poisoned");
-        sides
-            .insert(alert.dedup_key(), breach.direction)
-            .is_some_and(|was| was != breach.direction)
+        let side = sides.entry(alert.dedup_key()).or_insert(Side {
+            direction,
+            unheard: false,
+        });
+        let changed = side.direction != direction;
+        let repage = changed || side.unheard;
+        *side = Side {
+            direction,
+            unheard: held && repage,
+        };
+        SideChange { changed, repage }
     }
 
     /// Drop the side recorded for `alert`: its incident is closing, so the next fire is new.
@@ -2375,7 +2443,9 @@ impl Notifier {
         started: std::time::Instant,
     ) {
         let channel = to.channel;
-        let route = channel.map_or_else(|| "default".to_owned(), |id| id.to_string());
+        let route = to
+            .retry_target()
+            .map_or_else(|| "default".to_owned(), |t| t.to_string());
         let outcome = report.outcome;
         record_dispatch(&route, done.event, outcome, started);
         match report.last_failure() {
@@ -2439,8 +2509,8 @@ impl Notifier {
     }
 
     /// Keep a failed notification to be sent again, and say under which id. `None` when it is not
-    /// kept: an outage update (a late fire names every node in the outage anyway), no store, or a
-    /// store that could not take it - which loses it, as every failure did before ADR-295.
+    /// kept: an outage update, no store, or a store that could not take it - which loses it, as
+    /// every failure did before ADR-295.
     async fn keep_for_retry(
         &self,
         done: &Delivered<'_>,
@@ -2451,6 +2521,9 @@ impl Notifier {
             NotifyEvent::Fire => HeldEvent::Fire,
             NotifyEvent::Resolve => HeldEvent::Resolve,
             NotifyEvent::Suppress => HeldEvent::Suppress,
+            // A fire that is still owed names every node in the outage when it goes out. When the
+            // fire did arrive, the nodes this update added are lost to the incident until the next
+            // update or its close: accepted, the page itself was delivered (ADR-295).
             NotifyEvent::Update => return None,
         };
         let store = self.retry_store()?;
@@ -2534,13 +2607,13 @@ impl Notifier {
 /// later from what is open names the members the engine would have put on it (ADR-270). Built
 /// once per release pass, so a morning that releases many held fires reads `active` once, not
 /// once each.
-pub(crate) fn members_by_border(active: &[Alert]) -> HashMap<NodeId, Vec<NodeId>> {
+fn members_by_border(active: &[Alert]) -> HashMap<NodeId, Vec<NodeId>> {
     yagra_alert::engine::members_by_border(active)
 }
 
 /// What `border`'s fire carries, read from [`members_by_border`]: its members when it is a
 /// liveness alert, nothing otherwise.
-pub(crate) fn grouped_in(members: &HashMap<NodeId, Vec<NodeId>>, border: &Alert) -> Vec<NodeId> {
+fn grouped_in(members: &HashMap<NodeId, Vec<NodeId>>, border: &Alert) -> Vec<NodeId> {
     if border.metric != crate::alerts::LIVENESS {
         return Vec::new();
     }
@@ -2549,6 +2622,30 @@ pub(crate) fn grouped_in(members: &HashMap<NodeId, Vec<NodeId>>, border: &Alert)
         .and_then(|n| members.get(&n))
         .cloned()
         .unwrap_or_default()
+}
+
+/// Forget one held notification that has been handled.
+async fn forget_held(store: &dyn HeldStore, id: i64) {
+    if let Err(e) = store.remove(id).await {
+        tracing::warn!(error = %e, id, "could not forget a held notification");
+    }
+}
+
+/// The side of its band an alert was last delivered with.
+#[derive(Debug, Clone, Copy)]
+struct Side {
+    direction: Direction,
+    /// The fire for this side was held, so the channels that have the incident do not know it.
+    unheard: bool,
+}
+
+/// Who a fire has to page again although they have the alert's incident open.
+#[derive(Debug, Clone, Copy, Default)]
+struct SideChange {
+    /// The default route, which hears every fire at once.
+    changed: bool,
+    /// The channels the rules send this fire to.
+    repage: bool,
 }
 
 /// Which channels a close goes to.
@@ -2656,14 +2753,6 @@ fn tags_of(facts: Option<&AlertFacts>) -> &[String] {
     facts.map_or(&[], |f| f.tags.as_slice())
 }
 
-/// The notification Yagra sends when a channel has no template — and the fallback when its
-/// template cannot be used.
-///
-/// **Deliberately a `format!` and not a built-in template** (ADR-039 decision 3). This is what
-/// every failure path lands on, so it must not depend on the machinery that just failed. It is
-/// also the reason the wording lives in exactly one place: the three lifecycle points used to
-/// spell it out at three separate call sites inside `handle`, which is how two of them would
-/// eventually stop agreeing.
 /// Hang the subject node's tags (ADR-135) and the alert's facts as key/value pairs (ADR-194) on a
 /// notification.
 ///
@@ -2774,6 +2863,9 @@ pub(crate) fn builtin_notification(alert: &Alert, event: NotifyEvent) -> Notific
 /// `node <uuid> is critical`, which is what PagerDuty showed the person it paged. It is now the
 /// same title JSM and email carry (`notify_text::subject`): the node's name when the facts were
 /// resolved, its id when they were not, and the alert's name either way.
+///
+/// **Deliberately a `format!` and not a built-in template** (ADR-039 decision 3). This is what
+/// every failure path lands on, so it must not depend on the machinery that just failed.
 fn json_notification(
     alert: &Alert,
     event: NotifyEvent,
@@ -4815,7 +4907,7 @@ mod delivery_tests {
         ) -> anyhow::Result<()> {
             anyhow::bail!("the database said no")
         }
-        async fn take(
+        async fn held_for(
             &self,
             _: &Subject,
             _: yagra_common::CheckId,
@@ -5332,6 +5424,38 @@ mod delivery_tests {
         );
     }
 
+    /// The environment may name a webhook, an email or both, and each is a route of its own.
+    #[test]
+    fn the_environment_gives_a_route_for_each_channel_it_names() {
+        use DefaultRouteKind::{Email, Webhook};
+        let hook = || Some("https://hooks.example.com/a".to_owned());
+        let mail = || {
+            EmailChannel::new(
+                "mail.example.com",
+                None,
+                "a@example.com",
+                "b@example.com",
+                None,
+                None,
+            )
+        };
+        let routes = |webhook, email| {
+            let n = Notifier::from_defaults(webhook, email, Some(" b@example.com ".to_owned()));
+            let routing = n.routing();
+            let routes = routing.defaults.iter();
+            routes
+                .map(|d| (d.kind, d.destination.clone().unwrap_or_default()))
+                .collect::<Vec<_>>()
+        };
+        let webhook = (Webhook, "https://hooks.example.com".to_owned());
+        let email = (Email, "b@example.com".to_owned());
+        assert_eq!(routes(hook(), mail()), [webhook.clone(), email.clone()]);
+        assert_eq!(routes(hook(), None), [webhook]);
+        assert_eq!(routes(None, mail()), std::slice::from_ref(&email));
+        assert_eq!(routes(Some(String::new()), mail()), [email]);
+        assert!(routes(None, None).is_empty());
+    }
+
     /// An open alert re-fired on the other side of its band reaches the channels again, although
     /// its dedup key is the one already delivered; the same side again stays a duplicate, and a
     /// breach-less alert is never re-delivered by this path.
@@ -5791,18 +5915,134 @@ mod delivery_tests {
     /// still has an incident for the recovery to close.
     #[tokio::test]
     async fn a_recovery_at_night_closes_an_incident_whose_second_page_is_held() {
-        let mut e = Escalating::under(office_rule(OFFICE));
-        let a = alert(e.node, Severity::Critical, None);
-        e.notifier
-            .handle_at(NotifyAction::Fire(a.clone()), morning())
+        for restart in [false, true] {
+            let mut e = Escalating::under(office_rule(OFFICE));
+            let on = |direction| on_side(alert(e.node, Severity::Critical, None), direction);
+            let (day, night) = (on(Direction::Below), on(Direction::Above));
+            e.notifier
+                .handle_at(NotifyAction::Fire(day), morning())
+                .await;
+            e.now = evening();
+            e.notifier
+                .handle_at(NotifyAction::Fire(night.clone()), e.now)
+                .await;
+            assert_eq!(e.sent(), ["fire critical"], "the second page is held");
+            if restart {
+                e.restart(office_rule(OFFICE));
+            }
+            e.notifier
+                .handle_at(NotifyAction::Resolve(night), e.now)
+                .await;
+            assert_eq!(e.sent(), ["fire critical", "close critical"], "{restart}");
+            assert!(e.held.rows.lock().unwrap().is_empty());
+        }
+    }
+
+    fn on_side(a: Alert, direction: Direction) -> Alert {
+        Alert {
+            breach: Some(yagra_alert::Breach {
+                value: 0.0,
+                threshold: Some(1.0),
+                direction,
+            }),
+            ..a
+        }
+    }
+
+    /// The same night, but the alert is still open in the morning: its page goes out then, and the
+    /// close kept beside it does not.
+    #[tokio::test]
+    async fn a_second_page_held_at_night_goes_out_in_the_morning() {
+        for restart in [false, true] {
+            let mut e = Escalating::under(office_rule(OFFICE));
+            let on = |direction| on_side(alert(e.node, Severity::Critical, None), direction);
+            let (day, night) = (on(Direction::Below), on(Direction::Above));
+            e.notifier
+                .handle_at(NotifyAction::Fire(day), morning())
+                .await;
+            e.notifier
+                .handle_at(NotifyAction::Fire(night.clone()), evening())
+                .await;
+            if restart {
+                e.restart(office_rule(OFFICE));
+            }
+            let rows = e.held.list().await.unwrap();
+            e.notifier
+                .release(rows, std::slice::from_ref(&night), morning())
+                .await;
+            assert_eq!(e.sent(), ["fire critical", "fire critical"], "{restart}");
+            assert!(e.held.rows.lock().unwrap().is_empty());
+            e.now = morning();
+            e.notifier
+                .handle_at(NotifyAction::Resolve(night), e.now)
+                .await;
+            assert_eq!(e.sent().last().unwrap(), "close critical");
+        }
+    }
+
+    /// A severity that is over leaves no side behind, whichever way it ended.
+    #[tokio::test]
+    async fn a_severity_that_is_over_leaves_no_side_behind() {
+        for at in [morning(), evening()] {
+            let e = Escalating::under(office_rule(OFFICE));
+            let on = |severity| on_side(alert(e.node, severity, None), Direction::Above);
+            let (old, new) = (on(Severity::Warning), on(Severity::Critical));
+            for action in [
+                NotifyAction::Fire(old.clone()),
+                NotifyAction::Fire(new.clone()),
+                NotifyAction::Supersede(old),
+            ] {
+                e.notifier.handle_at(action, at).await;
+            }
+            let sides = e.notifier.sides.lock().unwrap();
+            let left: Vec<_> = sides.keys().cloned().collect();
+            assert_eq!(left, [new.dedup_key()], "{at}");
+        }
+    }
+
+    /// Counts what is still held at each close.
+    struct HeldAtClose(Arc<MemHeld>, Arc<std::sync::Mutex<Vec<usize>>>);
+
+    #[async_trait]
+    impl NotifyChannel for HeldAtClose {
+        async fn deliver(&self, _: &Notification) -> Result<(), NotifyError> {
+            Ok(())
+        }
+        async fn deliver_resolve(&self, _: &Notification) -> Result<ResolveSent, NotifyError> {
+            let left = self.0.rows.lock().unwrap().len();
+            self.1.lock().unwrap().push(left);
+            Ok(ResolveSent::Sent)
+        }
+    }
+
+    /// A core that stops while it sends a kept close still has that close when it starts again.
+    #[tokio::test]
+    async fn a_kept_close_is_forgotten_only_after_it_was_sent() {
+        let held = Arc::new(MemHeld::default());
+        let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let n = Notifier::with_default(None);
+        n.set_held_store(held.clone());
+        n.install_routing(
+            vec![built(OFFICE, HeldAtClose(held.clone(), seen.clone()))],
+            vec![office_rule(OFFICE)],
+        );
+        let warning = alert(NodeId::new(), Severity::Warning, None);
+        let mut critical = warning.clone();
+        critical.severity = Severity::Critical;
+        n.handle_at(NotifyAction::Fire(warning.clone()), morning())
             .await;
-        e.now = evening();
-        e.notifier
-            .handle_at(NotifyAction::Fire(a.clone()), e.now)
+        n.handle_at(NotifyAction::Fire(critical.clone()), evening())
             .await;
-        assert_eq!(e.held.rows.lock().unwrap().len(), 1);
-        e.notifier.handle_at(NotifyAction::Resolve(a), e.now).await;
-        assert_eq!(e.sent(), ["fire critical", "close critical"]);
+        n.handle_at(NotifyAction::Supersede(warning), evening())
+            .await;
+        n.handle_at(NotifyAction::Resolve(critical), evening())
+            .await;
+        assert_eq!(
+            seen.lock().unwrap().first(),
+            Some(&1),
+            "still held while sent"
+        );
+        assert!(held.rows.lock().unwrap().is_empty());
     }
 
     /// The missed page: a severity left marked as delivered is a duplicate the next time.

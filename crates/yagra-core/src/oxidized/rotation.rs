@@ -455,6 +455,14 @@ fn untried(
     telnet.filter(|_| !(ssh_had_its_part && closed(Protocol::Telnet)))
 }
 
+/// Whether `a` still says something about the device: a silence from before monitoring saw it gone
+/// and back does not (ADR-242 decision 12).
+#[must_use]
+pub(crate) fn still_says(rotation: &Rotation, a: &Attempt) -> bool {
+    a.outcome != AttemptOutcome::Unreachable
+        || rotation.came_back_at.is_none_or(|back| a.at >= back)
+}
+
 /// The login a node still looking for one tries next, and over which protocol. `None` for a node
 /// whose login works, where nothing is being looked for, and once the pass is over: while it is
 /// `Some`, a refusal is a step of the search rather than its end.
@@ -474,6 +482,7 @@ pub(crate) fn next_login(
         candidates,
         failures,
     };
+    let last = last.filter(|a| still_says(rotation, a));
     untried(pass, last.map(|a| (a.input, a.outcome)))
 }
 
@@ -631,10 +640,7 @@ pub(crate) fn next_step(
     let in_round: Vec<&Attempt> = node_attempts
         .iter()
         .filter(|a| round.is_none_or(|r| a.at >= r))
-        .filter(|a| {
-            a.outcome != AttemptOutcome::Unreachable
-                || rotation.came_back_at.is_none_or(|back| a.at >= back)
-        })
+        .filter(|a| still_says(rotation, a))
         .collect();
     let failures: Vec<LoginFailure> = in_round
         .iter()
@@ -1528,6 +1534,67 @@ mod tests {
         assert_eq!(at(None), Step::Exhausted);
         assert_eq!(at(Some(5)), Step::Exhausted, "back before that try");
         assert_eq!(at(Some(50)), Step::Fetch(A, Protocol::Telnet));
+
+        // What the screens say follows what the search does.
+        let refused = [failure(A, Protocol::Ssh, AttemptOutcome::AuthFailed)];
+        let left = |came_back: Option<i64>| {
+            let rot = Rotation {
+                came_back_at: came_back.map(|m| t0() + minutes(m)),
+                ..fresh(t0())
+            };
+            let reach = both(BackupInput::SshThenTelnet);
+            progress(&rot, reach, &[A], &refused, tried.first()).0
+        };
+        assert_eq!(left(None), None);
+        assert_eq!(left(Some(5)), None);
+        assert_eq!(left(Some(50)), Some((A, Protocol::Telnet)));
+    }
+
+    /// Only a node still looking for its login is followed, and only a change is written.
+    #[test]
+    fn a_node_is_marked_gone_once_and_back_once() {
+        let target = |n: u128, settled: bool, seen_down: bool| BackupTarget {
+            node_id: Uuid::from_u128(n),
+            address: std::net::IpAddr::from([192, 0, 2, 1]),
+            platform: yagra_base::config_backup::Platform::default(),
+            config: yagra_base::config_backup::NodeConfigBackup {
+                enabled: true,
+                login_order: None,
+                input: BackupInput::Ssh,
+                login_protocols: Vec::new(),
+                model_override: None,
+                scan_mode: ScanMode::Normal,
+            },
+            rotation: Rotation {
+                credential_id: settled.then_some(A),
+                login_confirmed: settled,
+                seen_down,
+                ..fresh(t0())
+            },
+            address_changed: false,
+            auto_save: false,
+            save_test: None,
+            fetch_asked_at: None,
+        };
+        let targets = [
+            target(1, false, false),
+            target(2, false, true),
+            target(3, true, false),
+            target(4, true, true),
+        ];
+        let ids = |v: &[u128]| v.iter().map(|n| Uuid::from_u128(*n)).collect::<Vec<_>>();
+        let changes = |state| presence_changes(&targets, &[A], |_| state);
+        assert_eq!(
+            changes(Some(NodeState::Unreachable)),
+            (ids(&[1]), Vec::new())
+        );
+        assert_eq!(changes(Some(NodeState::Ok)), (Vec::new(), ids(&[2])));
+        assert_eq!(
+            changes(Some(NodeState::Unknown)),
+            (Vec::new(), Vec::new()),
+            "a state that says neither changes nothing"
+        );
+        assert_eq!(changes(None), (Vec::new(), Vec::new()));
     }
 
     #[test]

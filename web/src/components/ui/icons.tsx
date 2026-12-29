@@ -322,6 +322,22 @@ export function WifiIcon(props: IconProps) {
   );
 }
 
+export function PlusIcon(props: IconProps) {
+  return (
+    <svg {...base(props)} strokeWidth="2" strokeLinecap="round">
+      <path d="M12 5v14M5 12h14" />
+    </svg>
+  );
+}
+
+export function MinusIcon(props: IconProps) {
+  return (
+    <svg {...base(props)} strokeWidth="2" strokeLinecap="round">
+      <path d="M5 12h14" />
+    </svg>
+  );
+}
+
 /** The slash between breadcrumb steps: drawn, because a character sits by its own font's line. */
 export function SlashIcon(props: IconProps) {
   return (

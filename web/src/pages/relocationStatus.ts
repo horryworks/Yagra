@@ -179,13 +179,11 @@ export const STOP_OLD_SERVER_COMMAND = 'docker compose -p yagra -f docker-compos
  *  The new server reports the URL, so only an http(s) address becomes a link: a bare host name is
  *  read as https, and anything else (`javascript:`) opens a blank page. */
 export function targetScreenUrl(targetUrl: string, path: string): string {
-  for (const base of [targetUrl, `https://${targetUrl}`]) {
-    try {
-      const url = new URL(path, base);
-      if (url.protocol === 'https:' || url.protocol === 'http:') return url.href;
-    } catch {
-      // Not a base address in this form; try the next.
-    }
+  try {
+    const url = new URL(path, targetUrl.includes('://') ? targetUrl : `https://${targetUrl}`);
+    if (url.protocol === 'https:' || url.protocol === 'http:') return url.href;
+  } catch {
+    // Not an address.
   }
   return 'about:blank';
 }

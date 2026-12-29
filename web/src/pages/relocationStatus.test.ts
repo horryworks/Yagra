@@ -212,6 +212,13 @@ describe('targetScreenUrl', () => {
     );
   });
 
+  it('takes an IPv6 address, and opens nothing for an address with no host', () => {
+    expect(targetScreenUrl('https://[2001:db8::10]:443', '/settings/auth')).toBe(
+      'https://[2001:db8::10]/settings/auth',
+    );
+    expect(targetScreenUrl('https://', '/settings/auth')).toBe('about:blank');
+  });
+
   it('never makes a link that runs a script', () => {
     for (const bad of ['javascript:alert(1)', 'data:text/html,x', 'javascript://x/%0aalert(1)']) {
       expect(targetScreenUrl(bad, '/settings/auth')).toMatch(/^(https:|about:blank$)/);

@@ -54,6 +54,14 @@ describe('taking moves back', () => {
     expect(placementRows(undoStep(h, p({ a: [48, 0] }))!.next)).toEqual(placementRows(p({ a: [0, 0] })));
   });
 
+  it('keeps a second box moved within the same run as a move of its own', () => {
+    const states = [EMPTY_PLACEMENT, p({ a: [24, 0] }), p({ a: [24, 0], b: [0, 24] })];
+    let h = moves(states[0], states[1]);
+    h = recordStep(h, { before: states[1], after: states[2] }, true);
+    expect(h).toHaveLength(2);
+    expect(placementRows(undoStep(h, states[2])!.next)).toEqual(placementRows(states[1]));
+  });
+
   it('drops the oldest move past the limit', () => {
     const states = Array.from({ length: HISTORY_MAX + 6 }, (_, i) => p({ a: [i, 0] }));
     const h = moves(...states);

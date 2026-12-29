@@ -46,7 +46,8 @@ use super::rotation::{candidates, cli_logins, in_flight, settled, Turns, REQUEST
 use super::source::{readiness, Readiness};
 
 /// How often the loop looks: a fetch ends in seconds, and the next one should not wait a minute for
-/// it. With no run going and nothing waiting a look is three one-row reads.
+/// it. With no run going and nothing waiting a look is three one-row reads; every sixth also asks
+/// which devices are due a second try ([`SECOND_TRY_EVERY`]), and reads every node when one is.
 const TICK: Duration = Duration::from_secs(10);
 
 /// How long the loop waits before its first look. Right after core starts, or takes over as leader,
@@ -412,6 +413,7 @@ async fn second_try_tick(
     };
     let nodes = second_tries(&due, &cands, schedule.concurrency);
     let asked = ask_fetches(client, repo, &targets, &nodes, now).await;
+    metrics::counter!("yagra_config_backup_scheduled_fetches_total").increment(asked.len() as u64);
     if !asked.is_empty() {
         tracing::info!(
             nodes = asked.len(),
@@ -639,6 +641,29 @@ mod tests {
             plan(&running_since(8, "2026-10-30T02:00:00Z"), &nodes, now),
             Step::Fetch(ids(&[3, 2, 1, 4]))
         );
+    }
+
+    /// The loop asks for second tries about once a minute, inside its turn, and they count as
+    /// scheduled fetches.
+    #[test]
+    fn the_loop_asks_for_second_tries_in_its_own_turn() {
+        assert_eq!(TICK * SECOND_TRY_EVERY, Duration::from_secs(60));
+        let own = crate::module_source::code("src/oxidized", "schedule");
+        let body = |name: &str| {
+            let rest = own.split(name).nth(1).expect("the function is here");
+            rest.split("\n}").next().expect("its body").to_owned()
+        };
+        let run = body("async fn run_schedule_loop");
+        let turn = run.find("turns.try_lock()").expect("the loop takes a turn");
+        let call = run.find("second_try_tick(").expect("the loop asks again");
+        assert!(turn < call);
+        let again = body("async fn second_try_tick");
+        for needs in [
+            "silent_once(started, now - SECOND_TRY_AFTER)",
+            "yagra_config_backup_scheduled_fetches_total",
+        ] {
+            assert!(again.contains(needs), "{needs}");
+        }
     }
 
     /// Decision 102: a second try takes a free slot, and only a node a run could ask for gets one.

@@ -122,7 +122,9 @@ export function HistoryRowDetail({
                 </Badge>{' '}
                 <span className="muted">{routeText(tc, d)}</span>
               </span>
-              {(d.result === 'failed' || d.result === 'retrying') && <DeliveryDetail row={d} nested />}
+              {(d.result === 'failed' || d.result === 'retrying' || d.result === 'withdrawn') && (
+                <DeliveryDetail row={d} nested />
+              )}
             </Stack>
           ))}
         </Stack>

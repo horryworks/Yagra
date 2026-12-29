@@ -135,7 +135,7 @@
 
 .msel-clear:disabled {
   opacity: 0.5;
-  cursor: default;
+  cursor: not-allowed;
 }
 
 html[data-viewport='mobile'] .msel {

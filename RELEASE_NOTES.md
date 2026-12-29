@@ -15,11 +15,11 @@
 - **Boxes on the network map can be placed further left and up.** In Edit layout they used to stop at the edge where the automatic layout starts. Fit now shows every box, whichever side it was put on.
 - **Undo on the network map takes back more than one move.** Edit layout has an Undo button, and Ctrl/⌘+Z does the same, for the last 50 moves on each map while the page is open. Only the boxes that move touched go back, so what someone else placed since stays.
 - **An alert notification that could not be delivered is sent again later.** It was tried three times within about two seconds and then lost, so a few minutes of trouble at Slack, PagerDuty, JSM or a mail server lost every page sent meanwhile, and a lost resolve left its incident open. Now it is tried again after 30 seconds, 1, 2 and 4 minutes, and then every 5 minutes, also across a restart. A page is given up after 24 hours, a resolve after 7 days.
-  - A page is sent later only if its alert is still open, and never after its resolve. After a long outage the most severe go first, at most 20 per channel every 15 seconds.
+  - A page is sent later only if its alert is still open, and never after its resolve. While the device is in a maintenance window it waits, and goes out afterwards if the alert is still open. A page sent later may arrive outside its routing rule's hours. After a long outage the most severe go first, at most 20 per channel every 15 seconds.
   - Only failures that may pass are tried again: no answer, HTTP 408, 429 and 5xx, and a mail server's temporary refusal (4xx). A wrong key or address is not.
   - A webhook or an email can arrive twice if the service took it but its answer was lost. PagerDuty and JSM merge the two.
-- **Alerts ▸ History ▸ Notifications shows what is waiting.** One delivery stays one row: "Will retry" becomes "Delivered", "Failed", or "Withdrawn" when the alert closed first. An opened row shows when each later try was made. In the API and MCP, `result` can now also be `retrying` or `withdrawn`, and each entry of `attempt_log` has `at`.
-- **The default route's webhook and email are sent separately.** When both `YAGRA_WEBHOOK_URL` and `YAGRA_SMTP_*` are set, a webhook that is down no longer keeps the email from being sent. Each has its own row in the delivery log, with `channel_kind` filled in.
+- **Alerts ▸ History ▸ Notifications shows what is waiting.** One delivery stays one row: "Will retry" becomes "Delivered", "Failed", or "Withdrawn" when it was no longer owed, for example because the alert closed first. An opened row shows when each later try was made. In the API and MCP, `result` can now also be `retrying` or `withdrawn`, and each entry of `attempt_log` has `at`.
+- **The default route's webhook and email are sent separately.** When both `YAGRA_WEBHOOK_URL` and `YAGRA_SMTP_*` are set, a webhook that is down no longer keeps the email from being sent. Each has its own row in the delivery log, with `channel_kind` filled in. In Yagra's own Prometheus metrics the `route` label `default` is now `default:webhook` or `default:email`.
 
 ### Bug Fixes
 
@@ -27,6 +27,8 @@
   - If the new page is held until a routing rule opens, the incident you already have stays open until that page is sent or the alert recovers.
   - An alert that falls to a severity none of your rules take closes its incident.
   - Incidents already left open are not closed by this update; close them by hand.
+- **Changing an event rule's severity now reaches an alert that is already open.** It kept the old severity until it closed. Now the next matching message raises it at the new severity, notifies again and closes the old incident. A rule set to Info only records from then on; its open alert closes by the clear message or the TTL.
+- **A value that swings from too low to too high, or back, at night is reported in the morning, and its incident closes on recovery.** When a routing rule held that second page, it was not sent when the rule opened, and after a restart in between the incident stayed open.
 - **An alert raised by an event rule closes again after Yagra restarts.** After a restart, or an upgrade, an alert from a syslog message, a trap or a webhook that was already open could no longer be closed by its clear pattern or by its TTL. It stayed open, and no recovery was sent. Now the clear message closes it at once, and the TTL counts again from the restart, so it closes up to one TTL later than it would have.
   - Alerts left open by earlier restarts close by themselves one TTL after this update (30 minutes unless the rule says otherwise), and their recovery notifications are sent then.
   - With two cores (`YAGRA_ENABLE_HA`), the one that takes over reads the open alerts again first. Before, it knew only those that were open when it started.
@@ -39,7 +41,7 @@
 
 - A device login is refused with `400` when its user name, password or enable password contains a line break or another control character, because the text after it would reach the device as a command. The WebUI's form could not enter one; the API could. Logins already saved are not changed.
 - A poller can no longer add metrics that are not its own by putting a line break in its ID, its pool or a disk's name.
-- Moving to another server: the page links to the new server only when the address it reports is an https one, and otherwise to the host you entered.
+- Moving to another server: the page links to the new server only when the address it reports is an https one, and otherwise to the host you entered. IPv6 addresses work in that link too.
 
 ## v0.3.115 — Alert rules filtered from the column headers, one word for one thing across the WebUI, and no new config backup version when only a date changed
 

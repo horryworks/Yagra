@@ -1286,10 +1286,105 @@ mod tests {
                 assert!(line.contains(strip), "`{helper}` lost {strip}: {line}");
             }
         }
-        assert!(
-            body.contains(r"s/.*url=\(https:\/\/[A-Za-z0-9._:-]*\).*/\1/p"),
-            "the reported URL is no longer held to https and a host's characters"
-        );
+    }
+
+    /// Run a piece of the composition's shell as the sidecar would: compose turns `$$` into `$`.
+    fn sh(piece: &str, before: &str, after: &str) -> String {
+        let script = format!("{before}\n{}\n{after}", piece.replace("$$", "$"));
+        let out = std::process::Command::new("sh")
+            .args(["-c", &script])
+            .output()
+            .expect("a shell to run it in");
+        assert!(out.status.success(), "{script}");
+        String::from_utf8(out.stdout).expect("text")
+    }
+
+    /// The new server's address becomes a link, so only an https address is taken from it, whole;
+    /// anything else falls back to the host this run was given.
+    #[test]
+    fn only_a_whole_https_address_is_taken_from_the_new_server() {
+        let body = relocate_procedure(&compose());
+        let start = body.find("NEWURL=$$(").expect("the address is read");
+        let end = body[start..].find("rm -f").expect("the archive goes next");
+        let piece = &body[start..start + end];
+        let url = |host: &str, verdict: &str| {
+            let before = format!("HOST='{host}'\nVERDICT='{verdict}'");
+            sh(piece, &before, r#"printf '%s' "$URL""#)
+        };
+        for good in [
+            "https://192.0.2.10:443",
+            "https://new-host",
+            "https://yagra.example.com:8443",
+            "https://[2001:db8::10]:443",
+            "https://[2001:db8::10]",
+        ] {
+            let said = url("given", &format!("RESULT ok url={good}"));
+            assert_eq!(said, format!("\"{good}\""));
+        }
+        for bad in [
+            "https://",
+            "https://:443",
+            "https://2001:db8::10:443",
+            "https://[]:443",
+            "http://192.0.2.10",
+            "javascript:alert(1)",
+            "https://a\"b",
+            "https://host/path",
+            "",
+        ] {
+            let said = url("given", &format!("RESULT ok url={bad}"));
+            assert_eq!(said, "\"https://given\"", "{bad}");
+        }
+        assert_eq!(url("2001:db8::7", "RESULT ok"), "\"https://[2001:db8::7]\"");
+    }
+
+    /// The restore names itself by an address a browser takes.
+    #[test]
+    fn the_restore_brackets_an_ipv6_address() {
+        let script = restore_script();
+        let start = script.find(r#"case "$IP" in"#).expect("the brackets");
+        let end = script[start..].find("\ncat ").expect("the closing text");
+        let url = |ip: &str| {
+            let before = format!("IP='{ip}'; WEB_PORT=8443");
+            sh(
+                &script[start..start + end],
+                &before,
+                r#"printf '%s' "$URL""#,
+            )
+        };
+        assert_eq!(url("192.0.2.10"), "https://192.0.2.10:8443");
+        assert_eq!(url("2001:db8::10"), "https://[2001:db8::10]:8443");
+    }
+
+    /// A refused request is written down before its fields were checked, and the file still has to
+    /// parse whatever they held.
+    #[test]
+    fn a_refused_request_cannot_break_the_status_file() {
+        let whole = without_comments(&compose());
+        let start = whole.find("BADMODE=$$(").expect("the fields are cleaned");
+        let end = whole[start..]
+            .find(" > \"$$D/relocation")
+            .expect("the write");
+        let before = r#"set -- run-1 "malformed target host"
+RMODE='pu"sh' RHOST='a","state":"done'"#;
+        let said = sh(&whole[start..start + end], before, "");
+        let run: serde_json::Value = serde_json::from_str(&said).expect("one JSON object");
+        assert_eq!(run["state"], "failed");
+        assert_eq!(run["mode"], "push");
+        assert_eq!(run["target_host"], "astate:done");
+    }
+
+    /// Both procedures clean a command's output the same way before it goes into a status file.
+    #[test]
+    fn both_procedures_strip_the_same_characters() {
+        let whole = without_comments(&compose());
+        let lines: Vec<&str> = whole
+            .lines()
+            .map(str::trim)
+            .filter(|l| l.starts_with("sanitize() {"))
+            .collect();
+        assert_eq!(lines.len(), 2);
+        assert_eq!(lines[0], lines[1]);
     }
 
     /// Installing Docker on someone else's machine is a root action, so it happens only when it was

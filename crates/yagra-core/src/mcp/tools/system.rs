@@ -576,7 +576,7 @@ pub(super) struct DeliveryParams {
     /// Channel ids, comma-separated, and/or `default` for the environment default route. Omit for
     /// every channel.
     channel: Option<String>,
-    /// `delivered` | `failed`, comma-separated. Omit for both.
+    /// `delivered` | `failed` | `retrying` | `withdrawn`, comma-separated. Omit for all.
     result: Option<String>,
     /// Where a failure happened: `yagra` | `network` | `remote`, comma-separated. Omit for all.
     side: Option<String>,
@@ -899,7 +899,7 @@ impl YagraMcp {
     #[tool(
         description = "The notification delivery log: one row per notification Yagra sent to a \
                        channel (PagerDuty, JSM, webhook, email), newest first unless `sort` names a column. Says whether it \
-                       arrived and, when it did not, which side failed — `yagra` (stopped before \
+                       arrived, is still being retried or was withdrawn, and, when it failed, which side failed — `yagra` (stopped before \
                        sending), `network` (no answer: timeout, refused connection, DNS, TLS) or \
                        `remote` (the receiving service answered and refused; `status` and \
                        `response` say why). Use it to tell a misconfigured channel from a Yagra \
@@ -1478,6 +1478,21 @@ mod tests {
     use super::*;
     use crate::mcp::tools::testkit::*;
     use axum::http::StatusCode;
+
+    /// The published text of `result` names every value the filter takes.
+    #[test]
+    fn the_delivery_result_filter_names_every_result() {
+        use crate::alerts::notification_log::DeliveryResult;
+        let schema = serde_json::to_value(rmcp::schemars::schema_for!(DeliveryParams)).unwrap();
+        let text = schema["properties"]["result"]["description"]
+            .as_str()
+            .expect("the parameter is described");
+        for r in DeliveryResult::ALL {
+            if *r != DeliveryResult::Unknown {
+                assert!(text.contains(&format!("`{}`", r.as_str())), "{text}");
+            }
+        }
+    }
 
     /// Every dimension `ThresholdFilter` declares is reachable from `get_config(kind=thresholds)`,
     /// and each parameter moves **only** its own dimension (ADR-079 decision 1).

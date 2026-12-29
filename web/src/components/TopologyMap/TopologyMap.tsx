@@ -39,7 +39,7 @@ import {
 } from './placement';
 import { isUndoKey } from './placementHistory';
 import { MOUSE_DRAG_DISTANCE_PX } from '../ui/sortableOrder';
-import { EditIcon, GridDotsIcon, PinIcon, WifiIcon } from '../ui/icons';
+import { EditIcon, GridDotsIcon, MinusIcon, PinIcon, PlusIcon, WifiIcon } from '../ui/icons';
 import { consumeEscape, escapeClearsSelection } from '../../lib/escapeDismiss';
 import './TopologyMap.css';
 
@@ -830,20 +830,20 @@ export function TopologyMap({
               {t('map.control.fit')}
             </button>
             <button
-              className="topomap-ctl"
+              className="topomap-ctl topomap-ctl-toggle"
               onClick={() => setView((s) => (s ? { ...s, scale: clampScale(s.scale * 1.2, minScale()) } : s))}
               title={t('map.control.zoomIn')}
               aria-label={t('map.control.zoomIn')}
             >
-              +
+              <PlusIcon width={14} height={14} />
             </button>
             <button
-              className="topomap-ctl"
+              className="topomap-ctl topomap-ctl-toggle"
               onClick={() => setView((s) => (s ? { ...s, scale: clampScale(s.scale / 1.2, minScale()) } : s))}
               title={t('map.control.zoomOut')}
               aria-label={t('map.control.zoomOut')}
             >
-              −
+              <MinusIcon width={14} height={14} />
             </button>
           </div>
         </div>

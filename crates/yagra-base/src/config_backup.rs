@@ -1929,7 +1929,8 @@ impl ConfigBackupRepo {
     }
 
     /// The nodes whose only attempt since `started` found the device silent, no later than `before`:
-    /// the ones a daily run asks a second time (ADR-210 decision 102).
+    /// the ones a daily run asks a second time (ADR-210 decision 102). A node still looking for its
+    /// login is not among them: the search retries it, and a run never fetches it.
     pub async fn silent_once(
         &self,
         started: DateTime<Utc>,
@@ -1941,7 +1942,7 @@ impl ConfigBackupRepo {
                                   max(at) AS last \
                            FROM config_backup_attempts \
                            WHERE node_id = b.node_id AND at >= $1) a ON true \
-             WHERE b.enabled AND a.tries = 1 AND a.silent AND a.last <= $2 \
+             WHERE b.enabled AND b.login_confirmed AND a.tries = 1 AND a.silent AND a.last <= $2 \
              ORDER BY a.last, b.node_id",
         )
         .bind(started)
@@ -3229,7 +3230,12 @@ mod tests {
         let at = |m: i64| DateTime::from_timestamp(1_700_000_000 + m * 60, 0).expect("time");
         /// Minutes from the run's start, and how the attempt ended.
         type Tries = &'static [(i64, AttemptOutcome)];
-        let cases: [(&str, Tries, bool); 6] = [
+        let cases: [(&str, Tries, bool); 7] = [
+            (
+                "still-searching",
+                &[(5, AttemptOutcome::Unreachable)],
+                false,
+            ),
             ("silent", &[(5, AttemptOutcome::Unreachable)], true),
             ("silent-late", &[(50, AttemptOutcome::Unreachable)], false),
             (
@@ -3258,6 +3264,16 @@ mod tests {
             repo.put(node, &on(BackupInput::Ssh, Some("ios")), true)
                 .await
                 .expect("put");
+            sqlx::query(
+                "UPDATE node_config_backup SET credential_id = $2, login_confirmed = $3 \
+                 WHERE node_id = $1",
+            )
+            .bind(node)
+            .bind(login)
+            .bind(*name != "still-searching")
+            .execute(&pool)
+            .await
+            .expect("login");
             for (m, outcome) in *attempts {
                 sqlx::query(
                     "INSERT INTO config_backup_attempts (node_id, credential_id, outcome, at) \

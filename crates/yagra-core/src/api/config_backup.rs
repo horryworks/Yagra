@@ -532,7 +532,8 @@ async fn get_config_backup(
                     .map_err(|e| read_failed(&e))?
                     .remove(&credential)
             };
-            let last = attempts.first().map(|a| a.outcome);
+            let last = attempts.first().filter(|a| rotation::still_says(&rot, a));
+            let last = last.map(|a| a.outcome);
             Some((rotation::wait_reason(until, hold, last), hold))
         }
         // Due now, and the search starts nothing while another device's fetch is out.
@@ -1564,7 +1565,9 @@ pub(crate) async fn config_backup_rows(
                 let hold = due_credential_id
                     .filter(|_| r.rotation.limit_lifted_at.is_none())
                     .and_then(|c| holds.get(&c).copied());
-                let last = r.last.as_ref().map(|a| a.outcome);
+                let last = r.last.as_ref();
+                let last = last.filter(|a| rotation::still_says(&r.rotation, a));
+                let last = last.map(|a| a.outcome);
                 (rotation::wait_reason(until, hold, last), hold)
             });
             // A node sent on past the limits waits for its turn as a fetch asked for does.
@@ -3013,6 +3016,55 @@ mod tests {
             assert_eq!(body[0]["logins_total"], 2, "{body}");
             assert_eq!(body[0]["logins_failed"], failed, "{body}");
             assert_eq!(body[0]["logins_all_refused"], all_refused, "{body}");
+        }
+    }
+
+    /// ADR-242 decision 12: a pass that ended on a port that did not connect is not over once the
+    /// device was seen gone and back, and the row says so.
+    #[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn the_list_says_a_returned_device_is_tried_again(pool: sqlx::PgPool) {
+        use crate::api::tests_support::{live_state, send, token};
+        let st = live_state(pool.clone()).await;
+        let node = yagra_base::pgtest::node(&pool, "sw-01", 1, None).await;
+        let login = yagra_base::pgtest::credential(&pool, "ops", "cli_login").await;
+        let repo = yagra_base::config_backup::ConfigBackupRepo::new(pool.clone());
+        let settings = NodeConfigBackup {
+            enabled: true,
+            login_order: Some(vec![login]),
+            input: BackupInput::SshThenTelnet,
+            login_protocols: Vec::new(),
+            model_override: Some("ios".to_owned()),
+            scan_mode: ScanMode::Normal,
+        };
+        repo.put(node, &settings, true).await.expect("put");
+        for (protocol, outcome) in [
+            (Protocol::Ssh, AttemptOutcome::AuthFailed),
+            (Protocol::Telnet, AttemptOutcome::Unreachable),
+        ] {
+            let now = Utc::now();
+            assert!(repo
+                .dispatch(node, login, protocol, now, now - rotation::REQUEST_TIMEOUT)
+                .await
+                .expect("dispatch"));
+            repo.record_result(node, outcome, None)
+                .await
+                .expect("record")
+                .expect("configured");
+        }
+        let viewer = token(&st, yagra_common::Role::Viewer);
+        for (back, left) in [(false, false), (true, true)] {
+            if back {
+                sqlx::query(
+                    "UPDATE node_config_backup SET came_back_at = now() + interval '1 minute'",
+                )
+                .execute(&pool)
+                .await
+                .expect("back");
+            }
+            let (status, body) = send(&st, "GET", "/api/v1/config-backups", &viewer, None).await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            assert_eq!(body[0]["logins_left"], left, "{body}");
         }
     }
 

@@ -143,8 +143,8 @@ pub trait HeldStore: Send + Sync {
         alert: &Alert,
         release_at: Option<DateTime<Utc>>,
     ) -> anyhow::Result<()>;
-    /// Take everything held for this alert, at any severity: its end settles all of it.
-    async fn take(&self, subject: &Subject, check: CheckId) -> anyhow::Result<Vec<HeldRow>>;
+    /// Everything held for this alert, at any severity, oldest first.
+    async fn held_for(&self, subject: &Subject, check: CheckId) -> anyhow::Result<Vec<HeldRow>>;
     /// Everything held, oldest first.
     async fn list(&self) -> anyhow::Result<Vec<HeldRow>>;
     /// Forget one row once it has been sent or found unnecessary.
@@ -275,30 +275,12 @@ impl HeldStore for DeliveryHoursRepo {
         Ok(())
     }
 
-    async fn take(&self, subject: &Subject, check: CheckId) -> anyhow::Result<Vec<HeldRow>> {
-        let rows = sqlx::query(
-            "DELETE FROM held_notifications WHERE subject = $1 AND check_id = $2 \
-             RETURNING id, event, alert, held_at, release_at",
-        )
-        .bind(subject.to_string())
-        .bind(check.as_uuid())
-        .fetch_all(&self.pool)
-        .await?;
-        let mut out = Vec::with_capacity(rows.len());
-        for row in rows {
-            match held_row(&row)? {
-                Ok(held) => out.push(held),
-                Err(id) => {
-                    tracing::warn!(id, "a held notification could not be read; dropping it");
-                }
-            }
-        }
-        out.sort_by_key(|r| r.id);
-        Ok(out)
+    async fn held_for(&self, subject: &Subject, check: CheckId) -> anyhow::Result<Vec<HeldRow>> {
+        self.read_held(Some((subject, check)), true).await
     }
 
     async fn list(&self) -> anyhow::Result<Vec<HeldRow>> {
-        self.read_held(true).await
+        self.read_held(None, true).await
     }
 
     async fn remove(&self, id: i64) -> anyhow::Result<()> {
@@ -315,13 +297,21 @@ impl DeliveryHoursRepo {
     /// [`HeldStore::list`] it removes nothing: a row this core cannot read is skipped, not
     /// dropped, because a read must not decide what happens to a held page.
     pub async fn held_for_display(&self) -> anyhow::Result<Vec<HeldRow>> {
-        self.read_held(false).await
+        self.read_held(None, false).await
     }
 
-    async fn read_held(&self, drop_unreadable: bool) -> anyhow::Result<Vec<HeldRow>> {
+    /// What is held, for one alert or for all, oldest first.
+    async fn read_held(
+        &self,
+        about: Option<(&Subject, CheckId)>,
+        drop_unreadable: bool,
+    ) -> anyhow::Result<Vec<HeldRow>> {
         let rows = sqlx::query(
-            "SELECT id, event, alert, held_at, release_at FROM held_notifications ORDER BY id",
+            "SELECT id, event, alert, held_at, release_at FROM held_notifications \
+             WHERE $1::text IS NULL OR (subject = $1 AND check_id = $2) ORDER BY id",
         )
+        .bind(about.map(|(subject, _)| subject.to_string()))
+        .bind(about.map(|(_, check)| check.as_uuid()))
         .fetch_all(&self.pool)
         .await?;
         let mut out = Vec::with_capacity(rows.len());
@@ -358,7 +348,6 @@ fn held_row(row: &sqlx::postgres::PgRow) -> anyhow::Result<Result<HeldRow, i64>>
 /// Leader-only loop: every 30 seconds, offer each held notification to the notifier again, which
 /// judges it against the routing rules and sends it once one that matches is open (ADR-262).
 /// Spawned by `LeaderTasks::spawn_refresh_loops`; runs until shutdown.
-///
 pub(crate) async fn run_release_loop(
     notifier: std::sync::Arc<super::Notifier>,
     store: std::sync::Arc<DeliveryHoursRepo>,
@@ -411,13 +400,14 @@ pub(crate) mod testkit {
             });
             Ok(())
         }
-        async fn take(&self, subject: &Subject, check: CheckId) -> anyhow::Result<Vec<HeldRow>> {
-            let mut rows = self.rows.lock().unwrap();
-            let (taken, kept) = rows
-                .drain(..)
-                .partition(|r| r.alert.subject == *subject && r.alert.check == check);
-            *rows = kept;
-            Ok(taken)
+        async fn held_for(
+            &self,
+            subject: &Subject,
+            check: CheckId,
+        ) -> anyhow::Result<Vec<HeldRow>> {
+            let mut rows = self.rows.lock().unwrap().clone();
+            rows.retain(|r| r.alert.subject == *subject && r.alert.check == check);
+            Ok(rows)
         }
         async fn list(&self) -> anyhow::Result<Vec<HeldRow>> {
             Ok(self.rows.lock().unwrap().clone())
@@ -482,10 +472,10 @@ mod tests {
         assert!(!w.open_at(1, 0));
     }
 
-    /// An alert's end takes everything held for it, whatever the severity, and nothing else.
+    /// An alert's end reads everything held for it, whatever the severity, and nothing else.
     #[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
     #[ignore = "needs DATABASE_URL"]
-    async fn taking_a_checks_held_rows_leaves_the_others(pool: PgPool) {
+    async fn a_checks_held_rows_are_read_at_every_severity(pool: PgPool) {
         use yagra_common::{NodeId, NodeState, Severity};
         let repo = DeliveryHoursRepo::new(pool);
         let store: &dyn HeldStore = &repo;
@@ -522,12 +512,24 @@ mod tests {
             .unwrap();
         store.hold(HeldEvent::Fire, &other, None).await.unwrap();
 
-        let taken = store.take(&critical.subject, critical.check).await.unwrap();
-        let taken: Vec<_> = taken.into_iter().map(|r| (r.event, r.alert)).collect();
+        let held = store
+            .held_for(&critical.subject, critical.check)
+            .await
+            .unwrap();
+        let ids: Vec<i64> = held.iter().map(|r| r.id).collect();
+        let held: Vec<_> = held.into_iter().map(|r| (r.event, r.alert)).collect();
         assert_eq!(
-            taken,
+            held,
             vec![(HeldEvent::Fire, critical), (HeldEvent::Resolve, warning)]
         );
+        assert_eq!(
+            store.list().await.unwrap().len(),
+            3,
+            "reading takes nothing"
+        );
+        for id in ids {
+            store.remove(id).await.unwrap();
+        }
         let left = store.list().await.unwrap();
         assert_eq!(left.len(), 1);
         assert_eq!(left[0].alert, other);

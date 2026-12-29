@@ -95,7 +95,7 @@
 }
 .topomap-ctl:disabled {
   opacity: 0.5;
-  cursor: default;
+  cursor: not-allowed;
 }
 
 /* Touch: pinch-zoom works on the surface, but the on-screen fit/zoom controls still need a real
@@ -387,7 +387,7 @@
   background: var(--brand);
   border-color: var(--brand);
 }
-.topomap-ctl-primary:hover {
+.topomap-ctl-primary:hover:not(:disabled) {
   color: var(--brand-mark);
   background: var(--accent-hover);
   border-color: var(--accent-hover);
