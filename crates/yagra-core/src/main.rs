@@ -857,6 +857,7 @@ async fn run_live(cfg: Config, metrics: PrometheusHandle) -> anyhow::Result<()> 
     // The poller a node's login goes through comes from the coordinator (ADR-210 stage 5).
     let config_relay = oxidized::relay::Relay::new(coordinator.clone());
     let leader_tasks = LeaderTasks {
+        waited_as_standby: cfg.enable_ha,
         config_relay: config_relay.clone(),
         oxidized_host: oxidized_settings
             .as_ref()
@@ -1177,6 +1178,9 @@ type DeliveryQueue = tokio::sync::mpsc::Sender<crate::alerts::NotifyAction>;
 /// single-owner and only the leader may have them: the two channel receivers (a second drainer
 /// would silently split the stream), the forwarding runner, and the Meraki pool name.
 struct LeaderTasks {
+    /// HA is on, so this core may have waited while another one led and what it read at start-up may
+    /// be old (ADR-296 decision 6).
+    waited_as_standby: bool,
     /// Cancelled on shutdown; every spawned task is cancellable on it.
     shutdown: CancellationToken,
     bus: Arc<NatsBus>,
@@ -1328,6 +1332,12 @@ impl LeaderTasks {
     /// Order matters in one place only: the ingest pipeline creates the writer channels that the
     /// backfill consumer clones, so those two live in the same method.
     async fn run(mut self) -> anyhow::Result<()> {
+        if self.waited_as_standby {
+            // Before anything can observe a result or an event. The rules too: a rule made while
+            // this core waited must not read as a deleted one (ADR-296).
+            alerts::restore::reread_on_promotion(&self.alerts, &self.history).await;
+            self.event_engine.reload(&self.repo).await;
+        }
         self.spawn_coordinator().await?;
         let delivery = self.spawn_delivery_worker();
         self.spawn_result_ingest(delivery.clone()).await?;

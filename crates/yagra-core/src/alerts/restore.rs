@@ -97,6 +97,37 @@ pub(crate) async fn restore(mgr: &AlertManager, history: &AlertHistoryStore) {
     );
 }
 
+/// Read the open alerts again when a standby becomes the leader (ADR-296 decision 6).
+///
+/// A standby restores once, when it starts, and observes nothing while it waits. The leader it
+/// replaces has opened and closed alerts since: the ones it opened would be unknown here — an event
+/// alert would never close — and the ones it closed would still look open.
+///
+/// Both reads must succeed before anything is replaced; otherwise the start-up copy stays. Must run
+/// before any leader task, because [`AlertManager::forget_restored`] is only right for an engine
+/// that has observed nothing.
+pub(crate) async fn reread_on_promotion(mgr: &AlertManager, history: &AlertHistoryStore) {
+    let (Some(open), Some(orphans)) = (
+        read(history.open_alerts(RESTORE_MAX).await, "open alerts"),
+        read(
+            history.open_alerts_of_deleted_nodes(RESTORE_MAX).await,
+            "open alerts of deleted nodes",
+        ),
+    ) else {
+        tracing::warn!("keeping the alerts this core read when it started");
+        return;
+    };
+    let mut alerts: Vec<Alert> = open.into_iter().filter_map(alert_from_row).collect();
+    read_back_roll_ups(&mut alerts, history).await;
+    mgr.forget_restored();
+    let taken = mgr.restore(alerts);
+    mgr.restore_deleted(orphans.into_iter().filter_map(alert_from_row).collect());
+    tracing::info!(
+        restored = taken,
+        "read the open alerts again on becoming the leader (ADR-296)"
+    );
+}
+
 /// Put back the outage each open liveness alert was grouped under (ADR-236), before the engine
 /// sees it.
 ///
@@ -215,8 +246,8 @@ fn read(
             tracing::warn!(
                 error = %e,
                 what,
-                "reading open alerts failed; starting with an empty engine, so anything still \
-                 broken will re-fire on its next poll"
+                "reading open alerts failed; anything still broken that this core does not know \
+                 about will re-fire on its next poll"
             );
             None
         }
@@ -410,6 +441,60 @@ mod tests {
             "the roll-ups are read back after the engine was seeded"
         );
         assert!(src.contains("history.last_roll_ups("));
+    }
+
+    fn event_alert(node: NodeId, name: &str) -> Alert {
+        alert_from_row(row(node, Some(name), NodeState::Critical)).expect("convertible")
+    }
+
+    /// While this core waited, the leader closed one alert and opened another.
+    #[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn a_promoted_standby_holds_what_the_last_leader_left_open(pool: sqlx::PgPool) {
+        let node = NodeId::from(yagra_base::pgtest::node(&pool, "n1", 1, None).await);
+        let gone = NodeId::new();
+        let history = AlertHistoryStore::new(pool);
+        let closed = event_alert(node, "event:a");
+        let opened = event_alert(node, "event:b");
+        let orphan = event_alert(gone, "event:c");
+        history
+            .record_batch(&[(closed.clone(), false)])
+            .await
+            .expect("record");
+        let mgr = crate::alerts::new_manager();
+        restore(&mgr, &history).await;
+        assert_eq!(mgr.active_alerts().len(), 1);
+
+        let resolved = Alert {
+            at_unix_ms: 2_000,
+            ..closed
+        };
+        history
+            .record_batch(&[
+                (resolved, true),
+                (opened.clone(), false),
+                (orphan.clone(), false),
+            ])
+            .await
+            .expect("record");
+        reread_on_promotion(&mgr, &history).await;
+        let mut held: Vec<_> = mgr.active_alerts().into_iter().map(|a| a.check).collect();
+        let mut want = vec![opened.check, orphan.check];
+        held.sort();
+        want.sort();
+        assert_eq!(held, want);
+    }
+
+    #[tokio::test]
+    async fn a_promotion_that_cannot_read_keeps_what_the_standby_had() {
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .acquire_timeout(std::time::Duration::from_millis(100))
+            .connect_lazy("postgres://127.0.0.1:1/unused")
+            .expect("lazy pool");
+        let mgr = crate::alerts::new_manager();
+        mgr.restore(vec![event_alert(NodeId::new(), "event:a")]);
+        reread_on_promotion(&mgr, &AlertHistoryStore::new(pool)).await;
+        assert_eq!(mgr.active_alerts().len(), 1);
     }
 
     fn liveness(node: NodeId) -> Alert {

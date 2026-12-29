@@ -143,9 +143,8 @@ pub trait HeldStore: Send + Sync {
         alert: &Alert,
         release_at: Option<DateTime<Utc>>,
     ) -> anyhow::Result<()>;
-    /// Drop every held fire for this alert, returning how many there were. A resolve that finds
-    /// one knows its fire never went out, so it sends nothing either (decision 8).
-    async fn discard_fires(&self, subject: &Subject, check: CheckId) -> anyhow::Result<u64>;
+    /// Take everything held for this alert, at any severity: its end settles all of it.
+    async fn take(&self, subject: &Subject, check: CheckId) -> anyhow::Result<Vec<HeldRow>>;
     /// Everything held, oldest first.
     async fn list(&self) -> anyhow::Result<Vec<HeldRow>>;
     /// Forget one row once it has been sent or found unnecessary.
@@ -276,17 +275,26 @@ impl HeldStore for DeliveryHoursRepo {
         Ok(())
     }
 
-    async fn discard_fires(&self, subject: &Subject, check: CheckId) -> anyhow::Result<u64> {
-        let res = sqlx::query(
-            "DELETE FROM held_notifications \
-             WHERE subject = $1 AND check_id = $2 AND event = $3",
+    async fn take(&self, subject: &Subject, check: CheckId) -> anyhow::Result<Vec<HeldRow>> {
+        let rows = sqlx::query(
+            "DELETE FROM held_notifications WHERE subject = $1 AND check_id = $2 \
+             RETURNING id, event, alert, held_at, release_at",
         )
         .bind(subject.to_string())
         .bind(check.as_uuid())
-        .bind(HeldEvent::Fire.as_str())
-        .execute(&self.pool)
+        .fetch_all(&self.pool)
         .await?;
-        Ok(res.rows_affected())
+        let mut out = Vec::with_capacity(rows.len());
+        for row in rows {
+            match held_row(&row)? {
+                Ok(held) => out.push(held),
+                Err(id) => {
+                    tracing::warn!(id, "a held notification could not be read; dropping it");
+                }
+            }
+        }
+        out.sort_by_key(|r| r.id);
+        Ok(out)
     }
 
     async fn list(&self) -> anyhow::Result<Vec<HeldRow>> {
@@ -318,27 +326,33 @@ impl DeliveryHoursRepo {
         .await?;
         let mut out = Vec::with_capacity(rows.len());
         for row in rows {
-            let id: i64 = row.try_get("id")?;
-            let alert: serde_json::Value = row.try_get("alert")?;
-            // One row an older or newer core wrote in a shape this one cannot read costs that row,
-            // not the whole release pass.
-            let Ok(alert) = serde_json::from_value::<Alert>(alert) else {
-                if drop_unreadable {
+            match held_row(&row)? {
+                Ok(held) => out.push(held),
+                Err(id) if drop_unreadable => {
                     tracing::warn!(id, "a held notification could not be read; dropping it");
                     HeldStore::remove(self, id).await?;
                 }
-                continue;
-            };
-            out.push(HeldRow {
-                id,
-                event: HeldEvent::from_stored(&row.try_get::<String, _>("event")?),
-                alert,
-                held_at: row.try_get("held_at")?,
-                release_at: row.try_get("release_at")?,
-            });
+                Err(_) => {}
+            }
         }
         Ok(out)
     }
+}
+
+/// One `held_notifications` row, or its id when an older or newer core wrote the alert in a shape
+/// this one cannot read: that costs the row, not everything read with it.
+fn held_row(row: &sqlx::postgres::PgRow) -> anyhow::Result<Result<HeldRow, i64>> {
+    let id: i64 = row.try_get("id")?;
+    let Ok(alert) = serde_json::from_value::<Alert>(row.try_get("alert")?) else {
+        return Ok(Err(id));
+    };
+    Ok(Ok(HeldRow {
+        id,
+        event: HeldEvent::from_stored(&row.try_get::<String, _>("event")?),
+        alert,
+        held_at: row.try_get("held_at")?,
+        release_at: row.try_get("release_at")?,
+    }))
 }
 
 /// Leader-only loop: every 30 seconds, offer each held notification to the notifier again, which
@@ -397,15 +411,13 @@ pub(crate) mod testkit {
             });
             Ok(())
         }
-        async fn discard_fires(&self, subject: &Subject, check: CheckId) -> anyhow::Result<u64> {
+        async fn take(&self, subject: &Subject, check: CheckId) -> anyhow::Result<Vec<HeldRow>> {
             let mut rows = self.rows.lock().unwrap();
-            let before = rows.len();
-            rows.retain(|r| {
-                !(r.event == HeldEvent::Fire
-                    && r.alert.subject == *subject
-                    && r.alert.check == check)
-            });
-            Ok((before - rows.len()) as u64)
+            let (taken, kept) = rows
+                .drain(..)
+                .partition(|r| r.alert.subject == *subject && r.alert.check == check);
+            *rows = kept;
+            Ok(taken)
         }
         async fn list(&self) -> anyhow::Result<Vec<HeldRow>> {
             Ok(self.rows.lock().unwrap().clone())
@@ -468,6 +480,57 @@ mod tests {
         let w = Window::of(&schedule(&[7], 0, 0));
         assert!(w.open_at(7, 0) && w.open_at(7, 1439));
         assert!(!w.open_at(1, 0));
+    }
+
+    /// An alert's end takes everything held for it, whatever the severity, and nothing else.
+    #[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn taking_a_checks_held_rows_leaves_the_others(pool: PgPool) {
+        use yagra_common::{NodeId, NodeState, Severity};
+        let repo = DeliveryHoursRepo::new(pool);
+        let store: &dyn HeldStore = &repo;
+        let alert = |metric: &str, severity| {
+            // The subject has no inventory row, which a held row does not need.
+            let subject = Subject::Pool("site-a".to_owned());
+            Alert {
+                check: yagra_alert::rules::check_id(NodeId(Uuid::nil()), metric),
+                subject,
+                severity,
+                state: NodeState::Critical,
+                at_unix_ms: 0,
+                root_cause: None,
+                flapping: false,
+                metric: metric.to_owned(),
+                breach: None,
+                ifindex: None,
+                row: None,
+                row_name: None,
+                notify_held_until: None,
+                snmp_failure: None,
+                grouped: Vec::new(),
+            }
+        };
+        let (critical, warning) = (
+            alert("a", Severity::Critical),
+            alert("a", Severity::Warning),
+        );
+        let other = alert("b", Severity::Critical);
+        store.hold(HeldEvent::Fire, &critical, None).await.unwrap();
+        store
+            .hold(HeldEvent::Resolve, &warning, None)
+            .await
+            .unwrap();
+        store.hold(HeldEvent::Fire, &other, None).await.unwrap();
+
+        let taken = store.take(&critical.subject, critical.check).await.unwrap();
+        let taken: Vec<_> = taken.into_iter().map(|r| (r.event, r.alert)).collect();
+        assert_eq!(
+            taken,
+            vec![(HeldEvent::Fire, critical), (HeldEvent::Resolve, warning)]
+        );
+        let left = store.list().await.unwrap();
+        assert_eq!(left.len(), 1);
+        assert_eq!(left[0].alert, other);
     }
 
     #[test]

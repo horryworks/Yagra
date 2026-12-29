@@ -133,6 +133,11 @@ impl CompiledRule {
     }
 }
 
+/// A stored rule's TTL in seconds.
+pub(super) fn rule_ttl_secs(stored: i32) -> u32 {
+    u32::try_from(stored).unwrap_or(DEFAULT_TTL_SECS.into())
+}
+
 /// Compile a stored rule; `None` for disabled rules or a pattern that no longer compiles
 /// (rejected at the API edge, so this only catches drift — logged by the caller).
 pub(super) fn compile_rule(stored: &StoredEventRule) -> Option<CompiledRule> {
@@ -172,7 +177,7 @@ pub(super) fn compile_rule(stored: &StoredEventRule) -> Option<CompiledRule> {
         matcher,
         clear_matcher,
         severity: stored.severity,
-        ttl_secs: u32::try_from(stored.ttl_secs).unwrap_or(1800),
+        ttl_secs: rule_ttl_secs(stored.ttl_secs),
         min_count: u32::try_from(stored.min_count).unwrap_or(1).max(1),
         window_secs: u32::try_from(stored.window_secs).unwrap_or(60).max(1),
     })

@@ -61,6 +61,11 @@ pub enum NotifyAction {
     /// to close and nothing to send; it is History's record of the move, so the outage it joined
     /// lists it, and the new border's incident is told through an [`Self::Update`].
     Regroup(Alert),
+    /// An open alert changed severity: carries it as it was before. The severity is part of the
+    /// dedup key, so the [`Self::Fire`] this follows opened a second incident, and nothing later
+    /// would name the first again (ADR-015 Inc.1). Always **after** that fire, so the new incident
+    /// is open before the old one closes. The alert has not recovered: no History row.
+    Supersede(Alert),
 }
 
 /// Which kind of `alert_history` row a transition writes.
@@ -136,7 +141,10 @@ impl From<bool> for HistoryEvent {
 /// the member's own row naming the outage it moved into, which is what that outage's member list
 /// reads. Without it a node moved from one border to the next was listed under neither.
 ///
-/// It is spelled out rather than caught by a wildcard so a sixth action variant has to decide what
+/// **[`NotifyAction::Supersede`] returns `None`**: the fire it follows is the row that says the
+/// severity changed.
+///
+/// It is spelled out rather than caught by a wildcard so another action variant has to decide what
 /// History should do with it.
 pub fn history_row(action: &NotifyAction) -> Option<(&Alert, HistoryEvent)> {
     match action {
@@ -145,6 +153,7 @@ pub fn history_row(action: &NotifyAction) -> Option<(&Alert, HistoryEvent)> {
         NotifyAction::Suppress(a) => Some((a, HistoryEvent::RolledUp)),
         NotifyAction::Update(_) => None,
         NotifyAction::Regroup(a) => Some((a, HistoryEvent::RolledUp)),
+        NotifyAction::Supersede(_) => None,
     }
 }
 
@@ -187,6 +196,7 @@ mod tests {
         assert_eq!(rolled, Some(HistoryEvent::RolledUp));
         assert!(rolled.is_some_and(|r| !r.resolved() && r.rolled_up()));
         assert!(history_row(&NotifyAction::Update(alert.clone())).is_none());
+        assert!(history_row(&NotifyAction::Supersede(alert.clone())).is_none());
         // ADR-270 Inc.4: a move between outages is a roll-up row of its own.
         assert_eq!(
             history_row(&NotifyAction::Regroup(alert)).map(|(_, r)| r),

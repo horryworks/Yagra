@@ -328,6 +328,14 @@ pub struct FreshnessCandidate {
     pub inputs: Vec<String>,
 }
 
+/// The [`NotifyAction::Supersede`] owed when `now` replaced `before` at another severity: the
+/// incident `before` opened. None for a held alert, which was never sent (ADR-236 decision 10).
+fn superseded(before: Option<Alert>, now: &Alert) -> Option<NotifyAction> {
+    before
+        .filter(|b| b.severity != now.severity && b.notify_held_until.is_none())
+        .map(NotifyAction::Supersede)
+}
+
 impl AlertManager {
     /// New manager with an empty config (no thresholds until [`Self::set_config`]) and no poll
     /// intervals, so every dwell and flap window is what it was before ADR-144.
@@ -574,6 +582,26 @@ impl AlertManager {
         }
     }
 
+    /// Drop what [`Self::restore`] and [`Self::restore_deleted`] seeded, so a core that waited as a
+    /// standby can be seeded again from the current log (ADR-296 decision 6).
+    ///
+    /// 🚨 **Only for an engine that has observed nothing.** It forgets every open alert without a
+    /// resolve, which is right for a standby's stale copy and would lose incidents on a leader.
+    pub fn forget_restored(&self) {
+        self.states.lock().expect("states mutex poisoned").clear();
+        self.row_states
+            .lock()
+            .expect("row states mutex poisoned")
+            .clear();
+        self.legacy_node_checks
+            .lock()
+            .expect("legacy checks mutex poisoned")
+            .clear();
+        self.live.lock().expect("live mutex poisoned").clear();
+        self.down.lock().expect("down mutex poisoned").clear();
+        self.active.lock().expect("alerts mutex poisoned").clear();
+    }
+
     /// Put the alerts into the active set, attributing each to `down` where ADR-087 says it belongs.
     /// Returns the size of the active set afterwards.
     ///
@@ -640,6 +668,19 @@ impl AlertManager {
             .expect("alerts mutex poisoned")
             .values()
             .cloned()
+            .collect()
+    }
+
+    /// The open passive-event alerts, by check and node. What the event engine reads to take over
+    /// the alerts a restart gave back (ADR-296).
+    #[must_use]
+    pub fn open_event_alerts(&self) -> Vec<(CheckId, NodeId)> {
+        self.active
+            .lock()
+            .expect("alerts mutex poisoned")
+            .values()
+            .filter(|a| a.metric.starts_with(EVENT_METRIC_PREFIX))
+            .filter_map(|a| Some((a.check, a.node()?)))
             .collect()
     }
 
@@ -1280,7 +1321,8 @@ impl AlertManager {
                 | NotifyAction::Suppress(_)
                 | NotifyAction::Resolve(_)
                 | NotifyAction::Update(_)
-                | NotifyAction::Regroup(_) => {}
+                | NotifyAction::Regroup(_)
+                | NotifyAction::Supersede(_) => {}
             }
         }
         for border in touched {
@@ -1818,12 +1860,14 @@ impl AlertManager {
                     .then(|| self.hold_until(node, &alert, at_unix_ms))
                     .flatten();
                 alert.notify_held_until = held;
-                self.active
+                let before = self
+                    .active
                     .lock()
                     .expect("alerts mutex poisoned")
                     .insert(check, alert.clone());
                 self.broadcast(&alert, false);
-                if let Some(until) = held {
+                let superseded = superseded(before, &alert);
+                let mut actions = if let Some(until) = held {
                     self.held
                         .lock()
                         .expect("held mutex poisoned")
@@ -1831,7 +1875,9 @@ impl AlertManager {
                     Vec::new()
                 } else {
                     vec![NotifyAction::Fire(alert)]
-                }
+                };
+                actions.extend(superseded);
+                actions
             }
             None => {
                 let prev = self
@@ -2523,21 +2569,32 @@ impl AlertManager {
     /// Dependency suppression is also skipped by design: a device that just emitted an
     /// event is demonstrably reachable, so `root_cause` stays `None`.
     ///
-    /// Returns `Fire` only when the check wasn't already active at the same severity
-    /// (a severity change replaces the entry and re-fires).
-    pub fn raise_event_alert(&self, alert: Alert) -> Option<NotifyAction> {
-        {
+    /// Returns `Fire` only when the check wasn't already active at the same severity. A severity
+    /// change replaces the entry and re-fires, followed by a [`NotifyAction::Supersede`] for the
+    /// severity it had.
+    #[must_use]
+    pub fn raise_event_alert(&self, alert: Alert) -> Vec<NotifyAction> {
+        let before = {
             let mut active = self.active.lock().expect("alerts mutex poisoned");
             if active
                 .get(&alert.check)
                 .is_some_and(|a| a.severity == alert.severity)
             {
-                return None;
+                return Vec::new();
             }
-            active.insert(alert.check, alert.clone());
-        }
+            active.insert(alert.check, alert.clone())
+        };
         self.broadcast(&alert, false);
-        Some(NotifyAction::Fire(alert))
+        let superseded = superseded(before, &alert);
+        std::iter::once(NotifyAction::Fire(alert))
+            .chain(superseded)
+            .collect()
+    }
+
+    /// [`Self::raise_event_alert`] for an alert that only ever has one severity, so raising it is
+    /// at most a fire.
+    fn raise_fixed_severity(&self, alert: Alert) -> Option<NotifyAction> {
+        self.raise_event_alert(alert).into_iter().next()
     }
 
     /// Remove an event alert from the active set (TTL expiry / clear-pattern / manual
@@ -2589,7 +2646,7 @@ impl AlertManager {
     pub fn raise_pool_coverage_alert(&self, pool: &str, at_unix_ms: i64) -> Option<NotifyAction> {
         let subject = Subject::Pool(pool.to_owned());
         let check = subject_check_id(&subject, POOL_COVERAGE_METRIC);
-        self.raise_event_alert(Alert {
+        self.raise_fixed_severity(Alert {
             subject,
             check,
             severity: Severity::Critical,
@@ -3468,7 +3525,7 @@ impl AlertManager {
     ) -> Option<NotifyAction> {
         let subject = Subject::MerakiOrg(org);
         let check = subject_check_id(&subject, MERAKI_COLLECT_METRIC);
-        self.raise_event_alert(Alert {
+        self.raise_fixed_severity(Alert {
             subject,
             check,
             severity: Severity::Critical,
@@ -3510,7 +3567,7 @@ impl AlertManager {
     pub fn raise_config_push_alert(&self, failures: u32, at_unix_ms: i64) -> Option<NotifyAction> {
         let subject = Subject::ConfigRemote;
         let check = subject_check_id(&subject, CONFIG_PUSH_METRIC);
-        self.raise_event_alert(Alert {
+        self.raise_fixed_severity(Alert {
             subject,
             check,
             severity: Severity::Warning,
@@ -3552,7 +3609,7 @@ impl AlertManager {
     ) -> Option<NotifyAction> {
         let subject = Subject::Node(node);
         let check = subject_check_id(&subject, DEVICE_REPLACED_METRIC);
-        self.raise_event_alert(Alert {
+        self.raise_fixed_severity(Alert {
             subject,
             check,
             severity: Severity::Warning,
@@ -3594,7 +3651,7 @@ impl AlertManager {
     ) -> Option<NotifyAction> {
         let subject = Subject::Node(node);
         let check = subject_check_id(&subject, CONFIG_STALE_METRIC);
-        self.raise_event_alert(Alert {
+        self.raise_fixed_severity(Alert {
             subject,
             check,
             severity: Severity::Warning,
@@ -4470,6 +4527,78 @@ mod tests {
             [NotifyAction::Resolve(_)]
         ));
         assert!(mgr.active_alerts().is_empty());
+    }
+
+    /// ADR-015 Inc.1: a polled alert that changes severity names the severity it had, after the
+    /// fire - in both directions, and from an alert a restart gave back. A recovery names nothing.
+    #[test]
+    fn a_severity_change_supersedes_the_severity_the_alert_had() {
+        use yagra_bus::Sample;
+        use yagra_common::{
+            interface_scope_id, IfIndex, MetricKind, Severity, ThresholdBounds, ThresholdRule,
+        };
+
+        let node = NodeId::new();
+        let port = 10;
+        let new_manager = || {
+            let mgr = manager();
+            let meta = HashMap::from([(node, NodeMeta::default())]);
+            let bounds = ThresholdBounds {
+                warning_below: None,
+                critical_below: None,
+                warning_above: Some(50.0),
+                critical_above: Some(100.0),
+            };
+            let rule = StoredThreshold::new(
+                Uuid::nil(),
+                ScopeLevel::Interface,
+                vec![interface_scope_id(node.as_uuid(), port)],
+                ThresholdRule::new("if_rx_power_dbm", bounds, 1),
+            );
+            mgr.set_config(
+                cfg(vec![rule], meta)
+                    .with_per_interface(["if_rx_power_dbm".to_owned()].into_iter().collect()),
+            );
+            mgr
+        };
+        let observe = |mgr: &AlertManager, at: i64, value: f64| {
+            let mut r = result(node, CheckOutcome::Reachable, at);
+            r.samples = vec![Sample::interface(
+                "if_rx_power_dbm",
+                IfIndex(port),
+                value,
+                MetricKind::Gauge,
+            )];
+            mgr.observe(&r)
+        };
+        let changed = |actions: &[NotifyAction]| match actions {
+            [NotifyAction::Fire(new), NotifyAction::Supersede(old)] => {
+                assert_eq!(new.check, old.check);
+                Some((old.severity, new.severity))
+            }
+            _ => None,
+        };
+
+        let mgr = new_manager();
+        assert!(matches!(
+            observe(&mgr, 0, 60.0).as_slice(),
+            [NotifyAction::Fire(_)]
+        ));
+        assert_eq!(
+            changed(&observe(&mgr, 60_000, 120.0)),
+            Some((Severity::Warning, Severity::Critical))
+        );
+
+        let after = new_manager();
+        after.restore(mgr.active_alerts());
+        assert_eq!(
+            changed(&observe(&after, 120_000, 60.0)),
+            Some((Severity::Critical, Severity::Warning))
+        );
+        assert!(matches!(
+            observe(&after, 180_000, 1.0).as_slice(),
+            [NotifyAction::Resolve(_)]
+        ));
     }
 
     /// A side change waits for the rule's dwell like any other change. With a dwell of 3, one
@@ -6455,7 +6584,7 @@ mod tests {
         let metric = format!("{EVENT_METRIC_PREFIX}link flap");
         let event = open_alert(node, &metric, NodeState::Critical);
         let check = event.check;
-        assert!(mgr.raise_event_alert(event).is_some());
+        assert!(!mgr.raise_event_alert(event).is_empty());
         let root_cause = |mgr: &AlertManager| {
             mgr.active_alerts()
                 .into_iter()
@@ -9133,6 +9262,22 @@ mod tests {
         // removes it — and pinning it here stops a future reader "fixing" the seeding and believing
         // they fixed the tally.
         assert_eq!(mgr.node_state(gone_node), Some(NodeState::Unreachable));
+    }
+
+    /// ADR-296 decision 6: a promoted standby holds the current log, not its start-up copy.
+    #[test]
+    fn a_standby_can_be_seeded_again_from_the_current_log() {
+        let (closed, opened) = (NodeId::new(), NodeId::new());
+        let mgr = AlertManager::new(untitled);
+        mgr.restore(vec![open_alert(closed, LIVENESS, NodeState::Unreachable)]);
+
+        mgr.forget_restored();
+        mgr.restore(vec![open_alert(opened, LIVENESS, NodeState::Unreachable)]);
+
+        assert_eq!(mgr.active_alerts().len(), 1);
+        assert_eq!(mgr.node_state(opened), Some(NodeState::Unreachable));
+        assert_eq!(mgr.node_state(closed), None);
+        assert_eq!(mgr.down_set(), BTreeSet::from([opened]));
     }
 
     /// The defect itself, end to end within the engine: an alert read back from the log about a

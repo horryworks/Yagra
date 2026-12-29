@@ -1780,10 +1780,15 @@ impl Notifier {
     /// [`Self::handle`] at a given instant, so a test can stand inside or outside a rule's hours.
     async fn handle_at(&self, action: NotifyAction, now: chrono::DateTime<chrono::Utc>) {
         self.withdraw_waiting_fires(&action).await;
-        if self.drop_with_held_fire(&action).await {
+        if self.settle_held(&action, now).await {
             return;
         }
-        self.deliver_at(action, now, false).await;
+        match action {
+            NotifyAction::Supersede(old) => self.supersede(old, now).await,
+            action => {
+                self.deliver_at(action, now, false).await;
+            }
+        }
     }
 
     /// An end takes back the fires still waiting to be sent again, before the end itself goes out
@@ -1793,7 +1798,12 @@ impl Notifier {
     /// still asks whether the alert is open before it sends anything.
     async fn withdraw_waiting_fires(&self, action: &NotifyAction) {
         let alert = match action {
-            NotifyAction::Fire(_) | NotifyAction::Update(_) | NotifyAction::Regroup(_) => return,
+            // A waiting fire at the severity the alert no longer has is withdrawn when its turn
+            // comes (`notify_retry::still_owed`); withdrawing here would take the new one too.
+            NotifyAction::Fire(_)
+            | NotifyAction::Update(_)
+            | NotifyAction::Regroup(_)
+            | NotifyAction::Supersede(_) => return,
             NotifyAction::Resolve(a) | NotifyAction::Suppress(a) => a,
         };
         let Some(store) = self.retry_store() else {
@@ -1811,42 +1821,135 @@ impl Notifier {
         }
     }
 
-    /// An end (resolve or roll-up) whose fire is still held reaches nobody, because its fire never
-    /// did (ADR-226 decision 8, kept by ADR-262): drop both, clear what the dispatchers remember,
-    /// and say so. Anything else passes through.
-    async fn drop_with_held_fire(&self, action: &NotifyAction) -> bool {
-        let alert = match action {
+    /// Settle what is held for an alert that has ended (resolve or roll-up), and say whether that
+    /// was all there was to do.
+    ///
+    /// An end whose fire is still held reaches nobody, because its fire never did (ADR-226 decision
+    /// 8, kept by ADR-262) - except a channel that does hold the incident, which is closed. A close
+    /// that was waiting for the held fire (ADR-015 Inc.1) goes out now: that fire never will.
+    async fn settle_held(&self, action: &NotifyAction, now: chrono::DateTime<chrono::Utc>) -> bool {
+        let (alert, event) = match action {
             // An update reaches only a channel that heard the fire, so a held fire leaves it
             // nowhere to go by itself (`Dispatcher::dispatch_update`).
             // A move between outages is delivered nowhere at all.
-            NotifyAction::Fire(_) | NotifyAction::Update(_) | NotifyAction::Regroup(_) => {
-                return false
-            }
-            NotifyAction::Resolve(a) | NotifyAction::Suppress(a) => a,
+            NotifyAction::Fire(_)
+            | NotifyAction::Update(_)
+            | NotifyAction::Regroup(_)
+            | NotifyAction::Supersede(_) => return false,
+            NotifyAction::Resolve(a) => (a, NotifyEvent::Resolve),
+            NotifyAction::Suppress(a) => (a, NotifyEvent::Suppress),
         };
         let Some(store) = self.held_store() else {
             return false;
         };
-        match store.discard_fires(&alert.subject, alert.check).await {
-            Ok(0) => false,
-            Ok(_) => {
-                self.forget_side(alert);
-                let key = alert.dedup_key();
+        let rows = match store.take(&alert.subject, alert.check).await {
+            Ok(rows) => rows,
+            Err(e) => {
+                tracing::warn!(error = %e, "could not read held notifications; delivering");
+                return false;
+            }
+        };
+        let key = alert.dedup_key();
+        let (mut fire_held, mut was_sent) = (false, false);
+        for row in rows {
+            let end = match row.event {
+                HeldEvent::Fire => {
+                    fire_held = true;
+                    continue;
+                }
+                // This alert's own incident was open: the end being handled closes it.
+                HeldEvent::Resolve | HeldEvent::Suppress if row.alert.dedup_key() == key => {
+                    was_sent = true;
+                    continue;
+                }
+                HeldEvent::Resolve => NotifyAction::Resolve(row.alert),
+                HeldEvent::Suppress => NotifyAction::Suppress(row.alert),
+            };
+            self.deliver_at(end, now, false).await;
+        }
+        if !fire_held || was_sent {
+            return false;
+        }
+        self.close_where_open(alert, event).await;
+        tracing::debug!(subject = %alert.subject, "held fire dropped with its resolve");
+        true
+    }
+
+    /// Close the incident an alert opened at the severity it no longer has (ADR-015 Inc.1). `old`
+    /// is the alert as it was; the fire at the new severity was handled just before.
+    ///
+    /// While that new fire is held, the old incident is the only one anybody has: its close is
+    /// held too and goes out right after the fire, or with the alert's end if that comes first.
+    async fn supersede(&self, old: Alert, now: chrono::DateTime<chrono::Utc>) {
+        let key = old.dedup_key();
+        let held = match self.held_store() {
+            Some(store) => match store.list().await {
+                Ok(rows) => Some((store, rows)),
+                Err(e) => {
+                    tracing::warn!(error = %e, "could not read held notifications; closing now");
+                    None
+                }
+            },
+            None => None,
+        };
+        // The old severity's own fire was still held, so rules sent it nowhere.
+        let mut never_sent = false;
+        if let Some((store, rows)) = held {
+            let rows: Vec<HeldRow> = rows
+                .into_iter()
+                .filter(|r| r.alert.subject == old.subject && r.alert.check == old.check)
+                .collect();
+            let (own, others): (Vec<&HeldRow>, Vec<&HeldRow>) =
+                rows.iter().partition(|r| r.alert.dedup_key() == key);
+            let close_held = own.iter().any(|r| r.event != HeldEvent::Fire);
+            for row in own.iter().filter(|r| r.event == HeldEvent::Fire) {
+                never_sent = !close_held;
+                if let Err(e) = store.remove(row.id).await {
+                    tracing::warn!(error = %e, id = row.id, "could not forget a held notification");
+                }
+            }
+            if let Some(fire) = others.iter().find(|r| r.event == HeldEvent::Fire) {
                 let routing = self.routing();
+                // The default route hears every fire at once, so nothing waits for it.
                 for d in &routing.defaults {
                     d.dispatcher.mark_resolved(&key).await;
                 }
+                let mut somebody_has_it = !never_sent;
                 for d in routing.channels.values() {
-                    d.mark_resolved(&key).await;
+                    somebody_has_it = somebody_has_it || d.is_active(&key).await;
                 }
-                tracing::debug!(subject = %alert.subject, "held fire dropped with its resolve");
-                true
-            }
-            Err(e) => {
-                tracing::warn!(error = %e, "could not read held notifications; delivering");
-                false
+                if close_held || !somebody_has_it {
+                    return;
+                }
+                match store.hold(HeldEvent::Resolve, &old, fire.release_at).await {
+                    Ok(()) => return,
+                    Err(e) => {
+                        tracing::warn!(error = %e, "could not hold a close; sending it now");
+                    }
+                }
             }
         }
+        if never_sent {
+            self.close_where_open(&old, NotifyEvent::Resolve).await;
+        } else {
+            self.deliver_at(NotifyAction::Supersede(old), now, false)
+                .await;
+        }
+    }
+
+    /// Close `alert`'s incident only on the channels known to hold it, and forget it on the rest.
+    async fn close_where_open(&self, alert: &Alert, event: NotifyEvent) {
+        self.forget_side(alert);
+        let facts = self.context(alert, event).await;
+        self.close(
+            &self.routing(),
+            alert,
+            event,
+            facts.as_ref(),
+            CloseTo::Holding,
+            "alert resolve dispatched",
+        )
+        .await;
     }
 
     /// Send what was held whose rules have opened at `now` (ADR-262 decision 4).
@@ -1866,8 +1969,14 @@ impl Notifier {
             return;
         };
         let mut sent: HashSet<(String, yagra_common::CheckId)> = HashSet::new();
+        // Alerts whose fire stays held; a close waiting for that fire stays with it.
+        let mut waiting: HashSet<(String, yagra_common::CheckId)> = HashSet::new();
         let mut members: Option<HashMap<NodeId, Vec<NodeId>>> = None;
-        for row in rows {
+        // Fires first, so an alert's new incident is open before the one it replaces is closed.
+        let (fires, ends): (Vec<HeldRow>, Vec<HeldRow>) =
+            rows.into_iter().partition(|r| r.event == HeldEvent::Fire);
+        for row in fires.into_iter().chain(ends) {
+            let about = (row.alert.subject.to_string(), row.alert.check);
             match row.event {
                 HeldEvent::Fire => {
                     let live = active
@@ -1883,12 +1992,14 @@ impl Notifier {
                             let members = members.get_or_insert_with(|| members_by_border(active));
                             fire.grouped = grouped_in(members, a);
                             if !self.deliver_at(NotifyAction::Fire(fire), now, true).await {
+                                waiting.insert(about);
                                 continue;
                             }
                             sent.insert((a.subject.to_string(), a.check));
                         }
                     }
                 }
+                HeldEvent::Resolve | HeldEvent::Suppress if waiting.contains(&about) => continue,
                 // A held end whose alert is open again under the same identity is stale: sending
                 // it would close the incident of an alert that is open.
                 HeldEvent::Resolve | HeldEvent::Suppress
@@ -1930,7 +2041,9 @@ impl Notifier {
         // restructuring the suppression checks around.
         let facts = match &action {
             NotifyAction::Fire(a) => self.context(a, NotifyEvent::Fire).await,
-            NotifyAction::Resolve(a) => self.context(a, NotifyEvent::Resolve).await,
+            NotifyAction::Resolve(a) | NotifyAction::Supersede(a) => {
+                self.context(a, NotifyEvent::Resolve).await
+            }
             NotifyAction::Suppress(a) => self.context(a, NotifyEvent::Suppress).await,
             NotifyAction::Update(a) => self.context(a, NotifyEvent::Update).await,
             // A member moved from one outage to another (ADR-270 Inc.4) never paged: nothing to
@@ -2064,7 +2177,8 @@ impl Notifier {
                     }
                 }
             }
-            NotifyAction::Resolve(alert) => {
+            // A severity the alert no longer has ends like a recovery: same channels, same close.
+            NotifyAction::Resolve(alert) | NotifyAction::Supersede(alert) => {
                 self.forget_side(&alert);
                 // A root-cause-suppressed alert never delivered its fire, so there is no
                 // remote incident to close — just clear local dedup (mirror of the fire path).
@@ -2086,6 +2200,7 @@ impl Notifier {
                     &alert,
                     NotifyEvent::Resolve,
                     facts.as_ref(),
+                    CloseTo::Routed,
                     "alert resolve dispatched",
                 )
                 .await;
@@ -2102,6 +2217,7 @@ impl Notifier {
                     &alert,
                     NotifyEvent::Suppress,
                     facts.as_ref(),
+                    CloseTo::Routed,
                     "downstream alert rolled up (incident closed)",
                 )
                 .await;
@@ -2143,6 +2259,7 @@ impl Notifier {
         alert: &Alert,
         event: NotifyEvent,
         facts: Option<&AlertFacts>,
+        to: CloseTo,
         message: &'static str,
     ) {
         let key = alert.dedup_key();
@@ -2180,7 +2297,8 @@ impl Notifier {
             // A channel the fire reached still gets the close when no rule matches any more — the
             // node lost the tag the rule names, say — or its remote incident stays open with
             // nothing left to close it (ADR-259 decision 5).
-            if matched.contains(id) || d.is_active(&key).await {
+            let routed = matches!(to, CloseTo::Routed) && matched.contains(id);
+            if routed || d.is_active(&key).await {
                 let base = routing.builtin_for(*id, &notification, text.as_ref());
                 let n = for_channel(*id, &routing.overrides, facts, base);
                 let started = std::time::Instant::now();
@@ -2431,6 +2549,15 @@ pub(crate) fn grouped_in(members: &HashMap<NodeId, Vec<NodeId>>, border: &Alert)
         .and_then(|n| members.get(&n))
         .cloned()
         .unwrap_or_default()
+}
+
+/// Which channels a close goes to.
+#[derive(Debug, Clone, Copy)]
+enum CloseTo {
+    /// Every channel a matching rule names, and every other one known to hold the incident.
+    Routed,
+    /// Only the channels known to hold it: the fire is known to have gone to no other.
+    Holding,
 }
 
 /// What every dispatch of one notify action shares, for [`Notifier::after_dispatch`].
@@ -4688,12 +4815,12 @@ mod delivery_tests {
         ) -> anyhow::Result<()> {
             anyhow::bail!("the database said no")
         }
-        async fn discard_fires(
+        async fn take(
             &self,
             _: &Subject,
             _: yagra_common::CheckId,
-        ) -> anyhow::Result<u64> {
-            Ok(0)
+        ) -> anyhow::Result<Vec<crate::alerts::delivery_hours::HeldRow>> {
+            Ok(Vec::new())
         }
         async fn list(&self) -> anyhow::Result<Vec<crate::alerts::delivery_hours::HeldRow>> {
             Ok(Vec::new())
@@ -5421,6 +5548,273 @@ mod delivery_tests {
             2,
             "B re-pages too — the close cleared its dedup"
         );
+    }
+
+    /// An incident channel that records the vendor key of every trigger and close.
+    struct Keys(Log);
+
+    #[async_trait]
+    impl NotifyChannel for Keys {
+        async fn deliver(&self, n: &Notification) -> Result<(), NotifyError> {
+            let key = dedup_string(&n.dedup_key);
+            self.0.lock().unwrap().0.push(("fire", key));
+            Ok(())
+        }
+        async fn deliver_resolve(&self, n: &Notification) -> Result<ResolveSent, NotifyError> {
+            let key = dedup_string(&n.dedup_key);
+            self.0.lock().unwrap().0.push(("close", key));
+            Ok(ResolveSent::Sent)
+        }
+    }
+
+    /// The incidents still open at the far end after everything in `log`, by the severity each
+    /// was opened at.
+    fn open_incidents(log: &Log) -> BTreeSet<String> {
+        let mut open = BTreeSet::new();
+        for (kind, key) in &log.lock().unwrap().0 {
+            let severity = key.rsplit(':').next().unwrap().to_owned();
+            match *kind {
+                "fire" => open.insert(severity),
+                _ => open.remove(&severity),
+            };
+        }
+        open
+    }
+
+    /// The real engine feeding a notifier with one incident channel that hears every severity.
+    struct Escalating {
+        mgr: crate::alerts::AlertManager,
+        notifier: Notifier,
+        keys: Log,
+        node: NodeId,
+        at: i64,
+        held: Arc<MemHeld>,
+        now: chrono::DateTime<chrono::Utc>,
+    }
+
+    impl Escalating {
+        fn new() -> Self {
+            Self::under(rule(OFFICE, None))
+        }
+
+        fn under(rule: RoutingRule) -> Self {
+            let keys = log();
+            let held = Arc::new(MemHeld::default());
+            let notifier = Self::notifier(&keys, &held, rule);
+            Self {
+                mgr: crate::alerts::new_manager(),
+                notifier,
+                keys,
+                node: NodeId::new(),
+                at: 0,
+                held,
+                now: morning(),
+            }
+        }
+
+        fn notifier(keys: &Log, held: &Arc<MemHeld>, rule: RoutingRule) -> Notifier {
+            let n = Notifier::with_default(None);
+            n.set_held_store(held.clone());
+            n.install_routing(vec![built(OFFICE, Keys(keys.clone()))], vec![rule]);
+            n
+        }
+
+        /// A core restart: the engine gets its open alerts back, the notifier remembers nothing.
+        fn restart(&mut self, rule: RoutingRule) {
+            let mgr = crate::alerts::new_manager();
+            mgr.restore(self.mgr.active_alerts());
+            self.mgr = mgr;
+            self.notifier = Self::notifier(&self.keys, &self.held, rule);
+        }
+
+        /// One pass of the release loop.
+        async fn release(&self) {
+            let rows = self.held.list().await.unwrap();
+            self.notifier
+                .release(rows, &self.mgr.active_alerts(), self.now)
+                .await;
+        }
+
+        /// What the channel was sent, as `fire warning` / `close warning`.
+        fn sent(&self) -> Vec<String> {
+            let seen = self.keys.lock().unwrap();
+            seen.0
+                .iter()
+                .map(|(kind, key)| format!("{kind} {}", key.rsplit(':').next().unwrap()))
+                .collect()
+        }
+
+        /// The alert's severity becomes `to`, or it recovers.
+        async fn becomes(&mut self, to: Option<Severity>) {
+            self.at += 1;
+            let mut a = alert(self.node, to.unwrap_or(Severity::Info), None);
+            a.at_unix_ms = self.at;
+            let actions = match to {
+                Some(_) => self.mgr.raise_event_alert(a),
+                None => self.mgr.resolve_event_alert(a.check).into_iter().collect(),
+            };
+            for action in actions {
+                self.notifier.handle_at(action, self.now).await;
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn an_escalated_alert_leaves_no_incident_open_once_it_recovers() {
+        let mut e = Escalating::new();
+        e.becomes(Some(Severity::Warning)).await;
+        e.becomes(Some(Severity::Critical)).await;
+        e.becomes(None).await;
+        assert_eq!(open_incidents(&e.keys), BTreeSet::new());
+    }
+
+    #[tokio::test]
+    async fn an_alert_that_rises_and_falls_back_leaves_no_incident_open() {
+        let mut e = Escalating::new();
+        e.becomes(Some(Severity::Warning)).await;
+        e.becomes(Some(Severity::Critical)).await;
+        e.becomes(Some(Severity::Warning)).await;
+        assert_eq!(
+            open_incidents(&e.keys),
+            BTreeSet::from(["warning".to_owned()])
+        );
+        e.becomes(None).await;
+        assert_eq!(open_incidents(&e.keys), BTreeSet::new());
+    }
+
+    /// The new incident opens before the old one closes, also when a restart in between left the
+    /// notifier with no memory of the first.
+    #[tokio::test]
+    async fn the_old_severity_is_closed_after_the_new_one_fires_even_across_a_restart() {
+        for restart in [false, true] {
+            let mut e = Escalating::new();
+            e.becomes(Some(Severity::Warning)).await;
+            if restart {
+                e.restart(rule(OFFICE, None));
+            }
+            e.becomes(Some(Severity::Critical)).await;
+            assert_eq!(
+                e.sent(),
+                ["fire warning", "fire critical", "close warning"],
+                "restart: {restart}"
+            );
+        }
+    }
+
+    /// A channel whose rule takes only one of the two severities.
+    #[tokio::test]
+    async fn an_incident_closes_when_the_alert_falls_to_a_severity_no_rule_takes() {
+        let mut e = Escalating::under(rule(OFFICE, Some(Severity::Critical)));
+        e.becomes(Some(Severity::Critical)).await;
+        e.becomes(Some(Severity::Warning)).await;
+        assert_eq!(e.sent(), ["fire critical", "close critical"]);
+        e.becomes(None).await;
+        assert_eq!(e.keys.lock().unwrap().count("fire"), 1);
+    }
+
+    /// An alert that got worse while its rule is closed keeps the incident it has until the
+    /// morning's page is out.
+    #[tokio::test]
+    async fn an_incident_stays_open_while_the_worse_page_is_held() {
+        for restart in [false, true] {
+            let mut e = Escalating::under(office_rule(OFFICE));
+            e.becomes(Some(Severity::Warning)).await;
+            e.now = evening();
+            e.becomes(Some(Severity::Critical)).await;
+            if restart {
+                e.restart(office_rule(OFFICE));
+            }
+            e.release().await;
+            assert_eq!(e.sent(), ["fire warning"], "nothing changes at night");
+            e.now = morning();
+            e.release().await;
+            assert_eq!(e.sent(), ["fire warning", "fire critical", "close warning"]);
+            assert!(e.held.rows.lock().unwrap().is_empty());
+        }
+    }
+
+    #[tokio::test]
+    async fn an_incident_kept_for_a_held_page_closes_when_the_alert_recovers_at_night() {
+        for restart in [false, true] {
+            let mut e = Escalating::under(office_rule(OFFICE));
+            e.becomes(Some(Severity::Warning)).await;
+            e.now = evening();
+            e.becomes(Some(Severity::Critical)).await;
+            if restart {
+                e.restart(office_rule(OFFICE));
+            }
+            e.becomes(None).await;
+            assert_eq!(e.sent(), ["fire warning", "close warning"]);
+            assert!(e.held.rows.lock().unwrap().is_empty());
+        }
+    }
+
+    /// Up and down again at night: the first incident is still the right one, whatever is held.
+    #[tokio::test]
+    async fn an_incident_survives_a_night_that_ends_where_it_began() {
+        for last in [Severity::Warning, Severity::Critical] {
+            let mut e = Escalating::under(office_rule(OFFICE));
+            e.becomes(Some(Severity::Warning)).await;
+            e.now = evening();
+            e.becomes(Some(Severity::Critical)).await;
+            e.becomes(Some(Severity::Warning)).await;
+            if last == Severity::Critical {
+                e.becomes(Some(Severity::Critical)).await;
+            }
+            e.release().await;
+            assert_eq!(e.sent(), ["fire warning"], "{last:?}");
+            e.now = morning();
+            e.release().await;
+            assert_eq!(
+                open_incidents(&e.keys),
+                BTreeSet::from([last.as_str().to_owned()])
+            );
+            assert!(e.held.rows.lock().unwrap().is_empty());
+            e.becomes(None).await;
+            assert_eq!(open_incidents(&e.keys), BTreeSet::new());
+        }
+    }
+
+    /// Opened and escalated within one night, the first severity reached nobody: nothing to close.
+    #[tokio::test]
+    async fn a_severity_that_was_only_ever_held_is_not_closed() {
+        let mut e = Escalating::under(office_rule(OFFICE));
+        e.now = evening();
+        e.becomes(Some(Severity::Warning)).await;
+        e.becomes(Some(Severity::Critical)).await;
+        e.now = morning();
+        e.release().await;
+        assert_eq!(e.sent(), ["fire critical"]);
+    }
+
+    /// A fire delivered by day and held again at night (it crossed to the other side of its band)
+    /// still has an incident for the recovery to close.
+    #[tokio::test]
+    async fn a_recovery_at_night_closes_an_incident_whose_second_page_is_held() {
+        let mut e = Escalating::under(office_rule(OFFICE));
+        let a = alert(e.node, Severity::Critical, None);
+        e.notifier
+            .handle_at(NotifyAction::Fire(a.clone()), morning())
+            .await;
+        e.now = evening();
+        e.notifier
+            .handle_at(NotifyAction::Fire(a.clone()), e.now)
+            .await;
+        assert_eq!(e.held.rows.lock().unwrap().len(), 1);
+        e.notifier.handle_at(NotifyAction::Resolve(a), e.now).await;
+        assert_eq!(e.sent(), ["fire critical", "close critical"]);
+    }
+
+    /// The missed page: a severity left marked as delivered is a duplicate the next time.
+    #[tokio::test]
+    async fn an_alert_that_escalated_once_pages_again_the_next_time() {
+        let mut e = Escalating::new();
+        e.becomes(Some(Severity::Critical)).await;
+        e.becomes(Some(Severity::Warning)).await;
+        e.becomes(None).await;
+        let before = e.keys.lock().unwrap().count("fire");
+        e.becomes(Some(Severity::Critical)).await;
+        assert_eq!(e.keys.lock().unwrap().count("fire"), before + 1);
     }
 
     /// 🎯 **The property ADR-104 exists to buy**, stated as behaviour rather than as a grep over

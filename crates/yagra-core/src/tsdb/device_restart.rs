@@ -300,7 +300,7 @@ pub(crate) mod tests {
             ));
             let node = NodeId::new();
             let metric = format!("{EVENT_METRIC_PREFIX}{COLD_START_RULE}");
-            alerts.raise_event_alert(yagra_alert::Alert {
+            let _ = alerts.raise_event_alert(yagra_alert::Alert {
                 subject: yagra_alert::Subject::Node(node),
                 check: check_id(node, &metric),
                 severity: told,

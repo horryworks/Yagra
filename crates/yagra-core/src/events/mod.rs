@@ -22,8 +22,10 @@
 //! pruned at 24h) but never evaluated — alerts need a node identity, and skipping
 //! evaluation also caps regex work under spoofed floods.
 //!
-//! In-memory lifecycle state (active event alerts, match counters) is lost on core
-//! restart — the next matching event re-fires, consistent with the active-alert map.
+//! The match counters and the TTL deadlines are in memory and lost on a core restart; the open
+//! alerts themselves are not (ADR-097 reads them back). So whether an alert is open is asked of
+//! [`AlertManager`](crate::alerts::AlertManager), and the first sweep gives every open event alert
+//! without a deadline a full TTL, counted from that sweep (ADR-296).
 //!
 //! ## Where a thing goes (ADR-095)
 //!
@@ -108,6 +110,10 @@ pub const EVENT_PAGE_MAX: i64 = 500;
 
 /// The widest histogram bucket an event aggregation accepts, in seconds (one day), on both stores.
 pub const EVENT_BUCKET_SECS_MAX: i64 = 86_400;
+
+/// The TTL of a rule that names none, and of an alert whose rule was deleted while core was down
+/// (ADR-296). The same value as the column's default (migration 0042).
+pub(crate) const DEFAULT_TTL_SECS: u16 = 1_800;
 
 /// TTL sweeper cadence.
 const SWEEP_INTERVAL: Duration = Duration::from_secs(15);

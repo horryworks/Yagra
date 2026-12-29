@@ -1131,6 +1131,32 @@ mod tests {
         }
     }
 
+    /// ADR-015 Inc.1: a service that was down while an alert got worse hears of the severity it has
+    /// now, and that the old one is over (the old page may have arrived before it timed out).
+    #[tokio::test]
+    async fn a_page_waiting_at_the_old_severity_is_never_sent() {
+        let service = Service::new(Answer::Down);
+        let mut b = Bench::one(&service);
+        let (warning, critical) = (alert(1, Severity::Warning), alert(1, Severity::Critical));
+        b.fire(&warning).await;
+        b.open.lock().unwrap().clear();
+        b.fire(&critical).await;
+        b.notifier.handle(NotifyAction::Supersede(warning)).await;
+        service.set(Answer::Accept);
+        for _ in 0..3 {
+            b.round(600).await;
+        }
+        assert_eq!(service.got().iter().filter(|k| **k == "fire").count(), 1);
+        assert_eq!(service.got().iter().filter(|k| **k == "close").count(), 1);
+        assert!(service
+            .got
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(k, text)| *k == "fire" && text.to_lowercase().contains("critical")));
+        assert_eq!(b.store.len(), 0);
+    }
+
     /// A resolve handled while the fire is on its way again arrives after it, never before.
     #[tokio::test]
     async fn a_resolve_never_overtakes_its_fire() {

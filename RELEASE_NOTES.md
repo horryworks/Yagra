@@ -21,6 +21,13 @@
 
 ### Bug Fixes
 
+- **An alert that changes severity no longer leaves its first incident open in PagerDuty or JSM, and no longer loses a later page.** Each severity is its own incident there, and only the last one was closed on recovery. The severity left behind also counted as already sent, so the next time the alert reached it nothing was sent, on webhook and email too, until core restarted. Now the incident for the old severity is closed right after the new one opens.
+  - If the new page is held until a routing rule opens, the incident you already have stays open until that page is sent or the alert recovers.
+  - An alert that falls to a severity none of your rules take closes its incident.
+  - Incidents already left open are not closed by this update; close them by hand.
+- **An alert raised by an event rule closes again after Yagra restarts.** After a restart, or an upgrade, an alert from a syslog message, a trap or a webhook that was already open could no longer be closed by its clear pattern or by its TTL. It stayed open, and no recovery was sent. Now the clear message closes it at once, and the TTL counts again from the restart, so it closes up to one TTL later than it would have.
+  - Alerts left open by earlier restarts close by themselves one TTL after this update (30 minutes unless the rule says otherwise), and their recovery notifications are sent then.
+  - With two cores (`YAGRA_ENABLE_HA`), the one that takes over reads the open alerts again first. Before, it knew only those that were open when it started.
 - **A device that did not answer the daily config backup is asked once more an hour later.** It waited until the next day before. Only a device that did not answer gets the second try; a refused login is not sent again.
 - **A config backup looks for a login again when a device that did not answer comes back.** The search stopped once a device had been silent for 24 hours (6 on Rapid, 72 on Slow) and never started again by itself, so a device that was off over a weekend stayed without a backup until someone pressed "Search logins again". Now the next try starts within a minute or two of monitoring seeing the device back, or of its maintenance window ending. Logins the device refused are not tried again. A device that was already back before this update needs one press.
 - **Moving to another server: the target directory can no longer be `.` or `..`, and neither it nor the host may start with `-`.** `.` and `..` were accepted although the form asks for a plain name, and would have unpacked the archive over the home directory or its parent.

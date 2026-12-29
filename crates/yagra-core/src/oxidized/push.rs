@@ -94,6 +94,7 @@ mod tests {
                     NotifyAction::Suppress(_) => "suppress",
                     NotifyAction::Update(_) => "update",
                     NotifyAction::Regroup(_) => "regroup",
+                    NotifyAction::Supersede(_) => "supersede",
                 })
                 .collect()
         }

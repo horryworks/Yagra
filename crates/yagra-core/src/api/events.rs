@@ -521,7 +521,9 @@ fn validate_event_rule(body: &EventRuleBody) -> Result<crate::events::RuleParams
             return Err(bad(format!("source_kind must be one of: {allowed}")));
         }
     }
-    let ttl_secs = body.ttl_secs.unwrap_or(1800);
+    let ttl_secs = body
+        .ttl_secs
+        .unwrap_or(crate::events::DEFAULT_TTL_SECS.into());
     if !(60..=604_800).contains(&ttl_secs) {
         return Err(bad("ttl_secs must be 60..=604800".to_owned()));
     }

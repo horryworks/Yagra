@@ -29,7 +29,7 @@ use yagra_base::repo::NodeRepo;
 // `super`'s doc for why that is what decides where a thing goes here.
 use yagra_alert::action::AlertSink;
 
-use super::rules::compile_rule;
+use super::rules::{compile_rule, rule_ttl_secs};
 use super::*;
 
 // ─── Engine ────────────────────────────────────────────────────────────────────────
@@ -39,10 +39,14 @@ use super::*;
 #[derive(Default)]
 struct Snapshot {
     rules: Vec<CompiledRule>,
+    /// Every stored rule's TTL, disabled ones included. `None` until the rules have been read once:
+    /// "not read" must not pass for "deleted" (ADR-296 decision 4).
+    ttls: Option<HashMap<Uuid, u32>>,
 }
 
-/// An active (raised, not yet resolved) event alert — tracks the TTL deadline so the
-/// sweeper can expire it. Keyed by the alert's check id in [`Runtime::active`].
+/// The TTL deadline of an open event alert, so the sweeper can expire it. Keyed by the alert's
+/// check id in [`Runtime::active`]. Whether the alert is open is [`AlertManager`]'s answer, not
+/// this one's: a restart empties this map and not that one (ADR-296).
 struct ActiveEvent {
     expires_at_ms: i64,
 }
@@ -191,12 +195,16 @@ impl EventEngine {
     pub async fn reload(&self, nodes: &NodeRepo) {
         let rules = match self.repo.list_rules().await {
             Ok(stored) => {
+                let ttls: HashMap<Uuid, u32> = stored
+                    .iter()
+                    .map(|r| (r.id, rule_ttl_secs(r.ttl_secs)))
+                    .collect();
                 let compiled: Vec<CompiledRule> = stored.iter().filter_map(compile_rule).collect();
                 let skipped = stored.iter().filter(|r| r.enabled).count() - compiled.len();
                 if skipped > 0 {
                     tracing::warn!(skipped, "event rules failed to compile and were skipped");
                 }
-                Some(compiled)
+                Some((compiled, ttls))
             }
             Err(e) => {
                 tracing::warn!(error = %e, "failed to load event rules; keeping previous snapshot");
@@ -206,11 +214,11 @@ impl EventEngine {
         if let Err(e) = self.addresses.refresh(nodes).await {
             tracing::warn!(error = %e, "failed to load the node address book; keeping the previous one");
         }
-        if let Some(rules) = rules {
-            self.snapshot
-                .write()
-                .expect("snapshot rwlock poisoned")
-                .rules = rules;
+        if let Some((rules, ttls)) = rules {
+            *self.snapshot.write().expect("snapshot rwlock poisoned") = Snapshot {
+                rules,
+                ttls: Some(ttls),
+            };
         }
     }
 
@@ -356,12 +364,12 @@ impl EventEngine {
 
             // Clear takes precedence over fire for the same message (anti-flap). Remove
             // from BOTH active sets under the same lock so a concurrent sweep/plan can't
-            // observe them diverged.
+            // observe them diverged. The manager alone says whether there is anything to close:
+            // an alert from before a restart has no deadline here yet (ADR-296 decision 1).
             if clear_hit {
-                if runtime.active.remove(&check).is_some() {
-                    if let Some(action) = self.alerts.resolve_event_alert(check) {
-                        planned.actions.push((action, "clear"));
-                    }
+                runtime.active.remove(&check);
+                if let Some(action) = self.alerts.resolve_event_alert(check) {
+                    planned.actions.push((action, "clear"));
                 }
                 bump(&mut planned, EventAction::Cleared, rule.id);
                 continue;
@@ -431,29 +439,23 @@ impl EventEngine {
             // `runtime.active`. Because both sets are mutated together, the sweeper can
             // never resolve the manager alert while a fresh runtime entry lingers (which
             // would permanently suppress re-fires).
-            match self.alerts.raise_event_alert(alert) {
-                Some(action) => {
-                    runtime.active.insert(
-                        check,
-                        ActiveEvent {
-                            expires_at_ms: deadline,
-                        },
-                    );
-                    planned.actions.push((action, "fire"));
-                    bump(&mut planned, EventAction::Fired, rule.id);
-                }
-                None => {
-                    // Manager already had this alert active at the same severity (its dedup
-                    // fired). Keep the TTL entry consistent and treat as a refresh.
-                    runtime.active.insert(
-                        check,
-                        ActiveEvent {
-                            expires_at_ms: deadline,
-                        },
-                    );
-                    bump(&mut planned, EventAction::Refreshed, rule.id);
-                }
+            let raised = self.alerts.raise_event_alert(alert);
+            if raised.is_empty() {
+                // Manager already had this alert active at the same severity (its dedup
+                // fired). Keep the TTL entry consistent and treat as a refresh.
+                bump(&mut planned, EventAction::Refreshed, rule.id);
+            } else {
+                planned
+                    .actions
+                    .extend(raised.into_iter().map(|action| (action, "fire")));
+                bump(&mut planned, EventAction::Fired, rule.id);
             }
+            runtime.active.insert(
+                check,
+                ActiveEvent {
+                    expires_at_ms: deadline,
+                },
+            );
         }
         planned
     }
@@ -480,6 +482,8 @@ impl EventEngine {
             // Nor an outage's update or a move between outages (ADR-270), which only a liveness
             // alert has.
             NotifyAction::Update(_) | NotifyAction::Regroup(_) => {}
+            // The fire it follows was counted.
+            NotifyAction::Supersede(_) => {}
         }
         self.sink.dispatch(action).await;
     }
@@ -503,13 +507,45 @@ impl EventEngine {
         }
     }
 
+    /// Give every open event alert that has no deadline a full TTL from `now_ms` — the alerts a
+    /// restart or a promotion gave back (ADR-296).
+    ///
+    /// Counted from now and not from the alert's own time: each repeat had moved the deadline, which
+    /// is stored nowhere, and nothing was listening while core was down. A rule that is gone gets
+    /// the default TTL, because nothing else could ever close its alert.
+    ///
+    /// The caller holds the runtime lock, so no alert can close between the read and the insert;
+    /// a deadline left behind for a closed alert would swallow the rule's next fire.
+    fn adopt_restored(&self, snap: &Snapshot, runtime: &mut Runtime, now_ms: i64) {
+        let Some(ttls) = snap.ttls.as_ref() else {
+            return;
+        };
+        for (check, node) in self.alerts.open_event_alerts() {
+            runtime.active.entry(check).or_insert_with(|| {
+                // By rule id, through the check: the alert carries only the rule's name.
+                let ttl_secs = ttls
+                    .iter()
+                    .find(|(rule, _)| {
+                        check_id(node, &format!("{EVENT_METRIC_PREFIX}{rule}")) == check
+                    })
+                    .map_or(DEFAULT_TTL_SECS.into(), |(_, ttl)| *ttl);
+                ActiveEvent {
+                    expires_at_ms: now_ms + i64::from(ttl_secs) * 1000,
+                }
+            });
+        }
+    }
+
     /// One sweeper pass: resolve TTL-expired alerts, prune stale gate counters. The
     /// runtime removal and the manager resolve happen together under the runtime lock
     /// (so a matching event arriving mid-sweep can't leave the two active sets diverged
     /// and permanently suppress re-fires); the I/O runs after the lock is released.
     pub async fn sweep(&self, now_ms: i64) {
         let actions: Vec<(NotifyAction, &'static str)> = {
+            // Snapshot before runtime, the order `plan` takes them in.
+            let snap = self.snapshot.read().expect("snapshot rwlock poisoned");
             let mut runtime = self.runtime.lock().expect("runtime mutex poisoned");
+            self.adopt_restored(&snap, &mut runtime, now_ms);
             let expired: Vec<CheckId> = runtime
                 .active
                 .iter()
@@ -556,8 +592,15 @@ impl EventEngine {
 mod tests {
     use super::super::testkit::{stored_rule, syslog_msg, trap_msg};
     use super::*;
-    use crate::alerts::history::AlertHistoryStore;
-    use crate::alerts::Notifier;
+
+    /// These tests read the plan and the open alerts; what happens to a dispatched action is
+    /// `alerts::sink`'s. A recording sink would wait out a connection timeout on every close.
+    struct NoSink;
+
+    #[async_trait::async_trait]
+    impl AlertSink for NoSink {
+        async fn dispatch(&self, _: NotifyAction) {}
+    }
 
     #[test]
     fn min_count_window_gate() {
@@ -587,26 +630,26 @@ mod tests {
     }
 
     fn engine_for_plan() -> EventEngine {
-        // The repo/history are never touched by plan(); connect_lazy gives us handles
-        // without a live database.
+        // The repo is never touched by plan(); connect_lazy gives us a handle without a live
+        // database.
         let pool = sqlx::postgres::PgPoolOptions::new()
             .connect_lazy("postgres://localhost/unused")
             .expect("lazy pool");
         EventEngine::new(
-            Arc::new(EventRepo::new(pool.clone())),
+            Arc::new(EventRepo::new(pool)),
             Arc::new(crate::alerts::new_manager()),
-            Arc::new(crate::alerts::sink::RecordingSink::new(
-                Arc::new(AlertHistoryStore::new(pool)),
-                Arc::new(Notifier::from_env()),
-                "an event alert",
-            )),
+            Arc::new(NoSink),
             None,
             None,
         )
     }
 
     fn set_rules(engine: &EventEngine, rules: Vec<CompiledRule>) {
-        engine.snapshot.write().unwrap().rules = rules;
+        let ttls = rules.iter().map(|r| (r.id, r.ttl_secs)).collect();
+        *engine.snapshot.write().unwrap() = Snapshot {
+            rules,
+            ttls: Some(ttls),
+        };
     }
 
     fn fires(p: &Planned) -> Vec<&Alert> {
@@ -617,7 +660,8 @@ mod tests {
                 NotifyAction::Resolve(_)
                 | NotifyAction::Suppress(_)
                 | NotifyAction::Update(_)
-                | NotifyAction::Regroup(_) => None,
+                | NotifyAction::Regroup(_)
+                | NotifyAction::Supersede(_) => None,
             })
             .collect()
     }
@@ -850,6 +894,144 @@ mod tests {
         assert_eq!(engine.alerts.active_alerts().len(), 1);
     }
 
+    /// What a core restart leaves (ADR-097): a new engine whose manager was given the open alerts
+    /// back and whose own runtime is empty. Nothing is known about the rules yet.
+    fn restarted(before: &EventEngine) -> EventEngine {
+        let after = engine_for_plan();
+        after.alerts.restore(before.alerts.active_alerts());
+        assert_eq!(after.alerts.active_alerts().len(), 1);
+        after
+    }
+
+    /// "link down" raised for `node` at 1 s by a rule with a 60 s TTL and a clear pattern.
+    fn fired(node: Uuid) -> (EventEngine, CompiledRule) {
+        let mut stored = stored_rule("link down", "critical");
+        stored.clear_pattern = Some("link up".into());
+        stored.ttl_secs = 60;
+        let rule = compile_rule(&stored).unwrap();
+        let engine = engine_for_plan();
+        set_rules(&engine, vec![rule.clone()]);
+        let p = engine.plan(&syslog_msg("link down"), None, node, 1_000);
+        assert_eq!(p.row_action, EventAction::Fired);
+        (engine, rule)
+    }
+
+    fn open(engine: &EventEngine) -> usize {
+        engine.alerts.active_alerts().len()
+    }
+
+    #[tokio::test]
+    async fn a_clear_message_closes_an_alert_raised_before_a_restart() {
+        let node = Uuid::new_v4();
+        let (before, rule) = fired(node);
+        let after = restarted(&before);
+        set_rules(&after, vec![rule]);
+
+        let p = after.plan(&syslog_msg("link up"), None, node, 2_000);
+        assert_eq!(p.row_action, EventAction::Cleared);
+        assert_eq!(resolves(&p), 1);
+        assert_eq!(open(&after), 0);
+        // Once: a second recovery message has nothing left to close.
+        let p = after.plan(&syslog_msg("link up"), None, node, 3_000);
+        assert_eq!(resolves(&p), 0);
+        // And the rule can fire again.
+        let p = after.plan(&syslog_msg("link down"), None, node, 4_000);
+        assert_eq!(p.row_action, EventAction::Fired);
+    }
+
+    /// The TTL restarts at the first sweep: the alert's own time is long past by then, and closing
+    /// on it would close an incident whose repeats nobody was there to hear.
+    #[tokio::test]
+    async fn the_ttl_after_a_restart_counts_from_the_first_sweep() {
+        let node = Uuid::new_v4();
+        let (before, rule) = fired(node);
+        let mut after = restarted(&before);
+        set_rules(&after, vec![rule]);
+        let (tx, mut dispatched) = tokio::sync::mpsc::channel(4);
+        after.action_tx = Some(tx);
+
+        after.sweep(1_000_000).await;
+        after.sweep(1_059_999).await;
+        assert_eq!(open(&after), 1);
+        assert!(dispatched.try_recv().is_err());
+        after.sweep(1_060_000).await;
+        assert_eq!(open(&after), 0);
+        let closed = dispatched.try_recv().expect("the close is dispatched");
+        assert!(matches!(closed.action, NotifyAction::Resolve(_)));
+        assert_eq!(closed.reason, "ttl");
+        let p = after.plan(&syslog_msg("link down"), None, node, 1_061_000);
+        assert_eq!(p.row_action, EventAction::Fired);
+    }
+
+    #[tokio::test]
+    async fn a_repeat_after_a_restart_extends_the_ttl_without_firing_again() {
+        let node = Uuid::new_v4();
+        let (before, rule) = fired(node);
+        for swept_first in [false, true] {
+            let after = restarted(&before);
+            set_rules(&after, vec![rule.clone()]);
+            if swept_first {
+                after.sweep(1_000_000).await;
+            }
+            let p = after.plan(&syslog_msg("link down"), None, node, 1_030_000);
+            assert_eq!(p.row_action, EventAction::Refreshed);
+            assert!(p.actions.is_empty());
+            after.sweep(1_089_999).await;
+            assert_eq!(open(&after), 1);
+            after.sweep(1_090_000).await;
+            assert_eq!(open(&after), 0);
+        }
+    }
+
+    /// A disabled rule is not compiled but still has its TTL; a deleted one falls back to the
+    /// default; rules that were never read start no countdown at all.
+    #[tokio::test]
+    async fn the_ttl_after_a_restart_when_the_rule_is_disabled_deleted_or_unread() {
+        let (before, rule) = fired(Uuid::new_v4());
+        let default_ms = i64::from(DEFAULT_TTL_SECS) * 1000;
+        for (ttls, closes_after) in [
+            (Some(HashMap::from([(rule.id, 60)])), Some(60_000)),
+            (
+                Some(HashMap::from([(Uuid::new_v4(), 60)])),
+                Some(default_ms),
+            ),
+            (None, None),
+        ] {
+            let after = restarted(&before);
+            *after.snapshot.write().unwrap() = Snapshot {
+                rules: Vec::new(),
+                ttls,
+            };
+            after.sweep(1_000_000).await;
+            match closes_after {
+                Some(ms) => {
+                    after.sweep(1_000_000 + ms - 1).await;
+                    assert_eq!(open(&after), 1);
+                    after.sweep(1_000_000 + ms).await;
+                    assert_eq!(open(&after), 0);
+                }
+                None => {
+                    after.sweep(i64::MAX / 2).await;
+                    assert_eq!(open(&after), 1);
+                }
+            }
+        }
+    }
+
+    /// The sweeper owns event alerts only.
+    #[tokio::test]
+    async fn the_sweep_leaves_a_restored_alert_that_no_event_raised() {
+        let (before, rule) = fired(Uuid::new_v4());
+        let mut alert = before.alerts.active_alerts().remove(0);
+        alert.metric = "cpu_util".into();
+        let after = engine_for_plan();
+        after.alerts.restore(vec![alert]);
+        set_rules(&after, vec![rule]);
+        after.sweep(1_000_000).await;
+        after.sweep(i64::MAX / 2).await;
+        assert_eq!(open(&after), 1);
+    }
+
     #[test]
     fn raise_and_resolve_event_alert_in_manager() {
         let manager = crate::alerts::new_manager();
@@ -874,17 +1056,21 @@ mod tests {
         };
 
         // First raise fires; a same-severity duplicate is deduped at the manager.
-        assert!(manager.raise_event_alert(alert.clone()).is_some());
-        assert!(manager.raise_event_alert(alert.clone()).is_none());
+        assert_eq!(manager.raise_event_alert(alert.clone()).len(), 1);
+        assert!(manager.raise_event_alert(alert.clone()).is_empty());
         assert_eq!(manager.active_alerts().len(), 1);
         // The node display state rolls up the event alert.
         assert_eq!(manager.node_state(node), Some(NodeState::Warning));
 
-        // A severity escalation replaces and re-fires.
+        // A severity escalation replaces and re-fires, then names the severity it replaced.
         let mut worse = alert.clone();
         worse.severity = Severity::Critical;
         worse.state = NodeState::Critical;
-        assert!(manager.raise_event_alert(worse).is_some());
+        assert!(matches!(
+            manager.raise_event_alert(worse).as_slice(),
+            [NotifyAction::Fire(new), NotifyAction::Supersede(old)]
+                if new.severity == Severity::Critical && old.severity == Severity::Warning
+        ));
 
         // Resolve returns the previously-active alert; second resolve is a no-op.
         let resolved = manager.resolve_event_alert(check);
