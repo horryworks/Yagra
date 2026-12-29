@@ -54258,6 +54258,7 @@
           "poller_silent",
           "no_answer",
           "rejected",
+          "credentials_unreadable",
           "internal"
         ]
       },

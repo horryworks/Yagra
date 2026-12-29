@@ -17479,7 +17479,7 @@ export interface components {
          * @description Why no file was made.
          * @enum {string}
          */
-        SupportFailure: "no_snmp" | "no_poller" | "poller_too_old" | "poller_silent" | "no_answer" | "rejected" | "internal";
+        SupportFailure: "no_snmp" | "no_poller" | "poller_too_old" | "poller_silent" | "no_answer" | "rejected" | "credentials_unreadable" | "internal";
         /** @description A support file: being made, ready, or failed. */
         SupportFile: {
             /**

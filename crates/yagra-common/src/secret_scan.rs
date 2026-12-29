@@ -125,6 +125,14 @@ impl SecretScan {
             .find(|(_, holds)| holds(&text))
             .map(|(name, _)| *name)
     }
+
+    /// Scan an SNMP object identifier. A string index is spelled out in it, one arc per character,
+    /// so a table indexed by a community holds the community in the OID and not in any value.
+    #[must_use]
+    pub fn check_oid(&self, oid: &[u32]) -> Option<&'static str> {
+        let text: Vec<u8> = oid.iter().map(|&a| u8::try_from(a).unwrap_or(0)).collect();
+        self.check(&text)
+    }
 }
 
 /// Whether the text holds a PEM private key block, of any kind.

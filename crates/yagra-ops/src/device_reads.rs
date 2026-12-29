@@ -27,6 +27,9 @@ const FIRST_ANSWER: Duration = Duration::from_secs(15);
 /// How long it may then be silent. It reports every few seconds, and a table a device never
 /// answers costs it two time-outs in between.
 const NEXT_ANSWER: Duration = Duration::from_secs(60);
+/// The most a poller may send. Its own limit is 12 MiB before replacements, which can lengthen a
+/// line; this one is for a poller that does not keep to it.
+const MAX_BYTES: usize = 32 * 1024 * 1024;
 
 /// What a device answered.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -173,6 +176,10 @@ impl DeviceReadCollector {
                 return Err(NoRead::Silent);
             }
             next_seq += 1;
+            if out.lines.len() + chunk.lines.len() > MAX_BYTES {
+                tracing::warn!(poller = %poller_id, "a device read is larger than a poller may send");
+                return Err(NoRead::Silent);
+            }
             out.lines.push_str(&chunk.lines);
             if chunk.last {
                 asked.over = true;

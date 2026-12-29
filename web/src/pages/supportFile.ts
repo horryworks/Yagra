@@ -177,6 +177,7 @@ export const SUPPORT_FAILURES = [
   'poller_silent',
   'no_answer',
   'rejected',
+  'credentials_unreadable',
   'internal',
 ] as const satisfies readonly SupportFailure[];
 

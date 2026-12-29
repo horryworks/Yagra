@@ -405,7 +405,8 @@
       "poller_too_old": "先に、担当のポーラーをアップグレードしてください。",
       "poller_silent": "ポーラーの応答が止まりました。もう一度試してください。",
       "no_answer": "機器が SNMP に応答しませんでした。",
-      "rejected": "機器が SNMP の認証情報を拒否しました。"
+      "rejected": "機器が SNMP の認証情報を拒否しました。",
+      "credentials_unreadable": "読めない認証情報があります。その認証情報を保存し直してください。"
     },
     "section": {
       "input": "入力した内容",

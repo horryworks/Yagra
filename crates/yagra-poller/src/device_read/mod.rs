@@ -30,7 +30,7 @@ use mask::{Masker, Secrets};
 /// How far one read may go.
 struct Limits {
     rows: u32,
-    /// Bytes of recording sent.
+    /// Bytes of recording, counted as rows are read: a range is held whole before it is sent.
     bytes: usize,
     time: Duration,
     /// Between two pages.
@@ -211,9 +211,13 @@ struct Walk<'a> {
 }
 
 impl Walk<'_> {
+    fn full(&self, answer: &Answer<'_>) -> bool {
+        answer.rows_read >= self.limits.rows || answer.bytes >= self.limits.bytes
+    }
+
     /// Whether a limit is reached, which is final.
     fn over_limit(&mut self, answer: &Answer<'_>) -> bool {
-        if answer.rows_read >= self.limits.rows || answer.bytes >= self.limits.bytes {
+        if self.full(answer) {
             self.stopped = Some(DeviceReadStop::Rows);
             return true;
         }
@@ -268,7 +272,12 @@ impl Walk<'_> {
                     break;
                 }
                 answer.rows_read += 1;
+                answer.bytes += line_of(&row).len();
                 rows.push(row);
+                if self.full(answer) {
+                    self.stopped = Some(DeviceReadStop::Rows);
+                    break;
+                }
             }
             answer.progress_if_due().await;
             if end || !inside {
@@ -359,7 +368,6 @@ impl<'a> Answer<'a> {
             if self.lines.len() + line.len() > CHUNK_CHARS {
                 self.flush(false, None).await;
             }
-            self.bytes += line.len();
             self.lines.push_str(&line);
         }
     }
@@ -591,6 +599,14 @@ mod tests {
         let last = got.last().unwrap();
         assert_eq!(last.stopped, Some(DeviceReadStop::Rows));
         assert!((60..=80).contains(&last.rows_read), "{}", last.rows_read);
+        let limits = Limits {
+            bytes: 600,
+            ..QUICK
+        };
+        let got = answered(&mut big, false, &limits).await;
+        assert_eq!(got.last().unwrap().stopped, Some(DeviceReadStop::Rows));
+        let sent: usize = lines(&got).iter().map(|l| l.len() + 1).sum();
+        assert!(sent < 800, "a range is cut while it is read: {sent}");
         let limits = Limits {
             time: Duration::ZERO,
             ..QUICK

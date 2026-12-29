@@ -413,7 +413,8 @@
       "poller_too_old": "Upgrade this node's poller first.",
       "poller_silent": "The poller stopped answering. Try again.",
       "no_answer": "The device did not answer over SNMP.",
-      "rejected": "The device refused the SNMP credential."
+      "rejected": "The device refused the SNMP credential.",
+      "credentials_unreadable": "A stored credential cannot be read. Save it again."
     },
     "section": {
       "input": "What you entered",

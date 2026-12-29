@@ -68,6 +68,8 @@ pub enum SupportFailure {
     NoAnswer,
     /// The device refused the credential.
     Rejected,
+    /// A credential stored in Yagra could not be read, so the answers cannot be checked for it.
+    CredentialsUnreadable,
     /// Core could not assemble the archive. Its log says why.
     Internal,
 }

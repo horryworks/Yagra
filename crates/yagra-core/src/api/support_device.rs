@@ -143,6 +143,15 @@ fn failure_of(e: NoRead) -> SupportFailure {
     }
 }
 
+/// Every credential stored here, to look for in the answers. Without all of them there is no file:
+/// the recording is the file, and a poller knows only the credentials it polls with.
+async fn stored_secrets(admin: &AdminState) -> Result<Vec<String>, SupportFailure> {
+    admin.creds.secret_literals().await.map_err(|e| {
+        tracing::warn!(error = %e, "support file: stored credentials unreadable");
+        SupportFailure::CredentialsUnreadable
+    })
+}
+
 /// Have the device read, then put the file together.
 pub(super) async fn make(
     st: ApiState,
@@ -154,6 +163,8 @@ pub(super) async fn make(
 ) -> Result<Ready, SupportFailure> {
     let poller = poller_of(&admin, node.node.id)?;
     let reads = st.device_reads.as_ref().ok_or(SupportFailure::NoPoller)?;
+    // Before the device is read for minutes. Asked again afterwards rather than held until then.
+    stored_secrets(&admin).await?;
     ticket.rows_read(0);
     let read = reads
         .read(&poller, node.node.id, req.wide, |rows| {
@@ -163,22 +174,10 @@ pub(super) async fn make(
         .map_err(failure_of)?;
 
     ticket.step(SupportStep::Checking);
-    let scan = support_bundle::env_scan();
-    let (scan, unread) = match admin.creds.secret_literals().await {
-        Ok(values) => (
-            scan.with_literals(
-                "the secret of a credential stored in this deployment",
-                values,
-            ),
-            false,
-        ),
-        // The poller has already looked for every credential it polls with, this device's among
-        // them. Core's look is a second one, and the file says it was not made.
-        Err(e) => {
-            tracing::warn!(error = %e, "support file: stored credentials unreadable");
-            (scan, true)
-        }
-    };
+    let scan = support_bundle::env_scan().with_literals(
+        "the secret of a credential stored in this deployment",
+        stored_secrets(&admin).await?,
+    );
     let metrics =
         super::metrics::node_metric_inventory(&admin, st.store.as_ref(), req.node_id, None)
             .await
@@ -214,13 +213,6 @@ pub(super) async fn make(
             })
             .collect();
         let mut b = BundleBuilder::for_device();
-        if unread {
-            b.omit(
-                "Core's own look for stored credentials",
-                "They could not all be decrypted. The poller's look, for every credential it polls \
-                 with, was made before the rows were sent",
-            );
-        }
         for f in [
             json_file(
                 "request.json",
@@ -379,5 +371,23 @@ mod tests {
             tokio::time::sleep(std::time::Duration::from_millis(10)).await;
         }
         panic!("never settled");
+    }
+
+    /// A check made with part of the list would be taken for a complete one, so there is no file.
+    #[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn a_stored_credential_that_cannot_be_read_is_a_reason(pool: sqlx::PgPool) {
+        let st = live_state(pool.clone()).await;
+        let admin = st.admin.clone().unwrap();
+        assert!(stored_secrets(&admin).await.is_ok());
+        let wrong = Arc::new(yagra_secrets::StaticKeyProvider::single([8u8; 32]));
+        yagra_base::secrets::CredentialStore::new(pool, wrong)
+            .create("b", "snmp_v2c", b"community-2")
+            .await
+            .unwrap();
+        assert_eq!(
+            stored_secrets(&admin).await.err(),
+            Some(SupportFailure::CredentialsUnreadable)
+        );
     }
 }

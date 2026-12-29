@@ -16,7 +16,7 @@ use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::sync::OnceLock;
 
-use regex::{Captures, Regex};
+use regex::Regex;
 use yagra_common::secret_scan::SecretScan;
 use yagra_transport::{RawRow, RawValue};
 
@@ -37,13 +37,7 @@ impl Secrets {
     }
 
     pub(super) fn in_row(&self, row: &RawRow) -> bool {
-        // A string index is spelled out in the OID, one arc per character.
-        let index: Vec<u8> = row
-            .oid
-            .iter()
-            .map(|&a| u8::try_from(a).unwrap_or(0))
-            .collect();
-        if self.scan.check(&index).is_some() {
+        if self.scan.check_oid(&row.oid).is_some() {
             return true;
         }
         let (RawValue::OctetString(v) | RawValue::Opaque(v)) = &row.value else {
@@ -482,27 +476,56 @@ fn identity_of(oid: &[u32]) -> Option<Identity> {
 }
 
 /// Replace each match that stands on its own: not part of a longer word or number, and not a
-/// version. `to` may decline one.
+/// version. `to` may decline one, and so may either rule.
+///
+/// The search goes on one character after a match that was declined, not behind it: in
+/// `MAC:00:1b:…` the first thing shaped like a MAC starts inside the label, and the real one would
+/// be stepped over with it.
 fn replace(re: &Regex, s: &str, mut to: impl FnMut(&str) -> Option<String>) -> String {
-    re.replace_all(s, |c: &Captures<'_>| {
-        let m = c.get(0).map_or(0..0, |m| m.range());
-        let found = &s[m.clone()];
-        let before = &s[..m.start];
-        let joined = |c: char| c.is_ascii_alphanumeric() || c == '.' || c == ':';
-        let after = &s[m.end..];
-        let part = before.ends_with(joined)
-            || after.starts_with(|c: char| c.is_ascii_alphanumeric())
-            || (after.starts_with('.') && after[1..].starts_with(|c: char| c.is_ascii_digit()));
-        let before = before.trim_end().to_ascii_lowercase();
-        let version = ["version", "release", "ver", "rev", "revision", "firmware"]
-            .iter()
-            .any(|w| before.ends_with(w));
-        if part || version {
-            return found.to_owned();
+    let mut out = String::with_capacity(s.len());
+    let (mut copied, mut from) = (0, 0);
+    while let Some(m) = re.find_at(s, from) {
+        let replaced = if stands_alone(&s[..m.start()], &s[m.end()..]) {
+            to(m.as_str())
+        } else {
+            None
+        };
+        if let Some(new) = replaced {
+            out.push_str(&s[copied..m.start()]);
+            out.push_str(&new);
+            copied = m.end();
+            from = m.end();
+        } else {
+            // Each pattern starts with an ASCII character.
+            from = m.start() + 1;
         }
-        to(found).unwrap_or_else(|| found.to_owned())
-    })
-    .into_owned()
+    }
+    out.push_str(&s[copied..]);
+    out
+}
+
+/// Whether what stands between these two is a whole address, and not one called a version.
+///
+/// A colon before it does not join it to anything: it ends a label (`ip:10.1.2.3`), and a longer
+/// address was already matched from its own start.
+fn stands_alone(before: &str, after: &str) -> bool {
+    let digit = |c: char| c.is_ascii_digit();
+    let joined = before.ends_with(|c: char| c.is_ascii_alphanumeric())
+        || before.strip_suffix('.').is_some_and(|b| b.ends_with(digit))
+        || after.starts_with(|c: char| c.is_ascii_alphanumeric())
+        || after
+            .strip_prefix('.')
+            .is_some_and(|a| a.starts_with(digit));
+    let before = before.trim_end_matches([' ', ':', '=']);
+    // The whole word: `server` ends in one of these too.
+    let word = before
+        .rfind(|c: char| !c.is_ascii_alphabetic())
+        .map_or(before, |i| &before[i..])
+        .trim_start_matches(|c: char| !c.is_ascii_alphabetic());
+    let version = ["version", "release", "ver", "rev", "revision", "firmware"]
+        .iter()
+        .any(|w| word.eq_ignore_ascii_case(w));
+    !joined && !version
 }
 
 fn compiled(cell: &'static OnceLock<Regex>, pattern: &str) -> &'static Regex {
@@ -667,6 +690,30 @@ mod tests {
             RawValue::Integer(1),
         ));
         assert_eq!(by_mac.oid[11..], [0, 27, 33, 0, 0, 1]);
+    }
+
+    #[test]
+    fn a_label_or_a_word_like_version_does_not_hide_an_address() {
+        let mut m = learned();
+        for (written, sent) in [
+            ("server 192.168.7.9", "server 198.18.0.2"),
+            ("Driver 192.168.7.9", "Driver 198.18.0.2"),
+            ("ip:192.168.7.9", "ip:198.18.0.2"),
+            ("host.192.168.7.9", "host.198.18.0.2"),
+            ("::ffff:192.168.7.9", "::ffff:198.18.0.2"),
+            ("MAC:00:1b:21:aa:bb:cc", "MAC:00:1b:21:00:00:01"),
+            ("ip:fd12:3456::5", "ip:2001:db8::1"),
+        ] {
+            assert_eq!(shown(m.apply(text(VENDOR, written))), sent);
+        }
+        for kept in [
+            "Version: 10.1.2.4",
+            "rev 10.1.2.4",
+            "1.3.6.1.4.1.2011.5",
+            "é 12:30:59",
+        ] {
+            assert_eq!(shown(m.apply(text(VENDOR, kept))), kept);
+        }
     }
 
     /// A number or a set of flags that happens to be four or six bytes, and a dotted number that is

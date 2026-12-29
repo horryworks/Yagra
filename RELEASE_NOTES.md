@@ -19,7 +19,7 @@
   - API: `POST /api/v1/system/support-files`, `GET` and `DELETE …/{id}`, `GET …/{id}/archive`. `GET /api/v1/system/support-bundle` still works.
 - **Settings ▸ Support can also ask for better support of a device.** Choose a node, tick the values you want monitored, and enter what the device's own screen shows for them now. The node's poller then reads what the device answers over SNMP and puts it in one file.
   - The screen says whether each number you entered is among the answers. If one is not, "Read more of the device" reads a wider range.
-  - Routes, ARP, MAC tables, neighbors and the ranges known to hold passwords are never read. A value that holds a stored credential is left out. Names, addresses and serial numbers are replaced. This is a best effort: a name can remain in a maker's own range, so send the file privately.
+  - Routes, ARP, MAC tables, neighbors and the ranges known to hold passwords are never read. A value that holds a stored credential is left out; if one of the credentials cannot be read, no file is made. Names, addresses and serial numbers are replaced. This is a best effort: a name can remain in a maker's own range, so send the file privately.
   - A read stops at 50,000 values or 10 minutes, and the file and the screen say so. It can be stopped at any time.
   - Here `public.json` also holds the maker, the model, its SNMP model number and the OS version.
   - The node's poller must run this version or later; with an older one the screen says to upgrade it. The message bus gains two subjects, so an upgrade restarts the NATS container once.

@@ -121,8 +121,9 @@ impl Recording {
     /// Leave out every row in which `scan` finds a secret. How many there were.
     pub fn without(&mut self, scan: &SecretScan) -> u32 {
         let before = self.rows.len();
-        self.rows
-            .retain(|(_, tag, value)| scan.check(&bytes_of(tag, value)).is_none());
+        self.rows.retain(|(oid, tag, value)| {
+            scan.check_oid(oid).is_none() && scan.check(&bytes_of(tag, value)).is_none()
+        });
         u32::try_from(before - self.rows.len()).unwrap_or(u32::MAX)
     }
 
@@ -254,10 +255,15 @@ mod tests {
     #[test]
     fn a_row_holding_a_credential_core_knows_is_left_out() {
         let mut r = Recording::parse(
-            "1.1|4|the word is swordfish9\n1.2|4x|73776f7264666973683900\n1.3|2|5\n",
+            "1.1|4|the word is swordfish9\n1.2|4x|73776f7264666973683900\n1.3|2|5\n\
+             1.4.10.115.119.111.114.100.102.105.115.104.57|2|1\n",
         );
         let scan = SecretScan::new().with_literals("x", ["swordfish9".to_owned()]);
-        assert_eq!(r.without(&scan), 2);
+        assert_eq!(
+            r.without(&scan),
+            3,
+            "in a text, in bytes, and spelled out in an index"
+        );
         assert_eq!(r.to_bytes(), b"1.3|2|5\n");
     }
 
