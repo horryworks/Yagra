@@ -8,6 +8,7 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from '../support/app';
 import { BOOTSTRAP_OVERRIDES } from '../support/bootstrap';
+import { defaultBodyFor } from '../support/openapi';
 
 const PATH = '/settings/support-bundle';
 const FILES = '/api/v1/system/support-files';
@@ -103,6 +104,9 @@ test.describe('when the file is there', () => {
 
 test.describe('a device support request', () => {
   const NODE = '00000000-0000-4000-8000-000000000001';
+  const nodeOf = (kind: string) => ({
+    '/api/v1/nodes/{node_id}': { ...(defaultBodyFor('/api/v1/nodes/{node_id}') as object), kind },
+  });
   const device = {
     ...ready,
     kind: 'device',
@@ -124,7 +128,9 @@ test.describe('a device support request', () => {
     },
   };
   test.use({
-    mockConfig: { overrides: { ...BOOTSTRAP_OVERRIDES, [FILES]: device, [ONE]: device } },
+    mockConfig: {
+      overrides: { ...BOOTSTRAP_OVERRIDES, ...nodeOf('device'), [FILES]: device, [ONE]: device },
+    },
   });
 
   test('says what was found, what is missing, and reads more when asked', async ({ page, mock }) => {
@@ -145,6 +151,27 @@ test.describe('a device support request', () => {
     await expect
       .poll(() => mock.served.filter((r) => r === `POST ${FILES}`).length)
       .toBe(2);
+  });
+
+  test('only devices are offered', async ({ page }) => {
+    await page.goto(PATH);
+    await page.getByRole('button', { name: 'Request device support' }).click();
+    const asked = page.waitForRequest((r) => new URL(r.url()).searchParams.get('kind') === 'device');
+    await page.locator('.nodepick-trigger').click();
+    expect(new URL((await asked).url()).pathname).toBe('/api/v1/nodes');
+  });
+
+  test.describe('opened from a node that is not a device', () => {
+    test.use({ mockConfig: { overrides: { ...BOOTSTRAP_OVERRIDES, ...nodeOf('meraki') } } });
+
+    test('keeps the node in the problem report only', async ({ page }) => {
+      const read = page.waitForResponse((r) => r.url().endsWith(`/api/v1/nodes/${NODE}`));
+      await page.goto(`${PATH}?node=${NODE}`);
+      await read;
+      await expect(page.locator('.nodepick-clear')).toBeVisible();
+      await page.getByRole('button', { name: 'Request device support' }).click();
+      await expect(page.locator('.nodepick-trigger')).toHaveText('Choose a node');
+    });
   });
 
   test('a node that is not there yet can be added from the picker', async ({ page }) => {

@@ -38,7 +38,28 @@ pub(super) async fn add(
 ) -> Result<(), BundleError> {
     add_alerts(b, st, admin, since).await?;
     add_config_backup(b, admin, since).await?;
+    add_meraki(b, admin).await?;
     add_upgrade(b, st, admin).await
+}
+
+/// Why a Meraki node has no state: whether its organization is collected, when it last answered,
+/// and which of its reads fail. Left out of a deployment without Meraki.
+async fn add_meraki(b: &mut BundleBuilder, admin: &super::AdminState) -> Result<(), BundleError> {
+    const ORGS: &str = "health/meraki.json";
+    match super::meraki::org_views(admin).await {
+        Ok(orgs) if orgs.is_empty() => Ok(()),
+        Ok(orgs) => b.add_json(
+            ORGS,
+            "Each Meraki organization: whether it is collected, when its inventory was last read, \
+             and which reads the Dashboard is not answering",
+            &orgs,
+        ),
+        // Logged where it failed.
+        Err(_) => {
+            b.unreadable(ORGS, "PostgreSQL was not readable");
+            Ok(())
+        }
+    }
 }
 
 async fn add_alerts(

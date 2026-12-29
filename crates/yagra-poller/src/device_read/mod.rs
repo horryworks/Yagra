@@ -50,8 +50,14 @@ const LIMITS: Limits = Limits {
 const PAGE_TIMEOUT: Duration = Duration::from_secs(4);
 /// Rows asked for at once: a full page, then fewer when that did not arrive.
 const PAGE_ROWS: [u32; 2] = [20, 4];
-/// Steps over a part that does not answer, before the device is left alone.
-const MAX_STEPS_OVER: u32 = 12;
+/// Requests that nothing came back for, before the device is left alone. Each costs two timeouts.
+const MAX_SILENCES: u32 = 12;
+/// Requests it answered without a row. These cost the device little, and one broken table takes a
+/// step for every arc between it and the maker's range.
+const MAX_COMPLAINTS: u32 = 200;
+/// How many arcs a maker's column takes (`1.3.6.1.4.1.9.9.513.1.1.1.1.5`). What is behind them is an
+/// index, and an index can be a name of thirty arcs.
+const COLUMN_ARCS: usize = 14;
 /// How often core hears how far the read is.
 const PROGRESS_EVERY: Duration = Duration::from_secs(2);
 /// Characters of recording in one message, under the bus's payload limit.
@@ -161,7 +167,8 @@ async fn read(
         limits,
         until: Instant::now() + limits.time,
         over: ranges::never(),
-        steps_over: 0,
+        silences: 0,
+        complaints: 0,
         stopped: None,
         last_error: None,
     };
@@ -169,7 +176,7 @@ async fn read(
     if system.is_empty() && walk.stopped == Some(DeviceReadStop::Silent) {
         return answer
             .refuse(match walk.last_error {
-                Some(RawReadError::Complained) => DeviceReadRefusal::Rejected,
+                Some(RawReadError::Complained(_)) => DeviceReadRefusal::Rejected,
                 Some(RawReadError::Silent) | None => DeviceReadRefusal::NoAnswer,
             })
             .await;
@@ -205,7 +212,8 @@ struct Walk<'a> {
     until: Instant,
     /// Ranges stepped over: the ones never read, and the ones read already.
     over: Vec<Vec<u32>>,
-    steps_over: u32,
+    silences: u32,
+    complaints: u32,
     stopped: Option<DeviceReadStop>,
     last_error: Option<RawReadError>,
 }
@@ -225,7 +233,7 @@ impl Walk<'_> {
             self.stopped = Some(DeviceReadStop::Time);
             return true;
         }
-        self.steps_over >= MAX_STEPS_OVER
+        self.silences >= MAX_SILENCES || self.complaints >= MAX_COMPLAINTS
     }
 
     /// Every row under `range`, as far as the device gives them.
@@ -245,16 +253,29 @@ impl Walk<'_> {
                 Err(e) => {
                     self.last_error = Some(e);
                     self.stopped = Some(DeviceReadStop::Silent);
-                    self.steps_over += 1;
+                    match e {
+                        RawReadError::Silent => self.silences += 1,
+                        RawReadError::Complained(_) => self.complaints += 1,
+                    }
+                    if missed == 0 {
+                        // The table only: an index can hold a name.
+                        let table = after.get(..COLUMN_ARCS).unwrap_or(&after);
+                        tracing::info!(?table, reason = ?e, "a part of a device could not be read");
+                    }
                     missed += 1;
                     answer.progress_if_due().await;
                     // Step over what it would not give: its row, then ever larger parts of it.
-                    // The first step leaves out two arcs, an index being rarely shorter.
+                    // The first step leaves out two arcs, an index being rarely shorter, and the
+                    // second the rest of the index, however long.
                     if after.len() <= range.len() + 1 {
                         break;
                     }
-                    let cut = if missed == 1 { 2 } else { 1 };
-                    let keep = after.len().saturating_sub(cut).max(range.len() + 1);
+                    let keep = match missed {
+                        1 => after.len() - 2,
+                        2 if after.len() > COLUMN_ARCS => COLUMN_ARCS,
+                        _ => after.len() - 1,
+                    }
+                    .max(range.len() + 1);
                     after = ranges::past(&after[..keep]);
                     continue;
                 }
@@ -296,6 +317,11 @@ impl Walk<'_> {
                 Ok(page) => return Ok(page),
                 Err(e) => error = e,
             }
+        }
+        // One unreadable row takes its whole page with it, so the rows before it are asked for
+        // one at a time. Not of a silent device: that would be a third timeout.
+        if matches!(error, RawReadError::Complained(_)) {
+            return self.session.page_after(after, 1).await;
         }
         Err(error)
     }
@@ -636,6 +662,40 @@ mod tests {
         let got = answered(&mut a, false, &QUICK).await;
         assert!(lines(&got).contains(&"1.3.6.1.4.1.99999.7.0|2|70".to_owned()));
         assert_eq!(got.last().unwrap().stopped, Some(DeviceReadStop::Silent));
+    }
+
+    /// Measured on a wireless controller: behind a table whose index spells out a name, it refused
+    /// every request until the next maker's range, and the steps ran out inside the index.
+    #[tokio::test]
+    async fn a_broken_table_behind_a_long_index_does_not_end_the_read() {
+        let mut a = agent();
+        let table = [1, 3, 6, 1, 4, 1, 99999, 9, 524, 1, 14, 1, 1];
+        for column in 1..=3 {
+            let mut oid = table.to_vec();
+            oid.extend([column, 20]);
+            oid.extend([120; 20]);
+            a.tree.insert(oid, RawValue::Integer(1));
+        }
+        for i in 0..30 {
+            a.tree.insert(
+                vec![1, 3, 6, 1, 4, 1, 99999, 9, 525, 1, i],
+                RawValue::Integer(1),
+            );
+        }
+        a.broken_under = vec![vec![1, 3, 6, 1, 4, 1, 99999, 9, 525]];
+        a.tree
+            .insert(vec![1, 3, 6, 1, 4, 1, 99999, 10, 0], RawValue::Integer(7));
+        for wide in [false, true] {
+            let got = answered(&mut a, wide, &QUICK).await;
+            let read = lines(&got);
+            assert_eq!(read.iter().filter(|l| l.contains(".524.")).count(), 3);
+            assert!(
+                read.contains(&"1.3.6.1.4.1.99999.10.0|2|7".to_owned()),
+                "{read:?}"
+            );
+            assert_eq!(got.last().unwrap().stopped, Some(DeviceReadStop::Silent));
+            assert_eq!(wide, read.contains(&"1.3.6.1.4.1.8888.1.0|2|5".to_owned()));
+        }
     }
 
     #[tokio::test]

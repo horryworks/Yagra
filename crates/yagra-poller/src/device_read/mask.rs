@@ -86,7 +86,40 @@ const IDENTITY_COLUMNS: &[(&[u32], Identity)] = &[
         Identity::Serial,
     ),
     (&[1, 3, 6, 1, 4, 1, 22610, 2, 4, 1, 6, 2], Identity::Serial),
+    // The access points of a wireless controller.
+    (
+        &[1, 3, 6, 1, 4, 1, 2011, 6, 139, 13, 3, 3, 1, 2],
+        Identity::Serial,
+    ),
+    (
+        &[1, 3, 6, 1, 4, 1, 2011, 6, 139, 13, 3, 3, 1, 4],
+        Identity::Name,
+    ),
+    (
+        &[1, 3, 6, 1, 4, 1, 2011, 6, 139, 13, 3, 3, 1, 5],
+        Identity::Place,
+    ),
+    (&[1, 3, 6, 1, 4, 1, 14179, 1, 1, 1, 4], Identity::Serial),
+    (&[1, 3, 6, 1, 4, 1, 14179, 2, 2, 1, 1, 3], Identity::Name),
+    (&[1, 3, 6, 1, 4, 1, 14179, 2, 2, 1, 1, 4], Identity::Place),
+    (&[1, 3, 6, 1, 4, 1, 14179, 2, 2, 1, 1, 17], Identity::Serial),
+    (&[1, 3, 6, 1, 4, 1, 14179, 2, 2, 1, 1, 30], Identity::Place),
+    (
+        &[1, 3, 6, 1, 4, 1, 9, 9, 513, 1, 1, 1, 1, 5],
+        Identity::Name,
+    ),
+    (
+        &[1, 3, 6, 1, 4, 1, 9, 9, 513, 1, 1, 1, 1, 49],
+        Identity::Place,
+    ),
+    (
+        &[1, 3, 6, 1, 4, 1, 9, 9, 513, 1, 10, 2, 1, 1],
+        Identity::Place,
+    ),
 ];
+
+/// `entPhysicalModelName`: the maker wrote it, so a device's name found in it is the model's name.
+const MODEL_COLUMN: &[u32] = &[1, 3, 6, 1, 2, 1, 47, 1, 1, 1, 1, 13];
 
 /// The shortest value that is looked for inside other values. Shorter ones occur by chance.
 const MIN_LOOKED_FOR: usize = 4;
@@ -118,6 +151,9 @@ const COMMON_WORDS: &[&str] = &[
 pub(super) struct Masker {
     /// Lower-cased value -> replacement, longest first.
     known: Vec<(Vec<u8>, String)>,
+    /// The ones among them that are also the model's name. They are replaced where they are the
+    /// whole value, and not inside another one.
+    also_model: Vec<Vec<u8>>,
     counts: HashMap<&'static str, usize>,
     /// Words of the device's own description that name its maker or model.
     keep: Vec<String>,
@@ -148,6 +184,16 @@ impl Masker {
                         .map(|s| s.to_lowercase())
                         .collect();
                 }
+            }
+        }
+        for row in rows.iter().filter(|r| r.oid.starts_with(MODEL_COLUMN)) {
+            if let RawValue::OctetString(v) = &row.value {
+                let model = v.to_ascii_lowercase();
+                let names = self.known.iter().filter(|(k, to)| {
+                    to.starts_with("name-") && !self.also_model.contains(k) && holds(&model, k)
+                });
+                let names: Vec<Vec<u8>> = names.map(|(k, _)| k.clone()).collect();
+                self.also_model.extend(names);
             }
         }
         for row in rows {
@@ -303,7 +349,7 @@ impl Masker {
     fn words(&self, v: Vec<u8>) -> Vec<u8> {
         let mut v = v;
         for (from, to) in &self.known {
-            if v.len() < from.len() {
+            if v.len() < from.len() || self.also_model.contains(from) {
                 continue;
             }
             let lower = v.to_ascii_lowercase();
@@ -311,10 +357,7 @@ impl Masker {
             let mut i = 0;
             while i < v.len() {
                 let end = i + from.len();
-                let whole = lower.get(i..end) == Some(from.as_slice())
-                    && (i == 0 || !v[i - 1].is_ascii_alphanumeric())
-                    && v.get(end).is_none_or(|b| !b.is_ascii_alphanumeric());
-                if whole {
+                if word_at(&lower, from, i) {
                     out.extend_from_slice(to.as_bytes());
                     i = end;
                 } else {
@@ -461,6 +504,18 @@ impl Masker {
             [m[0], m[1], m[2], a, b, c]
         })
     }
+}
+
+/// Whether `word` stands in `v` at `i`, as a whole word.
+fn word_at(v: &[u8], word: &[u8], i: usize) -> bool {
+    let end = i + word.len();
+    v.get(i..end) == Some(word)
+        && (i == 0 || !v[i - 1].is_ascii_alphanumeric())
+        && v.get(end).is_none_or(|b| !b.is_ascii_alphanumeric())
+}
+
+fn holds(v: &[u8], word: &[u8]) -> bool {
+    (0..v.len()).any(|i| word_at(v, word, i))
 }
 
 /// An address this module made. Text can be looked at more than once, and must not change twice.
@@ -649,6 +704,48 @@ mod tests {
             shown(m.apply(text("1.3.6.1.2.1.1.5.0", "HUAWEI"))),
             "name-1"
         );
+    }
+
+    /// Measured on an access point somebody had named after its model.
+    #[test]
+    fn a_device_named_after_its_model_does_not_lose_the_model() {
+        let model = "1.3.6.1.2.1.47.1.1.1.1.13.1";
+        let mut m = Masker::default();
+        m.learn(&[text("1.3.6.1.2.1.1.5.0", "AP100i")]);
+        m.learn(&[text(model, "AIR-AP100I-B-K9")]);
+        assert_eq!(
+            shown(m.apply(text(model, "AIR-AP100I-B-K9"))),
+            "AIR-AP100I-B-K9"
+        );
+        for _ in 0..2 {
+            assert_eq!(
+                shown(m.apply(text("1.3.6.1.2.1.1.5.0", "AP100i"))),
+                "name-1"
+            );
+        }
+        let mut m = Masker::default();
+        m.learn(&[text("1.3.6.1.2.1.1.5.0", "sw-east")]);
+        m.learn(&[text(model, "S5735")]);
+        assert_eq!(shown(m.apply(text(VENDOR, "on sw-east"))), "on name-1");
+    }
+
+    /// A controller writes its access points' names all over its own range.
+    #[test]
+    fn the_names_of_access_points_are_replaced() {
+        let mut m = Masker::default();
+        let rows = [
+            text("1.3.6.1.4.1.9.9.513.1.1.1.1.5.2.0.94.0.83.1", "ap-east-1"),
+            text("1.3.6.1.4.1.9.9.513.1.1.1.1.49.2.0.94.0.83.1", "Room 4"),
+            text("1.3.6.1.4.1.9.9.513.4.1.1.1.1.2.0.94.0.83.1", "ap-east-1"),
+            text("1.3.6.1.4.1.14179.2.2.1.1.3.2.0.94.0.83.1", "ap-east-1"),
+            text(
+                "1.3.6.1.4.1.2011.6.139.13.3.3.1.4.2.0.94.0.83.1",
+                "ap-east-1",
+            ),
+        ];
+        m.learn(&rows);
+        let got: Vec<String> = rows.into_iter().map(|r| shown(m.apply(r))).collect();
+        assert_eq!(got, ["name-1", "place-1", "name-1", "name-1", "name-1"]);
     }
 
     #[test]

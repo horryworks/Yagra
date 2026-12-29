@@ -20,8 +20,12 @@ import { SEARCH_DEBOUNCE_MS } from './useDebouncedValue';
 import { useNodeSearch } from './useNodeSearch';
 
 const searchNodes = vi.fn();
+const listNodesPage = vi.fn();
 vi.mock('../services/api', () => ({
-  api: { searchNodes: (q: string, limit: number) => searchNodes(q, limit) },
+  api: {
+    searchNodes: (q: string, limit: number) => searchNodes(q, limit),
+    listNodesPage: (o: unknown) => listNodesPage(o),
+  },
 }));
 
 const node = (id: string): NodeSearchResult => ({ id, name: id }) as unknown as NodeSearchResult;
@@ -61,6 +65,15 @@ describe('useNodeSearch', () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
+  });
+
+  it('has the server leave out the other kinds, so the cap counts only what is shown', async () => {
+    listNodesPage.mockResolvedValue({ nodes: [node('sw-01')] });
+    const { result } = renderHook(() => useNodeSearch(true, '', 50, 'device'));
+    await tick(0);
+    expect(listNodesPage).toHaveBeenCalledWith({ search: '', kind: 'device', limit: 50 });
+    expect(searchNodes).not.toHaveBeenCalled();
+    expect(ids(result.current.results)).toEqual(['sw-01']);
   });
 
   it('asks nothing while the picker is closed', async () => {

@@ -71,8 +71,12 @@ const NEVER: &[&[u32]] = &[
     &[1, 3, 6, 1, 4, 1, 9, 9, 392], // remote access sessions
     &[1, 3, 6, 1, 4, 1, 9, 9, 512], // wireless networks, with their keys
     &[1, 3, 6, 1, 4, 1, 9, 9, 599], // wireless clients
-    &[1, 3, 6, 1, 4, 1, 14179, 2, 1, 1], // wireless networks, with their keys
-    &[1, 3, 6, 1, 4, 1, 14179, 2, 1, 4], // wireless clients
+    &[1, 3, 6, 1, 4, 1, 9, 9, 513, 1, 4], // the access points' login
+    &[1, 3, 6, 1, 4, 1, 9, 9, 517, 1, 3], // the groups' local login, with its keys
+    &[1, 3, 6, 1, 4, 1, 14179, 1, 1, 2], // the trap log
+    &[1, 3, 6, 1, 4, 1, 14179, 1, 2], // management: sessions, users, communities
+    &[1, 3, 6, 1, 4, 1, 14179, 2, 1], // networks with their keys, clients, neighbours' networks
+    &[1, 3, 6, 1, 4, 1, 14179, 2, 2, 11], // what each access point hears around it
     &[1, 3, 6, 1, 4, 1, 14179, 2, 5], // RADIUS and local users
     // ── Huawei ──
     &[1, 3, 6, 1, 4, 1, 2011, 5, 2],       // AAA and local users
@@ -97,6 +101,21 @@ const NEVER: &[&[u32]] = &[
     &[1, 3, 6, 1, 4, 1, 2636, 5, 1],  // BGP
 ];
 
+/// Makers that also answer under the range of a company they bought.
+const ALSO_UNDER: &[(u32, u32)] = &[
+    // Cisco's wireless controllers: CPU, memory and access points are still under Airespace.
+    (9, 14179),
+];
+
+/// The other range `maker` answers under.
+fn also_under(maker: &[u32]) -> Option<Vec<u32>> {
+    let maker = maker.strip_prefix(ENTERPRISES)?.first()?;
+    let (_, other) = ALSO_UNDER.iter().find(|(m, _)| m == maker)?;
+    let mut range = ENTERPRISES.to_vec();
+    range.push(*other);
+    Some(range)
+}
+
 /// The device's own range, from the OID it names itself by.
 pub(super) fn maker_of(sys_object_id: &[u32]) -> Option<Vec<u32>> {
     let maker = sys_object_id.strip_prefix(ENTERPRISES)?.first()?;
@@ -110,7 +129,9 @@ pub(super) fn maker_of(sys_object_id: &[u32]) -> Option<Vec<u32>> {
 /// name themselves by.
 pub(super) fn after_the_first_two(maker: Option<Vec<u32>>, wide: bool) -> Vec<Vec<u32>> {
     let mut out: Vec<Vec<u32>> = STANDARD.iter().map(|t| t.to_vec()).collect();
+    let other = maker.as_deref().and_then(also_under);
     out.extend(maker);
+    out.extend(other);
     if wide {
         out.push(vec![1, 3, 6, 1, 2, 1]);
         out.push(ENTERPRISES.to_vec());
@@ -146,6 +167,19 @@ mod tests {
         assert_eq!(maker_of(&[0, 0]), None);
     }
 
+    #[test]
+    fn a_maker_that_bought_another_is_read_under_both() {
+        let cisco = vec![1, 3, 6, 1, 4, 1, 9];
+        let read = after_the_first_two(Some(cisco.clone()), false);
+        assert_eq!(
+            read[read.len() - 2..],
+            [cisco, vec![1, 3, 6, 1, 4, 1, 14179]]
+        );
+        let huawei = vec![1, 3, 6, 1, 4, 1, 2011];
+        let read = after_the_first_two(Some(huawei.clone()), false);
+        assert_eq!(read.last(), Some(&huawei));
+    }
+
     /// The ranges the plan promises are never read, by the row a reader would look for.
     #[test]
     fn neighbours_routes_and_known_keys_are_never_read() {
@@ -157,6 +191,8 @@ mod tests {
             &[1, 3, 6, 1, 2, 1, 47, 1, 2, 1, 1, 4, 1][..],    // entLogicalCommunity
             &[1, 3, 6, 1, 4, 1, 9, 9, 96, 1, 1, 1, 1, 8][..], // ccCopyUserPassword
             &[1, 3, 6, 1, 4, 1, 2011, 6, 10, 1, 2, 4, 1, 6][..],
+            &[1, 3, 6, 1, 4, 1, 14179, 2, 1, 7, 1, 11][..], // a neighbour's network name
+            &[1, 3, 6, 1, 4, 1, 9, 9, 513, 1, 4, 1, 0][..], // the access points' login name
         ] {
             assert!(never.iter().any(|n| oid.starts_with(n)), "{oid:?}");
         }
@@ -166,6 +202,8 @@ mod tests {
             &[1, 3, 6, 1, 2, 1, 47, 1, 1, 1, 1, 7][..], // entPhysicalName
             &[1, 3, 6, 1, 4, 1, 2011, 5, 25, 31, 1, 1, 1, 1, 5][..],
             &[1, 3, 6, 1, 4, 1, 9, 9, 13, 1, 3, 1, 3][..],
+            &[1, 3, 6, 1, 4, 1, 14179, 1, 1, 5, 1, 0][..], // agentCurrentCPUUtilization
+            &[1, 3, 6, 1, 4, 1, 14179, 2, 2, 1, 1, 6][..], // bsnAPOperationStatus
         ] {
             assert!(!never.iter().any(|n| oid.starts_with(n)), "{oid:?}");
         }

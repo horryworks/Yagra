@@ -14,7 +14,9 @@ use async_trait::async_trait;
 use snmp2::{AsyncSession, Oid};
 use yagra_common::SnmpCredential;
 
-use crate::snmp_v2c::{Binding, BulkResult, ObjectIdentifier, ObjectValue, Snmp2cClient};
+use crate::snmp_v2c::{
+    Binding, BulkResult, ObjectIdentifier, ObjectValue, Snmp2cClient, SnmpClientError,
+};
 use crate::walk_budget::{ColumnOutcome, SNMP_PORT};
 use crate::TransportError;
 
@@ -53,8 +55,8 @@ pub enum RawReadError {
     /// Nothing came back in time.
     Silent,
     /// The agent answered, and not with rows: an error status, a report, a reply that could not be
-    /// read.
-    Complained,
+    /// read. Says which, in words that carry nothing of the device's.
+    Complained(&'static str),
 }
 
 /// An open conversation with one agent.
@@ -93,13 +95,14 @@ struct V2c(Snmp2cClient);
 #[async_trait]
 impl RawSnmpSession for V2c {
     async fn page_after(&mut self, after: &[u32], max_rows: u32) -> Result<RawPage, RawReadError> {
-        let cursor = ObjectIdentifier::try_from(after).map_err(|()| RawReadError::Complained)?;
+        let cursor =
+            ObjectIdentifier::try_from(after).map_err(|()| RawReadError::Complained("position"))?;
         match self.0.get_bulk_or_end(&cursor, max_rows).await {
             Ok(page) => Ok(page_of(page)),
             Err(e) if matches!(crate::snmp::outcome_of(&e), ColumnOutcome::Failed) => {
                 Err(RawReadError::Silent)
             }
-            Err(_) => Err(RawReadError::Complained),
+            Err(e) => Err(RawReadError::Complained(what_of(&e))),
         }
     }
 }
@@ -117,14 +120,15 @@ struct V3 {
 impl RawSnmpSession for V3 {
     async fn page_after(&mut self, after: &[u32], max_rows: u32) -> Result<RawPage, RawReadError> {
         let arcs: Vec<u64> = after.iter().map(|&a| u64::from(a)).collect();
-        let cursor = Oid::from(arcs.as_slice()).map_err(|_| RawReadError::Complained)?;
+        let cursor =
+            Oid::from(arcs.as_slice()).map_err(|_| RawReadError::Complained("position"))?;
         let mut session = match self.session.take() {
             Some(s) => s,
             None => crate::snmp_v3::open_session(self.target, &self.params, self.timeout)
                 .await
                 .map_err(|e| match e {
                     TransportError::HandshakeTimeout(_) => RawReadError::Silent,
-                    _ => RawReadError::Complained,
+                    _ => RawReadError::Complained("session"),
                 })?,
         };
         let cursor = [&cursor];
@@ -134,20 +138,36 @@ impl RawSnmpSession for V3 {
             // A report PDU, or a reply this session could not verify. The next page opens a new one.
             Ok(Err(e)) => {
                 tracing::debug!(error = %e, "snmp v3 page refused");
-                return Err(RawReadError::Complained);
+                return Err(RawReadError::Complained("report or unreadable reply"));
             }
-            Ok(Ok(pdu)) if pdu.error_status != 0 => Err(RawReadError::Complained),
+            Ok(Ok(pdu)) if pdu.error_status != 0 => Err(RawReadError::Complained("error status")),
             Ok(Ok(pdu)) => bindings_of(pdu.varbinds)
+                .ok_or(RawReadError::Complained("unreadable value"))
                 .and_then(|b| {
-                    let from = ObjectIdentifier::try_from(after).ok()?;
-                    crate::snmp_v2c::bulk_result_or_end(&from, b).ok()
-                })
-                .map(page_of)
-                .ok_or(RawReadError::Complained),
+                    let from = ObjectIdentifier::try_from(after)
+                        .map_err(|()| RawReadError::Complained("position"))?;
+                    crate::snmp_v2c::bulk_result_or_end(&from, b)
+                        .map(page_of)
+                        .map_err(|e| RawReadError::Complained(what_of(&e)))
+                }),
         };
         // It answered, so it is in step and good for the next page.
         self.session = Some(session);
         answer
+    }
+}
+
+fn what_of(e: &SnmpClientError) -> &'static str {
+    match e {
+        SnmpClientError::ErrorStatus(_) => "error status",
+        SnmpClientError::Decoding | SnmpClientError::NotAResponse => "unreadable reply",
+        SnmpClientError::UnexpectedBindings => "rows out of order",
+        SnmpClientError::FailedBinding { .. } => "a row without a value",
+        SnmpClientError::Encoding => "position",
+        SnmpClientError::TimedOut
+        | SnmpClientError::Socket(_)
+        | SnmpClientError::Sending(_)
+        | SnmpClientError::Receiving(_) => "network",
     }
 }
 
@@ -213,6 +233,8 @@ mod fake {
         pub tree: BTreeMap<Vec<u32>, RawValue>,
         /// Pages asked for after an OID under one of these never arrive.
         pub silent_under: Vec<Vec<u32>>,
+        /// A page that starts with a row under one of these is refused at once.
+        pub broken_under: Vec<Vec<u32>>,
         /// Every page it was asked for.
         pub asked: Arc<Mutex<Vec<Vec<u32>>>>,
     }
@@ -254,6 +276,17 @@ mod fake {
                     value: value.clone(),
                 })
                 .collect();
+            let bad = |r: &RawRow| self.broken_under.iter().any(|p| r.oid.starts_with(p));
+            if rows.first().is_some_and(bad) {
+                return Err(RawReadError::Complained("error status"));
+            }
+            let good = rows.iter().take_while(|r| !bad(r)).count();
+            if good < rows.len() {
+                return Ok(RawPage {
+                    rows: rows.into_iter().take(good).collect(),
+                    end: false,
+                });
+            }
             Ok(RawPage {
                 end: rows.len() < max_rows as usize,
                 rows,

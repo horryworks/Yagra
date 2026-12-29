@@ -390,7 +390,7 @@
       "stopped": {
         "rows": "The device was not read to the end: the size limit was reached.",
         "time": "The device was not read to the end: the time limit was reached.",
-        "silent": "Part of the device did not answer."
+        "silent": "Some parts could not be read."
       },
       "leftOutRows": "{{n}} values are left out: a secret was found in them.",
       "error": {

@@ -17,7 +17,7 @@
   - Each file has a receipt number, also in its name. `public.json` inside holds only the receipt number, the kind of file, the time and the Yagra version, so it can be posted publicly. The rest holds names and IP addresses.
   - "Report a problem…" in a node's menu opens the screen with that node chosen.
   - API: `POST /api/v1/system/support-files`, `GET` and `DELETE …/{id}`, `GET …/{id}/archive`. `GET /api/v1/system/support-bundle` still works.
-- **Settings ▸ Support can also ask for better support of a device.** Choose a node, tick the values you want monitored, and enter what the device's own screen shows for them now. The node's poller then reads what the device answers over SNMP and puts it in one file.
+- **Settings ▸ Support can also ask for better support of a device.** Choose a device, tick the values you want monitored, and enter what the device's own screen shows for them now. The node's poller then reads what the device answers over SNMP and puts it in one file.
   - The screen says whether each number you entered is among the answers. If one is not, "Read more of the device" reads a wider range.
   - Routes, ARP, MAC tables, neighbors and the ranges known to hold passwords are never read. A value that holds a stored credential is left out; if one of the credentials cannot be read, no file is made. Names, addresses and serial numbers are replaced. This is a best effort: a name can remain in a maker's own range, so send the file privately.
   - A read stops at 50,000 values or 10 minutes, and the file and the screen say so. It can be stopped at any time.
@@ -29,7 +29,7 @@
 - **One secret in one log no longer stops the whole support bundle.** Only the file that holds it is left out, and `MANIFEST.json` names the file and the reason, never the value. `GET /api/v1/system/support-bundle` no longer answers `500 support_bundle_redaction_failed`.
   - The bundle's files are now also checked for the credentials stored in Yagra. If one of them cannot be decrypted, every log is left out.
   - More is recognized: a password that holds a `/` inside a URL, stored password hashes, and, in a remote poller's log, URLs with a password and Yagra API tokens.
-- **A support bundle now says what happened, not only how things stand.** It also carries the alert history, the notifications that were sent and how each ended, the routing rules, the maintenance windows, config backup's state and login attempts, and the state of upgrades. History covers the same time as the logs. A notification channel goes in as its name and kind; its address and key are left out.
+- **A support bundle now says what happened, not only how things stand.** It also carries the alert history, the notifications that were sent and how each ended, the routing rules, the maintenance windows, config backup's state and login attempts, the state of upgrades, and the state of each Meraki organization. History covers the same time as the logs. A notification channel goes in as its name and kind; its address and key are left out.
 - **"Configuration bundle" is now called "Copy settings".** It copies settings to another Yagra; "Move to another server" moves everything. The screen, its address and the file are unchanged.
 
 ### Bug Fixes

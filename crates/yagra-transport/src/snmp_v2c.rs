@@ -387,20 +387,37 @@ pub(crate) fn bulk_result(
 /// [`bulk_result`], for a cursor behind which the device has nothing. The reply then names the
 /// cursor itself (RFC 3416 §4.2.3), which that function refuses as an agent going round in circles.
 ///
+/// Rows that came before a bad one are kept: a device whose tree is broken in one place still gave
+/// them, and only a page that starts with a bad row is an error.
+///
 /// Beside it rather than in it: every table walk goes through that one, and there "nothing after
 /// this" would turn from an error into a table that was read and is empty.
 pub(crate) fn bulk_result_or_end(
     cursor: &ObjectIdentifier,
     bindings: Vec<(ObjectIdentifier, Binding)>,
 ) -> Result<BulkResult, SnmpClientError> {
-    let end = |b: &Binding| matches!(b, Binding::Exception(BindingValue::EndOfMibView));
-    if !bindings.is_empty() && bindings.iter().all(|(_, b)| end(b)) {
-        return Ok(BulkResult {
-            end_of_mib_view: true,
-            ..BulkResult::default()
-        });
+    let mut page = BulkResult::default();
+    let mut last = cursor.clone();
+    for (name, binding) in bindings {
+        let bad = match binding {
+            Binding::Exception(BindingValue::EndOfMibView) => {
+                page.end_of_mib_view = true;
+                break;
+            }
+            Binding::Value(v) if name > last => {
+                last = name.clone();
+                page.values.insert(name, v);
+                continue;
+            }
+            Binding::Value(_) => SnmpClientError::UnexpectedBindings,
+            Binding::Exception(value) => SnmpClientError::FailedBinding { oid: name, value },
+        };
+        if page.values.is_empty() {
+            return Err(bad);
+        }
+        break;
     }
-    bulk_result(cursor, bindings)
+    Ok(page)
 }
 
 #[cfg(test)]
@@ -420,6 +437,27 @@ mod tests {
         );
         let back = vec![(at.clone(), Binding::Value(ObjectValue::Integer(1)))];
         assert!(bulk_result_or_end(&at, back).is_err());
+    }
+
+    #[test]
+    fn rows_before_a_bad_one_are_kept_by_the_reader_of_a_whole_device() {
+        let at = oid("1.3.6.1");
+        let row = |o: &str| (oid(o), Binding::Value(ObjectValue::Integer(1)));
+        // The agent goes back to a row it already gave.
+        let page = bulk_result_or_end(
+            &at,
+            vec![row("1.3.6.1.5"), row("1.3.6.1.6"), row("1.3.6.1.5")],
+        )
+        .unwrap();
+        assert_eq!(page.values.len(), 2);
+        assert!(!page.end_of_mib_view, "there may be more behind it");
+        let gone = (
+            oid("1.3.6.1.7"),
+            Binding::Exception(BindingValue::NoSuchInstance),
+        );
+        let page = bulk_result_or_end(&at, vec![row("1.3.6.1.5"), gone.clone()]).unwrap();
+        assert_eq!(page.values.len(), 1);
+        assert!(bulk_result_or_end(&at, vec![gone]).is_err());
     }
 
     fn oid(s: &str) -> ObjectIdentifier {

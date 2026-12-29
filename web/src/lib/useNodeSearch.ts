@@ -17,7 +17,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../services/api';
 import { useDebouncedValue, SEARCH_DEBOUNCE_MS } from './useDebouncedValue';
-import type { NodeSearchResult } from '../types/api';
+import type { NodeKind, NodeSearchResult } from '../types/api';
 
 export interface NodeSearch {
   /** The matches. Empty before the first answer — "no answer yet" is what `loading` says. */
@@ -36,8 +36,15 @@ export interface NodeSearch {
  * An **empty term is a real query**, not a skipped one: it returns the first page by name so the
  * list is populated before the operator types. It settles with no delay, because there is nothing
  * to wait for — clearing the box is one keystroke, not a burst.
+ *
+ * `kind` leaves the other kinds of node out. The server does it, so the cap counts only what is shown.
  */
-export function useNodeSearch(active: boolean, query: string, max: number): NodeSearch {
+export function useNodeSearch(
+  active: boolean,
+  query: string,
+  max: number,
+  kind?: NodeKind,
+): NodeSearch {
   const [results, setResults] = useState<NodeSearchResult[]>([]);
   const [loading, setLoading] = useState(false);
   const term = query.trim();
@@ -52,8 +59,10 @@ export function useNodeSearch(active: boolean, query: string, max: number): Node
     if (!active) return undefined;
     let cancelled = false;
     setLoading(true);
-    api
-      .searchNodes(settled, max)
+    const asked: Promise<NodeSearchResult[]> = kind
+      ? api.listNodesPage({ search: settled, kind, limit: max }).then((p) => p.nodes)
+      : api.searchNodes(settled, max);
+    asked
       .then((r) => {
         if (!cancelled) setResults(r);
       })
@@ -70,7 +79,7 @@ export function useNodeSearch(active: boolean, query: string, max: number): Node
       // for two terms can answer in either order; without this, the slower earlier one wins.
       cancelled = true;
     };
-  }, [active, settled, max]);
+  }, [active, settled, max, kind]);
 
   return { results, loading: loading || pending };
 }

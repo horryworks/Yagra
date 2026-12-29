@@ -9,7 +9,7 @@
 // Shown only to a caller core will accept: the endpoints demand three permissions, and the screen
 // asks for each so that it can name the one that is missing.
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
 import { PageHeader } from '../components/ui/PageHeader';
@@ -98,10 +98,7 @@ function SupportFileMaker() {
   const [params] = useSearchParams();
   const { nodeName } = useEntityNames();
   const [kind, setKind] = useState<SupportKind>('problem');
-  const [device, setDevice] = useState<DeviceDraft>(() => {
-    const id = params.get('node');
-    return { node: id ? { id, name: '' } : null, wanted: {}, other: '' };
-  });
+  const [device, setDevice] = useState<DeviceDraft>({ node: null, wanted: {}, other: '' });
   const [draft, setDraft] = useState<ProblemDraft>(() => {
     const id = params.get('node');
     return {
@@ -118,6 +115,21 @@ function SupportFileMaker() {
   const [error, setError] = useState<string | null>(null);
   /** The moment the logs of the file being made were asked from. */
   const wanted = useRef<number | null>(null);
+
+  /** Choose a node nobody picked from the list, if it is a device: only those can be read. */
+  const chooseDevice = useCallback((id: string) => {
+    api
+      .getNode(id)
+      .then((n) => {
+        if (n.kind === 'device') setDevice((d) => (d.node ? d : { ...d, node: { id, name: n.name } }));
+      })
+      // Left empty: the form asks for the node.
+      .catch(() => undefined);
+  }, []);
+  const opened = params.get('node');
+  useEffect(() => {
+    if (opened) chooseDevice(opened);
+  }, [opened, chooseDevice]);
 
   const making = file?.state === 'making' ? file.id : null;
   useEffect(() => {
@@ -254,6 +266,10 @@ function SupportFileMaker() {
               errors={tried ? deviceErrors(device) : {}}
               nodeLabel={labelOf(device.node)}
               onChange={(patch) => setDevice((d) => ({ ...d, ...patch }))}
+              onAdded={(id) => {
+                setDevice((d) => ({ ...d, node: null }));
+                chooseDevice(id);
+              }}
             />
           )}
         </Stack>
@@ -344,11 +360,13 @@ function DeviceForm({
   errors,
   nodeLabel,
   onChange,
+  onAdded,
 }: {
   draft: DeviceDraft;
   errors: ReturnType<typeof deviceErrors>;
   nodeLabel: string | undefined;
   onChange: (patch: Partial<DeviceDraft>) => void;
+  onAdded: (id: string) => void;
 }) {
   const { t } = useTranslation('system');
   const canAdd = useCan('manage_config');
@@ -370,6 +388,7 @@ function DeviceForm({
           valueLabel={nodeLabel}
           onChange={(node) => onChange({ node })}
           placeholder={t('support.nodePick')}
+          kind="device"
           action={canAdd ? { label: t('support.device.addNode'), onClick: openAdd } : undefined}
         />
       </Field>
@@ -431,7 +450,7 @@ function DeviceForm({
           onClose={() => setAdding(null)}
           onCreated={(id) => {
             setAdding(null);
-            onChange({ node: { id, name: '' } });
+            onAdded(id);
           }}
         />
       )}

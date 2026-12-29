@@ -11,6 +11,7 @@ import { addressText } from '../../lib/nodeAddress';
 import { SearchField } from '../ui/SearchField';
 import { useNodeSearch } from '../../lib/useNodeSearch';
 import { isImeComposing } from '../../lib/ime';
+import type { NodeKind } from '../../types/api';
 import './NodePicker.css';
 
 /** Server search cap: request (and show) at most this many hits — keep typing to narrow. */
@@ -32,6 +33,8 @@ interface Props {
   /** Node ids to hide from the results (e.g. self + descendants when picking a dependency
    *  upstream, to avoid offering a cycle-forming choice). */
   exclude?: ReadonlySet<string>;
+  /** Offer only nodes of this kind. */
+  kind?: NodeKind;
   /** A last row under the list, for a caller that can act when the node is not in it. */
   action?: { label: string; onClick: () => void };
 }
@@ -44,6 +47,7 @@ export function NodePicker({
   id,
   className,
   exclude,
+  kind,
   action,
 }: Props) {
   const { t } = useTranslation();
@@ -80,7 +84,7 @@ export function NodePicker({
 
   // The debounce, the empty-term-is-a-real-query rule and the stale-response guard are all in
   // `useNodeSearch` — this was one of three byte-identical copies of them.
-  const { results, loading } = useNodeSearch(open, query, MAX_RESULTS);
+  const { results, loading } = useNodeSearch(open, query, MAX_RESULTS, kind);
 
   const shown = useMemo(
     () => (exclude && exclude.size ? results.filter((node) => !exclude.has(node.id)) : results),
