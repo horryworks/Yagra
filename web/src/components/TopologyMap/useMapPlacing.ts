@@ -18,6 +18,7 @@ import {
   type MovedWhat,
   type Placement,
 } from './placement';
+import { recordStep, undoStep, type PlacementHistory } from './placementHistory';
 import { createPlacementQueue, pendingSettled, type PlacementQueue } from './placementQueue';
 import type { MapPlacing } from './TopologyMap';
 
@@ -85,11 +86,11 @@ export function useMapPlacing(
   const snap = useMapSnapStore((s) => s.snap);
   const setSnap = useMapSnapStore((s) => s.setSnap);
 
-  const [notice, setNotice] = useState<{ text: string; undo: Placement | null } | null>(null);
+  const [notice, setNotice] = useState<{ text: string; undoable: boolean } | null>(null);
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const say = useCallback((text: string, undo: Placement | null) => {
+  const say = useCallback((text: string, undoable: boolean) => {
     clearTimeout(noticeTimer.current);
-    setNotice({ text, undo });
+    setNotice({ text, undoable });
     noticeTimer.current = setTimeout(() => setNotice(null), NOTICE_MS);
   }, []);
   useEffect(() => () => clearTimeout(noticeTimer.current), []);
@@ -116,7 +117,7 @@ export function useMapPlacing(
         () => {
           setPending(null);
           // Not the server's text: it names the box by its id.
-          say(t('map.place.saveFailed'), null);
+          say(t('map.place.saveFailed'), false);
         },
       );
     },
@@ -127,7 +128,6 @@ export function useMapPlacing(
   const settling = useRef<{
     group: string | null;
     next: Placement;
-    first: Placement;
     timer: ReturnType<typeof setTimeout>;
   } | null>(null);
   const flushSettling = useCallback(() => {
@@ -138,21 +138,29 @@ export function useMapPlacing(
     send(s.group, s.next);
   }, [send]);
   useEffect(() => flushSettling, [group, flushSettling]);
+  // The moves that can be taken back, per level (Inc.7), for as long as this map is open.
+  const [histories, setHistories] = useState<ReadonlyMap<string | null, PlacementHistory>>(new Map());
+  const undone = undoStep(histories.get(group) ?? [], placement);
+  // `prev` is what a move is taken back to; null for the taking back itself, which is not a move.
   const save = useCallback(
-    (next: Placement, prev: Placement, text: string | null, settle = false) => {
+    (next: Placement, prev: Placement | null, text: string | null, settle = false) => {
       setPending({ group, placement: next });
       ackedAt.current = null;
       const s = settling.current;
-      // A run of key presses offers the way back to where the run began.
-      const undoTo = s && s.group === group ? s.first : prev;
-      if (text) say(text, undoTo);
+      if (prev) {
+        // A run of key presses is one move.
+        const merge = settle && s?.group === group;
+        setHistories((all) =>
+          new Map(all).set(group, recordStep(all.get(group) ?? [], { before: prev, after: next }, merge)),
+        );
+      }
+      if (text) say(text, true);
       else setNotice(null);
       if (settle) {
         if (s) clearTimeout(s.timer);
         settling.current = {
           group,
           next,
-          first: undoTo,
           timer: setTimeout(flushSettling, SETTLE_MS),
         };
         return;
@@ -174,6 +182,13 @@ export function useMapPlacing(
           : t('map.place.movedMany', { count: what.count }),
     [t],
   );
+  const onUndo =
+    canPlace && undone
+      ? () => {
+          setHistories((all) => new Map(all).set(group, undone.rest));
+          save(undone.next, null, null);
+        }
+      : undefined;
   const placing: MapPlacing | undefined = editing
     ? {
         placement,
@@ -182,15 +197,13 @@ export function useMapPlacing(
         onPlace: (next, what, settle) => save(next, placement, movedText(what), settle),
         onReset:
           placement.size > 0 ? () => save(EMPTY_PLACEMENT, placement, t('map.place.reset')) : undefined,
+        onUndo,
         onDone: () => setEditing(false),
       }
     : undefined;
-  const undo = notice?.undo ?? null;
   return {
     placing,
     onEdit: canPlace && !editing ? () => setEditing(true) : undefined,
-    notice: notice
-      ? { text: notice.text, onUndo: undo ? () => save(undo, placement, null) : undefined }
-      : null,
+    notice: notice ? { text: notice.text, onUndo: notice.undoable ? onUndo : undefined } : null,
   };
 }

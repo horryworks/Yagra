@@ -37,6 +37,7 @@ import {
   type MovedWhat,
   type Placement,
 } from './placement';
+import { isUndoKey } from './placementHistory';
 import { MOUSE_DRAG_DISTANCE_PX } from '../ui/sortableOrder';
 import { EditIcon, GridDotsIcon, PinIcon, WifiIcon } from '../ui/icons';
 import { consumeEscape, escapeClearsSelection } from '../../lib/escapeDismiss';
@@ -359,6 +360,8 @@ export interface MapPlacing {
   onPlace: (next: Placement, what: MovedWhat, settle?: boolean) => void;
   /** Return the level to the computed layout. Absent when nothing is placed. */
   onReset?: () => void;
+  /** Take back the last move, one per call (Inc.7). Absent when there is none left. */
+  onUndo?: () => void;
   /** Leave edit mode. */
   onDone: () => void;
 }
@@ -721,6 +724,14 @@ export function TopologyMap({
   useEffect(() => {
     if (!editing) return;
     const onKey = (e: KeyboardEvent) => {
+      if (isUndoKey(e)) {
+        // A text field and an open dialog keep their own Undo; a box in the air is let go first.
+        const el = document.activeElement;
+        if (e.defaultPrevented || press.current || el?.closest('input, textarea, select, [contenteditable], [role="dialog"]')) return;
+        e.preventDefault();
+        placingRef.current?.onUndo?.();
+        return;
+      }
       if (!escapeClearsSelection(e)) return;
       consumeEscape(e);
       leaveEdit();
@@ -760,82 +771,87 @@ export function TopologyMap({
 
   return (
     <div className={`topomap${placing ? ' editing' : ''}`} ref={wrapRef}>
-      <div className="topomap-controls">
-        {onEditLayout && !placing && (
-          <>
-            <button type="button" className="topomap-ctl topomap-ctl-toggle" onClick={onEditLayout}>
-              <EditIcon width={14} height={14} />
-              {t('map.control.editLayout')}
-            </button>
-            <span className="topomap-ctl-gap" aria-hidden="true" />
-          </>
+      <div className="topomap-top">
+        {boxDrag && placing?.snap ? (
+          <div className="topomap-notice topomap-notice-hint" aria-hidden="true">
+            {t('map.place.altHint')}
+          </div>
+        ) : (
+          notice && (
+            <div className="topomap-notice" role="status">
+              <span>{notice.text}</span>
+              {notice.onUndo && (
+                <button type="button" className="topomap-notice-undo" onClick={notice.onUndo}>
+                  {t('map.place.undo')}
+                </button>
+              )}
+            </div>
+          )
         )}
-        {placing && (
-          <>
-            <button
-              className="topomap-ctl topomap-ctl-toggle"
-              onClick={placing.onToggleSnap}
-              aria-pressed={placing.snap}
-            >
-              <GridDotsIcon width={14} height={14} />
-              {t('map.control.snap')}
-            </button>
-            {placing.onReset && (
-              <button className="topomap-ctl" onClick={placing.onReset}>
+        <div className="topomap-controls">
+          {onEditLayout && !placing && (
+            <div className="topomap-ctl-group">
+              <button type="button" className="topomap-ctl topomap-ctl-toggle" onClick={onEditLayout}>
+                <EditIcon width={14} height={14} />
+                {t('map.control.editLayout')}
+              </button>
+            </div>
+          )}
+          {placing && (
+            <div className="topomap-ctl-group">
+              <button
+                className="topomap-ctl topomap-ctl-toggle"
+                onClick={placing.onToggleSnap}
+                aria-pressed={placing.snap}
+              >
+                <GridDotsIcon width={14} height={14} />
+                {t('map.control.snap')}
+              </button>
+              {/* These two are disabled rather than taken away when they have nothing to do: a button that
+                  came and went would move Undo from under a pointer pressing it repeatedly. */}
+              <button type="button" className="topomap-ctl" onClick={placing.onReset} disabled={!placing.onReset}>
                 {t('map.control.autoLayout')}
               </button>
-            )}
-            <button type="button" className="topomap-ctl topomap-ctl-primary" onClick={leaveEdit}>
-              {t('map.control.done')}
+              <button type="button" className="topomap-ctl" onClick={placing.onUndo} disabled={!placing.onUndo}>
+                {t('map.place.undo')}
+              </button>
+              <button type="button" className="topomap-ctl topomap-ctl-primary" onClick={leaveEdit}>
+                {t('map.control.done')}
+              </button>
+            </div>
+          )}
+          <div className="topomap-ctl-group">
+            <button
+              className="topomap-ctl"
+              onClick={fit}
+              title={t('map.control.fitToView')}
+              aria-label={t('map.control.fitToView')}
+            >
+              {t('map.control.fit')}
             </button>
-            <span className="topomap-ctl-gap" aria-hidden="true" />
-          </>
-        )}
-        <button
-          className="topomap-ctl"
-          onClick={fit}
-          title={t('map.control.fitToView')}
-          aria-label={t('map.control.fitToView')}
-        >
-          {t('map.control.fit')}
-        </button>
-        <button
-          className="topomap-ctl"
-          onClick={() => setView((s) => (s ? { ...s, scale: clampScale(s.scale * 1.2, minScale()) } : s))}
-          title={t('map.control.zoomIn')}
-          aria-label={t('map.control.zoomIn')}
-        >
-          +
-        </button>
-        <button
-          className="topomap-ctl"
-          onClick={() => setView((s) => (s ? { ...s, scale: clampScale(s.scale / 1.2, minScale()) } : s))}
-          title={t('map.control.zoomOut')}
-          aria-label={t('map.control.zoomOut')}
-        >
-          −
-        </button>
+            <button
+              className="topomap-ctl"
+              onClick={() => setView((s) => (s ? { ...s, scale: clampScale(s.scale * 1.2, minScale()) } : s))}
+              title={t('map.control.zoomIn')}
+              aria-label={t('map.control.zoomIn')}
+            >
+              +
+            </button>
+            <button
+              className="topomap-ctl"
+              onClick={() => setView((s) => (s ? { ...s, scale: clampScale(s.scale / 1.2, minScale()) } : s))}
+              title={t('map.control.zoomOut')}
+              aria-label={t('map.control.zoomOut')}
+            >
+              −
+            </button>
+          </div>
+        </div>
       </div>
       {wheelHint && (
         <div ref={hintRef} className="topomap-wheel-hint" aria-hidden="true">
           {wheelHint}
         </div>
-      )}
-      {boxDrag && placing?.snap ? (
-        <div className="topomap-notice topomap-notice-hint" aria-hidden="true">
-          {t('map.place.altHint')}
-        </div>
-      ) : (
-        notice && (
-          <div className="topomap-notice" role="status">
-            <span>{notice.text}</span>
-            {notice.onUndo && (
-              <button type="button" className="topomap-notice-undo" onClick={notice.onUndo}>
-                {t('map.place.undo')}
-              </button>
-            )}
-          </div>
-        )
       )}
       <svg
         ref={svgRef}

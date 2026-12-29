@@ -139,6 +139,66 @@ test.describe('someone who may change the monitoring', () => {
     expect(errors.uncaught).toEqual([]);
   });
 
+  test('Undo takes the moves back one at a time, by the button and by Ctrl+Z', async ({ page, errors }) => {
+    await page.goto(`/topology/map?group=${FOLDER_ID}`);
+    const map = page.locator('.topomap');
+    const sw0 = `.topomap [data-box-id="node:${SW0}"]`;
+    const router = `.topomap [data-box-id="node:${ROUTER}"]`;
+    await expect(page.locator(sw0)).toBeVisible();
+    await enterEdit(page);
+    const undo = map.locator('.topomap-controls').getByRole('button', { name: 'Undo' });
+    await expect(undo).toBeDisabled();
+
+    const saved = async (act: () => Promise<void>) => {
+      const put = page.waitForRequest((r) => r.method() === 'PUT' && new URL(r.url()).pathname === PLACEMENT);
+      await act();
+      return boxesOf((await put).postData());
+    };
+    const first = await saved(() => dragBy(page, sw0, -150, 70));
+    const second = await saved(() => dragBy(page, sw0, -100, 0));
+    const third = await saved(() => dragBy(page, router, 0, -100));
+    expect(third).toHaveLength(2);
+    expect(second[0].x).toBeLessThan(first[0].x);
+
+    // The button stays where it is, so the next press meets it again.
+    const at = (await undo.boundingBox())!;
+    expect(await saved(() => undo.click())).toEqual(second);
+    expect((await undo.boundingBox())!.x).toBeCloseTo(at.x, 0);
+    expect(await saved(() => page.keyboard.press('Control+z'))).toEqual(first);
+    expect(await saved(() => undo.click())).toEqual([]);
+    await expect(undo).toBeDisabled();
+    expect((await undo.boundingBox())!.x).toBeCloseTo(at.x, 0);
+    expect(errors.uncaught).toEqual([]);
+  });
+
+  for (const [language, width] of [['en', 1280], ['ja', 1280], ['en', 390], ['ja', 390]] as const) {
+    test(`the line after a move covers no button, and no label breaks (${language}, ${width}px)`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await page.addInitScript(
+        (l) => window.localStorage.setItem('yagra_prefs', JSON.stringify({ state: { language: l } })),
+        language,
+      );
+      await page.goto(`/topology/map?group=${FOLDER_ID}`);
+      await page.getByRole('button', { name: language === 'en' ? 'Edit layout' : '配置を編集' }).click();
+      await dragBy(page, `.topomap [data-box-id="node:${SW0}"]`, 30, 60);
+      const notice = (await page.locator('.topomap-notice').boundingBox())!;
+      const buttons = page.locator('.topomap-ctl');
+      await expect(buttons).toHaveCount(7);
+      for (const b of await buttons.all()) {
+        const r = (await b.boundingBox())!;
+        const apart =
+          r.x >= notice.x + notice.width || r.x + r.width <= notice.x || r.y + r.height <= notice.y || r.y >= notice.y + notice.height;
+        expect(apart, `"${await b.textContent()}" is clear of the line`).toBe(true);
+        const lines = await b.evaluate((el) => {
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          return range.getBoundingClientRect().height < 28;
+        });
+        expect(lines, `"${await b.textContent()}" is on one line`).toBe(true);
+      }
+    });
+  }
+
   test('a box can be dropped left of where the computed level starts', async ({ page, errors }) => {
     await page.goto(`/topology/map?group=${FOLDER_ID}`);
     const sw0 = `.topomap [data-box-id="node:${SW0}"]`;

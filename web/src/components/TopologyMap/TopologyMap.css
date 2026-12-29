@@ -49,13 +49,31 @@
 }
 
 /* ---- controls (top-right) ---- */
-.topomap-controls {
+/* The notice on the left and the buttons on the right. Where they do not fit side by side the notice
+   goes under the buttons (`wrap-reverse`), so it never covers one. */
+.topomap-top {
   position: absolute;
   top: var(--gap);
+  left: var(--gap);
   right: var(--gap);
   display: flex;
-  gap: var(--space-1);
+  flex-wrap: wrap-reverse;
+  align-items: flex-end;
+  gap: var(--space-2);
+  pointer-events: none;
   z-index: 1;
+}
+.topomap-controls,
+.topomap-ctl-group {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-1) var(--space-3);
+  margin-left: auto;
+  pointer-events: auto;
+}
+.topomap-ctl-group {
+  gap: var(--space-1);
 }
 .topomap-ctl {
   min-width: 30px;
@@ -67,12 +85,17 @@
   background: var(--bg-secondary);
   border: var(--border-width) solid var(--border-color);
   border-radius: var(--radius-sm);
+  white-space: nowrap;
   cursor: pointer;
   transition: color var(--transition), border-color var(--transition);
 }
-.topomap-ctl:hover {
+.topomap-ctl:hover:not(:disabled) {
   color: var(--text-primary);
   border-color: var(--accent-color);
+}
+.topomap-ctl:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 /* Touch: pinch-zoom works on the surface, but the on-screen fit/zoom controls still need a real
@@ -296,9 +319,6 @@
   color: var(--text-primary);
   background: var(--bg-tertiary);
 }
-.topomap-ctl-gap {
-  width: var(--space-2);
-}
 /* While a box is dragged: the grid's dots, and dashed outlines where the boxes will land. */
 .topomap-grid {
   pointer-events: none;
@@ -322,13 +342,11 @@
 /* What was just done and the way back, or how to place freely while dragging. Top-left: at the
    bottom it sat over the last row of access points and caught the press meant for them. */
 .topomap-notice {
-  position: absolute;
-  top: var(--gap);
-  left: var(--gap);
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  max-width: calc(100% - 2 * var(--gap));
+  max-width: 100%;
+  pointer-events: auto;
   padding: var(--space-1) var(--space-2) var(--space-1) var(--space-3);
   font-family: var(--ui-font-family);
   font-size: var(--font-sm);
@@ -336,7 +354,6 @@
   background: var(--bg-secondary);
   border: var(--border-width) solid var(--border-color);
   border-radius: var(--radius);
-  z-index: 1;
 }
 .topomap-notice-hint {
   pointer-events: none;
