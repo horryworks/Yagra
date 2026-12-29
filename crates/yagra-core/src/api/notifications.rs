@@ -606,6 +606,7 @@ fn test_records(
         severity: None,
         delivered: attempt.failure.is_none(),
         retry_id: None,
+        kept: false,
         duration: attempt.duration,
         attempts: vec![attempt.clone()],
     };

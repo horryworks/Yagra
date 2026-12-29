@@ -1714,6 +1714,57 @@ mod tests {
         assert_eq!(results, [DeliveryResult::Failed, DeliveryResult::Withdrawn]);
     }
 
+    /// A store too slow to answer in time may still have kept the page. The log row has to follow it.
+    #[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn a_page_kept_too_late_to_hear_of_is_still_followed_by_its_log_row(pool: PgPool) {
+        let s = Service::new(Answer::Down);
+        let (n, store) = live(&pool, &s);
+        // The same key in an open transaction holds the insert while it runs, past the wait.
+        let a = alert(1, Severity::Critical);
+        let mut held = pool.begin().await.unwrap();
+        sqlx::query(
+            "INSERT INTO notification_retries (id, target, event, subject, check_id, severity, \
+               alert, created_at, last_attempt_at) \
+             VALUES ($1, $2, 'fire', $3, $4, $5, '{}', now(), now())",
+        )
+        .bind(Uuid::new_v4())
+        .bind(WEBHOOK.to_string())
+        .bind(a.subject.to_string())
+        .bind(a.check.as_uuid())
+        .bind(a.severity.as_str())
+        .execute(&mut *held)
+        .await
+        .unwrap();
+        n.handle(NotifyAction::Fire(a)).await;
+        held.rollback().await.unwrap();
+        let mut waiting = store.list(&[]).await.unwrap();
+        for _ in 0..100 {
+            if !waiting.is_empty() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            waiting = store.list(&[]).await.unwrap();
+        }
+        assert_eq!(waiting.len(), 1, "the page was kept after all");
+        assert_eq!(log_with(&pool, 1).await[0].result, DeliveryResult::Failed);
+        let attempt = Attempt {
+            duration: Duration::from_millis(10),
+            failure: Some(DeliveryFailure::network("timed out")),
+        };
+        store
+            .failed(waiting[0].id, Utc::now(), &attempt)
+            .await
+            .unwrap();
+        let row = &log_rows(&pool).await[0];
+        assert_eq!((row.result, row.attempts), (DeliveryResult::Retrying, 4));
+        store
+            .finish(waiting[0].id, DeliveryResult::Delivered, None)
+            .await
+            .unwrap();
+        assert_eq!(log_rows(&pool).await[0].result, DeliveryResult::Delivered);
+    }
+
     /// A log row keeps the latest 20 attempts and counts them all; the latest history row is the
     /// one the restore reads.
     #[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]

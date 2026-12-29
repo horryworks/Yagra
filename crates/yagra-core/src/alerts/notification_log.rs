@@ -208,6 +208,9 @@ pub(crate) struct DeliveryRecord {
     /// The waiting notification this delivery left behind (ADR-295), when it is to be sent again.
     /// That is what updates this row later.
     pub retry_id: Option<Uuid>,
+    /// Whether that waiting notification is known to be kept. `false` beside a `retry_id` means the
+    /// store did not answer in time: the row reads as failed until the next attempt updates it.
+    pub kept: bool,
     /// Wall time for the whole delivery, retries and backoff included.
     pub duration: Duration,
     /// Every call made to the channel, oldest first.
@@ -518,7 +521,7 @@ impl DeliveryLogRepo {
             let (side, status, error, response) = failure_columns(r);
             let result = if r.delivered {
                 DeliveryResult::Delivered
-            } else if r.retry_id.is_some() {
+            } else if r.kept {
                 DeliveryResult::Retrying
             } else {
                 DeliveryResult::Failed
@@ -713,6 +716,7 @@ mod tests {
             severity: Some(Severity::Critical),
             delivered,
             retry_id: None,
+            kept: false,
             duration: Duration::from_millis(1600),
             attempts,
         }

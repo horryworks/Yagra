@@ -1210,7 +1210,8 @@ impl Routing {
 const M_DISPATCH: &str = "yagra_notification_dispatch_total";
 /// Notifications kept back because their node was outside its delivery hours (ADR-226), by event.
 const M_HELD: &str = "yagra_notification_held_total";
-/// Failed notifications that could not be kept to be sent again, and so are lost (ADR-295).
+/// Failed notifications that could not be kept to be sent again, or not in time to be sure
+/// (ADR-295).
 const M_RETRY_LOST: &str = "yagra_notification_retry_lost_total";
 /// The longest the delivery worker waits for the retry store before it goes on without it.
 const RETRY_STORE_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
@@ -2472,10 +2473,12 @@ impl Notifier {
             DispatchOutcome::Suppressed | DispatchOutcome::Skipped => return,
         };
         // Before the log row, which names it: a log row waiting on nothing reads as withdrawn.
-        let retry_id = if report.worth_retrying() {
-            self.keep_for_retry(done, to.retry_target(), at).await
+        let (retry_id, kept) = if report.worth_retrying() {
+            self.keep_for_retry(done, to.retry_target(), at)
+                .await
+                .map_or((None, false), |(id, kept)| (Some(id), kept))
         } else {
-            None
+            (None, false)
         };
         let log = self
             .delivery_log
@@ -2502,21 +2505,25 @@ impl Notifier {
                 severity: Some(done.alert.severity),
                 delivered,
                 retry_id,
+                kept,
                 duration: started.elapsed(),
                 attempts: report.attempts.clone(),
             });
         }
     }
 
-    /// Keep a failed notification to be sent again, and say under which id. `None` when it is not
-    /// kept: an outage update, no store, or a store that could not take it - which loses it, as
-    /// every failure did before ADR-295.
+    /// Keep a failed notification to be sent again, and say under which id and whether the store
+    /// confirmed it. `None` when it is not kept: an outage update, no store, or a store that could
+    /// not take it - which loses it, as every failure did before ADR-295.
+    ///
+    /// A store that did not answer in time may still have taken it, so the id is handed out
+    /// unconfirmed: without it the log row would say "failed" for good about a page sent later.
     async fn keep_for_retry(
         &self,
         done: &Delivered<'_>,
         target: Option<RetryTarget>,
         at: chrono::DateTime<chrono::Utc>,
-    ) -> Option<Uuid> {
+    ) -> Option<(Uuid, bool)> {
         let event = match done.event {
             NotifyEvent::Fire => HeldEvent::Fire,
             NotifyEvent::Resolve => HeldEvent::Resolve,
@@ -2528,15 +2535,19 @@ impl Notifier {
         };
         let store = self.retry_store()?;
         let row = RetryRow::new(target?, event, done.alert, at);
-        match tokio::time::timeout(RETRY_STORE_WAIT, store.put(&row)).await {
-            Ok(Ok(())) => return Some(row.id),
+        let unconfirmed = match tokio::time::timeout(RETRY_STORE_WAIT, store.put(&row)).await {
+            Ok(Ok(())) => return Some((row.id, true)),
             Ok(Err(e)) => {
                 tracing::warn!(error = %e, "could not keep a failed notification; it is lost");
+                None
             }
-            Err(_) => tracing::warn!("keeping a failed notification timed out; it is lost"),
-        }
+            Err(_) => {
+                tracing::warn!("keeping a failed notification timed out; it may be lost");
+                Some((row.id, false))
+            }
+        };
         metrics::counter!(M_RETRY_LOST).increment(1);
-        None
+        unconfirmed
     }
 
     fn dispatcher_for(
