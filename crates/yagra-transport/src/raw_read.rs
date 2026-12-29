@@ -189,7 +189,12 @@ fn raw_of(value: ObjectValue) -> RawValue {
         ObjectValue::String(v) => RawValue::OctetString(v),
         ObjectValue::Opaque(v) => RawValue::Opaque(v),
         ObjectValue::IpAddress(v) => RawValue::IpAddress(v),
-        ObjectValue::ObjectId(v) => RawValue::ObjectId(v.into_arcs()),
+        ObjectValue::ObjectId(v) => RawValue::ObjectId(match v.into_arcs() {
+            // `0.0`, "nothing to point at", is one zero byte on the wire and comes back as one
+            // arc. A simulated agent cannot encode that, and stops answering at the row.
+            one if one == [0] => vec![0, 0],
+            arcs => arcs,
+        }),
     }
 }
 
@@ -260,6 +265,16 @@ mod fake {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nothing_to_point_at_keeps_both_its_arcs() {
+        let wire = Oid::from(&[0, 0]).unwrap();
+        let read = ObjectIdentifier::from_wire(&wire).unwrap();
+        assert_eq!(
+            raw_of(ObjectValue::ObjectId(read)),
+            RawValue::ObjectId(vec![0, 0])
+        );
+    }
 
     /// The reason this reader exists: no value changes type on the way.
     #[test]
