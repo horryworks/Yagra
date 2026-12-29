@@ -12,6 +12,8 @@
 
 ### Bug Fixes
 
+- **A device that did not answer the daily config backup is asked once more an hour later.** It waited until the next day before. Only a device that did not answer gets the second try; a refused login is not sent again.
+- **A config backup looks for a login again when a device that did not answer comes back.** The search stopped once a device had been silent for 24 hours (6 on Rapid, 72 on Slow) and never started again by itself, so a device that was off over a weekend stayed without a backup until someone pressed "Search logins again". Now the next try starts within a minute or two of monitoring seeing the device back, or of its maintenance window ending. Logins the device refused are not tried again. A device that was already back before this update needs one press.
 - **Moving to another server: the target directory can no longer be `.` or `..`, and neither it nor the host may start with `-`.** `.` and `..` were accepted although the form asks for a plain name, and would have unpacked the archive over the home directory or its parent.
 - Moving to another server: an unusual character in what the new server answers no longer makes the progress on the page disappear.
 

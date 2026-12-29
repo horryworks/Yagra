@@ -47,6 +47,9 @@ use yagra_base::config_backup::{
     Reach, Rotation, ScanMode,
 };
 use yagra_base::secrets::{CredentialStore, KIND_CLI_LOGIN};
+use yagra_common::{NodeId, NodeState};
+
+use crate::alerts::AlertManager;
 
 use super::client::OxidizedClient;
 use super::relay::Relay;
@@ -69,7 +72,8 @@ pub(crate) struct Limits {
     /// login was attempted, so nothing is counted; this only keeps a dead device from being dialled
     /// all the time.
     pub unreachable_retry: chrono::TimeDelta,
-    /// How long a device may go on not answering before the node stops trying.
+    /// How long a device may go on not answering before the node stops trying, until monitoring
+    /// sees the device back ([`next_step`]).
     pub give_up: chrono::TimeDelta,
 }
 
@@ -567,6 +571,10 @@ pub(crate) fn tally(
 /// `limits.unreachable_retry`, until it has not answered for `limits.give_up`, when the node stops
 /// as if every login had failed.
 ///
+/// Once monitoring saw the device gone and back (`Rotation::came_back_at`, ADR-242 decision 12), what
+/// did not answer before that says nothing about it any more: the pass goes on at once, with the
+/// logins the device refused still counted as failed, and `limits.give_up` counts from there.
+///
 /// The automatic search starts a pass over SSH. When SSH does not connect, the same login is tried
 /// over telnet next (the first one telnet may be tried with, for a login kept off it), with no extra
 /// wait: nothing was refused, so nothing is spent. When telnet does
@@ -623,6 +631,10 @@ pub(crate) fn next_step(
     let in_round: Vec<&Attempt> = node_attempts
         .iter()
         .filter(|a| round.is_none_or(|r| a.at >= r))
+        .filter(|a| {
+            a.outcome != AttemptOutcome::Unreachable
+                || rotation.came_back_at.is_none_or(|back| a.at >= back)
+        })
         .collect();
     let failures: Vec<LoginFailure> = in_round
         .iter()
@@ -858,6 +870,38 @@ fn next_batch(mut open: Vec<OpenTry>) -> Vec<OpenTry> {
     open
 }
 
+/// Whether monitoring sees a node there, from its liveness; `None` when that says neither. A node in
+/// a maintenance window counts as gone, because nobody can tell whether it is off: the end of the
+/// window is then its return.
+const fn present(liveness: Option<NodeState>) -> Option<bool> {
+    match liveness {
+        Some(NodeState::Ok | NodeState::Warning | NodeState::Critical) => Some(true),
+        Some(NodeState::Unreachable | NodeState::Maintenance) => Some(false),
+        Some(NodeState::Unknown) | None => None,
+    }
+}
+
+/// The nodes still looking for a login that monitoring newly sees gone, and those it sees back.
+fn presence_changes(
+    targets: &[BackupTarget],
+    logins: &[Uuid],
+    liveness: impl Fn(Uuid) -> Option<NodeState>,
+) -> (Vec<Uuid>, Vec<Uuid>) {
+    let (mut down, mut back) = (Vec::new(), Vec::new());
+    for t in targets {
+        let cands = candidates(t.config.login_order.as_deref(), logins);
+        if settled(&t.rotation, &cands) {
+            continue;
+        }
+        match (present(liveness(t.node_id)), t.rotation.seen_down) {
+            (Some(false), false) => down.push(t.node_id),
+            (Some(true), true) => back.push(t.node_id),
+            (Some(false), true) | (Some(true), false) | (None, _) => {}
+        }
+    }
+    (down, back)
+}
+
 /// What one look did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Look {
@@ -904,6 +948,7 @@ async fn tick(
     repo: &ConfigBackupRepo,
     creds: &CredentialStore,
     relay: &Relay,
+    alerts: &AlertManager,
     batch: &mut HashSet<Uuid>,
 ) -> Look {
     let now = Utc::now();
@@ -919,6 +964,16 @@ async fn tick(
             return Look::Done;
         }
     };
+    // Written before the nodes are looked at: each one's rotation is read again below.
+    let (down, back) = presence_changes(&targets, &logins, |n| {
+        // Liveness, not `node_state`: an alert on one of its ports does not make a device gone.
+        alerts.node_liveness(NodeId::from(n))
+    });
+    if !(down.is_empty() && back.is_empty()) {
+        if let Err(e) = repo.note_presence(&down, &back, now).await {
+            tracing::warn!(error = %e, "config backup: could not note which devices came back");
+        }
+    }
     // A batch starts only when nothing is out (the rule `may_reload` states, read here off the
     // targets already in hand). Lost fetches are still counted below, and they are what frees a
     // batch whose answer never came.
@@ -1098,6 +1153,7 @@ pub(crate) async fn run_rotation_loop(
     repo: Arc<ConfigBackupRepo>,
     creds: Arc<CredentialStore>,
     relay: Arc<Relay>,
+    alerts: Arc<AlertManager>,
     turns: Turns,
 ) {
     let mut every = tokio::time::interval(TICK);
@@ -1106,10 +1162,10 @@ pub(crate) async fn run_rotation_loop(
     let mut batch = HashSet::new();
     loop {
         every.tick().await;
-        if tick(&client, &repo, &creds, &relay, &mut batch).await == Look::Held {
+        if tick(&client, &repo, &creds, &relay, &alerts, &mut batch).await == Look::Held {
             let _turn = turns.lock().await;
             if drained(&repo).await {
-                tick(&client, &repo, &creds, &relay, &mut batch).await;
+                tick(&client, &repo, &creds, &relay, &alerts, &mut batch).await;
             }
             // A whole period before the next look, so the others always get part of it.
             every.reset();
@@ -1395,6 +1451,98 @@ mod tests {
             step(&[A], &sent, &silent, &[], now),
             Step::Fetch(A, Protocol::Ssh)
         );
+    }
+
+    /// ADR-242 decision 12: a device given up on as silent is tried again once it is back, and is
+    /// given up on again only when it has been silent for as long after that.
+    #[test]
+    fn a_silent_device_is_tried_again_when_it_comes_back() {
+        let day = chrono::TimeDelta::hours(25);
+        let refused = attempt(NODE, A, AttemptOutcome::AuthFailed, t0() - minutes(60));
+        let silent = newest_first(vec![
+            refused.clone(),
+            attempt(NODE, B, AttemptOutcome::Unreachable, t0()),
+            attempt(NODE, B, AttemptOutcome::Unreachable, t0() + day),
+        ]);
+        let now = t0() + day + minutes(5);
+        let gone = fresh(t0() - minutes(60));
+        assert_eq!(step(&[A, B], &gone, &silent, &[], now), Step::Exhausted);
+        let back = Rotation {
+            came_back_at: Some(now),
+            ..gone
+        };
+        // At once, and not from the top: the login it refused stays refused.
+        assert_eq!(
+            step(&[A, B], &back, &silent, &[], now),
+            Step::Fetch(B, Protocol::Ssh)
+        );
+        // A return before the newest silence is no reason to dial again.
+        let mut after = silent.clone();
+        after.insert(0, attempt(NODE, B, AttemptOutcome::Unreachable, now));
+        assert!(matches!(
+            step(&[A, B], &back, &after, &[], now + minutes(1)),
+            Step::Wait { credential: B, .. }
+        ));
+        after.insert(0, attempt(NODE, B, AttemptOutcome::Unreachable, now + day));
+        assert_eq!(
+            step(&[A, B], &back, &after, &[], now + day),
+            Step::Exhausted
+        );
+        // Every login refused is not silence: coming back starts nothing.
+        let all = newest_first(vec![
+            refused,
+            attempt(NODE, B, AttemptOutcome::AuthFailed, t0()),
+        ]);
+        assert_eq!(step(&[A, B], &back, &all, &[], now), Step::Exhausted);
+    }
+
+    /// The power went as telnet's turn came, which reads as a closed port and ends the pass: telnet
+    /// is tried once more when the device is back.
+    #[test]
+    fn a_pass_ended_by_a_closed_port_tries_it_again_when_the_device_comes_back() {
+        let over = |p, outcome, m| Attempt {
+            input: Some(p),
+            ..attempt(NODE, A, outcome, t0() + minutes(m))
+        };
+        let tried = newest_first(vec![
+            over(Protocol::Ssh, AttemptOutcome::AuthFailed, 0),
+            over(Protocol::Telnet, AttemptOutcome::Unreachable, 10),
+        ]);
+        let at = |came_back: Option<i64>| {
+            next_step(
+                &NodeSearch {
+                    candidates: &[A],
+                    reach: both(BackupInput::SshThenTelnet),
+                    rotation: &Rotation {
+                        came_back_at: came_back.map(|m| t0() + minutes(m)),
+                        ..fresh(t0())
+                    },
+                    attempts: &tried,
+                },
+                &[],
+                &limits_of(ScanMode::Normal),
+                &HashMap::new(),
+                t0() + minutes(60),
+            )
+        };
+        assert_eq!(at(None), Step::Exhausted);
+        assert_eq!(at(Some(5)), Step::Exhausted, "back before that try");
+        assert_eq!(at(Some(50)), Step::Fetch(A, Protocol::Telnet));
+    }
+
+    #[test]
+    fn a_window_or_an_outage_is_gone_and_an_unknown_state_is_neither() {
+        for (state, want) in [
+            (Some(NodeState::Ok), Some(true)),
+            (Some(NodeState::Warning), Some(true)),
+            (Some(NodeState::Critical), Some(true)),
+            (Some(NodeState::Unreachable), Some(false)),
+            (Some(NodeState::Maintenance), Some(false)),
+            (Some(NodeState::Unknown), None),
+            (None, None),
+        ] {
+            assert_eq!(present(state), want, "{state:?}");
+        }
     }
 
     #[test]

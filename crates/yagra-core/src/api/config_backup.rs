@@ -376,8 +376,9 @@ pub(crate) struct ConfigBackupView {
     /// The login tried next while none is known to work; `null` once one works, while a fetch is
     /// out, or when none is left.
     due_credential_id: Option<Uuid>,
-    /// Every candidate failed in this pass; nothing is tried until a fetch is asked for, the order
-    /// changes, or a CLI login is added or changed.
+    /// Every candidate failed in this pass, or the device did not answer for too long; nothing is
+    /// tried until a fetch is asked for, the order changes, a CLI login is added or changed, or a
+    /// device that did not answer is seen back by monitoring.
     exhausted: bool,
     /// The newest attempts, newest first.
     attempts: Vec<AttemptView>,

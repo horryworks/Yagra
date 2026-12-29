@@ -1350,6 +1350,7 @@ impl LeaderTasks {
                     self.config_backup.clone(),
                     self.creds.clone(),
                     self.config_relay.clone(),
+                    self.alerts.clone(),
                     turns.clone(),
                 ),
             );

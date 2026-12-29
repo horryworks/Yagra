@@ -8370,8 +8370,9 @@ export interface components {
             due_credential_id?: string | null;
             enabled: boolean;
             /**
-             * @description Every candidate failed in this pass; nothing is tried until a fetch is asked for, the order
-             *     changes, or a CLI login is added or changed.
+             * @description Every candidate failed in this pass, or the device did not answer for too long; nothing is
+             *     tried until a fetch is asked for, the order changes, a CLI login is added or changed, or a
+             *     device that did not answer is seen back by monitoring.
              */
             exhausted: boolean;
             /**

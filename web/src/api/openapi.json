@@ -35148,7 +35148,7 @@
           },
           "exhausted": {
             "type": "boolean",
-            "description": "Every candidate failed in this pass; nothing is tried until a fetch is asked for, the order\nchanges, or a CLI login is added or changed."
+            "description": "Every candidate failed in this pass, or the device did not answer for too long; nothing is\ntried until a fetch is asked for, the order changes, a CLI login is added or changed, or a\ndevice that did not answer is seen back by monitoring."
           },
           "input": {
             "$ref": "#/components/schemas/BackupInput",

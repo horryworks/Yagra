@@ -300,6 +300,10 @@ pub struct Rotation {
     /// When a person sent the node on past the limits (ADR-240 decision 18). While it is set the
     /// fleet-wide cap on one login does not hold this node.
     pub limit_lifted_at: Option<DateTime<Utc>>,
+    /// Monitoring saw the node gone and has not seen it back since (ADR-242 decision 12).
+    pub seen_down: bool,
+    /// When monitoring last saw it back.
+    pub came_back_at: Option<DateTime<Utc>>,
 }
 
 /// What a node's model is looked up from when no person picked one: its profile, and — for a
@@ -501,9 +505,12 @@ const SAVE_TEST_WAITING: &str = "(b.enabled AND b.auto_save AND b.auto_save_test
 /// once the node is off.
 const FETCH_WAITING: &str = "(b.enabled AND b.fetch_asked_at IS NOT NULL)";
 
-const ROTATION_COLUMNS: &str = "b.credential_id, b.login_confirmed, b.round_started_at, \
+const ROTATION_COLUMNS: &str = "b.credential_id, \
+                                COALESCE(b.login_confirmed, false) AS login_confirmed, \
+                                b.round_started_at, \
                                 b.requested_at, b.next_try_at, b.last_version_oid, b.try_input, \
-                                b.limit_lifted_at";
+                                b.limit_lifted_at, \
+                                COALESCE(b.seen_down, false) AS seen_down, b.came_back_at";
 
 /// Reads `profile_name` and `sys_descr`.
 fn platform_of(r: &sqlx::postgres::PgRow) -> Result<Platform, sqlx::Error> {
@@ -523,6 +530,8 @@ fn rotation_of(r: &sqlx::postgres::PgRow) -> Result<Rotation, sqlx::Error> {
         last_version_oid: r.try_get("last_version_oid")?,
         try_input: protocol_of(r.try_get("try_input")?),
         limit_lifted_at: r.try_get("limit_lifted_at")?,
+        seen_down: r.try_get("seen_down")?,
+        came_back_at: r.try_get("came_back_at")?,
     })
 }
 
@@ -895,6 +904,28 @@ impl ConfigBackupRepo {
                AND NOT (login_confirmed AND credential_id IS NOT NULL)",
         )
         .bind(nodes)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// Monitoring sees each of `down` gone, and each of `back` there again as of `at` (ADR-242
+    /// decision 12). A node of `back` that was not seen gone is left alone.
+    pub async fn note_presence(
+        &self,
+        down: &[Uuid],
+        back: &[Uuid],
+        at: DateTime<Utc>,
+    ) -> anyhow::Result<()> {
+        sqlx::query(
+            "UPDATE node_config_backup SET \
+               came_back_at = CASE WHEN node_id = ANY($2) THEN $3 ELSE came_back_at END, \
+               seen_down = node_id = ANY($1) \
+             WHERE (node_id = ANY($1) AND NOT seen_down) OR (node_id = ANY($2) AND seen_down)",
+        )
+        .bind(down)
+        .bind(back)
+        .bind(at)
         .execute(&self.pool)
         .await?;
         Ok(())
@@ -1408,9 +1439,7 @@ impl ConfigBackupRepo {
                     COALESCE(b.ssh_only, '{{}}') AS ssh_only, \
                     COALESCE(b.telnet_only, '{{}}') AS telnet_only, \
                     COALESCE(b.scan_mode, 'normal') AS scan_mode, \
-                    b.credential_id, COALESCE(b.login_confirmed, false) AS login_confirmed, \
-                    b.round_started_at, b.requested_at, b.next_try_at, b.last_version_oid, \
-                    b.try_input, b.limit_lifted_at, \
+                    {ROTATION_COLUMNS}, \
                     a.credential_id AS a_credential_id, a.outcome AS a_outcome, \
                     a.new_version AS a_new_version, a.at AS a_at, a.input AS a_input, \
                     s.at AS last_success_at, COALESCE(b.auto_save, false) AS auto_save, \
@@ -1897,6 +1926,29 @@ impl ConfigBackupRepo {
         .execute(&self.pool)
         .await?;
         Ok(())
+    }
+
+    /// The nodes whose only attempt since `started` found the device silent, no later than `before`:
+    /// the ones a daily run asks a second time (ADR-210 decision 102).
+    pub async fn silent_once(
+        &self,
+        started: DateTime<Utc>,
+        before: DateTime<Utc>,
+    ) -> anyhow::Result<Vec<Uuid>> {
+        Ok(sqlx::query_scalar(
+            "SELECT b.node_id FROM node_config_backup b \
+             JOIN LATERAL (SELECT count(*) AS tries, bool_and(outcome = $3) AS silent, \
+                                  max(at) AS last \
+                           FROM config_backup_attempts \
+                           WHERE node_id = b.node_id AND at >= $1) a ON true \
+             WHERE b.enabled AND a.tries = 1 AND a.silent AND a.last <= $2 \
+             ORDER BY a.last, b.node_id",
+        )
+        .bind(started)
+        .bind(before)
+        .bind(AttemptOutcome::Unreachable.as_str())
+        .fetch_all(&self.pool)
+        .await?)
     }
 
     /// Every node switched on, with when its newest attempt and its newest success were — what a
@@ -3166,6 +3218,110 @@ mod tests {
             None,
             "searching again starts from SSH"
         );
+    }
+
+    /// ADR-210 decision 102: one silent answer since the run began is asked again, nothing else is.
+    #[sqlx::test(migrator = "crate::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn a_device_silent_once_in_the_run_is_due_a_second_try(pool: PgPool) {
+        let repo = ConfigBackupRepo::new(pool.clone());
+        let login = crate::pgtest::credential(&pool, "ops", "cli_login").await;
+        let at = |m: i64| DateTime::from_timestamp(1_700_000_000 + m * 60, 0).expect("time");
+        /// Minutes from the run's start, and how the attempt ended.
+        type Tries = &'static [(i64, AttemptOutcome)];
+        let cases: [(&str, Tries, bool); 6] = [
+            ("silent", &[(5, AttemptOutcome::Unreachable)], true),
+            ("silent-late", &[(50, AttemptOutcome::Unreachable)], false),
+            (
+                "silent-twice",
+                &[
+                    (1, AttemptOutcome::Unreachable),
+                    (5, AttemptOutcome::Unreachable),
+                ],
+                false,
+            ),
+            ("refused", &[(5, AttemptOutcome::AuthFailed)], false),
+            ("worked", &[(5, AttemptOutcome::Success)], false),
+            (
+                "silent-yesterday-too",
+                &[
+                    (-60, AttemptOutcome::Unreachable),
+                    (5, AttemptOutcome::Unreachable),
+                ],
+                true,
+            ),
+        ];
+        let mut want = Vec::new();
+        for (i, (name, attempts, due)) in cases.iter().enumerate() {
+            let last = u8::try_from(20 + i).expect("small");
+            let node = crate::pgtest::node(&pool, name, last, None).await;
+            repo.put(node, &on(BackupInput::Ssh, Some("ios")), true)
+                .await
+                .expect("put");
+            for (m, outcome) in *attempts {
+                sqlx::query(
+                    "INSERT INTO config_backup_attempts (node_id, credential_id, outcome, at) \
+                     VALUES ($1, $2, $3, $4)",
+                )
+                .bind(node)
+                .bind(login)
+                .bind(outcome.as_str())
+                .bind(at(*m))
+                .execute(&pool)
+                .await
+                .expect("attempt");
+            }
+            if *due {
+                want.push(node);
+            }
+        }
+        let mut got = repo.silent_once(at(0), at(10)).await.expect("read");
+        got.sort_unstable();
+        want.sort_unstable();
+        assert_eq!(got, want);
+    }
+
+    /// ADR-242 decision 12: only a node seen gone comes back, and once per absence.
+    #[sqlx::test(migrator = "crate::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn a_node_comes_back_only_after_it_was_seen_gone(pool: PgPool) {
+        async fn rot_of(repo: &ConfigBackupRepo, node: Uuid) -> Rotation {
+            repo.get_with_rotation(node)
+                .await
+                .expect("get")
+                .expect("row")
+                .1
+        }
+        let repo = ConfigBackupRepo::new(pool.clone());
+        let node = crate::pgtest::node(&pool, "sw-09", 9, None).await;
+        let other = crate::pgtest::node(&pool, "sw-10", 10, None).await;
+        let cfg = on(BackupInput::Ssh, Some("ios"));
+        repo.put(node, &cfg, true).await.expect("put");
+        repo.put(other, &cfg, true).await.expect("put");
+        let at = |s: i64| DateTime::from_timestamp(1_700_000_000 + s, 0).expect("time");
+
+        repo.note_presence(&[], &[node], at(0)).await.expect("note");
+        assert_eq!(rot_of(&repo, node).await.came_back_at, None, "never gone");
+
+        repo.note_presence(&[node], &[], at(1)).await.expect("note");
+        let gone = rot_of(&repo, node).await;
+        assert!(gone.seen_down);
+        assert_eq!(gone.came_back_at, None);
+
+        repo.note_presence(&[], &[node], at(2)).await.expect("note");
+        repo.note_presence(&[], &[node], at(3)).await.expect("note");
+        let back = rot_of(&repo, node).await;
+        assert!(!back.seen_down);
+        assert_eq!(back.came_back_at, Some(at(2)), "the moment it came back");
+
+        repo.note_presence(&[node], &[], at(4)).await.expect("note");
+        assert_eq!(
+            rot_of(&repo, node).await.came_back_at,
+            Some(at(2)),
+            "going again keeps the last return"
+        );
+        let untouched = rot_of(&repo, other).await;
+        assert!(!untouched.seen_down && untouched.came_back_at.is_none());
     }
 
     /// "Try now" lasts for the pass it was pressed in: a new pass, however it starts, is held by the

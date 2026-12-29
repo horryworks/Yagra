@@ -16,6 +16,10 @@
 //! one belongs to the rotation (`rotation.rs`), which starts nothing while a fetch is out anywhere,
 //! so the two take turns (`rotation::Turns`, ADR-240 decision 21, which replaced decision 67). A person's "fetch now" does not wait.
 //!
+//! A device that did not answer is asked once more an hour later ([`SECOND_TRY_AFTER`], decision 102),
+//! outside the run and inside the same slots. No login was tried, so nothing is spent; a login the
+//! device refused is never asked again this way.
+//!
 //! What a run keeps is its start (decision 66): a node with an attempt after it is done, whatever
 //! the outcome (decision 64), so a restart or a failover carries on where the run was. A fetch
 //! oxidized never reports on is recorded lost by the rotation after `REQUEST_TIMEOUT`, which is
@@ -51,6 +55,14 @@ const TICK: Duration = Duration::from_secs(10);
 /// would finish a run part way through (decision 66) and forget every fetch asked for (ADR-222
 /// decision 41).
 const SETTLE: Duration = Duration::from_secs(90);
+
+/// How long after a run found a device silent it is asked once more (decision 102). A device that was
+/// restarting is back by then; one that is off waits for the next run.
+const SECOND_TRY_AFTER: TimeDelta = TimeDelta::hours(1);
+
+/// Looks between two searches for a device due its second try: once a minute, because that one reads
+/// every node.
+const SECOND_TRY_EVERY: u32 = 6;
 
 /// One node switched on, as a run sees it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -359,6 +371,55 @@ async fn tick(
     }
 }
 
+/// Of `due`, in order, the nodes to ask again now: those a run could ask for, as many as there are
+/// slots free.
+fn second_tries(due: &[Uuid], nodes: &[Candidate], concurrency: u8) -> Vec<Uuid> {
+    let by_id: HashMap<Uuid, &Candidate> = nodes.iter().map(|n| (n.node_id, n)).collect();
+    let out = nodes.iter().filter(|n| n.in_flight).count();
+    let slots = usize::from(concurrency.max(1)).saturating_sub(out);
+    due.iter()
+        .copied()
+        .filter(|id| by_id.get(id).is_some_and(|n| n.eligible && !n.in_flight))
+        .take(slots)
+        .collect()
+}
+
+/// Ask once more for the devices the latest run found silent (decision 102).
+async fn second_try_tick(
+    client: &OxidizedClient,
+    repo: &ConfigBackupRepo,
+    creds: &CredentialStore,
+    relay: &Relay,
+) {
+    let now = Utc::now();
+    let looked = async {
+        let Some(started) = repo.schedule().await?.run_started_at else {
+            return Ok(None);
+        };
+        let due = repo.silent_once(started, now - SECOND_TRY_AFTER).await?;
+        if due.is_empty() {
+            return Ok(None);
+        }
+        Ok::<_, anyhow::Error>(Some((due, read(repo, creds, relay, now).await?)))
+    };
+    let (due, (schedule, cands, targets)) = match looked.await {
+        Ok(Some(found)) => found,
+        Ok(None) => return,
+        Err(e) => {
+            tracing::warn!(error = %e, "config backup: could not read the devices due a second try");
+            return;
+        }
+    };
+    let nodes = second_tries(&due, &cands, schedule.concurrency);
+    let asked = ask_fetches(client, repo, &targets, &nodes, now).await;
+    if !asked.is_empty() {
+        tracing::info!(
+            nodes = asked.len(),
+            "config backup: devices that did not answer are asked once more"
+        );
+    }
+}
+
 /// Runs until cancelled. Leader-only, for the reason `rotation.rs` gives: two cores would each ask
 /// for the same node. The tests of automatic save go first and take slots from the run
 /// (`save_test.rs`): there are only as many as a person switched on. The fetches people asked for
@@ -373,12 +434,17 @@ pub(crate) async fn run_schedule_loop(
     turns: Turns,
 ) {
     tokio::time::sleep(SETTLE).await;
+    let mut looks = 0u32;
     loop {
         // Held: the login search is waiting for the fetches still out, so none is added.
         if let Ok(_turn) = turns.try_lock() {
             super::save_test::tick(&client, &repo, &saves, &creds, &relay, &alerts).await;
             super::asked::tick(&client, &repo, &saves, &creds, &relay).await;
             tick(&client, &repo, &creds, &relay).await;
+            if looks.is_multiple_of(SECOND_TRY_EVERY) {
+                second_try_tick(&client, &repo, &creds, &relay).await;
+            }
+            looks = looks.wrapping_add(1);
         }
         tokio::time::sleep(TICK).await;
     }
@@ -573,6 +639,24 @@ mod tests {
             plan(&running_since(8, "2026-10-30T02:00:00Z"), &nodes, now),
             Step::Fetch(ids(&[3, 2, 1, 4]))
         );
+    }
+
+    /// Decision 102: a second try takes a free slot, and only a node a run could ask for gets one.
+    #[test]
+    fn a_second_try_takes_free_slots_and_skips_a_node_not_ready() {
+        let unready = Candidate {
+            eligible: false,
+            ..node(1, None)
+        };
+        let out = Candidate {
+            in_flight: true,
+            ..node(2, None)
+        };
+        let nodes = [unready, out, node(3, None), node(4, None)];
+        let due = ids(&[1, 2, 4, 3, 9]);
+        assert_eq!(second_tries(&due, &nodes, 1), ids(&[]), "the slot is taken");
+        assert_eq!(second_tries(&due, &nodes, 2), ids(&[4]));
+        assert_eq!(second_tries(&due, &nodes, 8), ids(&[4, 3]));
     }
 
     #[test]
