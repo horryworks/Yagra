@@ -12,6 +12,7 @@
 
 ### Improvements
 
+- **Boxes on the network map can be placed further left and up.** In Edit layout they used to stop at the edge where the automatic layout starts. Fit now shows every box, whichever side it was put on.
 - **An alert notification that could not be delivered is sent again later.** It was tried three times within about two seconds and then lost, so a few minutes of trouble at Slack, PagerDuty, JSM or a mail server lost every page sent meanwhile, and a lost resolve left its incident open. Now it is tried again after 30 seconds, 1, 2 and 4 minutes, and then every 5 minutes, also across a restart. A page is given up after 24 hours, a resolve after 7 days.
   - A page is sent later only if its alert is still open, and never after its resolve. After a long outage the most severe go first, at most 20 per channel every 15 seconds.
   - Only failures that may pass are tried again: no answer, HTTP 408, 429 and 5xx, and a mail server's temporary refusal (4xx). A wrong key or address is not.

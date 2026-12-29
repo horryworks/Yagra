@@ -10,6 +10,7 @@
 // point becoming a bundle keeps its place.
 
 import {
+  AP_PITCH,
   GRID,
   HANG_GRID,
   PAD,
@@ -100,17 +101,25 @@ function redraw(nodes: PlacedNode[], edges: PlacedEdge[], moved: ReadonlySet<str
   });
 }
 
-/** The size the whole drawing takes, so Fit still shows every box. Never smaller than computed. */
-function extent(layout: GraphLayout, nodes: PlacedNode[]): { width: number; height: number } {
-  let width = layout.width;
-  let height = layout.height;
+/** The rectangle the whole drawing takes, so Fit still shows every box, on whichever side it was
+ *  put. Never smaller than computed. */
+function extent(
+  layout: GraphLayout,
+  nodes: PlacedNode[],
+): Pick<GraphLayout, 'left' | 'top' | 'width' | 'height'> {
+  let { left, top } = layout;
+  let right = left + layout.width;
+  let bottom = top + layout.height;
   for (const n of nodes) {
-    // A hung item carries two lines of text under its circle.
+    // A hung item carries two lines of text under its circle, wider than the circle.
+    const half = (n.hungFrom ? AP_PITCH : n.w) / 2;
     const below = n.hungFrom ? 40 : 0;
-    width = Math.max(width, n.cx + n.w / 2 + PAD);
-    height = Math.max(height, n.cy + n.h / 2 + below + PAD);
+    left = Math.min(left, n.cx - half - PAD);
+    top = Math.min(top, n.cy - n.h / 2 - PAD);
+    right = Math.max(right, n.cx + half + PAD);
+    bottom = Math.max(bottom, n.cy + n.h / 2 + below + PAD);
   }
-  return { width, height };
+  return { left, top, width: right - left, height: bottom - top };
 }
 
 /** Move `ids` by (dx, dy), and with each box what hangs from it, then redraw their lines. Used both
@@ -131,7 +140,7 @@ export function moveNodes(layout: GraphLayout, ids: ReadonlySet<string>, dx: num
 /** Lay the stored placement over the computed layout. A box with a row goes where it was put; a
  *  hung item goes to its parent's centre plus its stored offset, or the offset the layout gave it
  *  when it has none, so it follows a parent that was moved. A row naming a box the level does not
- *  draw is ignored. Nothing is drawn left of or above the origin. */
+ *  draw is ignored. */
 export function applyPlacement(layout: GraphLayout, p: Placement): GraphLayout {
   if (p.size === 0) return layout;
   const auto = new Map(layout.nodes.map((n) => [n.id, n]));
@@ -144,8 +153,8 @@ export function applyPlacement(layout: GraphLayout, p: Placement): GraphLayout {
       boxes.set(n.id, n);
       continue;
     }
-    const cx = Math.max(0, at.x) + n.w / 2;
-    const cy = Math.max(0, at.y) + n.h / 2;
+    const cx = at.x + n.w / 2;
+    const cy = at.y + n.h / 2;
     if (cx !== n.cx || cy !== n.cy) moved.add(n.id);
     boxes.set(n.id, { ...n, cx, cy });
   }
@@ -155,8 +164,8 @@ export function applyPlacement(layout: GraphLayout, p: Placement): GraphLayout {
     const parent = boxes.get(n.hungFrom);
     if (!parentAuto || !parent) return n;
     const off = p.get(hangKey(n.hungFrom)) ?? { x: n.cx - parentAuto.cx, y: n.cy - parentAuto.cy };
-    const cx = Math.max(n.w / 2, parent.cx + off.x);
-    const cy = Math.max(n.h / 2, parent.cy + off.y);
+    const cx = parent.cx + off.x;
+    const cy = parent.cy + off.y;
     if (cx === n.cx && cy === n.cy) return n;
     moved.add(n.id);
     return { ...n, cx, cy };
@@ -166,8 +175,7 @@ export function applyPlacement(layout: GraphLayout, p: Placement): GraphLayout {
 
 /** What a drag of `ids`, held by `lead`, moves them by once it is let go. The grid is the lead's:
  *  a box's top-left corner lands on a cell, a hung item's offset from its parent on half a cell, and
- *  the others keep where they stand from the lead. Alt, or the grid switched off, places freely.
- *  The result never takes any of them left of or above the origin. */
+ *  the others keep where they stand from the lead. Alt, or the grid switched off, places freely. */
 export function dropDelta(
   nodes: readonly PlacedNode[],
   ids: ReadonlySet<string>,
@@ -197,25 +205,7 @@ export function dropDelta(
       oy = snap(top + dy, GRID) - top;
     }
   }
-  return clampToOrigin(nodes, ids, ox, oy);
-}
-
-/** Keep every moved box, and what hangs from it, at or right of and below the origin. */
-function clampToOrigin(
-  nodes: readonly PlacedNode[],
-  ids: ReadonlySet<string>,
-  dx: number,
-  dy: number,
-): { dx: number; dy: number } {
-  let minX = Infinity;
-  let minY = Infinity;
-  for (const n of nodes) {
-    if (!ids.has(n.id) && !(n.hungFrom && ids.has(n.hungFrom))) continue;
-    minX = Math.min(minX, n.cx - n.w / 2);
-    minY = Math.min(minY, n.cy - n.h / 2);
-  }
-  if (minX === Infinity) return { dx, dy };
-  return { dx: Math.max(dx, -minX), dy: Math.max(dy, -minY) };
+  return { dx: ox, dy: oy };
 }
 
 /** The placement after `ids` moved by (dx, dy) from where `layout` draws them. A box stores its new

@@ -139,6 +139,19 @@ test.describe('someone who may change the monitoring', () => {
     expect(errors.uncaught).toEqual([]);
   });
 
+  test('a box can be dropped left of where the computed level starts', async ({ page, errors }) => {
+    await page.goto(`/topology/map?group=${FOLDER_ID}`);
+    const sw0 = `.topomap [data-box-id="node:${SW0}"]`;
+    await expect(page.locator(sw0)).toBeVisible();
+    await enterEdit(page);
+    const put = page.waitForRequest((r) => r.method() === 'PUT' && new URL(r.url()).pathname === PLACEMENT);
+    await dragBy(page, sw0, -300, 0);
+    const rows = boxesOf((await put).postData());
+    expect(rows[0].x).toBeLessThan(0);
+    expect(Math.abs(rows[0].x % 24), 'x on the grid').toBe(0);
+    expect(errors.uncaught).toEqual([]);
+  });
+
   test('a box nobody moved already stands on the grid', async ({ page }) => {
     await page.goto(`/topology/map?group=${FOLDER_ID}`);
     const boxes = page.locator('.topomap .topomap-node:not(.topomap-ap)');
@@ -257,5 +270,36 @@ test.describe('someone who may not change the monitoring', () => {
     await dragBy(page, sw0, 150, 70);
     await expect(page.locator('.topomap-notice')).toHaveCount(0);
     expect(placed).toBe(0);
+  });
+});
+
+test.describe('a level with a box placed left of and above the computed ones', () => {
+  test.use({
+    mockConfig: {
+      overrides: {
+        ...overrides,
+        '/api/v1/topology/map': (url: URL): Json =>
+          ({
+            ...(level(url) as Record<string, unknown>),
+            placement: [{ box_id: `node:${SW0}`, x: -960, y: -480 }],
+          }) as unknown as Json,
+      },
+    },
+  });
+
+  test('Fit shows every box inside the pane', async ({ page, errors }) => {
+    await page.goto(`/topology/map?group=${FOLDER_ID}`);
+    const boxes = page.locator('.topomap .topomap-node');
+    await expect(boxes).toHaveCount(4);
+    await page.locator('.topomap').getByRole('button', { name: 'Fit' }).click();
+    const pane = (await page.locator('.topomap').boundingBox())!;
+    for (const box of await boxes.all()) {
+      const b = (await box.boundingBox())!;
+      expect(b.x).toBeGreaterThanOrEqual(pane.x);
+      expect(b.y).toBeGreaterThanOrEqual(pane.y);
+      expect(b.x + b.width).toBeLessThanOrEqual(pane.x + pane.width);
+      expect(b.y + b.height).toBeLessThanOrEqual(pane.y + pane.height);
+    }
+    expect(errors.uncaught).toEqual([]);
   });
 });

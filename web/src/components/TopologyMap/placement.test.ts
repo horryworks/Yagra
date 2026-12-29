@@ -140,7 +140,7 @@ describe('applyPlacement', () => {
     expect(bundle.cx - at(two, 'node:s1').cx).toBe(168);
   });
 
-  it('ignores a row for a box the level does not draw, and never draws left of the origin', () => {
+  it('ignores a row for a box the level does not draw, and draws one left of and above the origin', () => {
     const l = level();
     const out = applyPlacement(
       l,
@@ -150,8 +150,12 @@ describe('applyPlacement', () => {
       ]),
     );
     const r = at(out, 'node:r');
-    expect(r.cx - r.w / 2).toBe(0);
-    expect(r.cy - r.h / 2).toBe(0);
+    expect(r.cx - r.w / 2).toBe(-500);
+    expect(r.cy - r.h / 2).toBe(-500);
+    // The drawing starts a margin outside that box and still reaches the computed far corner.
+    expect([out.left, out.top]).toEqual([-500 - GRID, -500 - GRID]);
+    expect(out.left + out.width).toBe(l.width);
+    expect(out.top + out.height).toBe(l.height);
     expect(out.nodes.length).toBe(l.nodes.length);
   });
 });
@@ -196,12 +200,27 @@ describe('a drag', () => {
     expect(dropDelta(l.nodes, set('node:s1'), s1, 37, 11, { snap: false, alt: false })).toEqual({ dx: 37, dy: 11 });
   });
 
-  it('never takes anything moved left of or above the origin', () => {
+  it('goes left of and above the origin, on the grid, and is drawn where it was dropped', () => {
     const l = level();
     const r = at(l, 'node:r');
     const d = dropDelta(l.nodes, set('node:r'), r, -10_000, -10_000, { snap: true, alt: false });
-    expect(r.cx - r.w / 2 + d.dx).toBe(0);
-    expect(r.cy - r.h / 2 + d.dy).toBe(0);
+    const x = r.cx - r.w / 2 + d.dx;
+    const y = r.cy - r.h / 2 + d.dy;
+    expect(x).toBeLessThan(-9000);
+    expect(y).toBeLessThan(-9000);
+    expect([Math.abs(x % GRID), Math.abs(y % GRID)]).toEqual([0, 0]);
+    const out = applyPlacement(l, placeAfterDrop(l, EMPTY_PLACEMENT, set('node:r'), d.dx, d.dy));
+    const placed = at(out, 'node:r');
+    expect([placed.cx - placed.w / 2, placed.cy - placed.h / 2]).toEqual([x, y]);
+  });
+
+  it('keeps an access point where it hangs when its parent goes past the origin', () => {
+    const l = level();
+    const s1 = at(l, 'node:s1');
+    const ap = at(l, 'node:ap1');
+    const out = applyPlacement(l, placementFrom([{ box_id: 'node:s1', x: -480, y: -240 }]));
+    expect(at(out, 'node:ap1').cx - at(out, 'node:s1').cx).toBe(ap.cx - s1.cx);
+    expect(at(out, 'node:ap1').cy - at(out, 'node:s1').cy).toBe(ap.cy - s1.cy);
   });
 
   it('moves several together and keeps where they stand from each other', () => {

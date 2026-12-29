@@ -7,8 +7,8 @@ import { describe, expect, it } from 'vitest';
 import { clampScale, FIT_FLOOR, fitView, MAX_SCALE, MIN_SCALE, zoomFloor } from './fitView';
 import type { GraphLayout } from './graphLayout';
 
-const layout = (width: number, height: number): GraphLayout =>
-  ({ width, height, nodes: [], edges: [] }) as unknown as GraphLayout;
+const layout = (width: number, height: number, left = 0, top = 0): GraphLayout =>
+  ({ left, top, width, height, nodes: [], edges: [] }) as unknown as GraphLayout;
 
 describe('fitView', () => {
   it('centers the diagram in the viewport', () => {
@@ -32,6 +32,17 @@ describe('fitView', () => {
     expect(v.scale).toBeLessThan(MIN_SCALE);
     expect(v.tx).toBeGreaterThanOrEqual(0);
     expect(v.tx + 8000 * v.scale).toBeLessThanOrEqual(1200);
+  });
+
+  it('centres a level that starts left of and above the origin', () => {
+    // Placed by hand at -600, -200 (ADR-274 Inc.6): both corners are in the pane, evenly inset.
+    const v = fitView(layout(1000, 500, -600, -200), 800, 800);
+    const [l, r] = [v.tx - 600 * v.scale, v.tx + 400 * v.scale];
+    const [t, b] = [v.ty - 200 * v.scale, v.ty + 300 * v.scale];
+    expect(l).toBeGreaterThan(0);
+    expect(t).toBeGreaterThan(0);
+    expect(l).toBeCloseTo(800 - r);
+    expect(t).toBeCloseTo(800 - b);
   });
 
   it('never zooms past its own bounds', () => {

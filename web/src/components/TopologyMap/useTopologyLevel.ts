@@ -27,6 +27,8 @@ import {
 export const EMPTY_LAYOUT: GraphLayout = {
   nodes: [],
   edges: [],
+  left: 0,
+  top: 0,
   width: 0,
   height: 0,
   componentCount: 0,

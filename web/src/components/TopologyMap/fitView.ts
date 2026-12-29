@@ -40,8 +40,8 @@ export function fitView(layout: GraphLayout, vw: number, vh: number): View {
     MAX_SCALE,
     Math.max(FIT_FLOOR, Math.min((vw / layout.width) * MARGIN, (vh / layout.height) * MARGIN)),
   );
-  const tx = (vw - layout.width * scale) / 2;
-  const ty = (vh - layout.height * scale) / 2;
+  const tx = (vw - layout.width * scale) / 2 - layout.left * scale;
+  const ty = (vh - layout.height * scale) / 2 - layout.top * scale;
   return { tx, ty, scale };
 }
 

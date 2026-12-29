@@ -860,8 +860,8 @@ export function TopologyMap({
           {gridOn && (
             <rect
               className="topomap-grid"
-              x={-GRID * 400}
-              y={-GRID * 400}
+              x={shown.left - GRID * 400}
+              y={shown.top - GRID * 400}
               width={shown.width + GRID * 800}
               height={shown.height + GRID * 800}
               fill={`url(#${gridId})`}

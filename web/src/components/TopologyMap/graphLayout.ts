@@ -302,7 +302,11 @@ export interface PlacedEdge {
 export interface GraphLayout {
   nodes: PlacedNode[];
   edges: PlacedEdge[];
-  /** Full diagram size in px (before pan/zoom), so the caller can fit-to-view. */
+  /** The top-left corner of the diagram: 0, 0 as computed, negative once a box was placed left of
+   *  or above that (ADR-274 Inc.6). */
+  left: number;
+  top: number;
+  /** Full diagram size in px from that corner (before pan/zoom), so the caller can fit-to-view. */
   width: number;
   height: number;
   /** How many connected components the graph has. More than one is normal, not an error: a device
@@ -837,6 +841,8 @@ export function layoutGraph(input: GraphInput): GraphLayout {
   return {
     nodes: placed,
     edges,
+    left: 0,
+    top: 0,
     width: hasNodes ? colLeft[maxCol] + colL[maxCol] + colR[maxCol] + PAD : 0,
     height: hasNodes ? rowTop[maxRank] + bottomOf(maxRank) + PAD : 0,
     componentCount: components.length,
