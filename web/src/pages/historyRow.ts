@@ -24,10 +24,10 @@ export function phaseOf(r: Pick<AlertHistoryRow, 'resolved' | 'rolled_up'>): His
   return r.rolled_up ? 'rolledUp' : 'fired';
 }
 
-/** When a row's transition happened. A roll-up carries the time of the fire it closes in
- *  `at_unix_ms`, so its own moment is when it was written; every other row is its `at_unix_ms`. */
-export function momentOf(r: Pick<AlertHistoryRow, 'at_unix_ms' | 'rolled_up' | 'recorded_at'>): number {
-  if (r.rolled_up) {
+/** When a row's transition happened. A clear and a roll-up carry the time of the fire they follow
+ *  in `at_unix_ms`, so their own moment is when they were written; a fire is its `at_unix_ms`. */
+export function momentOf(r: Pick<AlertHistoryRow, 'at_unix_ms' | 'resolved' | 'rolled_up' | 'recorded_at'>): number {
+  if (phaseOf(r) !== 'fired') {
     const written = Date.parse(r.recorded_at);
     if (Number.isFinite(written)) return written;
   }
@@ -135,7 +135,7 @@ export function deliveryEventsOf(r: Pick<AlertHistoryRow, 'resolved' | 'rolled_u
   }
 }
 
-/** How far before a transition's own time (`at_unix_ms`) a delivery of it may be stamped: the two
+/** How far before a transition's own time (`momentOf`) a delivery of it may be stamped: the two
  *  clocks are the poller's and core's, so either may come first by a little. */
 export const DELIVERY_LEAD_MS = 60_000;
 
@@ -151,13 +151,13 @@ type TransitionRow = Pick<
  * near to one check as the history is filtered; `nextTransitionOf` keeps the check's own.
  */
 export function followingQueryOf(
-  r: Pick<AlertHistoryRow, 'node' | 'metric' | 'at_unix_ms'>,
+  r: Pick<AlertHistoryRow, 'node' | 'metric' | 'at_unix_ms' | 'resolved' | 'rolled_up' | 'recorded_at'>,
 ): AlertHistoryQuery | null {
   if (!r.node) return null;
   return {
     node_id: r.node,
     metric: r.metric ?? undefined,
-    since: new Date(r.at_unix_ms - DELIVERY_LEAD_MS).toISOString(),
+    since: new Date(momentOf(r) - DELIVERY_LEAD_MS).toISOString(),
     sort: 'at',
     dir: 'asc',
     limit: FOLLOWING_LIMIT,

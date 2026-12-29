@@ -164,7 +164,7 @@ export function AlertHistoryLog({
         // `title` because the column is `1fr`: the formatted stamp is a fixed ~20 characters and
         // does not shrink with the window, so on a narrow viewport it is the first cell to lose its
         // tail — and half a timestamp is not a weaker answer, it is no answer (ADR-088).
-        // A roll-up's own moment, not the fire it closes (`momentOf`), so it sits where it is listed.
+        // A clear's or a roll-up's own moment, not the fire it follows (`momentOf`), so it sits where it is listed.
         render: (r) => {
           const when = formatTimestamp(momentOf(r));
           return (

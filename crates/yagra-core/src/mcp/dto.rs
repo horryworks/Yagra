@@ -266,7 +266,8 @@ pub struct AlertHistoryDto {
     pub title: Option<String>,
     /// Whether this row is the resolution (clear) of a prior fire.
     pub resolved: bool,
-    /// Event time as an RFC 3339 UTC timestamp.
+    /// When this transition happened, as an RFC 3339 UTC timestamp: the fire, the clear, or the
+    /// moment the alert was grouped into an outage.
     pub at: String,
     pub observed_value: Option<f64>,
     pub threshold_value: Option<f64>,
@@ -294,7 +295,7 @@ pub struct AlertHistoryDto {
     /// That row's name when the alert fired (`I/O`, `MPU Board 0`); `null` when it had none.
     pub row_name: Option<String>,
     /// Keyset cursor for the next page, first half — pass the **oldest** returned row's value as
-    /// `before`. This is insertion time, which is **not** `at`: `at` is when the alert fired, and
+    /// `before`. This is insertion time, which is **not** `at`: `at` is when it happened, and
     /// paging on it returns the wrong rows.
     pub cursor_at: String,
     /// Keyset cursor, second half — pass the same row's value as `before_id`. Required: a whole
@@ -333,7 +334,7 @@ impl AlertHistoryDto {
                 .as_deref()
                 .and_then(crate::tsdb::metric_meaning::alert_title_of),
             resolved: row.resolved,
-            at: unix_ms_to_rfc3339(row.at_unix_ms),
+            at: unix_ms_to_rfc3339(row.moment_ms()),
             observed_value: row.observed_value,
             threshold_value: row.threshold_value,
             direction: row.direction.map(|d| d.as_str().to_owned()),

@@ -216,7 +216,7 @@ impl YagraMcp {
                        and everything beneath it), `site` (Site folder ids, comma-separated) and `since`/`until` — the window to search, which \
                        is separate from the cursor. To page, pass the last returned row's \
                        `cursor_at` as `before` and its `cursor_id` as `before_id` — both, and not \
-                       its `at`, which is when the alert fired rather than when the row was \
+                       its `at`, which is when the transition happened rather than when the row was \
                        written. Requires live mode."
     )]
     async fn get_alert_history(

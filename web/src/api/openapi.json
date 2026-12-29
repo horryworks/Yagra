@@ -31696,7 +31696,8 @@
         "properties": {
           "at_unix_ms": {
             "type": "integer",
-            "format": "int64"
+            "format": "int64",
+            "description": "When the alert fired, in Unix milliseconds. A clear and a roll-up repeat the time of the fire\nthey follow, so when either happened is `recorded_at`."
           },
           "check": {
             "type": "string",
@@ -31875,7 +31876,8 @@
         "properties": {
           "at_unix_ms": {
             "type": "integer",
-            "format": "int64"
+            "format": "int64",
+            "description": "When it happened, in Unix milliseconds."
           },
           "name": {
             "type": "string"

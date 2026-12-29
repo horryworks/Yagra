@@ -186,11 +186,23 @@ mod tests {
         use yagra_alert::rules::LIVENESS;
         use yagra_alert::testkit::open_alert;
         use yagra_common::NodeState;
-        let store = AlertHistoryStore::new(pool);
+        let store = AlertHistoryStore::new(pool.clone());
         let node = NodeId::new();
         let down = open_alert(node, LIVENESS, NodeState::Unreachable);
-        store.record(&down, true).await.expect("resolve");
-        store.record(&down, false).await.expect("fire");
+        store
+            .record_batch(&[(down.clone(), true), (down.clone(), false)])
+            .await
+            .expect("fire and resolve");
+        // The writer stamps `now()`: the fire at its own time, its recovery ten minutes later.
+        // The recovery's `at_unix_ms` is the fire's, as the engine records it.
+        const TEN_MIN: i64 = 600_000;
+        sqlx::query(
+            "UPDATE alert_history SET recorded_at = to_timestamp(\
+             (at_unix_ms + CASE WHEN resolved THEN 600000 ELSE 0 END) / 1000.0)",
+        )
+        .execute(&pool)
+        .await
+        .expect("stamp");
         // A threshold alert on the same node is not an outage.
         let cpu = open_alert(node, "cpu_util", NodeState::Warning);
         store.record(&cpu, false).await.expect("cpu");
@@ -198,11 +210,19 @@ mod tests {
         let at = down.at_unix_ms;
         assert_eq!(
             rows,
-            vec![(node.as_uuid(), at, false), (node.as_uuid(), at, true)],
-            "liveness only, a fire before a resolve at the same instant"
+            vec![
+                (node.as_uuid(), at, false),
+                (node.as_uuid(), at + TEN_MIN, true)
+            ],
+            "liveness only, and the recovery at the time it came"
+        );
+        assert_eq!(
+            store.liveness_since(at + 1, 10).await.expect("read"),
+            vec![(node.as_uuid(), at + TEN_MIN, true)],
+            "a node already down when the window opens still recovers inside it"
         );
         assert!(store
-            .liveness_since(at + 1, 10)
+            .liveness_since(at + TEN_MIN + 1, 10)
             .await
             .expect("read")
             .is_empty());

@@ -6691,7 +6691,11 @@ export interface components {
         };
         /** @description One alert-history row for the API. */
         AlertHistoryRow: {
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description When the alert fired, in Unix milliseconds. A clear and a roll-up repeat the time of the fire
+             *     they follow, so when either happened is `recorded_at`.
+             */
             at_unix_ms: number;
             /** Format: uuid */
             check: string;
@@ -6796,7 +6800,10 @@ export interface components {
         };
         /** @description One recent state-change row (a fire = into an alert state; a resolve = recovery to ok). */
         AlertTransition: {
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description When it happened, in Unix milliseconds.
+             */
             at_unix_ms: number;
             name: string;
             /** Format: uuid */

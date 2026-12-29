@@ -38,6 +38,8 @@
 - Moving to another server: an unusual character in what the new server answers no longer makes the progress on the page disappear.
 - **Config backups: a long folder path no longer spills over the rows above and below.** The folder is on the first line and the folders above it on the second.
 - **The count above a list no longer repeats itself.** API tokens showed the number twice ("3 3 tokens"), and in Japanese the counts on Events, Alerts ▸ History, Discovery, Analysis runs, report schedules and API tokens had their words out of order.
+- **Alert history shows when an alert cleared.** A "cleared" row carried the time the alert fired, so an alert of an hour seemed to end the moment it began. This is corrected in Alerts ▸ History, in Recent state changes on the dashboard, in `at_unix_ms` of `GET /api/v1/alerts/transitions`, and over MCP in `get_alert_history` (`at`) and `alert_trends`. Rows already stored are corrected too. In `GET /api/v1/alerts/history`, `at_unix_ms` is still when the alert fired; `recorded_at` says when it cleared.
+- **Alert grouping: the "last 7 days" figures count outages that overlapped.** Every finished outage was read as over the moment it began, so each level looked as if it would group almost nothing. Look at the figures again if you chose a level by them.
 
 ### Security
 

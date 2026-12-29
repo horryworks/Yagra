@@ -55,6 +55,8 @@ pub struct AlertHistoryRow {
     pub check: Uuid,
     pub severity: Severity,
     pub state: NodeState,
+    /// When the alert fired, in Unix milliseconds. A clear and a roll-up repeat the time of the fire
+    /// they follow, so when either happened is `recorded_at`.
     pub at_unix_ms: i64,
     pub resolved: bool,
     /// Metric the check measured (e.g. `icmp_rtt_ms`, or the liveness sentinel). `None` for
@@ -104,6 +106,19 @@ pub struct AlertHistoryRow {
 }
 
 impl AlertHistoryRow {
+    /// When this row's transition happened, in Unix milliseconds: a fire's own time, and for a
+    /// clear or a roll-up when it was recorded, because `at_unix_ms` repeats the fire's there. The
+    /// WebUI's `momentOf` is the same rule.
+    #[must_use]
+    pub fn moment_ms(&self) -> i64 {
+        if self.resolved || self.rolled_up {
+            if let Ok(at) = DateTime::parse_from_rfc3339(&self.recorded_at) {
+                return at.timestamp_millis();
+            }
+        }
+        self.at_unix_ms
+    }
+
     /// Project a subject onto the three columns that describe it. The only place the mapping is
     /// written, so [`Self::subject`] is always its exact inverse for a row this code produced.
     fn project(subject: &Subject) -> (Option<Uuid>, SubjectKind, Option<String>) {
@@ -848,19 +863,25 @@ impl AlertHistoryStore {
             .collect()
     }
 
-    /// Every node's liveness transitions committed at or after `since_ms`, oldest first and a fire
-    /// before a resolve at the same instant, at most `limit` of them — what the grouping replay
-    /// rebuilds each node's outages from (ADR-236 decision 13). Served by `alert_history_liveness_idx` (migration 0172),
-    /// whose predicate is this statement's `subject_kind` and `metric` filter.
+    /// Every node's liveness transitions recorded at or after `since_ms`, in the order they were
+    /// recorded and a fire before a resolve of the same flush, at most `limit` of them — what the
+    /// grouping replay rebuilds each node's outages from (ADR-236 decision 13). Each comes with its
+    /// own moment: a fire's is `at_unix_ms`, a resolve's is when it was recorded, because its
+    /// `at_unix_ms` repeats the fire's (ADR-223 decision 2). `alert_history_liveness_idx`
+    /// (migration 0172) holds just the rows this statement's `subject_kind` and `metric` name.
     pub async fn liveness_since(
         &self,
         since_ms: i64,
         limit: i64,
     ) -> anyhow::Result<Vec<(Uuid, i64, bool)>> {
         let rows = sqlx::query(
-            "SELECT node, at_unix_ms, resolved FROM alert_history \
-             WHERE subject_kind = 'node' AND metric = $1 AND at_unix_ms >= $2 AND NOT rolled_up \
-             ORDER BY at_unix_ms, resolved LIMIT $3",
+            "SELECT node, resolved, \
+                    CASE WHEN resolved THEN (extract(epoch FROM recorded_at) * 1000)::bigint \
+                         ELSE at_unix_ms END AS moment_ms \
+             FROM alert_history \
+             WHERE subject_kind = 'node' AND metric = $1 AND NOT rolled_up \
+               AND recorded_at >= to_timestamp($2::double precision / 1000.0) \
+             ORDER BY recorded_at, resolved LIMIT $3",
         )
         .bind(yagra_alert::rules::LIVENESS)
         .bind(since_ms)
@@ -871,7 +892,7 @@ impl AlertHistoryStore {
             .map(|r| {
                 Ok((
                     r.try_get("node")?,
-                    r.try_get("at_unix_ms")?,
+                    r.try_get("moment_ms")?,
                     r.try_get("resolved")?,
                 ))
             })
@@ -1278,6 +1299,37 @@ mod tests {
             cols,
             "the batch writer binds a different number of values than the column list names"
         );
+    }
+
+    #[test]
+    fn a_clear_and_a_roll_up_happened_when_they_were_recorded() {
+        let row = |resolved, rolled_up, recorded_at: &str| AlertHistoryRow {
+            id: Uuid::nil(),
+            node: None,
+            subject_kind: SubjectKind::Node,
+            subject_name: None,
+            subject_id: Uuid::nil(),
+            check: Uuid::nil(),
+            severity: Severity::Critical,
+            state: NodeState::Critical,
+            at_unix_ms: 1_000,
+            resolved,
+            metric: None,
+            observed_value: None,
+            threshold_value: None,
+            direction: None,
+            recorded_at: recorded_at.to_owned(),
+            root_cause: None,
+            rolled_up,
+            ifindex: None,
+            row: None,
+            row_name: None,
+        };
+        let later = "1970-01-01T00:10:00+00:00";
+        assert_eq!(row(false, false, later).moment_ms(), 1_000);
+        assert_eq!(row(true, false, later).moment_ms(), 600_000);
+        assert_eq!(row(false, true, later).moment_ms(), 600_000);
+        assert_eq!(row(true, false, "").moment_ms(), 1_000);
     }
 
     #[test]

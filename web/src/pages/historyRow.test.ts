@@ -72,7 +72,7 @@ describe('a History row (ADR-270)', () => {
     expect(mayHoldGrouped(row({ metric: 'cpu_util_pct' }))).toBe(false);
   });
 
-  it('dates a roll-up by when it was written, every other row by its own time', () => {
+  it('dates a clear and a roll-up by when they were written, a fire by its own time', () => {
     const fire = row();
     expect(momentOf(fire)).toBe(Date.parse('2026-11-26T10:00:00Z'));
     // The roll-up carries its fire's time; its own moment is later.
@@ -80,6 +80,11 @@ describe('a History row (ADR-270)', () => {
     expect(momentOf(rolled)).toBe(Date.parse('2026-11-26T10:20:00Z'));
     expect(nextTransitionOf(fire, [rolled, fire])).toBe(Date.parse('2026-11-26T10:20:00Z'));
     expect(nextTransitionOf(rolled, [rolled, fire])).toBeNull();
+    // So does a clear: core records the alert it closed, with the time that alert fired.
+    const clear = row({ id: 'h3', resolved: true, recorded_at: '2026-11-26T10:30:00Z' });
+    expect(momentOf(clear)).toBe(Date.parse('2026-11-26T10:30:00Z'));
+    expect(nextTransitionOf(fire, [clear, fire])).toBe(Date.parse('2026-11-26T10:30:00Z'));
+    expect(followingQueryOf(clear)?.since).toBe('2026-11-26T10:29:00.000Z');
   });
 
   it('opens only a row that has something to show', () => {
@@ -118,7 +123,7 @@ describe('a History row (ADR-270)', () => {
       limit: 100,
     });
     // Up to the same check's next transition, so a later outage cannot use up the limit.
-    const clear = row({ id: 'h2', resolved: true, at_unix_ms: Date.parse('2026-11-26T10:30:00Z') });
+    const clear = row({ id: 'h2', resolved: true, recorded_at: '2026-11-26T10:30:00Z' });
     expect(deliveryQueryOf(row(), [clear, row()])?.until).toBe('2026-11-26T10:30:00.000Z');
     // A roll-up asks from its own moment, not from the fire it closes.
     const rolled = row({ id: 'h3', rolled_up: true, recorded_at: '2026-11-26T10:20:00Z' });
@@ -138,7 +143,7 @@ describe('a History row (ADR-270)', () => {
       dir: 'asc',
       limit: FOLLOWING_LIMIT,
     });
-    const clear = row({ id: 'h2', resolved: true, at_unix_ms: Date.parse('2026-11-26T10:30:00Z') });
+    const clear = row({ id: 'h2', resolved: true, recorded_at: '2026-11-26T10:30:00Z' });
     const following = [fire, clear, later];
     expect(deliveryQueryOf(fire, following)?.until).toBe('2026-11-26T10:30:00.000Z');
     // The answer holds this row too, and the screen may hold any of them again.
@@ -171,7 +176,7 @@ describe('a History row (ADR-270)', () => {
 
   it('keeps the deliveries sent before the same check next changed, oldest first', () => {
     const fire = row();
-    const clear = row({ id: 'h2', resolved: true, at_unix_ms: Date.parse('2026-11-26T10:30:00Z') });
+    const clear = row({ id: 'h2', resolved: true, recorded_at: '2026-11-26T10:30:00Z' });
     const other = row({ id: 'h3', check: 'c-ap', at_unix_ms: Date.parse('2026-11-26T10:05:00Z') });
     const sent = [
       delivery('2026-11-26T10:40:00Z', { id: 3 }), // after the clear: the next outage's

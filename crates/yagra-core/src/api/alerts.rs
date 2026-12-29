@@ -879,6 +879,7 @@ pub(crate) struct AlertTransition {
     pub severity: Severity,
     /// true = recovery (→ ok); false = went into the alert state.
     pub resolved: bool,
+    /// When it happened, in Unix milliseconds.
     pub at_unix_ms: i64,
 }
 
@@ -951,7 +952,7 @@ pub(crate) async fn recent_transitions(
             state: r.state,
             severity: r.severity,
             resolved: r.resolved,
-            at_unix_ms: r.at_unix_ms,
+            at_unix_ms: r.moment_ms(),
         })
         .collect())
 }
