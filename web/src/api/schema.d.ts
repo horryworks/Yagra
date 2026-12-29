@@ -9044,6 +9044,11 @@ export interface components {
         /** @description One call to the channel inside a delivery. */
         DeliveryAttempt: {
             /**
+             * @description When it was made (RFC 3339). Absent for the attempts that directly followed the first one,
+             *     and on rows written before it was kept.
+             */
+            at?: string | null;
+            /**
              * Format: int64
              * @description How long the channel took to answer, in milliseconds.
              */
@@ -9100,7 +9105,7 @@ export interface components {
          * @description Whether a delivery arrived.
          * @enum {string}
          */
-        DeliveryResult: "delivered" | "failed" | "unknown";
+        DeliveryResult: "delivered" | "failed" | "retrying" | "withdrawn" | "unknown";
         /**
          * @description Why a delivery went to the channel it went to (ADR-269 decision 3).
          * @enum {string}
@@ -9110,11 +9115,11 @@ export interface components {
         DeliveryRow: {
             /** @description When the delivery started (RFC 3339). The first half of the paging cursor. */
             at: string;
-            /** @description Every call made to the channel, oldest first. */
+            /** @description The calls made to the channel, oldest first; at most the latest 20. */
             attempt_log: components["schemas"]["DeliveryAttempt"][];
             /**
              * Format: int32
-             * @description How many calls were made to the channel.
+             * @description How many calls were made to the channel, the later ones included.
              */
             attempts: number;
             /**
@@ -9141,7 +9146,8 @@ export interface components {
             destination?: string | null;
             /**
              * Format: int64
-             * @description Wall time for the whole delivery, retries and backoff included, in milliseconds.
+             * @description Wall time for the whole delivery, retries and backoff included, in milliseconds. A call made
+             *     later adds its own time, not the wait before it.
              */
             duration_ms: number;
             /** @description Why the last attempt failed. Never contains the channel's URL or key. */
@@ -35490,7 +35496,10 @@ export interface operations {
                  *     absent means every channel.
                  */
                 channel?: string;
-                /** @description Comma-separated results (`delivered`, `failed`); empty or absent means both. */
+                /**
+                 * @description Comma-separated results (`delivered`, `failed`, `retrying`, `withdrawn`); empty or absent
+                 *     means all.
+                 */
                 result?: string;
                 /**
                  * @description Comma-separated sides a failure happened on (`yagra`, `network`, `remote`); empty or absent

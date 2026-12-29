@@ -18,7 +18,7 @@ use async_trait::async_trait;
 use uuid::Uuid;
 use yagra_alert::{
     Alert, DedupKey, DeliveryFailure, DispatchOutcome, DispatchReport, Dispatcher, Notification,
-    NotifyChannel, NotifyError, ResolveSent, RetryPolicy, Subject,
+    NotifyChannel, NotifyError, Redelivered, Redelivery, ResolveSent, RetryPolicy, Subject,
 };
 use yagra_common::{
     is_ssrf_blocked, AlertFacts, CheckId, Direction, NodeId, NotifyEvent, Severity,
@@ -29,6 +29,7 @@ use crate::alerts::notification_log::{DeliveryLog, DeliveryRecord, DeliveryRoute
 use crate::alerts::notifications::{ChannelConfig, ChannelKind, OpenChannel, RoutingRule};
 use crate::alerts::notify_facts::{context_for, node_ids_for, with_links, AlertFactsSource};
 use crate::alerts::notify_render::{body_must_be_json, render_with_fallback, ChannelTemplate};
+use crate::alerts::notify_retry::{RetryRow, RetryStore, RetryTarget};
 use crate::alerts::rule_time::{decide_at, next_change, RouteNow, RuleClock};
 
 use super::NotifyAction;
@@ -97,8 +98,8 @@ impl NotifyChannel for WebhookChannel {
             .send()
             .await
             .map_err(delivery_error)?;
-        // No `Retry-After` wait here, unlike the vendor channels: a webhook's 429 is a refusal
-        // like any other, and waiting on it would only lengthen ADR-104's worst case.
+        // No `Retry-After` here, unlike the vendor channels: a webhook's 429 waits the ordinary
+        // backoff, and a longer wait would only lengthen ADR-104's worst case.
         if resp.status().is_success() {
             return Ok(());
         }
@@ -336,11 +337,24 @@ async fn refusal(mut resp: reqwest::Response, secrets: &Secrets) -> DeliveryFail
         }
     }
     body.truncate(RESPONSE_READ_MAX_BYTES);
-    DeliveryFailure::remote(
+    let failure = DeliveryFailure::remote(
         Some(status.as_u16()),
         format!("unexpected status {status}"),
         response_excerpt(&body, secrets),
-    )
+    );
+    if http_status_may_pass(status) {
+        failure.retry_later(None)
+    } else {
+        failure
+    }
+}
+
+/// Whether an HTTP refusal is the remote's state rather than its judgement of the request: too
+/// busy, too slow, or broken. Every other 4xx would be refused the same way later (ADR-295).
+fn http_status_may_pass(status: reqwest::StatusCode) -> bool {
+    status.is_server_error()
+        || status == reqwest::StatusCode::REQUEST_TIMEOUT
+        || status == reqwest::StatusCode::TOO_MANY_REQUESTS
 }
 
 /// The kept part of a response body: valid text, control characters flattened, secrets taken out,
@@ -358,8 +372,8 @@ pub(crate) fn response_excerpt(body: &[u8], secrets: &Secrets) -> Option<String>
     Some(truncate_chars(&text, RESPONSE_KEEP_MAX_CHARS))
 }
 
-/// Map a vendor API response to the channel result. 429 waits out `Retry-After` (capped
-/// at 10s) and then returns `Err` so the dispatcher's retry policy counts the attempt.
+/// Map a vendor API response to the channel result. A 429 carries its `Retry-After` in the failure,
+/// and the dispatcher waits it out between attempts rather than inside one (ADR-295).
 /// `also_ok` admits one vendor-specific extra status (e.g. JSM close → 404 = already
 /// closed, which must read as success for idempotency).
 async fn vendor_response(
@@ -377,8 +391,9 @@ async fn vendor_response(
             .unwrap_or(2);
         let mut failure = refusal(resp, secrets).await;
         "rate limited (429)".clone_into(&mut failure.message);
-        tokio::time::sleep(std::time::Duration::from_secs(wait_secs.min(10))).await;
-        return Err(failure.into());
+        return Err(failure
+            .retry_later(Some(std::time::Duration::from_secs(wait_secs)))
+            .into());
     }
     if status.is_success() || also_ok.is_some_and(|s| s == status) {
         return Ok(());
@@ -1036,59 +1051,36 @@ impl NotifyChannel for EmailChannel {
 
 /// An SMTP failure as a [`DeliveryFailure`]: a reply code means the server answered and refused
 /// (`Remote`, with the code as the status); anything else never reached a reply.
+///
+/// SMTP's 4xx is the temporary refusal and its 5xx the permanent one, the reverse of HTTP.
 fn smtp_failure(e: &lettre::transport::smtp::Error, secrets: &Secrets) -> DeliveryFailure {
-    let text = secrets.redact(&e.to_string());
-    match e.status() {
-        Some(code) => DeliveryFailure::remote(code.to_string().parse::<u16>().ok(), text, None),
+    smtp_refusal(
+        e.status().map(|code| code.to_string()),
+        secrets.redact(&e.to_string()),
+    )
+}
+
+fn smtp_refusal(code: Option<String>, text: String) -> DeliveryFailure {
+    match code {
+        Some(code) => {
+            let failure = DeliveryFailure::remote(code.parse::<u16>().ok(), text, None);
+            if code.starts_with('4') {
+                failure.retry_later(None)
+            } else {
+                failure
+            }
+        }
         None => DeliveryFailure::network(text),
     }
 }
 
-/// Fan-out channel: deliver to every configured channel; fails if any fails (so the
-/// dispatcher's retry covers a transient outage on any of them).
-pub struct MultiChannel {
-    channels: Vec<Box<dyn NotifyChannel>>,
-}
-
-#[async_trait]
-impl NotifyChannel for MultiChannel {
-    async fn deliver(&self, notification: &Notification) -> Result<(), NotifyError> {
-        for channel in &self.channels {
-            channel.deliver(notification).await?;
-        }
-        Ok(())
-    }
-
-    // Must forward (not inherit the no-op default) or a lifecycle-aware child channel
-    // would never see its resolve.
-    async fn deliver_resolve(
-        &self,
-        notification: &Notification,
-    ) -> Result<ResolveSent, NotifyError> {
-        // Sent when any child sent one: the environment default pairs a webhook with an email,
-        // and neither has anything to close, so that pair answers `NothingToSend`.
-        let mut sent = ResolveSent::NothingToSend;
-        for channel in &self.channels {
-            if channel.deliver_resolve(notification).await? == ResolveSent::Sent {
-                sent = ResolveSent::Sent;
-            }
-        }
-        Ok(sent)
-    }
-
-    // Forwarded for the same reason: the webhook in the pair has an update to send.
-    async fn deliver_update(
-        &self,
-        notification: &Notification,
-    ) -> Result<ResolveSent, NotifyError> {
-        let mut sent = ResolveSent::NothingToSend;
-        for channel in &self.channels {
-            if channel.deliver_update(notification).await? == ResolveSent::Sent {
-                sent = ResolveSent::Sent;
-            }
-        }
-        Ok(sent)
-    }
+/// One kind of the environment default route, live.
+#[derive(Clone)]
+struct DefaultRoute {
+    kind: DefaultRouteKind,
+    dispatcher: Arc<Dispatcher<Arc<dyn NotifyChannel>>>,
+    /// Where it sends, for the delivery log (ADR-269).
+    destination: Option<String>,
 }
 
 /// A channel's notification-template override plus the one thing rendering needs to know about
@@ -1139,12 +1131,15 @@ struct BuiltChannel {
 /// see [`Notifier::install_routing`].
 struct Routing {
     /// Env-configured channels (`YAGRA_WEBHOOK_URL`/`YAGRA_SMTP_*`) — fire for *every* alert,
-    /// preserving the pre-routing behaviour. `None` if no env channel is set.
+    /// preserving the pre-routing behaviour. Empty if no env channel is set.
+    ///
+    /// One entry per kind, each with its own dispatcher: a mail server that is down neither keeps
+    /// the webhook from being told nor makes it be told twice (ADR-295 decision 10).
     ///
     /// **Always the built-in format.** It has no channel id and no database row, so there is
     /// nothing for a per-channel override to hang off (ADR-039 decision 1); a deployment that
     /// wants templated notifications configures a channel in the UI.
-    default: Option<Arc<Dispatcher<Arc<dyn NotifyChannel>>>>,
+    defaults: Vec<DefaultRoute>,
     /// DB channels by id, each with its own dedup state (preserved across config refresh).
     channels: HashMap<Uuid, Arc<Dispatcher<Arc<dyn NotifyChannel>>>>,
     /// Per-channel template overrides, for the channels that have one. Absent = built-in format.
@@ -1158,8 +1153,6 @@ struct Routing {
     /// Each channel's name and where it sends, for the delivery log (ADR-269).
     names: HashMap<Uuid, String>,
     destinations: HashMap<Uuid, String>,
-    /// Where the env default route sends, for the delivery log (ADR-269).
-    default_destination: Option<String>,
 }
 
 impl Routing {
@@ -1216,6 +1209,10 @@ impl Routing {
 const M_DISPATCH: &str = "yagra_notification_dispatch_total";
 /// Notifications kept back because their node was outside its delivery hours (ADR-226), by event.
 const M_HELD: &str = "yagra_notification_held_total";
+/// Failed notifications that could not be kept to be sent again, and so are lost (ADR-295).
+const M_RETRY_LOST: &str = "yagra_notification_retry_lost_total";
+/// The longest the delivery worker waits for the retry store before it goes on without it.
+const RETRY_STORE_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
 /// Wall time for one dispatch, including retries and backoff. See [`M_DISPATCH`].
 const M_DELIVERY_SECONDS: &str = "yagra_notification_delivery_seconds";
 
@@ -1265,11 +1262,23 @@ fn record_dispatch(
 /// `YAGRA_WEBHOOK_URL` and `YAGRA_SMTP_*`, so a type naming PagerDuty or JSM here would advertise
 /// a default route nobody can configure. Reported by kind only — never the URL, host or address,
 /// which are secrets like a channel's sealed config.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, utoipa::ToSchema)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, utoipa::ToSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum DefaultRouteKind {
     Webhook,
     Email,
+}
+
+impl DefaultRouteKind {
+    /// The same kind as a stored channel names it, for the delivery log.
+    fn channel_kind(self) -> ChannelKind {
+        match self {
+            Self::Webhook => ChannelKind::Webhook,
+            Self::Email => ChannelKind::Email,
+        }
+    }
 }
 
 /// Forwards alert lifecycle to the configured channels with the engine's dedup + retry
@@ -1344,6 +1353,9 @@ pub struct Notifier {
     /// Where a notification outside its node's hours is kept until they open (ADR-226 decision
     /// 7). `None` in skeleton mode and in tests that do not ask, which holds nothing.
     held: RwLock<Option<Arc<dyn HeldStore>>>,
+    /// Where a notification that did not arrive is kept to be sent again (ADR-295). `None` in
+    /// skeleton mode and in tests that do not ask, which keeps nothing.
+    retries: RwLock<Option<Arc<dyn RetryStore>>>,
     /// The WebUI address an administrator set (ADR-260), which every notification links to.
     /// `None` until one is set, and then nothing a notification carries changes at all.
     webui_url: RwLock<Option<Arc<str>>>,
@@ -1354,41 +1366,33 @@ impl Notifier {
     /// email via `YAGRA_SMTP_*`). DB channels/rules are layered on later via `set_routing`.
     #[must_use]
     pub fn from_env() -> Self {
-        let mut channels: Vec<Box<dyn NotifyChannel>> = Vec::new();
-        let mut kinds = Vec::new();
-        let mut destinations = Vec::new();
+        let mut routes = Vec::new();
+        let route = |kind, channel: Arc<dyn NotifyChannel>, destination: Option<String>| {
+            tracing::info!(?kind, "alert notifier default route enabled");
+            DefaultRoute {
+                kind,
+                dispatcher: Arc::new(Dispatcher::new(channel, RetryPolicy::default())),
+                destination: destination.map(|d| d.chars().take(DESTINATION_MAX).collect()),
+            }
+        };
         if let Ok(url) = std::env::var("YAGRA_WEBHOOK_URL") {
             if !url.is_empty() {
-                destinations.extend(url_origin(&url));
-                channels.push(Box::new(WebhookChannel::new(url)));
-                kinds.push(DefaultRouteKind::Webhook);
+                let origin = url_origin(&url);
+                routes.push(route(
+                    DefaultRouteKind::Webhook,
+                    Arc::new(WebhookChannel::new(url)),
+                    origin,
+                ));
             }
         }
         if let Some(email) = EmailChannel::from_env() {
-            destinations.extend(
-                std::env::var("YAGRA_SMTP_TO")
-                    .ok()
-                    .map(|to| to.trim().to_owned())
-                    .filter(|to| !to.is_empty()),
-            );
-            channels.push(Box::new(email));
-            kinds.push(DefaultRouteKind::Email);
+            let to = std::env::var("YAGRA_SMTP_TO")
+                .ok()
+                .map(|to| to.trim().to_owned())
+                .filter(|to| !to.is_empty());
+            routes.push(route(DefaultRouteKind::Email, Arc::new(email), to));
         }
-        let default = (!channels.is_empty()).then(|| {
-            tracing::info!(
-                channels = channels.len(),
-                "alert notifier default route enabled"
-            );
-            Arc::new(MultiChannel { channels }) as Arc<dyn NotifyChannel>
-        });
-        let destination = (!destinations.is_empty()).then(|| {
-            destinations
-                .join(", ")
-                .chars()
-                .take(DESTINATION_MAX)
-                .collect()
-        });
-        Self::with_default_route(default, kinds, destination)
+        Self::with_routes(routes)
     }
 
     /// A notifier over a given default route, with no DB channels or rules yet.
@@ -1402,31 +1406,40 @@ impl Notifier {
     /// developer who happens to have one exported would make a test deliver a real webhook or a
     /// real mail. `with_default(None)` has no route at all and so cannot (`api::tests_support`).
     ///
-    /// It reports no default-route kinds; a test that asks what the route is made of builds
+    /// The one channel stands for the environment's webhook; a test that wants both kinds builds
     /// through [`Self::with_default_kinds`].
     #[cfg(test)]
     pub(crate) fn with_default(default: Option<Arc<dyn NotifyChannel>>) -> Self {
-        Self::with_default_kinds(default, Vec::new())
+        Self::with_default_kinds(
+            default
+                .map(|c| (DefaultRouteKind::Webhook, c))
+                .into_iter()
+                .collect(),
+        )
     }
 
-    /// [`Self::with_default`], naming the kinds of channel the default route is made of.
+    /// [`Self::with_default`], one channel for each kind the default route is made of.
     #[cfg(test)]
     pub(crate) fn with_default_kinds(
-        default: Option<Arc<dyn NotifyChannel>>,
-        default_kinds: Vec<DefaultRouteKind>,
+        defaults: Vec<(DefaultRouteKind, Arc<dyn NotifyChannel>)>,
     ) -> Self {
-        Self::with_default_route(default, default_kinds, None)
+        Self::with_routes(
+            defaults
+                .into_iter()
+                .map(|(kind, channel)| DefaultRoute {
+                    kind,
+                    dispatcher: Arc::new(Dispatcher::new(channel, RetryPolicy::default())),
+                    destination: None,
+                })
+                .collect(),
+        )
     }
 
-    /// [`Self::with_default_kinds`], also naming where the default route sends (ADR-269).
-    fn with_default_route(
-        default: Option<Arc<dyn NotifyChannel>>,
-        default_kinds: Vec<DefaultRouteKind>,
-        default_destination: Option<String>,
-    ) -> Self {
+    fn with_routes(defaults: Vec<DefaultRoute>) -> Self {
         Self {
+            default_kinds: defaults.iter().map(|d| d.kind).collect(),
             routing: RwLock::new(Arc::new(Routing {
-                default: default.map(|c| Arc::new(Dispatcher::new(c, RetryPolicy::default()))),
+                defaults,
                 channels: HashMap::new(),
                 overrides: HashMap::new(),
                 rules: Vec::new(),
@@ -1434,7 +1447,6 @@ impl Notifier {
                 kinds: HashMap::new(),
                 names: HashMap::new(),
                 destinations: HashMap::new(),
-                default_destination,
             })),
             facts: RwLock::new(None),
             any_templates: AtomicBool::new(false),
@@ -1443,11 +1455,11 @@ impl Notifier {
             webui_url: RwLock::new(None),
             delivery_log: RwLock::new(None),
             sides: std::sync::Mutex::new(HashMap::new()),
-            default_kinds,
             clock: RwLock::new(Arc::new(RuleClock::default())),
             catch_all: RwLock::new(Arc::new(Vec::new())),
             rule_reach: RwLock::new(Arc::new(RuleReach::new())),
             held: RwLock::new(None),
+            retries: RwLock::new(None),
         }
     }
 
@@ -1595,8 +1607,7 @@ impl Notifier {
             Ordering::Relaxed,
         );
         *slot = Arc::new(Routing {
-            default: slot.default.clone(),
-            default_destination: slot.default_destination.clone(),
+            defaults: slot.defaults.clone(),
             channels: next,
             overrides,
             rules,
@@ -1630,6 +1641,19 @@ impl Notifier {
     /// with a write side.
     pub fn set_held_store(&self, store: Arc<dyn HeldStore>) {
         *self.held.write().expect("notifier held lock poisoned") = Some(store);
+    }
+
+    /// Attach the store a failed notification is kept in to be sent again (ADR-295). Called once at
+    /// startup by a core with a write side.
+    pub(crate) fn set_retry_store(&self, store: Arc<dyn RetryStore>) {
+        *self.retries.write().expect("notifier retry lock poisoned") = Some(store);
+    }
+
+    fn retry_store(&self) -> Option<Arc<dyn RetryStore>> {
+        self.retries
+            .read()
+            .expect("notifier retry lock poisoned")
+            .clone()
     }
 
     /// Replace the zones a rule's window is read in (refreshed alongside routing). Not `async`,
@@ -1755,10 +1779,36 @@ impl Notifier {
 
     /// [`Self::handle`] at a given instant, so a test can stand inside or outside a rule's hours.
     async fn handle_at(&self, action: NotifyAction, now: chrono::DateTime<chrono::Utc>) {
+        self.withdraw_waiting_fires(&action).await;
         if self.drop_with_held_fire(&action).await {
             return;
         }
         self.deliver_at(action, now, false).await;
+    }
+
+    /// An end takes back the fires still waiting to be sent again, before the end itself goes out
+    /// (ADR-295 decision 6). The end is still sent: a fire that timed out may have arrived.
+    ///
+    /// Bounded, because this is the delivery worker's own time. If it cannot be done the retry loop
+    /// still asks whether the alert is open before it sends anything.
+    async fn withdraw_waiting_fires(&self, action: &NotifyAction) {
+        let alert = match action {
+            NotifyAction::Fire(_) | NotifyAction::Update(_) | NotifyAction::Regroup(_) => return,
+            NotifyAction::Resolve(a) | NotifyAction::Suppress(a) => a,
+        };
+        let Some(store) = self.retry_store() else {
+            return;
+        };
+        let clear = store.clear_fires(&alert.subject, alert.check);
+        match tokio::time::timeout(RETRY_STORE_WAIT, clear).await {
+            Ok(Ok(())) => {}
+            Ok(Err(e)) => {
+                tracing::warn!(error = %e, "could not withdraw a notification waiting to be sent again");
+            }
+            Err(_) => {
+                tracing::warn!("withdrawing a notification waiting to be sent again timed out");
+            }
+        }
     }
 
     /// An end (resolve or roll-up) whose fire is still held reaches nobody, because its fire never
@@ -1783,8 +1833,8 @@ impl Notifier {
                 self.forget_side(alert);
                 let key = alert.dedup_key();
                 let routing = self.routing();
-                if let Some(d) = routing.default.as_ref() {
-                    d.mark_resolved(&key).await;
+                for d in &routing.defaults {
+                    d.dispatcher.mark_resolved(&key).await;
                 }
                 for d in routing.channels.values() {
                     d.mark_resolved(&key).await;
@@ -1959,8 +2009,8 @@ impl Notifier {
                     // incident, or the close skips it and its incident never closes (ADR-259
                     // decision 5).
                     let key = alert.dedup_key();
-                    if let Some(d) = routing.default.as_ref() {
-                        d.mark_resolved(&key).await;
+                    for d in &routing.defaults {
+                        d.dispatcher.mark_resolved(&key).await;
                     }
                     for (id, d) in &routing.channels {
                         if matched.contains(id) {
@@ -1980,11 +2030,12 @@ impl Notifier {
                     facts: facts.as_ref(),
                     message: "alert notification dispatched",
                 };
-                if let Some(d) = routing.default.as_ref() {
+                for d in &routing.defaults {
                     let started = std::time::Instant::now();
                     let at = chrono::Utc::now();
-                    let report = d.dispatch(notification.clone()).await;
-                    self.after_dispatch(&done, routing.default_target(), &report, at, started);
+                    let report = d.dispatcher.dispatch(notification.clone()).await;
+                    self.after_dispatch(&done, d.target(), &report, at, started)
+                        .await;
                 }
                 for id in matched.iter().copied() {
                     if let Some(d) = routing.channels.get(&id) {
@@ -2008,7 +2059,8 @@ impl Notifier {
                             }
                         };
                         let target = routing.channel_target(id, route, behind);
-                        self.after_dispatch(&done, target, &report, at, started);
+                        self.after_dispatch(&done, target, &report, at, started)
+                            .await;
                     }
                 }
             }
@@ -2018,8 +2070,8 @@ impl Notifier {
                 // remote incident to close — just clear local dedup (mirror of the fire path).
                 if alert.root_cause.is_some() {
                     let key = alert.dedup_key();
-                    if let Some(d) = routing.default.as_ref() {
-                        d.mark_resolved(&key).await;
+                    for d in &routing.defaults {
+                        d.dispatcher.mark_resolved(&key).await;
                     }
                     for d in routing.channels.values() {
                         d.mark_resolved(&key).await;
@@ -2117,11 +2169,12 @@ impl Notifier {
             facts,
             message,
         };
-        if let Some(d) = routing.default.as_ref() {
+        for d in &routing.defaults {
             let started = std::time::Instant::now();
             let at = chrono::Utc::now();
-            let report = d.dispatch_resolve(notification.clone()).await;
-            self.after_dispatch(&done, routing.default_target(), &report, at, started);
+            let report = d.dispatcher.dispatch_resolve(notification.clone()).await;
+            self.after_dispatch(&done, d.target(), &report, at, started)
+                .await;
         }
         for (id, d) in &routing.channels {
             // A channel the fire reached still gets the close when no rule matches any more — the
@@ -2142,7 +2195,8 @@ impl Notifier {
                 } else {
                     routing.channel_target(*id, DeliveryRoute::OpenIncident, Vec::new())
                 };
-                self.after_dispatch(&done, target, &report, at, started);
+                self.after_dispatch(&done, target, &report, at, started)
+                    .await;
             } else {
                 d.mark_resolved(&key).await;
             }
@@ -2165,11 +2219,12 @@ impl Notifier {
             facts,
             message: "outage update dispatched",
         };
-        if let Some(d) = routing.default.as_ref() {
+        for d in &routing.defaults {
             let started = std::time::Instant::now();
             let at = chrono::Utc::now();
-            if let Some(report) = d.dispatch_update(notification.clone()).await {
-                self.after_dispatch(&done, routing.default_target(), &report, at, started);
+            if let Some(report) = d.dispatcher.dispatch_update(notification.clone()).await {
+                self.after_dispatch(&done, d.target(), &report, at, started)
+                    .await;
             }
         }
         for (id, d) in &routing.channels {
@@ -2179,19 +2234,21 @@ impl Notifier {
             let at = chrono::Utc::now();
             if let Some(report) = d.dispatch_update(n).await {
                 let target = routing.channel_target(*id, DeliveryRoute::OpenIncident, Vec::new());
-                self.after_dispatch(&done, target, &report, at, started);
+                self.after_dispatch(&done, target, &report, at, started)
+                    .await;
             }
         }
     }
 
-    /// Everything that follows one dispatch: the two metrics, the log line, and the delivery-log
-    /// row (ADR-195). `to` says which channel it was - none for the environment default route -
+    /// Everything that follows one dispatch: the two metrics, the log line, the row that has it
+    /// sent again when it failed in a way that may pass (ADR-295), and the delivery-log row
+    /// (ADR-195). `to` says which channel it was - none for the environment default route -
     /// and why it went there (ADR-269).
     ///
     /// One function rather than four copies, because the four used to be one `info!` each and
     /// now carry the failure's side and status too - the copies that drift are the ones nobody
     /// reads during an incident.
-    fn after_dispatch(
+    async fn after_dispatch(
         &self,
         done: &Delivered<'_>,
         to: Target,
@@ -2226,6 +2283,12 @@ impl Notifier {
             // decision 4). A skipped resolve is a webhook or an email, which close nothing.
             DispatchOutcome::Suppressed | DispatchOutcome::Skipped => return,
         };
+        // Before the log row, which names it: a log row waiting on nothing reads as withdrawn.
+        let retry_id = if report.worth_retrying() {
+            self.keep_for_retry(done, to.retry_target(), at).await
+        } else {
+            None
+        };
         let log = self
             .delivery_log
             .read()
@@ -2250,10 +2313,102 @@ impl Notifier {
                     .filter(|n| !n.is_empty()),
                 severity: Some(done.alert.severity),
                 delivered,
+                retry_id,
                 duration: started.elapsed(),
                 attempts: report.attempts.clone(),
             });
         }
+    }
+
+    /// Keep a failed notification to be sent again, and say under which id. `None` when it is not
+    /// kept: an outage update (a late fire names every node in the outage anyway), no store, or a
+    /// store that could not take it - which loses it, as every failure did before ADR-295.
+    async fn keep_for_retry(
+        &self,
+        done: &Delivered<'_>,
+        target: Option<RetryTarget>,
+        at: chrono::DateTime<chrono::Utc>,
+    ) -> Option<Uuid> {
+        let event = match done.event {
+            NotifyEvent::Fire => HeldEvent::Fire,
+            NotifyEvent::Resolve => HeldEvent::Resolve,
+            NotifyEvent::Suppress => HeldEvent::Suppress,
+            NotifyEvent::Update => return None,
+        };
+        let store = self.retry_store()?;
+        let row = RetryRow::new(target?, event, done.alert, at);
+        match tokio::time::timeout(RETRY_STORE_WAIT, store.put(&row)).await {
+            Ok(Ok(())) => return Some(row.id),
+            Ok(Err(e)) => {
+                tracing::warn!(error = %e, "could not keep a failed notification; it is lost");
+            }
+            Err(_) => tracing::warn!("keeping a failed notification timed out; it is lost"),
+        }
+        metrics::counter!(M_RETRY_LOST).increment(1);
+        None
+    }
+
+    fn dispatcher_for(
+        routing: &Routing,
+        target: RetryTarget,
+    ) -> Option<&Arc<Dispatcher<Arc<dyn NotifyChannel>>>> {
+        match target {
+            RetryTarget::Channel(id) => routing.channels.get(&id),
+            RetryTarget::Default(kind) => routing
+                .defaults
+                .iter()
+                .find(|d| d.kind == kind)
+                .map(|d| &d.dispatcher),
+        }
+    }
+
+    /// Whether this core can send to `target` at the moment: a channel that is switched off, or
+    /// not loaded yet, cannot be.
+    pub(crate) fn has_target(&self, target: RetryTarget) -> bool {
+        Self::dispatcher_for(&self.routing(), target).is_some()
+    }
+
+    /// Whether the last thing `target` did was fail in a way that may pass.
+    pub(crate) fn is_failing(&self, target: RetryTarget) -> bool {
+        Self::dispatcher_for(&self.routing(), target).is_some_and(|d| d.is_failing())
+    }
+
+    /// Send one notification to one target again, once, if `still_owed` says so under that target's
+    /// lock ([`Dispatcher::redeliver`]). Written as it is now: the current template, names and
+    /// link. `None` when this core has no such target.
+    pub(crate) async fn redeliver_to<F, Fut>(
+        &self,
+        target: RetryTarget,
+        event: HeldEvent,
+        alert: &Alert,
+        still_owed: F,
+    ) -> Option<Redelivered>
+    where
+        F: FnOnce() -> Fut + Send,
+        Fut: std::future::Future<Output = Option<bool>> + Send,
+    {
+        let (event, kind) = match event {
+            HeldEvent::Fire => (NotifyEvent::Fire, Redelivery::Fire),
+            HeldEvent::Resolve => (NotifyEvent::Resolve, Redelivery::Close),
+            HeldEvent::Suppress => (NotifyEvent::Suppress, Redelivery::Close),
+        };
+        let facts = self.context(alert, event).await;
+        let facts = facts.as_ref();
+        let routing = self.routing();
+        let dispatcher = Self::dispatcher_for(&routing, target)?;
+        let json = with_subject_facts(json_notification(alert, event, facts), facts);
+        let notification = match target {
+            RetryTarget::Default(_) => json,
+            RetryTarget::Channel(id) => {
+                let text = routing
+                    .text
+                    .contains(&id)
+                    .then(|| text_notification(alert, event, facts));
+                let base = routing.builtin_for(id, &json, text.as_ref());
+                for_channel(id, &routing.overrides, facts, base)
+            }
+        };
+        Some(dispatcher.redeliver(notification, kind, still_owed).await)
     }
 }
 
@@ -2261,13 +2416,13 @@ impl Notifier {
 /// later from what is open names the members the engine would have put on it (ADR-270). Built
 /// once per release pass, so a morning that releases many held fires reads `active` once, not
 /// once each.
-fn members_by_border(active: &[Alert]) -> HashMap<NodeId, Vec<NodeId>> {
+pub(crate) fn members_by_border(active: &[Alert]) -> HashMap<NodeId, Vec<NodeId>> {
     yagra_alert::engine::members_by_border(active)
 }
 
 /// What `border`'s fire carries, read from [`members_by_border`]: its members when it is a
 /// liveness alert, nothing otherwise.
-fn grouped_in(members: &HashMap<NodeId, Vec<NodeId>>, border: &Alert) -> Vec<NodeId> {
+pub(crate) fn grouped_in(members: &HashMap<NodeId, Vec<NodeId>>, border: &Alert) -> Vec<NodeId> {
     if border.metric != crate::alerts::LIVENESS {
         return Vec::new();
     }
@@ -2302,6 +2457,8 @@ enum FireRoute {
 struct Target {
     /// `None` for the environment default route.
     channel: Option<Uuid>,
+    /// Which kind of the default route it was, when it was that.
+    default: Option<DefaultRouteKind>,
     kind: Option<ChannelKind>,
     name: Option<String>,
     destination: Option<String>,
@@ -2309,23 +2466,36 @@ struct Target {
     rules: Vec<DeliveryRule>,
 }
 
-impl Routing {
+impl Target {
+    /// The same target as a waiting notification names it.
+    fn retry_target(&self) -> Option<RetryTarget> {
+        self.channel
+            .map(RetryTarget::Channel)
+            .or(self.default.map(RetryTarget::Default))
+    }
+}
+
+impl DefaultRoute {
     /// The environment default route, which hears every alert whatever the rules say.
-    fn default_target(&self) -> Target {
+    fn target(&self) -> Target {
         Target {
             channel: None,
-            kind: None,
+            default: Some(self.kind),
+            kind: Some(self.kind.channel_kind()),
             name: None,
-            destination: self.default_destination.clone(),
+            destination: self.destination.clone(),
             route: DeliveryRoute::DefaultRoute,
             rules: Vec::new(),
         }
     }
+}
 
+impl Routing {
     /// Channel `id`, reached for `route` through `rules`.
     fn channel_target(&self, id: Uuid, route: DeliveryRoute, rules: Vec<DeliveryRule>) -> Target {
         Target {
             channel: Some(id),
+            default: None,
             kind: self.kinds.get(&id).copied(),
             name: self.names.get(&id).cloned(),
             destination: self.destinations.get(&id).cloned(),
@@ -3196,7 +3366,33 @@ mod template_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use yagra_alert::Retry;
     use yagra_common::{NodeId, NodeState};
+
+    /// ADR-295 decision 1: which refusals are worth another try, and that HTTP and SMTP read the
+    /// same digits the other way round.
+    #[tokio::test]
+    async fn only_a_passing_refusal_is_worth_another_try() {
+        for (status, passes) in [
+            (400, false),
+            (401, false),
+            (403, false),
+            (404, false),
+            (408, true),
+            (429, true),
+            (500, true),
+            (503, true),
+        ] {
+            let f = refusal(synth_response(status, &[]), &Secrets::default()).await;
+            assert_eq!(f.may_pass(), passes, "HTTP {status}");
+        }
+        for (code, passes) in [("421", true), ("451", true), ("535", false), ("550", false)] {
+            let f = smtp_refusal(Some(code.to_owned()), "refused".to_owned());
+            assert_eq!(f.may_pass(), passes, "SMTP {code}");
+            assert_eq!(f.status, code.parse().ok());
+        }
+        assert!(smtp_refusal(None, "timed out".to_owned()).may_pass());
+    }
 
     #[tokio::test]
     async fn vendor_response_handles_success_failure_429_and_extra_ok() {
@@ -3212,10 +3408,10 @@ mod tests {
                 .await
                 .is_err()
         );
-        // 429 waits out Retry-After then errs so the retry policy counts the attempt.
+        // 429 hands its Retry-After on instead of waiting it out here.
         let start = std::time::Instant::now();
         let r = vendor_response(
-            synth_response(429, &[("retry-after", "0")]),
+            synth_response(429, &[("retry-after", "7")]),
             None,
             &Secrets::default(),
         )
@@ -3223,6 +3419,12 @@ mod tests {
         let f = r.unwrap_err().into_failure();
         assert_eq!(f.message, "rate limited (429)");
         assert_eq!(f.status, Some(429));
+        assert_eq!(
+            f.retry,
+            Retry::Later {
+                after: Some(std::time::Duration::from_secs(7))
+            }
+        );
         assert!(start.elapsed() < std::time::Duration::from_secs(5));
         // JSM close treats 404 (already closed) as success — resolve stays idempotent.
         let ok404 = vendor_response(
@@ -4536,10 +4738,10 @@ mod delivery_tests {
         assert!(Notifier::with_default(None)
             .default_route_kinds()
             .is_empty());
-        let n = Notifier::with_default_kinds(
-            Some(Arc::new(Recorder(log()))),
-            vec![DefaultRouteKind::Webhook, DefaultRouteKind::Email],
-        );
+        let n = Notifier::with_default_kinds(vec![
+            (DefaultRouteKind::Webhook, Arc::new(Recorder(log()))),
+            (DefaultRouteKind::Email, Arc::new(Recorder(log()))),
+        ]);
         n.install_routing(Vec::new(), Vec::new());
         assert_eq!(
             n.default_route_kinds(),

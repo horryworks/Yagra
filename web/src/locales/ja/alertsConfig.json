@@ -450,6 +450,8 @@
       },
       "result": {
         "delivered": "配信済み",
+        "retrying": "再送待ち",
+        "withdrawn": "取りやめ",
         "failed": "失敗",
         "unknown": "不明"
       },

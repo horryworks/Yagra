@@ -199,6 +199,7 @@ export function DeliveryDetail({ row, nested = false }: { row: DeliveryRow; nest
       <ol className="routing-log-attempts">
         {row.attempt_log.map((a, i) => (
           <li key={i}>
+            {a.at && <TimeCell iso={a.at} />}{' '}
             <span className="mono">{durationText(a.duration_ms)}</span>{' '}
             {a.side ? (
               <>

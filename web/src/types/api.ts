@@ -948,7 +948,13 @@ export const DELIVERY_EVENTS = [
 export type DeliveryEvent = (typeof DELIVERY_EVENTS)[number];
 
 /** Whether a delivery arrived. Pinned to the schema by `schemaEnumPins`. */
-export const DELIVERY_RESULTS = ['delivered', 'failed', 'unknown'] as const;
+export const DELIVERY_RESULTS = [
+  'delivered',
+  'failed',
+  'retrying',
+  'withdrawn',
+  'unknown',
+] as const;
 export type DeliveryResult = (typeof DELIVERY_RESULTS)[number];
 
 /** Where a failed delivery failed: inside Yagra, on the way, or at the receiving service. Pinned to

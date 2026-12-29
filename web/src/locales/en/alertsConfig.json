@@ -453,6 +453,8 @@
       },
       "result": {
         "delivered": "Delivered",
+        "retrying": "Will retry",
+        "withdrawn": "Withdrawn",
         "failed": "Failed",
         "unknown": "Unknown"
       },

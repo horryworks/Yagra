@@ -605,6 +605,7 @@ fn test_records(
         subject_name: None,
         severity: None,
         delivered: attempt.failure.is_none(),
+        retry_id: None,
         duration: attempt.duration,
         attempts: vec![attempt.clone()],
     };
@@ -638,7 +639,8 @@ pub(crate) struct DeliveryQuery {
     /// Comma-separated channel ids, and/or `default` for the environment default route. Empty or
     /// absent means every channel.
     channel: Option<String>,
-    /// Comma-separated results (`delivered`, `failed`); empty or absent means both.
+    /// Comma-separated results (`delivered`, `failed`, `retrying`, `withdrawn`); empty or absent
+    /// means all.
     result: Option<String>,
     /// Comma-separated sides a failure happened on (`yagra`, `network`, `remote`); empty or absent
     /// means every side. A delivered row has no side, so naming any side excludes it.

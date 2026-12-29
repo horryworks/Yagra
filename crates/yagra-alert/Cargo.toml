@@ -29,6 +29,10 @@ serde_json = { workspace = true }
 tracing = { workspace = true }
 metrics = { workspace = true }
 
+[dev-dependencies]
+# Paused time, for the waits between delivery attempts.
+tokio = { workspace = true, features = ["test-util"] }
+
 [features]
 # The shared alert fixtures (`testkit`) and the test-only engine hooks. `yagra-core` enables it from
 # **dev-dependencies** only, which resolver v2 does not unify into a normal build, so none of it

@@ -21483,7 +21483,7 @@
           {
             "name": "result",
             "in": "query",
-            "description": "Comma-separated results (`delivered`, `failed`); empty or absent means both.",
+            "description": "Comma-separated results (`delivered`, `failed`, `retrying`, `withdrawn`); empty or absent\nmeans all.",
             "required": false,
             "schema": {
               "type": "string"
@@ -36728,6 +36728,13 @@
           "duration_ms"
         ],
         "properties": {
+          "at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When it was made (RFC 3339). Absent for the attempts that directly followed the first one,\nand on rows written before it was kept."
+          },
           "duration_ms": {
             "type": "integer",
             "format": "int64",
@@ -36844,6 +36851,8 @@
         "enum": [
           "delivered",
           "failed",
+          "retrying",
+          "withdrawn",
           "unknown"
         ]
       },
@@ -36885,12 +36894,12 @@
             "items": {
               "$ref": "#/components/schemas/DeliveryAttempt"
             },
-            "description": "Every call made to the channel, oldest first."
+            "description": "The calls made to the channel, oldest first; at most the latest 20."
           },
           "attempts": {
             "type": "integer",
             "format": "int32",
-            "description": "How many calls were made to the channel."
+            "description": "How many calls were made to the channel, the later ones included."
           },
           "channel_id": {
             "type": [
@@ -36907,7 +36916,7 @@
               },
               {
                 "$ref": "#/components/schemas/ChannelKind",
-                "description": "The channel's kind when the delivery was made."
+                "description": "The channel's kind when the delivery was made; for the default route, which of its two\nkinds (webhook or email) it was."
               }
             ]
           },
@@ -36936,7 +36945,7 @@
           "duration_ms": {
             "type": "integer",
             "format": "int64",
-            "description": "Wall time for the whole delivery, retries and backoff included, in milliseconds."
+            "description": "Wall time for the whole delivery, retries and backoff included, in milliseconds. A call made\nlater adds its own time, not the wait before it."
           },
           "error": {
             "type": [
@@ -37006,7 +37015,7 @@
               },
               {
                 "$ref": "#/components/schemas/DeliverySide",
-                "description": "Where it failed; absent for a delivered row."
+                "description": "Where it last failed; absent for a delivered row."
               }
             ]
           },

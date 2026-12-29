@@ -164,10 +164,14 @@ export function queryFor(
 /** Append a page, dropping rows already held (a duplicate React key misrenders silently). */
 export { appendPage };
 
-/** What the channel column says: the channel's name, the default route, or - for a channel deleted
+/** What the channel column says: the channel's name, the default route and its kind, or - for a channel deleted
  *  since - its kind, so the row is still readable. */
 export function channelLabel(t: TFunction, r: DeliveryRow): string {
-  if (r.channel_id == null) return t('routing.log.defaultRoute');
+  if (r.channel_id == null) {
+    // A webhook and an email can both be configured, and each is a row of its own (ADR-295).
+    const route = t('routing.log.defaultRoute');
+    return r.channel_kind ? `${route} · ${channelKindLabel(r.channel_kind)}` : route;
+  }
   if (r.channel_name) return r.channel_name;
   return r.channel_kind
     ? t('routing.log.deletedChannelOfKind', { kind: channelKindLabel(r.channel_kind) })
@@ -183,8 +187,9 @@ export function routeText(t: TFunction, r: DeliveryRow): string | null {
 }
 
 /** The colour a delivery's result is drawn in, on the log and on an opened History row alike. */
-export function resultTone(result: DeliveryRow['result']): 'up' | 'critical' | 'neutral' {
+export function resultTone(result: DeliveryRow['result']): 'up' | 'critical' | 'warning' | 'neutral' {
   if (result === 'delivered') return 'up';
+  if (result === 'retrying') return 'warning';
   return result === 'failed' ? 'critical' : 'neutral';
 }
 

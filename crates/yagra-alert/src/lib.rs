@@ -37,7 +37,8 @@ use hysteresis::DwellTracker;
 pub use alert::{Alert, Breach, DedupKey, Subject, SubjectKind};
 pub use notify::{
     Attempt, DeliveryFailure, DispatchOutcome, DispatchReport, Dispatcher, FailureSide,
-    Notification, NotifyChannel, NotifyError, ResolveSent, RetryPolicy,
+    Notification, NotifyChannel, NotifyError, Redelivered, Redelivery, ResolveSent, Retry,
+    RetryPolicy,
 };
 
 use yagra_common::{CheckId, NodeId, NodeState};

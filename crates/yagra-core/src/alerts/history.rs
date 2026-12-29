@@ -502,7 +502,7 @@ fn open_alerts_sql(node_present: bool) -> String {
 const LATEST_TRANSITION_KEY: [&str; 3] = ["at_unix_ms", "resolved", "id"];
 
 /// `at_unix_ms DESC, resolved DESC, id DESC` — the tail of the restore's `DISTINCT ON` ordering.
-fn latest_order_by() -> String {
+pub(crate) fn latest_order_by() -> String {
     LATEST_TRANSITION_KEY
         .iter()
         .map(|c| format!("{c} DESC"))

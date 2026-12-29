@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::{PgPool, Row};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
-use yagra_alert::{Attempt, FailureSide};
+use yagra_alert::{Attempt, DeliveryFailure, FailureSide};
 use yagra_common::{NotifyEvent, Severity};
 
 use crate::alerts::notifications::ChannelKind;
@@ -78,8 +78,13 @@ impl From<NotifyEvent> for DeliveryEvent {
 pub enum DeliveryResult {
     /// The receiving service accepted it, possibly after retries.
     Delivered,
-    /// Every attempt failed.
+    /// It did not arrive, and is not being sent again.
     Failed,
+    /// It has not arrived yet, and will be sent again.
+    Retrying,
+    /// It did not arrive, and is no longer owed: its alert closed, or a newer notification took
+    /// its place.
+    Withdrawn,
     /// Written by a newer core with a result this one does not know.
     Unknown,
 }
@@ -87,6 +92,8 @@ pub enum DeliveryResult {
 yagra_base::stored_enum::token_enum!(DeliveryResult, Unknown, "notification_deliveries.result", [
     Delivered => "delivered",
     Failed => "failed",
+    Retrying => "retrying",
+    Withdrawn => "withdrawn",
     Unknown => "unknown",
 ]);
 
@@ -198,6 +205,9 @@ pub(crate) struct DeliveryRecord {
     pub subject_name: Option<String>,
     pub severity: Option<Severity>,
     pub delivered: bool,
+    /// The waiting notification this delivery left behind (ADR-295), when it is to be sent again.
+    /// That is what updates this row later.
+    pub retry_id: Option<Uuid>,
     /// Wall time for the whole delivery, retries and backoff included.
     pub duration: Duration,
     /// Every call made to the channel, oldest first.
@@ -207,6 +217,10 @@ pub(crate) struct DeliveryRecord {
 /// One call to the channel inside a delivery.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct DeliveryAttempt {
+    /// When it was made (RFC 3339). Absent for the attempts that directly followed the first one,
+    /// and on rows written before it was kept.
+    #[serde(default)]
+    pub at: Option<String>,
     /// How long the channel took to answer, in milliseconds.
     pub duration_ms: i64,
     /// Where it failed; absent when this attempt succeeded.
@@ -229,7 +243,8 @@ pub struct DeliveryRow {
     /// The channel's current name, or its name at delivery time once the channel is deleted;
     /// absent for the default route.
     pub channel_name: Option<String>,
-    /// The channel's kind when the delivery was made.
+    /// The channel's kind when the delivery was made; for the default route, which of its two
+    /// kinds (webhook or email) it was.
     pub channel_kind: Option<ChannelKind>,
     /// Where it was sent: scheme and host (for PagerDuty and JSM also the path, token-like parts
     /// replaced), or an email's recipients. Never a key. Absent on rows written before it was kept.
@@ -240,13 +255,14 @@ pub struct DeliveryRow {
     pub route_rules: Vec<DeliveryRule>,
     pub event: DeliveryEvent,
     pub result: DeliveryResult,
-    /// Where it failed; absent for a delivered row.
+    /// Where it last failed; absent for a delivered row.
     pub side: Option<DeliverySide>,
     /// The status of the last failed attempt, when the receiving service answered.
     pub status: Option<i32>,
-    /// How many calls were made to the channel.
+    /// How many calls were made to the channel, the later ones included.
     pub attempts: i32,
-    /// Wall time for the whole delivery, retries and backoff included, in milliseconds.
+    /// Wall time for the whole delivery, retries and backoff included, in milliseconds. A call made
+    /// later adds its own time, not the wait before it.
     pub duration_ms: i64,
     /// The alert's subject as stored: a node UUID, `pool:<name>`, `meraki_org:<id>`, or `test`.
     pub subject: String,
@@ -263,7 +279,7 @@ pub struct DeliveryRow {
     /// The start of what the receiving service answered (at most 512 characters), with the
     /// channel's URL, host and key replaced by `<redacted>`.
     pub response: Option<String>,
-    /// Every call made to the channel, oldest first.
+    /// The calls made to the channel, oldest first; at most the latest 20.
     pub attempt_log: Vec<DeliveryAttempt>,
 }
 
@@ -421,18 +437,24 @@ fn bind_filter<'q>(
 /// The columns derived from a record's attempts: the side, status, error and response of the
 /// failure that decided it. `None`s for a delivered record - an earlier failed attempt stays in
 /// the attempt log, but the row as a whole did not fail.
-fn failure_columns(
-    r: &DeliveryRecord,
-) -> (
+fn failure_columns(r: &DeliveryRecord) -> FailureColumns {
+    if r.delivered {
+        return failure_of(None);
+    }
+    failure_of(r.attempts.iter().rev().find_map(|a| a.failure.as_ref()))
+}
+
+/// The `side`, `status`, `error` and `response` columns.
+pub(crate) type FailureColumns = (
     Option<&'static str>,
     Option<i32>,
     Option<String>,
     Option<String>,
-) {
-    if r.delivered {
-        return (None, None, None, None);
-    }
-    match r.attempts.iter().rev().find_map(|a| a.failure.as_ref()) {
+);
+
+/// One failure as the columns that describe it.
+pub(crate) fn failure_of(failure: Option<&DeliveryFailure>) -> FailureColumns {
+    match failure {
         Some(f) => (
             Some(DeliverySide::from(f.side).as_str()),
             f.status.map(i32::from),
@@ -443,19 +465,28 @@ fn failure_columns(
     }
 }
 
-fn millis(d: Duration) -> i64 {
+pub(crate) fn millis(d: Duration) -> i64 {
     i64::try_from(d.as_millis()).unwrap_or(i64::MAX)
 }
 
-fn attempt_log(attempts: &[Attempt]) -> Vec<DeliveryAttempt> {
+/// One call to the channel as the log keeps it.
+pub(crate) fn attempt_entry(a: &Attempt, at: Option<DateTime<Utc>>) -> DeliveryAttempt {
+    DeliveryAttempt {
+        at: at.map(|t| t.to_rfc3339()),
+        duration_ms: millis(a.duration),
+        side: a.failure.as_ref().map(|f| f.side.into()),
+        status: a.failure.as_ref().and_then(|f| f.status.map(i32::from)),
+        error: a.failure.as_ref().map(|f| f.message.clone()),
+    }
+}
+
+/// A delivery's calls, the first with the time the delivery started. The ones after it followed
+/// within seconds and were not timed on the clock.
+fn attempt_log(started: DateTime<Utc>, attempts: &[Attempt]) -> Vec<DeliveryAttempt> {
     attempts
         .iter()
-        .map(|a| DeliveryAttempt {
-            duration_ms: millis(a.duration),
-            side: a.failure.as_ref().map(|f| f.side.into()),
-            status: a.failure.as_ref().and_then(|f| f.status.map(i32::from)),
-            error: a.failure.as_ref().map(|f| f.message.clone()),
-        })
+        .enumerate()
+        .map(|(i, a)| attempt_entry(a, (i == 0).then_some(started)))
         .collect()
 }
 
@@ -470,7 +501,7 @@ impl DeliveryLogRepo {
         Self { pool }
     }
 
-    /// Insert a batch. 21 columns ×[`WRITE_BATCH_MAX`] stays far under PostgreSQL's
+    /// Insert a batch. 22 columns ×[`WRITE_BATCH_MAX`] stays far under PostgreSQL's
     /// 65,535-parameter ceiling.
     pub(crate) async fn insert(&self, records: &[DeliveryRecord]) -> anyhow::Result<u64> {
         if records.is_empty() {
@@ -481,16 +512,18 @@ impl DeliveryLogRepo {
              (at, channel_id, channel_kind, channel_name, destination, route, route_rules, \
               event, result, side, status, attempts, duration_ms, \
               subject, node_id, subject_name, severity, error, response, attempt_log, \
-              check_id) ",
+              check_id, retry_id) ",
         );
         qb.push_values(records, |mut b, r| {
             let (side, status, error, response) = failure_columns(r);
             let result = if r.delivered {
                 DeliveryResult::Delivered
+            } else if r.retry_id.is_some() {
+                DeliveryResult::Retrying
             } else {
                 DeliveryResult::Failed
             };
-            let log = serde_json::to_value(attempt_log(&r.attempts))
+            let log = serde_json::to_value(attempt_log(r.at, &r.attempts))
                 .unwrap_or_else(|_| serde_json::Value::Array(Vec::new()));
             let rules = serde_json::to_value(&r.route_rules)
                 .unwrap_or_else(|_| serde_json::Value::Array(Vec::new()));
@@ -514,7 +547,8 @@ impl DeliveryLogRepo {
                 .push_bind(error)
                 .push_bind(response)
                 .push_bind(log)
-                .push_bind(r.check_id);
+                .push_bind(r.check_id)
+                .push_bind(r.retry_id);
         });
         let res = qb.build().execute(&self.pool).await?;
         Ok(res.rows_affected())
@@ -651,7 +685,6 @@ pub(crate) fn start(repo: Arc<DeliveryLogRepo>, shutdown: &CancellationToken) ->
 #[cfg(test)]
 mod tests {
     use super::*;
-    use yagra_alert::DeliveryFailure;
 
     fn attempt(ms: u64, failure: Option<DeliveryFailure>) -> Attempt {
         Attempt {
@@ -679,6 +712,7 @@ mod tests {
             subject_name: Some("sw-01".to_owned()),
             severity: Some(Severity::Critical),
             delivered,
+            retry_id: None,
             duration: Duration::from_millis(1600),
             attempts,
         }
@@ -729,7 +763,7 @@ mod tests {
         assert_eq!(status, Some(401));
         assert_eq!(error.as_deref(), Some("unexpected status 401 Unauthorized"));
         assert!(response.unwrap().contains("Key format"));
-        let log = attempt_log(&r.attempts);
+        let log = attempt_log(r.at, &r.attempts);
         assert_eq!(log[0].side, Some(DeliverySide::Network));
         assert_eq!(log[0].duration_ms, 10_000);
         assert_eq!(log[1].status, Some(401));
@@ -754,7 +788,7 @@ mod tests {
             ],
         );
         assert_eq!(failure_columns(&r), (None, None, None, None));
-        let log = attempt_log(&r.attempts);
+        let log = attempt_log(r.at, &r.attempts);
         assert_eq!(log[0].status, Some(503));
         assert_eq!(log[1].side, None);
     }

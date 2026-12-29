@@ -70,3 +70,33 @@ test('the delivery log is History’s Notifications view, and its old address le
   await expect(page).toHaveURL(/\/alerts\/history\?sent\.result=failed&view=deliveries/);
   await expect(page.getByRole('tab', { name: 'Notifications' })).toHaveAttribute('aria-selected', 'true');
 });
+
+// ADR-295: a delivery that failed for now says it will be sent again, and the opened row says when
+// each attempt was made.
+test('a delivery waiting to be sent again says so, with the time of each attempt', async ({ page }) => {
+  const api = '/api/v1/notification-deliveries';
+  const [template] = defaultBodyFor(api) as Record<string, Json>[];
+  const attempt = { duration_ms: 40, side: 'remote', status: 503, error: 'unexpected status 503' };
+  const waiting = {
+    ...template,
+    result: 'retrying',
+    side: 'remote',
+    status: 503,
+    attempts: 2,
+    attempt_log: [
+      { ...attempt, at: '2026-01-01T10:00:00.000Z' },
+      { ...attempt, at: '2026-01-01T10:00:30.000Z' },
+    ],
+  };
+  await page.route(
+    (url) => url.pathname === api,
+    (route) => route.fulfill({ json: [waiting] }),
+  );
+  await page.goto('/alerts/history?view=deliveries');
+  const row = page.locator('.dt-row').first();
+  await expect(row.getByText('Will retry', { exact: true })).toBeVisible();
+  await row.click();
+  const attempts = page.locator('.routing-log-attempts li');
+  await expect(attempts).toHaveCount(2);
+  await expect(attempts.nth(1)).toContainText(':00:30');
+});

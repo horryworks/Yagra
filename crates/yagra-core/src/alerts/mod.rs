@@ -70,6 +70,7 @@ pub(crate) mod notifications;
 pub(crate) mod notify;
 pub(crate) mod notify_facts;
 pub(crate) mod notify_render;
+pub(crate) mod notify_retry;
 pub(crate) mod notify_text;
 pub(crate) mod restore;
 pub(crate) mod rule_time;

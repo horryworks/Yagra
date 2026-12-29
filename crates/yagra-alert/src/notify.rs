@@ -10,6 +10,8 @@
 use crate::alert::{Alert, DedupKey};
 use async_trait::async_trait;
 use std::collections::HashSet;
+use std::future::Future;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use thiserror::Error;
 use yagra_common::Severity;
@@ -210,6 +212,19 @@ pub enum FailureSide {
     Remote,
 }
 
+/// Whether sending the same notification again later could work (ADR-295 decision 1).
+///
+/// Said by whoever builds the failure, never worked out from the status afterwards: SMTP and HTTP
+/// use the same numbers the other way round (an SMTP 4xx is temporary, an HTTP 4xx mostly is not).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Retry {
+    /// It would fail the same way: a wrong key or address, a message that cannot be built.
+    Never,
+    /// It may work once the remote, or the way to it, recovers. `after` is how long the remote
+    /// asked to be left alone, when it said.
+    Later { after: Option<Duration> },
+}
+
 /// One failed delivery attempt, as an operator may read it (ADR-195).
 ///
 /// `message` and `response` must already be free of the channel's secrets: the channel builds
@@ -225,6 +240,8 @@ pub struct DeliveryFailure {
     pub message: String,
     /// The start of what the remote answered, when it sent a body.
     pub response: Option<String>,
+    /// Whether sending it again later could work.
+    pub retry: Retry,
 }
 
 impl DeliveryFailure {
@@ -236,6 +253,7 @@ impl DeliveryFailure {
             status: None,
             message: message.into(),
             response: None,
+            retry: Retry::Never,
         }
     }
 
@@ -247,10 +265,11 @@ impl DeliveryFailure {
             status: None,
             message: message.into(),
             response: None,
+            retry: Retry::Later { after: None },
         }
     }
 
-    /// The remote answered and refused.
+    /// The remote answered and refused, for good unless [`Self::retry_later`] says otherwise.
     #[must_use]
     pub fn remote(
         status: Option<u16>,
@@ -262,9 +281,27 @@ impl DeliveryFailure {
             status,
             message: message.into(),
             response,
+            retry: Retry::Never,
         }
     }
+
+    /// The same failure, marked as one that may pass; `after` is the wait the remote asked for.
+    #[must_use]
+    pub fn retry_later(mut self, after: Option<Duration>) -> Self {
+        self.retry = Retry::Later { after };
+        self
+    }
+
+    /// Whether sending it again later could work.
+    #[must_use]
+    pub fn may_pass(&self) -> bool {
+        matches!(self.retry, Retry::Later { .. })
+    }
 }
+
+/// The longest wait between two attempts of one dispatch that a remote's `Retry-After` can ask for.
+/// The wait is spent holding the channel, so a longer one is left to the later retry (ADR-295).
+const RETRY_AFTER_MAX: Duration = Duration::from_secs(10);
 
 /// Retry behaviour for a flaky channel.
 #[derive(Debug, Clone, Copy)]
@@ -321,6 +358,33 @@ impl DispatchReport {
     pub fn last_failure(&self) -> Option<&DeliveryFailure> {
         self.attempts.iter().rev().find_map(|a| a.failure.as_ref())
     }
+
+    /// Whether this dispatch failed in a way that sending again later may mend (ADR-295).
+    #[must_use]
+    pub fn worth_retrying(&self) -> bool {
+        matches!(self.outcome, DispatchOutcome::Failed { .. })
+            && self.last_failure().is_some_and(DeliveryFailure::may_pass)
+    }
+}
+
+/// Which notification [`Dispatcher::redeliver`] sends again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Redelivery {
+    /// A fire that did not arrive.
+    Fire,
+    /// A resolve, or the close of a rolled-up alert, that did not arrive.
+    Close,
+}
+
+/// What [`Dispatcher::redeliver`] did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Redelivered {
+    /// It was sent once, with this result.
+    Sent(DispatchReport),
+    /// Something newer has been said about the alert since: nothing was sent and nothing is owed.
+    Stale,
+    /// Whether it is still owed could not be read. Nothing was sent; ask again later.
+    Unknown,
 }
 
 /// Dedups and delivers notifications over a channel, applying the retry policy.
@@ -343,6 +407,10 @@ pub struct Dispatcher<C: NotifyChannel> {
     channel: C,
     policy: RetryPolicy,
     active: tokio::sync::Mutex<HashSet<DedupKey>>,
+    /// The last thing this channel did was fail in a way that may pass. While it is set a dispatch
+    /// makes one attempt instead of the policy's three: what fails is kept and sent again later
+    /// (ADR-295), so the extra attempts would only hold up the one delivery worker.
+    failing: AtomicBool,
 }
 
 impl<C: NotifyChannel> Dispatcher<C> {
@@ -352,7 +420,54 @@ impl<C: NotifyChannel> Dispatcher<C> {
             channel,
             policy,
             active: tokio::sync::Mutex::new(HashSet::new()),
+            failing: AtomicBool::new(false),
         }
+    }
+
+    /// Whether the last delivery failed in a way that may pass, with nothing delivered since.
+    #[must_use]
+    pub fn is_failing(&self) -> bool {
+        self.failing.load(Ordering::Relaxed)
+    }
+
+    /// Send one notification that did not arrive earlier, once (ADR-295 decision 6).
+    ///
+    /// `still_owed` is asked **after** this channel's lock is taken, and that is what keeps a
+    /// resolve from being overtaken by its own fire: whoever handles the resolve first withdraws
+    /// the waiting fire and then asks for this same lock. Either the withdrawal is seen here and
+    /// nothing goes out, or the fire is already on its way and the resolve queues behind it.
+    ///
+    /// One attempt, so the lock is held for one request and never for a wait.
+    pub async fn redeliver<F, Fut>(
+        &self,
+        notification: Notification,
+        kind: Redelivery,
+        still_owed: F,
+    ) -> Redelivered
+    where
+        F: FnOnce() -> Fut + Send,
+        Fut: Future<Output = Option<bool>> + Send,
+    {
+        let mut active = self.active.lock().await;
+        // Delivered a fire for this alert since: a waiting fire is a duplicate, and a waiting close
+        // would end the incident that later fire opened.
+        if active.contains(&notification.dedup_key) {
+            return Redelivered::Stale;
+        }
+        match still_owed().await {
+            Some(true) => {}
+            Some(false) => return Redelivered::Stale,
+            None => return Redelivered::Unknown,
+        }
+        let call = match kind {
+            Redelivery::Fire => Call::Fire,
+            Redelivery::Close => Call::Resolve,
+        };
+        let report = self.deliver_attempts(&notification, call, 1).await;
+        if call == Call::Fire && matches!(report.outcome, DispatchOutcome::Delivered { .. }) {
+            active.insert(notification.dedup_key.clone());
+        }
+        Redelivered::Sent(report)
     }
 
     /// Dispatch a notification: suppress duplicates of active alerts, else deliver with retry.
@@ -418,7 +533,21 @@ impl<C: NotifyChannel> Dispatcher<C> {
     /// failure used to be matched as `Err(_)` and dropped here, which is why nothing downstream
     /// could say why a page did not arrive.
     async fn deliver_with_retry(&self, notification: &Notification, call: Call) -> DispatchReport {
-        let max = self.policy.max_attempts.max(1);
+        let max = if self.is_failing() {
+            1
+        } else {
+            self.policy.max_attempts.max(1)
+        };
+        self.deliver_attempts(notification, call, max).await
+    }
+
+    /// Up to `max` attempts, and whether the channel is failing after them.
+    async fn deliver_attempts(
+        &self,
+        notification: &Notification,
+        call: Call,
+        max: u32,
+    ) -> DispatchReport {
         let mut attempts = Vec::new();
         for attempt in 1..=max {
             let started = std::time::Instant::now();
@@ -441,6 +570,7 @@ impl<C: NotifyChannel> Dispatcher<C> {
             let duration = started.elapsed();
             match result {
                 Ok(()) => {
+                    self.failing.store(false, Ordering::Relaxed);
                     attempts.push(Attempt {
                         duration,
                         failure: None,
@@ -451,13 +581,20 @@ impl<C: NotifyChannel> Dispatcher<C> {
                     };
                 }
                 Err(e) => {
+                    let failure = e.into_failure();
+                    let asked = match failure.retry {
+                        Retry::Later { after } => after.unwrap_or_default().min(RETRY_AFTER_MAX),
+                        Retry::Never => Duration::ZERO,
+                    };
+                    // A refusal for good came from a remote that is up, so it does not count.
+                    self.failing.store(failure.may_pass(), Ordering::Relaxed);
                     attempts.push(Attempt {
                         duration,
-                        failure: Some(e.into_failure()),
+                        failure: Some(failure),
                     });
                     if attempt < max {
                         let backoff = self.policy.base_backoff_ms * (1u64 << (attempt - 1));
-                        tokio::time::sleep(Duration::from_millis(backoff)).await;
+                        tokio::time::sleep(Duration::from_millis(backoff).max(asked)).await;
                     }
                 }
             }
@@ -821,5 +958,128 @@ mod tests {
             DispatchOutcome::Delivered { attempts: 1 }
         );
         assert_eq!(calls.load(Ordering::SeqCst), 2);
+    }
+
+    /// ADR-295 decision 7: a channel that is failing gets one attempt per new notification, and
+    /// the full budget again once something has got through.
+    #[tokio::test]
+    async fn a_failing_channel_is_tried_once_until_it_delivers() {
+        let calls = Arc::new(AtomicU32::new(0));
+        let d = Dispatcher::new(
+            FlakyChannel {
+                fail_first: 4,
+                calls: calls.clone(),
+            },
+            no_backoff(),
+        );
+        assert!(!d.is_failing());
+        let first = d.dispatch(notification()).await;
+        assert_eq!(first.outcome, DispatchOutcome::Failed { attempts: 3 });
+        assert!(first.worth_retrying());
+        assert!(d.is_failing());
+        assert_eq!(
+            d.dispatch(notification()).await.outcome,
+            DispatchOutcome::Failed { attempts: 1 }
+        );
+        assert_eq!(calls.load(Ordering::SeqCst), 4);
+        assert_eq!(
+            d.dispatch(notification()).await.outcome,
+            DispatchOutcome::Delivered { attempts: 1 }
+        );
+        assert!(!d.is_failing());
+    }
+
+    /// A fire sent again is sent once, joins the dedup set, and is stale from then on; a close is
+    /// stale while a later fire's incident is open.
+    #[tokio::test]
+    async fn a_redelivered_fire_is_deduplicated_like_any_other() {
+        let calls = Arc::new(AtomicU32::new(0));
+        let d = Dispatcher::new(
+            FlakyChannel {
+                fail_first: 1,
+                calls: calls.clone(),
+            },
+            no_backoff(),
+        );
+        let n = notification();
+        let again = || async { Some(true) };
+        let Redelivered::Sent(report) = d.redeliver(n.clone(), Redelivery::Fire, again).await
+        else {
+            panic!("owed, so it is sent");
+        };
+        assert_eq!(report.outcome, DispatchOutcome::Failed { attempts: 1 });
+        let Redelivered::Sent(report) = d.redeliver(n.clone(), Redelivery::Fire, again).await
+        else {
+            panic!("still owed");
+        };
+        assert_eq!(report.outcome, DispatchOutcome::Delivered { attempts: 1 });
+        for kind in [Redelivery::Fire, Redelivery::Close] {
+            assert_eq!(
+                d.redeliver(n.clone(), kind, again).await,
+                Redelivered::Stale
+            );
+        }
+        assert_eq!(
+            d.dispatch(n).await.outcome,
+            DispatchOutcome::Suppressed,
+            "the alert is known to have been delivered"
+        );
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+    }
+
+    /// Withdrawn, or not known to be owed: the channel is not called.
+    #[tokio::test]
+    async fn nothing_is_sent_again_unless_it_is_known_to_be_owed() {
+        let calls = Arc::new(AtomicU32::new(0));
+        let d = Dispatcher::new(
+            FlakyChannel {
+                fail_first: 0,
+                calls: calls.clone(),
+            },
+            no_backoff(),
+        );
+        let n = notification();
+        assert_eq!(
+            d.redeliver(n.clone(), Redelivery::Fire, || async { Some(false) })
+                .await,
+            Redelivered::Stale
+        );
+        assert_eq!(
+            d.redeliver(n, Redelivery::Fire, || async { None }).await,
+            Redelivered::Unknown
+        );
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
+    }
+
+    /// A remote's `Retry-After` is waited between attempts, capped, and never after the last one.
+    #[tokio::test(start_paused = true)]
+    async fn a_retry_after_is_waited_between_attempts_only() {
+        struct Limited;
+        #[async_trait]
+        impl NotifyChannel for Limited {
+            async fn deliver(&self, _n: &Notification) -> Result<(), NotifyError> {
+                Err(
+                    DeliveryFailure::remote(Some(429), "rate limited (429)", None)
+                        .retry_later(Some(Duration::from_secs(3600)))
+                        .into(),
+                )
+            }
+        }
+        let d = Dispatcher::new(Limited, no_backoff());
+        let started = tokio::time::Instant::now();
+        d.dispatch(notification()).await;
+        assert_eq!(started.elapsed(), RETRY_AFTER_MAX * 2, "between three");
+        let started = tokio::time::Instant::now();
+        d.dispatch(notification()).await;
+        assert_eq!(started.elapsed(), Duration::ZERO, "one attempt, no wait");
+    }
+
+    #[test]
+    fn a_failure_says_whether_it_may_pass() {
+        assert!(!DeliveryFailure::yagra("bad address").may_pass());
+        assert!(DeliveryFailure::network("timed out").may_pass());
+        let refused = DeliveryFailure::remote(Some(503), "busy", None);
+        assert!(!refused.may_pass(), "for good unless the channel says so");
+        assert!(refused.retry_later(None).may_pass());
     }
 }

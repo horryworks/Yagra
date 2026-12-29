@@ -119,6 +119,8 @@ describe('delivery log row text', () => {
   it('colours a delivery by its result, the same on the log and on a History row', () => {
     expect(resultTone('delivered')).toBe('up');
     expect(resultTone('failed')).toBe('critical');
+    expect(resultTone('retrying')).toBe('warning');
+    expect(resultTone('withdrawn')).toBe('neutral');
     expect(resultTone('unknown')).toBe('neutral');
   });
 
@@ -127,6 +129,9 @@ describe('delivery log row text', () => {
     expect(channelLabel(t, row({ channel_id: null, channel_name: null, channel_kind: null }))).toBe(
       'routing.log.defaultRoute',
     );
+    expect(
+      channelLabel(t, row({ channel_id: null, channel_name: null, channel_kind: 'email' })),
+    ).toMatch(/^routing\.log\.defaultRoute · ./);
     expect(channelLabel(t, row({ channel_name: null }))).toBe(
       'routing.log.deletedChannelOfKind:Jira Service Management',
     );

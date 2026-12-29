@@ -756,6 +756,8 @@ async fn run_live(cfg: Config, metrics: PrometheusHandle) -> anyhow::Result<()> 
     alerts::config::load_routing(&notifier, &notifications, &repo, &group_repo).await;
     alerts::config::load_webui_url(&notifier, &repo).await;
     notifier.set_held_store(delivery_hours.clone());
+    let notify_retries = Arc::new(alerts::notify_retry::RetryRepo::new(repo.pool()));
+    notifier.set_retry_store(notify_retries.clone());
     alerts::config::load_hours(
         &notifier,
         &delivery_hours,
@@ -902,6 +904,7 @@ async fn run_live(cfg: Config, metrics: PrometheusHandle) -> anyhow::Result<()> 
         classifier: classifier.clone(),
         classification: classification.clone(),
         notifications: notifications.clone(),
+        notify_retries,
         delivery_hours: delivery_hours.clone(),
         analysis_repo: analysis_repo.clone(),
         analysis: analysis.clone(),
@@ -1231,6 +1234,8 @@ struct LeaderTasks {
     classifier: Arc<discover::classification::Classifier>,
     classification: Arc<discover::classification::ClassificationRepo>,
     notifications: Arc<NotificationRepo>,
+    /// Notifications to send again (ADR-295), drained by the retry loop.
+    notify_retries: Arc<alerts::notify_retry::RetryRepo>,
     /// Delivery hours (ADR-226): read by the routing refresh, drained by the release loop.
     delivery_hours: Arc<alerts::delivery_hours::DeliveryHoursRepo>,
     analysis_repo: Arc<analysis::AnalysisRepo>,
@@ -1767,6 +1772,16 @@ impl LeaderTasks {
             alerts::delivery_hours::run_release_loop(
                 self.notifier.clone(),
                 self.delivery_hours.clone(),
+                self.alerts.clone(),
+            ),
+        );
+        // Notifications that did not arrive are sent again (ADR-295). Leader-only for the same
+        // reason, and its own task so a target that is down never holds up the next page.
+        spawn_cancellable(
+            &self.shutdown,
+            alerts::notify_retry::run_retry_loop(
+                self.notifier.clone(),
+                self.notify_retries.clone(),
                 self.alerts.clone(),
             ),
         );

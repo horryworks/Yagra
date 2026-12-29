@@ -10,6 +10,15 @@
 
 ## Unreleased
 
+### Improvements
+
+- **An alert notification that could not be delivered is sent again later.** It was tried three times within about two seconds and then lost, so a few minutes of trouble at Slack, PagerDuty, JSM or a mail server lost every page sent meanwhile, and a lost resolve left its incident open. Now it is tried again after 30 seconds, 1, 2 and 4 minutes, and then every 5 minutes, also across a restart. A page is given up after 24 hours, a resolve after 7 days.
+  - A page is sent later only if its alert is still open, and never after its resolve. After a long outage the most severe go first, at most 20 per channel every 15 seconds.
+  - Only failures that may pass are tried again: no answer, HTTP 408, 429 and 5xx, and a mail server's temporary refusal (4xx). A wrong key or address is not.
+  - A webhook or an email can arrive twice if the service took it but its answer was lost. PagerDuty and JSM merge the two.
+- **Alerts ▸ History ▸ Notifications shows what is waiting.** One delivery stays one row: "Will retry" becomes "Delivered", "Failed", or "Withdrawn" when the alert closed first. An opened row shows when each later try was made. In the API and MCP, `result` can now also be `retrying` or `withdrawn`, and each entry of `attempt_log` has `at`.
+- **The default route's webhook and email are sent separately.** When both `YAGRA_WEBHOOK_URL` and `YAGRA_SMTP_*` are set, a webhook that is down no longer keeps the email from being sent. Each has its own row in the delivery log, with `channel_kind` filled in.
+
 ### Bug Fixes
 
 - **A device that did not answer the daily config backup is asked once more an hour later.** It waited until the next day before. Only a device that did not answer gets the second try; a refused login is not sent again.
