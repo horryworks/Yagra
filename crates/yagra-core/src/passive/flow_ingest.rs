@@ -57,28 +57,54 @@ const FLOW_MISS_RELOAD_MIN_SECS: u64 = 5;
 /// (`channel_full`) instead of stalling the `yagra.flows` subscription into a silent NATS drop (S27).
 pub(crate) const FLOW_PERSIST_CHANNEL_CAP: usize = 16_384;
 
-/// Ensure the ClickHouse flow schema exists, with a short retry to tolerate ClickHouse coming up
-/// after core (compose gates on `service_started`, not health). Best-effort: after the retries it
-/// logs and moves on — inserts will keep failing (dropped, loss-tolerant tier) until ClickHouse is
-/// reachable, at which point they succeed against the now-present tables.
-pub(crate) async fn ensure_flow_schema(store: &Arc<dyn FlowStore>) {
-    let ensured = yagra_common::retry::until_ready(
-        yagra_common::retry::Budget {
-            retries: 4,
-            delay: Duration::from_secs(3),
-        },
-        |_| false,
-        |e, attempt| {
+/// How long to wait before asking a ClickHouse that did not answer again: the first tries cover a
+/// store starting beside core.
+const FLOW_SCHEMA_QUICK_DELAY: Duration = Duration::from_secs(3);
+/// How many failed tries are that quick; after them the wait is [`FLOW_SCHEMA_SLOW_DELAY`].
+const FLOW_SCHEMA_QUICK_TRIES: u32 = 5;
+/// The wait between later tries, for as long as it takes.
+const FLOW_SCHEMA_SLOW_DELAY: Duration = Duration::from_secs(30);
+/// When ClickHouse's own log tables are looked at a second time. A ClickHouse that has only just
+/// started re-creates some of them (without the TTL set here) at its first log flush, seconds after
+/// it begins to answer.
+const SYSTEM_LOG_SECOND_LOOK: Duration = Duration::from_secs(60);
+
+/// Prepare ClickHouse for flow records: the tables, their retention, and the retention of
+/// ClickHouse's own logs. Runs beside the flow pipeline and **does not give up** — compose orders
+/// containers only when it starts them itself, so after a host reboot ClickHouse can come up well
+/// after core. It used to stop after five tries, which left a store without its tables until the
+/// next core restart. Rows that arrive before the tables exist are dropped and counted by the
+/// writer, as for any insert failure (loss-tolerant tier).
+///
+/// Spawned via `spawn_cancellable`, on the leader only, like the writer it prepares for.
+pub(crate) async fn prepare_flow_store(store: Arc<dyn FlowStore>, system_log_days: u32) {
+    ensure_flow_schema(&store).await;
+    bound_clickhouse_system_logs(&store, system_log_days).await;
+    tokio::time::sleep(SYSTEM_LOG_SECOND_LOOK).await;
+    bound_clickhouse_system_logs(&store, system_log_days).await;
+}
+
+/// Ask for the flow schema until ClickHouse has it.
+async fn ensure_flow_schema(store: &Arc<dyn FlowStore>) {
+    let mut attempt = 0u32;
+    while let Err(e) = store.ensure_schema().await {
+        attempt = attempt.saturating_add(1);
+        let delay = if attempt < FLOW_SCHEMA_QUICK_TRIES {
             tracing::warn!(attempt, error = %e, "ClickHouse flow schema ensure failed; retrying");
-        },
-        || store.ensure_schema(),
-        tokio::time::sleep,
-    )
-    .await;
-    if ensured.is_err() {
-        tracing::error!(
-            "could not ensure ClickHouse flow schema after retries — flow inserts will fail until reachable"
-        );
+            FLOW_SCHEMA_QUICK_DELAY
+        } else {
+            if attempt == FLOW_SCHEMA_QUICK_TRIES {
+                tracing::error!(
+                    error = %e,
+                    retry_secs = FLOW_SCHEMA_SLOW_DELAY.as_secs(),
+                    "ClickHouse flow schema is still not ready — flow inserts fail until it is; still retrying"
+                );
+            } else {
+                tracing::debug!(attempt, error = %e, "ClickHouse flow schema ensure failed; retrying");
+            }
+            FLOW_SCHEMA_SLOW_DELAY
+        };
+        tokio::time::sleep(delay).await;
     }
 }
 
@@ -89,7 +115,7 @@ pub(crate) async fn ensure_flow_schema(store: &Arc<dyn FlowStore>) {
 /// self-telemetry, not on Yagra's data — a ClickHouse that refuses `ALTER TABLE system.*` (managed
 /// service, restricted user) is still a perfectly good flow store, and treating that as fatal would
 /// trade a disk-growth problem for an outage.
-pub(crate) async fn bound_clickhouse_system_logs(store: &Arc<dyn FlowStore>, days: u32) {
+async fn bound_clickhouse_system_logs(store: &Arc<dyn FlowStore>, days: u32) {
     if let Err(e) = store.bound_system_logs(days).await {
         tracing::warn!(
             error = %e,
@@ -306,6 +332,35 @@ mod tests {
     use super::*;
     use uuid::Uuid;
     use yagra_bus::DEFAULT_POOL;
+
+    // ---- Preparing the store ----
+
+    /// The host-reboot case: ClickHouse answers minutes after core started, long past the quick
+    /// tries, and its tables still get made.
+    #[tokio::test(start_paused = true)]
+    async fn a_clickhouse_that_comes_up_minutes_later_is_still_prepared() {
+        let fake = Arc::new(crate::passive::flowstore::InMemoryFlowStore::default());
+        fake.fail_schema(12);
+        let store: Arc<dyn FlowStore> = fake.clone();
+        let began = Instant::now();
+        prepare_flow_store(store, 7).await;
+        assert_eq!(fake.schema_calls(), 13, "twelve refusals, then the answer");
+        let waited = FLOW_SCHEMA_QUICK_DELAY * 4 + FLOW_SCHEMA_SLOW_DELAY * 8;
+        assert_eq!(began.elapsed(), waited + SYSTEM_LOG_SECOND_LOOK);
+        assert_eq!(
+            fake.bounded_after(),
+            vec![13, 13],
+            "the log tables are bounded only once ClickHouse answers, and looked at twice"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_clickhouse_that_is_up_is_asked_once() {
+        let fake = Arc::new(crate::passive::flowstore::InMemoryFlowStore::default());
+        let store: Arc<dyn FlowStore> = fake.clone();
+        prepare_flow_store(store, 7).await;
+        assert_eq!(fake.schema_calls(), 1);
+    }
 
     // ---- Flow ingest match/persist split (S27, ADR-031) ----
 

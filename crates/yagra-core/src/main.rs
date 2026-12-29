@@ -1622,12 +1622,15 @@ impl LeaderTasks {
     ///    relaxed load when no flow destination exists).
     async fn spawn_flow_pipeline(&self) -> anyhow::Result<()> {
         if let Some(flow_store) = self.flows.clone() {
-            passive::flow_ingest::ensure_flow_schema(&flow_store).await;
-            passive::flow_ingest::bound_clickhouse_system_logs(
-                &flow_store,
-                self.flow_system_log_days,
-            )
-            .await;
+            // Beside the pipeline, not before it: a ClickHouse that is slow to start (a host reboot)
+            // must not hold back what this function starts next.
+            spawn_cancellable(
+                &self.shutdown,
+                passive::flow_ingest::prepare_flow_store(
+                    flow_store.clone(),
+                    self.flow_system_log_days,
+                ),
+            );
             let (flow_tx, flow_rx) = tokio::sync::mpsc::channel::<FlowRow>(
                 passive::flow_ingest::FLOW_PERSIST_CHANNEL_CAP,
             );

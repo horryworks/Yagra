@@ -1474,17 +1474,11 @@ services:
 
         # The services that read those variables — **and `web`, which does not.**
         #
-        # 🚨 `web` is here because nginx resolves `proxy_pass http://core:8080` **once, at startup**,
-        # and there is no `resolver` directive to make it look again. Recreating core gives it a new
-        # container address, so a `web` left running keeps dialling the old one and answers 502 to
-        # every API call — while serving the page itself perfectly. Measured on a lab deployment,
-        # 2026-08-25: core moved to 172.18.0.6, nginx kept 172.18.0.11, and the operator who had
-        # just been told the switch succeeded had a WebUI that could not log in.
-        #
-        # A `resolver 127.0.0.11` in the nginx configuration would fix the general case, and this
-        # does not attempt it: it is the whole request path for every deployment, and this is the
-        # only place in the product that recreates core without recreating web (an apply changes
-        # every image tag, so compose recreates web there anyway).
+        # `web` is here because recreating core gives it a new container address, and nginx used to
+        # look that up **once, at startup**: a `web` left running answered 502 to every API call
+        # while serving the page itself perfectly (measured on a lab deployment, 2026-08-25). It
+        # looks the address up again now (`web/docker-entrypoint.d/35-yagra-upstream.sh`), but only
+        # on Docker's own DNS, so recreating it here stays as the certain way.
         #
         # A bare `up -d` is survivable now that this runs outside the compose project, but it would
         # still restart every store for a change none of them read.

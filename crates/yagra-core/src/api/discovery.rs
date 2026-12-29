@@ -2102,7 +2102,7 @@ mod tests {
             "nginx allows {mib} MiB, core accepts {DISCOVERY_BODY_LIMIT} bytes"
         );
         assert!(
-            block.contains("proxy_pass http://core:8080;")
+            block.contains("proxy_pass http://yagra_core;")
                 && block.contains("yagra-proxy-core.conf"),
             "the block must still forward to core the way /api/ does"
         );

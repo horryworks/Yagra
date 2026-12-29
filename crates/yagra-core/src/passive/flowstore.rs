@@ -1091,10 +1091,33 @@ impl FlowStore for ChStore {
 #[derive(Default)]
 pub struct InMemoryFlowStore {
     rows: Mutex<Vec<FlowRow>>,
+    /// How many `ensure_schema` calls are still refused, as by a ClickHouse that is not up yet.
+    schema_refusals: AtomicU32,
+    schema_calls: AtomicU32,
+    /// For each `bound_system_logs` call, how many `ensure_schema` calls came before it.
+    bounded_after: Mutex<Vec<u32>>,
 }
 
 #[cfg(test)]
 impl InMemoryFlowStore {
+    /// Refuse the next `n` `ensure_schema` calls.
+    pub fn fail_schema(&self, n: u32) {
+        self.schema_refusals.store(n, Ordering::Relaxed);
+    }
+
+    #[must_use]
+    pub fn schema_calls(&self) -> u32 {
+        self.schema_calls.load(Ordering::Relaxed)
+    }
+
+    #[must_use]
+    pub fn bounded_after(&self) -> Vec<u32> {
+        self.bounded_after
+            .lock()
+            .expect("flow fake mutex poisoned")
+            .clone()
+    }
+
     /// Number of stored rows.
     #[must_use]
     pub fn len(&self) -> usize {
@@ -1143,6 +1166,20 @@ impl InMemoryFlowStore {
 #[async_trait]
 impl FlowStore for InMemoryFlowStore {
     async fn ensure_schema(&self) -> anyhow::Result<()> {
+        self.schema_calls.fetch_add(1, Ordering::Relaxed);
+        let left = self.schema_refusals.load(Ordering::Relaxed);
+        if left > 0 {
+            self.schema_refusals.store(left - 1, Ordering::Relaxed);
+            anyhow::bail!("connection refused");
+        }
+        Ok(())
+    }
+
+    async fn bound_system_logs(&self, _days: u32) -> anyhow::Result<()> {
+        self.bounded_after
+            .lock()
+            .expect("flow fake mutex poisoned")
+            .push(self.schema_calls());
         Ok(())
     }
 

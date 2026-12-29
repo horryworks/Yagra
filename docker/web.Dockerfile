@@ -79,7 +79,7 @@ FROM nginxinc/nginx-unprivileged:1.30.6-alpine AS runtime
 # has a valid configuration even if the entrypoint never runs.
 #
 # ⚠️ **`nginx -t` cannot run here, and this comment exists so nobody adds it back.** It was tried and
-# reverted while writing ADR-044. nginx resolves a `proxy_pass` upstream **when it parses the
+# reverted while writing ADR-044. nginx resolves an upstream without `resolve` **when it parses the
 # config**, not per request — which is why a web container reports `[emerg] host not found in
 # upstream "core"` whenever core is down, as the deploy runbooks note. During a build there is no
 # `core`, so the parse fails. The two ways around it are both worse than no check: writing
@@ -129,7 +129,10 @@ RUN apk del --no-cache curl \
  && install -d -o 101 -g 0 -m 0755 /etc/nginx/certs \
  && printf 'listen 8080;\n' > /etc/nginx/yagra-listen.conf \
  && chown 101:0 /etc/nginx/yagra-listen.conf \
- && chmod 0664 /etc/nginx/yagra-listen.conf
+ && chmod 0664 /etc/nginx/yagra-listen.conf \
+ && printf 'upstream yagra_core {\n    server core:8080;\n    keepalive 0;\n}\n' > /etc/nginx/yagra-upstream.conf \
+ && chown 101:0 /etc/nginx/yagra-upstream.conf \
+ && chmod 0664 /etc/nginx/yagra-upstream.conf
 USER 101
 
 # Our files go in AFTER the package changes above, and that order is load-bearing: replacing
@@ -152,6 +155,7 @@ COPY nginx-proxy-core.conf /etc/nginx/yagra-proxy-core.conf
 # mode here means the source tree's permissions cannot decide it. This is also what the
 # `# syntax=docker/dockerfile:1` line at the top is for — COPY --chmod needs it.
 COPY --chmod=0755 docker-entrypoint.d/40-yagra-tls.sh /docker-entrypoint.d/40-yagra-tls.sh
+COPY --chmod=0755 docker-entrypoint.d/35-yagra-upstream.sh /docker-entrypoint.d/35-yagra-upstream.sh
 
 COPY --from=bundle /etc/yagra-source-ref /etc/yagra-source-ref
 COPY --from=bundle /app/dist /usr/share/nginx/html

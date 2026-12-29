@@ -572,16 +572,11 @@ mod tests {
     /// The bus change must recreate **`web`**, and the reason is not that web reads any of the
     /// variables it rewrites — it reads none of them.
     ///
-    /// 🚨 nginx resolves `proxy_pass http://core:8080` once, at startup, and the shipped
-    /// configuration carries no `resolver` directive. Recreating core moves it to a new container
-    /// address, so a `web` left running keeps dialling the old one: the page still loads and every
-    /// API call answers 502. Measured on a lab deployment, 2026-08-25 — core moved to `172.18.0.6`,
-    /// nginx held `172.18.0.11`, and the operator who had just been told the switch succeeded could
-    /// not log in.
-    ///
-    /// This is the only place in the product that recreates core without recreating web; an apply
-    /// changes every image tag, so compose recreates web there of its own accord. That is why the
-    /// fix is one word here rather than a `resolver` in the request path of every deployment.
+    /// Recreating core moves it to a new container address, and nginx used to look that up once, at
+    /// startup: a `web` left running kept dialling the old one, so the page still loaded and every
+    /// API call answered 502 (measured on a lab deployment, 2026-08-25). nginx looks the address up
+    /// again now (`web/docker-entrypoint.d/35-yagra-upstream.sh`), but only on Docker's own DNS, so
+    /// recreating it here stays as the certain way.
     #[test]
     fn the_bus_change_recreates_the_web_edge_that_caches_cores_address() {
         let compose = std::fs::read_to_string("../../docker-compose.deploy.yml")
