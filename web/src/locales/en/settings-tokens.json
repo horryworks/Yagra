@@ -97,8 +97,8 @@
     "confirm": "Delete the token \"{{name}}\" for good? This cannot be undone.",
     "action": "Delete"
   },
-  "count_one": "{{count}} token",
-  "count_other": "{{count}} tokens",
+  "count_one": "token",
+  "count_other": "tokens",
   "err": {
     "load": "Failed to load API tokens",
     "create": "Failed to create the token",

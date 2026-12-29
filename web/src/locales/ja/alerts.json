@@ -48,8 +48,8 @@
   },
   "history": {
     "empty": "アラート履歴はまだありません。",
-    "transitions": "件の遷移",
-    "transitionsLoaded": "件の遷移を読み込み",
+    "transitions": "遷移",
+    "transitionsLoaded": "読み込み済みの遷移",
     "cols": {
       "severity": "重大度",
       "site": "サイト",
@@ -90,8 +90,8 @@
   "events": {
     "listening": "受信待ち: {{endpoints}}",
     "listeningNone": "syslog・トラップを受けるポーラーがありません。ポーラーに YAGRA_SYSLOG_BIND か YAGRA_TRAP_BIND を設定してください。",
-    "events": "件のイベント",
-    "eventsLoaded": "件のイベントを読み込み",
+    "events": "イベント",
+    "eventsLoaded": "読み込み済みのイベント",
     "filters": {
       "allKinds": "すべての種別",
       "allEvents": "すべてのイベント"

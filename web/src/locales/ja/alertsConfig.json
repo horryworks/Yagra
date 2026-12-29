@@ -6,7 +6,7 @@
   "noun": {
     "channel_other": "チャネル",
     "source_other": "ソース",
-    "schedule_other": "件"
+    "schedule_other": "スケジュール"
   },
   "routing": {
     "channels": {
@@ -420,8 +420,8 @@
     },
     "log": {
       "refresh": "再読み込み",
-      "noun_one": "件",
-      "noun_other": "件",
+      "noun_one": "通知",
+      "noun_other": "通知",
       "empty": "まだ送信はありません（チャネルからテスト通知を送ると最初の行が出ます）。",
       "defaultRoute": "既定のルート（環境変数）",
       "deletedChannel": "削除したチャネル",

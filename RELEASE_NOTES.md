@@ -36,6 +36,8 @@
 - **A config backup looks for a login again when a device that did not answer comes back.** The search stopped once a device had been silent for 24 hours (6 on Rapid, 72 on Slow) and never started again by itself, so a device that was off over a weekend stayed without a backup until someone pressed "Search logins again". Now the next try starts within a minute or two of monitoring seeing the device back, or of its maintenance window ending. Logins the device refused are not tried again. A device that was already back before this update needs one press.
 - **Moving to another server: the target directory can no longer be `.` or `..`, and neither it nor the host may start with `-`.** `.` and `..` were accepted although the form asks for a plain name, and would have unpacked the archive over the home directory or its parent.
 - Moving to another server: an unusual character in what the new server answers no longer makes the progress on the page disappear.
+- **Config backups: a long folder path no longer spills over the rows above and below.** The folder is on the first line and the folders above it on the second.
+- **The count above a list no longer repeats itself.** API tokens showed the number twice ("3 3 tokens"), and in Japanese the counts on Events, Alerts ▸ History, Discovery, Analysis runs, report schedules and API tokens had their words out of order.
 
 ### Security
 

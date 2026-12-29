@@ -21,7 +21,7 @@ import { DataTable, type Column } from '../components/ui/DataTable';
 import { EmptyState } from '../components/ui/EmptyState';
 import { EntityName } from '../components/ui/EntityName';
 import { useEntityNames } from '../components/ui/entityNames';
-import { TimeCell } from '../components/ui/tableCells';
+import { FolderCell, TimeCell } from '../components/ui/tableCells';
 import { useLoad } from '../lib/useLoad';
 import { LoadGate } from '../components/ui/LoadGate';
 import { nodeHref } from '../lib/entityHref';
@@ -235,7 +235,8 @@ export function ConfigBackupsPage() {
       const l = loginLabel(id, names, []);
       return l.kind === 'name' ? l.name : '—';
     };
-    const folderOf = (r: ConfigBackupRow) => (r.group_id ? (paths.get(r.group_id) ?? []).join(' / ') : '');
+    const pathOf = (r: ConfigBackupRow) => (r.group_id ? (paths.get(r.group_id) ?? []) : []);
+    const folderOf = (r: ConfigBackupRow) => pathOf(r).join(' / ');
     const deviceGroup = { key: 'device', label: t('config.list.groups.device') };
     const backupGroup = { key: 'backup', label: t('config.list.groups.backup'), shaded: true };
     const saveGroup = { key: 'save', label: t('config.list.groups.save') };
@@ -254,7 +255,7 @@ export function ConfigBackupsPage() {
         header: t('config.list.cols.folder'),
         group: deviceGroup,
         width: '1fr',
-        render: (r) => folderOf(r) || '—',
+        render: (r) => <FolderCell path={pathOf(r)} />,
       },
       {
         key: 'model',

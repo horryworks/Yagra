@@ -479,6 +479,18 @@ html[data-viewport='mobile'] .ytable {
   color: var(--text-tertiary);
 }
 
+/* A folder and the folders above it (FolderCell), one line each. */
+.yt-folder {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.yt-folder-above {
+  font-size: var(--font-xs);
+  color: var(--text-tertiary);
+}
+
 /* Monogram avatar (the audit and Users tables). Colored by role where applicable. */
 .yt-avatar {
   flex: none;

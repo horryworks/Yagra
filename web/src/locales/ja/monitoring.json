@@ -614,7 +614,7 @@
         "import": "この端点の監視を開始できませんでした"
       },
       "filter": {
-        "endpointNoun": "件のエンドポイント",
+        "endpointNoun": "エンドポイント",
         "allStates": "監視の有無を問わない",
         "state": {
           "unmonitored": "未監視",
@@ -733,7 +733,7 @@
       "import": "監視を開始できませんでした"
     },
     "filter": {
-      "candidateNoun": "件のアドレス",
+      "candidateNoun": "アドレス",
       "snmp": {
         "answered": "SNMP 応答あり",
         "none": "SNMP 応答なし"

@@ -12,6 +12,7 @@ import {
   initials,
   relativeTime,
 } from '../../lib/format';
+import { ClippedText } from './ClippedText';
 import { IconButton } from './IconButton';
 import { CopyIcon, LockIcon } from './icons';
 
@@ -22,6 +23,20 @@ export function SealedSecret() {
     <span className="yt-sealed" title={t('sealed')}>
       <LockIcon />
       <span className="yt-dots">••••••</span>
+    </span>
+  );
+}
+
+/** Where a row is filed: the folder's own name, and under it the folders above. Two lines that each
+ *  end in an ellipsis, because a whole path on one line cut off the folder itself, and one left to
+ *  wrap spilled over the rows beside it. */
+export function FolderCell({ path }: { path: readonly string[] }) {
+  if (path.length === 0) return <>—</>;
+  const above = path.slice(0, -1).join(' / ');
+  return (
+    <span className="yt-folder" title={path.join(' / ')}>
+      <ClippedText text={path[path.length - 1]} />
+      {above && <ClippedText text={above} className="yt-folder-above" />}
     </span>
   );
 }

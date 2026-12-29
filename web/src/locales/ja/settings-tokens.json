@@ -96,8 +96,8 @@
     "confirm": "トークン「{{name}}」を完全に削除しますか？元に戻せません。",
     "action": "削除"
   },
-  "count_one": "{{count}} 件",
-  "count_other": "{{count}} 件",
+  "count_one": "トークン",
+  "count_other": "トークン",
   "err": {
     "load": "API トークンの読み込みに失敗しました",
     "create": "トークンの作成に失敗しました",
