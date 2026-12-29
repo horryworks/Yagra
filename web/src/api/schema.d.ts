@@ -7995,6 +7995,8 @@ export interface components {
         ClientInfo: {
             /** @description The language the WebUI is shown in. */
             language: string;
+            /** @description The zone the WebUI shows times in. The file is dated in it; UTC when absent or unknown. */
+            time_zone?: string | null;
             user_agent: string;
             /** @description The version of the WebUI that is loaded. */
             web_version: string;

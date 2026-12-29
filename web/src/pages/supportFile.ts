@@ -68,12 +68,15 @@ export interface Client {
   userAgent: string;
   language: string;
   version: string;
+  /** The zone the screen shows times in; the file is dated in it. */
+  timeZone: string;
 }
 
 const clientBody = (c: Client) => ({
   user_agent: c.userAgent,
   language: c.language,
   web_version: c.version,
+  time_zone: c.timeZone,
 });
 
 /** The request for a draft with no errors left. */

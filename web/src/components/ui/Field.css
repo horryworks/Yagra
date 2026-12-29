@@ -23,8 +23,14 @@
   border-color: var(--accent-color);
 }
 
-.field:disabled {
+/* A field can also be a frame round a box or a button (dates, times, the node picker). */
+.field:disabled,
+.field:has(> input:disabled, > button:disabled) {
   opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.field > :disabled {
   cursor: not-allowed;
 }
 

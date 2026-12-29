@@ -48,14 +48,14 @@
   transition: color var(--transition);
 }
 
-/* Compact spacing below 1180px, so all eight tabs still fit a 1000px window without scrolling. */
-@media (max-width: 1180px) {
+/* Compact below 1320px, with the clock and the search box: the Japanese tabs need 1250px. */
+@media (max-width: 1320px) {
   .topbar {
     gap: var(--space-3);
   }
 
   .topbar-tab {
-    padding: 0 var(--space-2);
+    padding: 0 var(--space-1-5);
   }
 }
 

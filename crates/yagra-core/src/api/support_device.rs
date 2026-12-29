@@ -40,7 +40,7 @@ pub(crate) struct DeviceRequest {
     #[serde(default)]
     wide: bool,
     /// What the browser says about itself.
-    client: Option<ClientInfo>,
+    pub(super) client: Option<ClientInfo>,
 }
 
 /// The request as it goes into the file: without the node.

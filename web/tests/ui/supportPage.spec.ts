@@ -68,6 +68,10 @@ test.describe('while the file is being made', () => {
     await send(page);
     await expect(page.getByText("Waiting for the pollers' logs…")).toBeVisible();
     await expect(page.getByLabel(/What happened/)).toBeDisabled();
+    // Every control looks switched off, the ones drawn as a frame round a box included.
+    for (const part of ['.sup-fields .wt-box', '.sup-fields .ts-seg']) {
+      await expect(page.locator(part).first()).toHaveCSS('opacity', '0.5');
+    }
     await page.getByRole('button', { name: 'Stop' }).click();
     await expect(page.getByLabel(/What happened/)).toHaveValue(/sw-01/);
     await expect(page.getByLabel(/What happened/)).toBeEnabled();

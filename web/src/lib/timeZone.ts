@@ -284,3 +284,13 @@ export function zoneWeekdayText(ms: number, tz: string, locale: string): string 
   }
   return f.format(new Date(ms));
 }
+
+/** A calendar date's weekday, as `language` abbreviates it (`Fri` in English). */
+export function weekdayShort(
+  d: { year: number; month: number; day: number },
+  language: string,
+): string {
+  return new Intl.DateTimeFormat(language, { weekday: 'short', timeZone: 'UTC' }).format(
+    Date.UTC(d.year, d.month - 1, d.day),
+  );
+}

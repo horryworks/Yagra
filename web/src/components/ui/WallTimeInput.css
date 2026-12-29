@@ -82,7 +82,7 @@
   border-top: var(--border-width) solid var(--border-color);
 }
 
-.wt-step-btn:hover {
+.wt-step-btn:not(:disabled):hover {
   background: var(--bg-tertiary);
   color: var(--text-primary);
 }

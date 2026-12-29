@@ -142,7 +142,7 @@ interface DateProps {
 }
 
 export function DateInput({ id, value, onChange, invalid, onStep, onPick, ...aria }: DateProps) {
-  const { t } = useTranslation('common');
+  const { t, i18n } = useTranslation('common');
   const native = useRef<HTMLInputElement>(null);
   const parsed = parseDateText(value);
   const iso = parsed && parsed !== 'invalid' ? dateText(parsed) : '';
@@ -178,7 +178,7 @@ export function DateInput({ id, value, onChange, invalid, onStep, onPick, ...ari
           aria-invalid={invalid || undefined}
           {...aria}
         />
-        <span className="wt-suffix">{weekdayOf(value)}</span>
+        <span className="wt-suffix">{weekdayOf(value, i18n.language)}</span>
         <Stepper
           onStep={step}
           upLabel={t('wallTime.dayLater')}

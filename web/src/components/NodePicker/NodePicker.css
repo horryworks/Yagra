@@ -61,7 +61,7 @@
   cursor: pointer;
 }
 
-.nodepick-clear:hover {
+.nodepick-clear:not(:disabled):hover {
   color: var(--text-primary);
   background: var(--bg-tertiary);
 }

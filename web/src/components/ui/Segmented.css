@@ -32,6 +32,20 @@
   box-shadow: inset 0 -2px 0 var(--accent-color);
 }
 
+/* Switched off by the form around it; the choice made stays readable. */
+.ts-seg:has(button:disabled) {
+  opacity: 0.5;
+}
+.ts-seg button:disabled {
+  cursor: not-allowed;
+}
+.ts-seg button:disabled:hover {
+  color: var(--text-secondary);
+}
+.ts-seg button.on:disabled:hover {
+  color: var(--text-primary);
+}
+
 /* The compact form, for a chart's title row: as tall as the row's text, never stretched. */
 .ts-seg.ts-seg-sm {
   flex: none;

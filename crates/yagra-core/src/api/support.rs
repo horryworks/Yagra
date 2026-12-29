@@ -48,8 +48,9 @@ use axum::{
     routing::{get, post},
     Json, Router,
 };
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
+use yagra_base::wall_clock::{local_date, parse_zone, zone_name, zone_or_utc};
 use yagra_ops::support_bundle::{
     BundleError, BundleFile, Finished, DEFAULT_SINCE_HOURS, MAX_SINCE_HOURS,
 };
@@ -205,6 +206,8 @@ pub(crate) struct ClientInfo {
     language: String,
     /// The version of the WebUI that is loaded.
     web_version: String,
+    /// The zone the WebUI shows times in. The file is dated in it; UTC when absent or unknown.
+    time_zone: Option<String>,
 }
 
 impl ClientInfo {
@@ -216,7 +219,21 @@ impl ClientInfo {
         ] {
             *s = s.chars().take(MAX_CLIENT_CHARS).collect();
         }
+        // A name of the zone database, or nothing: it is not free text.
+        self.time_zone = self
+            .time_zone
+            .take()
+            .and_then(|z| parse_zone(&z))
+            .map(|tz| zone_name(&tz).to_owned());
     }
+}
+
+/// The day `now` is where the person asking is.
+fn day_of(client: Option<&ClientInfo>, now: DateTime<Utc>) -> NaiveDate {
+    local_date(
+        &zone_or_utc(client.and_then(|c| c.time_zone.as_deref())),
+        now,
+    )
 }
 
 /// The part of a support file that may be shown to anybody. An allow-list: a field is here because
@@ -347,10 +364,11 @@ async fn start_support_file(
     let made = match req {
         SupportFileRequest::Problem(mut report) => {
             report.check(now)?;
+            let asked_on = day_of(report.client.as_ref(), now);
             files.start(
                 SupportFileKind::Problem,
                 by,
-                now,
+                asked_on,
                 move |ticket| async move {
                     let made = make_problem_file(st, admin.0, report, now, ticket)
                         .await
@@ -362,7 +380,8 @@ async fn start_support_file(
         }
         SupportFileRequest::Device(mut request) => {
             let node = support_device::check(&mut request, &admin).await?;
-            files.start(SupportFileKind::Device, by, now, move |ticket| {
+            let asked_on = day_of(request.client.as_ref(), now);
+            files.start(SupportFileKind::Device, by, asked_on, move |ticket| {
                 support_device::make(st, admin.0, node, request, now, ticket)
             })
         }
@@ -602,6 +621,29 @@ mod tests {
             node_id: None,
             client: None,
         }
+    }
+
+    /// 16:30 UTC is already the next day in Tokyo, and the file is named for the reader's day.
+    #[test]
+    fn a_file_is_dated_where_the_person_is() {
+        let now: DateTime<Utc> = "2026-01-01T16:30:00Z".parse().unwrap();
+        let day = |zone: Option<&str>| {
+            let mut c = ClientInfo {
+                user_agent: String::new(),
+                language: "ja".into(),
+                web_version: String::new(),
+                time_zone: zone.map(str::to_owned),
+            };
+            c.cut();
+            (day_of(Some(&c), now).to_string(), c.time_zone)
+        };
+        assert_eq!(
+            day(Some("Asia/Tokyo")),
+            ("2026-01-02".into(), Some("Asia/Tokyo".into()))
+        );
+        assert_eq!(day(Some("not a zone")), ("2026-01-01".into(), None));
+        assert_eq!(day(None), ("2026-01-01".into(), None));
+        assert_eq!(day_of(None, now).to_string(), "2026-01-01");
     }
 
     #[test]

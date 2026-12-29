@@ -13,11 +13,11 @@
   width: 200px;
 }
 
-/* Below 1180px the top bar also carries the clock (ZoneClock.css), which drops its zone name there;
+/* Below 1320px the top bar also carries the clock (ZoneClock.css), which drops its zone name there;
    the search box gives up the rest so the bar still fits at 1000px (ADR-221). */
-@media (max-width: 1180px) {
+@media (max-width: 1320px) {
   .topbar .gsearch-box {
-    width: 140px;
+    width: clamp(100px, 100vw - 940px, 140px);
   }
 }
 

@@ -33,6 +33,7 @@ import { useCan } from '../store';
 import { api, ApiError, errMsg } from '../services/api';
 import { pollWhileVisible } from '../lib/sharedPoll';
 import { saveBlob } from '../lib/download';
+import { displayTimeZone } from '../lib/timeZone';
 import { formatBytes, formatCount, formatScheduleTime, unixToLocalInput } from '../lib/format';
 import type { DeviceOutcome, NodeGroup, SupportFile, SupportFileRequest, ValueMatch } from '../types/api';
 import {
@@ -153,6 +154,7 @@ function SupportFileMaker() {
     userAgent: navigator.userAgent,
     language: i18n.language,
     version: __APP_VERSION__,
+    timeZone: displayTimeZone(),
   });
 
   const make = () => {
@@ -371,7 +373,16 @@ function DeviceForm({
           action={canAdd ? { label: t('support.device.addNode'), onClick: openAdd } : undefined}
         />
       </Field>
-      <FieldGroup label={t('support.device.wanted')} error={said('wanted')}>
+      <FieldGroup
+        label={
+          <>
+            {t('support.device.wanted')}
+            {/* Something written under "other" is enough on its own. */}
+            {draft.other.trim() === '' && <RequiredMark />}
+          </>
+        }
+        error={said('wanted')}
+      >
         <Stack gap={4}>
           {DEVICE_VALUES.map((v) => {
             const shown = draft.wanted[v];

@@ -60,7 +60,7 @@ describe('logsWantedFrom', () => {
 });
 
 describe('problemRequest', () => {
-  const client = { userAgent: 'UA', language: 'ja', version: '1.0.0' };
+  const client = { userAgent: 'UA', language: 'ja', version: '1.0.0', timeZone: 'Asia/Tokyo' };
 
   it('sends the start as an instant and the words trimmed', () => {
     expect(problemRequest({ ...ok, what: ' x ' }, client)).toEqual({
@@ -68,7 +68,7 @@ describe('problemRequest', () => {
       what: 'x',
       since: new Date((NOW - 7200) * 1000).toISOString(),
       node_id: null,
-      client: { user_agent: 'UA', language: 'ja', web_version: '1.0.0' },
+      client: { user_agent: 'UA', language: 'ja', web_version: '1.0.0', time_zone: 'Asia/Tokyo' },
     });
   });
 
@@ -80,7 +80,7 @@ describe('problemRequest', () => {
 });
 
 describe('a device request', () => {
-  const client = { userAgent: 'UA', language: 'ja', version: '1.0.0' };
+  const client = { userAgent: 'UA', language: 'ja', version: '1.0.0', timeZone: 'Asia/Tokyo' };
   const node = { id: 'n', name: 'sw-01' };
   const draft: DeviceDraft = { node, wanted: { fan: ' ', cpu_percent: ' 12 ' }, other: ' ' };
 
@@ -103,7 +103,7 @@ describe('a device request', () => {
       ],
       other: null,
       wide: true,
-      client: { user_agent: 'UA', language: 'ja', web_version: '1.0.0' },
+      client: { user_agent: 'UA', language: 'ja', web_version: '1.0.0', time_zone: 'Asia/Tokyo' },
     });
     expect(deviceRequest({ ...draft, node: null }, false, client)).toBeNull();
   });

@@ -94,7 +94,8 @@ html[data-viewport='mobile'] .ui-check {
   margin: 0;
 }
 
-.ui-check.is-disabled {
+.ui-check.is-disabled,
+.ui-check:has(> input:disabled) {
   cursor: default;
   opacity: 0.6;
 }

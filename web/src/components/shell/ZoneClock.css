@@ -109,10 +109,10 @@
 }
 
 /* Fluid reflow (a page-local width, ui-conventions channel 3): adding the clock left the desktop
-   top bar about 100px too wide at 1000px. Below 1180px the clock shows the time alone — the zone's
+   top bar about 100px too wide at 1000px. Below 1320px the clock shows the time alone — the zone's
    name is still in the picker, and the dot still says one was chosen — and the search box gives up
    the rest. */
-@media (max-width: 1180px) {
+@media (max-width: 1320px) {
   .zclock-zone {
     display: none;
   }

@@ -97,7 +97,7 @@ export function AddMaintenanceWindowModal({
   onClose,
   onSaved,
 }: Props) {
-  const { t } = useTranslation('suppression');
+  const { t, i18n } = useTranslation('suppression');
   const locked = !!initialScope;
   // A set of nodes is written through the bulk endpoint, which takes ids rather than one scope —
   // so the scope controls below are locked exactly as they are for a single target.
@@ -515,7 +515,7 @@ export function AddMaintenanceWindowModal({
 
         {times.kind === 'ok' && zone !== mine && (
           <p className="form-status">
-            {t('maintenanceForm.yourTime', { range: rangeLine(times.startMs, times.endMs, mine) })}
+            {t('maintenanceForm.yourTime', { range: rangeLine(times.startMs, times.endMs, mine, i18n.language) })}
           </p>
         )}
         <FormError form={form} />

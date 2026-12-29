@@ -34,6 +34,8 @@
 
 ### Bug Fixes
 
+- **The section tabs of the top bar are no longer cut off in Japanese.** Windows 1181 to 1250 pixels wide, or narrower than 1050, hid the last tab.
+- **The weekday beside a date follows the display language.** It was always in English.
 - **Flow storage is set up even when ClickHouse starts late.** After a host reboot ClickHouse can take longer to start than Yagra, which stopped trying after about 15 seconds. On a deployment whose flow tables did not exist yet, no flow was stored until Yagra was restarted. Yagra now keeps trying until ClickHouse answers. The retention of ClickHouse's own logs, which was skipped in the same case, is applied then too.
 - **The WebUI finds Yagra again after its address changes.** When only the core container was recreated or restarted, the page still opened but every request answered 502 until the web container was restarted. The web container now looks the address up again every few seconds.
 

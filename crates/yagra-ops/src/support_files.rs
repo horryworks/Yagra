@@ -9,7 +9,7 @@
 
 use crate::device_request::DeviceOutcome;
 use crate::support_bundle::{Finished, ManifestFile, Notice};
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -231,7 +231,8 @@ struct Slot {
     kind: SupportFileKind,
     /// Who asked. Another person's unfinished file is not replaced.
     by: String,
-    asked_at: DateTime<Utc>,
+    /// The day it was asked for, where the person who asked is.
+    asked_on: NaiveDate,
     phase: Phase,
     task: Option<tokio::task::AbortHandle>,
 }
@@ -267,7 +268,7 @@ impl SupportFiles {
         &self,
         kind: SupportFileKind,
         by: &str,
-        now: DateTime<Utc>,
+        asked_on: NaiveDate,
         work: F,
     ) -> Result<SupportFile, Busy>
     where
@@ -287,7 +288,7 @@ impl SupportFiles {
                 id,
                 kind,
                 by: by.to_owned(),
-                asked_at: now,
+                asked_on,
                 phase: Phase::Making(SupportStep::Collecting, None),
                 task: None,
             });
@@ -374,7 +375,7 @@ impl Slot {
         format!(
             "yagra-{}-{}-{}.tar.gz",
             self.kind.file_word(),
-            self.asked_at.format("%Y%m%d"),
+            self.asked_on.format("%Y%m%d"),
             receipt_of(self.id)
         )
     }
@@ -480,6 +481,10 @@ fn receipt_of(id: Uuid) -> String {
 mod tests {
     use super::*;
 
+    fn today() -> NaiveDate {
+        Utc::now().date_naive()
+    }
+
     fn ready() -> Ready {
         Ready {
             archive: b"gz".to_vec(),
@@ -505,7 +510,7 @@ mod tests {
     async fn a_finished_file_can_be_downloaded_and_then_discarded() {
         let files = SupportFiles::default();
         let v = files
-            .start(SupportFileKind::Problem, "a", Utc::now(), |t| async move {
+            .start(SupportFileKind::Problem, "a", today(), |t| async move {
                 t.step(SupportStep::Checking);
                 Ok(ready())
             })
@@ -529,14 +534,14 @@ mod tests {
         let files = SupportFiles::default();
         let wait = |_t: Ticket| std::future::pending::<Result<Ready, SupportFailure>>();
         let first = files
-            .start(SupportFileKind::Problem, "a", Utc::now(), wait)
+            .start(SupportFileKind::Problem, "a", today(), wait)
             .unwrap();
         assert_eq!(
-            files.start(SupportFileKind::Problem, "b", Utc::now(), wait),
+            files.start(SupportFileKind::Problem, "b", today(), wait),
             Err(Busy)
         );
         let second = files
-            .start(SupportFileKind::Problem, "a", Utc::now(), wait)
+            .start(SupportFileKind::Problem, "a", today(), wait)
             .unwrap();
         assert!(files.view(first.id).is_none());
         assert!(files.view(second.id).is_some());
@@ -546,7 +551,7 @@ mod tests {
     async fn work_that_panics_ends_as_a_failure() {
         let files = SupportFiles::default();
         let v = files
-            .start(SupportFileKind::Problem, "a", Utc::now(), |_| async {
+            .start(SupportFileKind::Problem, "a", today(), |_| async {
                 panic!("broken")
             })
             .unwrap();
@@ -561,7 +566,7 @@ mod tests {
         let held = Arc::new(());
         let inside = held.clone();
         let v = files
-            .start(SupportFileKind::Problem, "a", Utc::now(), |_| async move {
+            .start(SupportFileKind::Problem, "a", today(), |_| async move {
                 let _inside = inside;
                 std::future::pending().await
             })

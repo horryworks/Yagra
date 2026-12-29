@@ -201,17 +201,18 @@ describe('the lines the dialog shows', () => {
     const start = Date.parse('2026-11-21T03:00:00Z');
     // The abbreviation is whatever this runtime's Intl calls Tokyo (`JST` or `GMT+9`).
     const jst = zoneAbbreviation('Asia/Tokyo', start);
-    expect(rangeLine(start, start + 2 * 3_600_000, 'Asia/Tokyo')).toBe(
+    expect(rangeLine(start, start + 2 * 3_600_000, 'Asia/Tokyo', 'en')).toBe(
       `11-21 Sat 12:00 – 14:00 ${jst}`,
     );
-    expect(rangeLine(start, start + 14 * 3_600_000, 'Asia/Tokyo')).toBe(
+    expect(rangeLine(start, start + 14 * 3_600_000, 'Asia/Tokyo', 'en')).toBe(
       `11-21 Sat 12:00 – 11-22 Sun 02:00 ${jst}`,
     );
   });
 
   it('gives a typed date its weekday, and none to an unreadable one', () => {
-    expect(weekdayOf('2026-11-20')).toBe('Fri');
-    expect(weekdayOf('11/20')).toBe('');
+    expect(weekdayOf('2026-11-20', 'en')).toBe('Fri');
+    expect(weekdayOf('2026-11-20', 'ja')).toBe('金');
+    expect(weekdayOf('11/20', 'en')).toBe('');
   });
 });
 

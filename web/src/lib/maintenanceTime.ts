@@ -19,6 +19,7 @@ import {
   checkedZone,
   wallClock,
   wallInstants,
+  weekdayShort,
   utcOffsetText,
   zoneAbbreviation,
 } from './timeZone';
@@ -199,21 +200,18 @@ export function windowTimes(input: WindowTimeInput): WindowTimes {
   return { kind: 'ok', startMs: start, endMs: end };
 }
 
-/** The weekday names the date line uses. English codes, like the zone abbreviation beside them. */
-const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
-
-/** The weekday of a typed date, shown beside the box (`Fri`), or `''` for an unreadable one. */
-export function weekdayOf(text: string): string {
+/** The weekday of a typed date, shown beside the box, or `''` for an unreadable one. */
+export function weekdayOf(text: string, language: string): string {
   const d = parseDateText(text);
   if (d === null || d === 'invalid') return '';
-  return WEEKDAYS[new Date(Date.UTC(d.year, d.month - 1, d.day)).getUTCDay()];
+  return weekdayShort(d, language);
 }
 
 /** `11-21 Sat 12:00 – 14:00 JST`, or with both dates when the range crosses a day in `tz`. */
-export function rangeLine(startMs: number, endMs: number, tz: string): string {
+export function rangeLine(startMs: number, endMs: number, tz: string, language: string): string {
   const a = wallClock(startMs, tz);
   const b = wallClock(endMs, tz);
-  const day = (w: typeof a) => `${pad2(w.month)}-${pad2(w.day)} ${WEEKDAYS[w.weekday]}`;
+  const day = (w: typeof a) => `${pad2(w.month)}-${pad2(w.day)} ${weekdayShort(w, language)}`;
   const sameDay = a.year === b.year && a.month === b.month && a.day === b.day;
   const end = sameDay ? timeText(b) : `${day(b)} ${timeText(b)}`;
   return `${day(a)} ${timeText(a)} – ${end} ${zoneAbbreviation(tz, startMs)}`;

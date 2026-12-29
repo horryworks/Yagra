@@ -34671,6 +34671,13 @@
             "type": "string",
             "description": "The language the WebUI is shown in."
           },
+          "time_zone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The zone the WebUI shows times in. The file is dated in it; UTC when absent or unknown."
+          },
           "user_agent": {
             "type": "string"
           },
