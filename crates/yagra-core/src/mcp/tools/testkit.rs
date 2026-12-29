@@ -56,6 +56,7 @@ pub(super) fn skeleton_state() -> ApiState {
         metrics: None,
         started: std::time::SystemTime::now(),
         poller_logs: None,
+        device_reads: None,
     }
 }
 

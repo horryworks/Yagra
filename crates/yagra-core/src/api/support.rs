@@ -34,6 +34,7 @@ use super::extract::{
     Admin, Caller, Leader, RequireManageCredentials, RequireManageSystem, RequireViewAudit,
 };
 use super::support_collect::{build, Ask};
+use super::support_device::{self, DeviceRequest};
 use super::ApiState;
 use axum::{
     async_trait,
@@ -178,6 +179,9 @@ const MAX_CLIENT_CHARS: usize = 512;
 pub(crate) enum SupportFileRequest {
     /// Something in Yagra went wrong.
     Problem(ProblemReport),
+    /// A device should be monitored better. Core has the node's poller read what the device
+    /// answers, which takes up to ten minutes.
+    Device(DeviceRequest),
 }
 
 /// What went wrong, as the person who saw it says it.
@@ -203,14 +207,38 @@ pub(crate) struct ClientInfo {
     web_version: String,
 }
 
+impl ClientInfo {
+    pub(super) fn cut(&mut self) {
+        for s in [
+            &mut self.user_agent,
+            &mut self.language,
+            &mut self.web_version,
+        ] {
+            *s = s.chars().take(MAX_CLIENT_CHARS).collect();
+        }
+    }
+}
+
 /// The part of a support file that may be shown to anybody. An allow-list: a field is here because
 /// somebody decided it says nothing about the network, so the free text is not.
 #[derive(Serialize)]
-struct PublicSummary<'a> {
-    receipt: &'a str,
-    kind: SupportFileKind,
-    generated_at: DateTime<Utc>,
-    yagra_version: &'a str,
+pub(super) struct PublicSummary<'a> {
+    pub receipt: &'a str,
+    pub kind: SupportFileKind,
+    pub generated_at: DateTime<Utc>,
+    pub yagra_version: &'a str,
+    /// What the device is. Only in a device support request.
+    #[serde(flatten)]
+    pub device: Option<PublicDevice<'a>>,
+}
+
+/// What a device is, without which one it is.
+#[derive(Serialize)]
+pub(super) struct PublicDevice<'a> {
+    pub vendor: Option<&'a str>,
+    pub model: Option<&'a str>,
+    pub sys_object_id: Option<&'a str>,
+    pub os_version: Option<&'a str>,
 }
 
 impl ProblemReport {
@@ -229,9 +257,7 @@ impl ProblemReport {
             ));
         }
         if let Some(c) = &mut self.client {
-            for s in [&mut c.user_agent, &mut c.language, &mut c.web_version] {
-                *s = s.chars().take(MAX_CLIENT_CHARS).collect();
-            }
+            c.cut();
         }
         Ok(())
     }
@@ -245,7 +271,7 @@ impl ProblemReport {
     }
 }
 
-fn json_file(
+pub(super) fn json_file(
     path: &str,
     description: &str,
     value: &impl Serialize,
@@ -279,6 +305,7 @@ async fn make_problem_file(
                 kind: SupportFileKind::Problem,
                 generated_at: now,
                 yagra_version: env!("CARGO_PKG_VERSION"),
+                device: None,
             },
         )?,
     ];
@@ -299,9 +326,10 @@ async fn make_problem_file(
     request_body = SupportFileRequest,
     responses(
         (status = 202, description = "Started", body = SupportFile),
-        (status = 400, description = "No description, one that is too long, or a start in the future", body = super::error::ErrorBody),
+        (status = 400, description = "No description, one that is too long, a start in the future, or a device request that names no value", body = super::error::ErrorBody),
         (status = 401, description = "No valid bearer token", body = super::error::ErrorBody),
         (status = 403, description = "Role lacks any of ManageSystem, ManageCredentials or ViewAudit, or the caller is an API token", body = super::error::ErrorBody),
+        (status = 404, description = "The node does not exist", body = super::error::ErrorBody),
         (status = 409, description = "Somebody else's file is being made", body = super::error::ErrorBody),
         (status = 503, description = "Inventory storage is unavailable (skeleton mode), or this core is not the leader", body = super::error::ErrorBody),
     ),
@@ -314,30 +342,43 @@ async fn start_support_file(
     Json(req): Json<SupportFileRequest>,
 ) -> ApiResult<(StatusCode, Json<SupportFile>)> {
     let now = Utc::now();
-    let SupportFileRequest::Problem(mut report) = req;
-    report.check(now)?;
     let files = admin.support_files.clone();
-    let made = files.start(
-        SupportFileKind::Problem,
-        &session.username,
-        now,
-        move |ticket| async move {
-            let made = make_problem_file(st, admin.0, report, now, ticket)
-                .await
-                .map_err(|e| {
-                    tracing::error!(error = %e, "support file: assembly failed");
-                    SupportFailure::Internal
-                })?;
-            tracing::info!(bytes = made.archive.len(), "support file made");
-            Ok(Ready::from(made))
-        },
-    );
+    let by = session.username.as_str();
+    let made = match req {
+        SupportFileRequest::Problem(mut report) => {
+            report.check(now)?;
+            files.start(
+                SupportFileKind::Problem,
+                by,
+                now,
+                move |ticket| async move {
+                    let made = make_problem_file(st, admin.0, report, now, ticket)
+                        .await
+                        .map_err(not_assembled)?;
+                    tracing::info!(bytes = made.archive.len(), "support file made");
+                    Ok(Ready::from(made))
+                },
+            )
+        }
+        SupportFileRequest::Device(mut request) => {
+            let node = support_device::check(&mut request, &admin).await?;
+            files.start(SupportFileKind::Device, by, now, move |ticket| {
+                support_device::make(st, admin.0, node, request, now, ticket)
+            })
+        }
+    };
     made.map(|f| (StatusCode::ACCEPTED, Json(f))).map_err(|_| {
         ApiError::conflict(
             "support_file_busy",
             "somebody else is making a support file; try again when it is finished",
         )
     })
+}
+
+/// An archive that could not be put together: the detail goes to the log.
+pub(super) fn not_assembled(e: BundleError) -> SupportFailure {
+    tracing::error!(error = %e, "support file: assembly failed");
+    SupportFailure::Internal
 }
 
 fn no_such_file() -> ApiError {
@@ -599,16 +640,43 @@ mod tests {
     /// `public.json` is what a public ticket may carry, so its keys are pinned.
     #[test]
     fn the_public_summary_holds_only_the_agreed_fields() {
-        let v = serde_json::to_value(PublicSummary {
-            receipt: "7K3F-9Q2M",
-            kind: SupportFileKind::Problem,
-            generated_at: Utc::now(),
-            yagra_version: "1.0.0",
-        })
-        .unwrap();
-        let mut keys: Vec<_> = v.as_object().unwrap().keys().cloned().collect();
-        keys.sort();
-        assert_eq!(keys, ["generated_at", "kind", "receipt", "yagra_version"]);
+        let device = PublicDevice {
+            vendor: Some("Acme"),
+            model: None,
+            sys_object_id: None,
+            os_version: None,
+        };
+        for (device, want) in [
+            (
+                None,
+                &["generated_at", "kind", "receipt", "yagra_version"][..],
+            ),
+            (
+                Some(device),
+                &[
+                    "generated_at",
+                    "kind",
+                    "model",
+                    "os_version",
+                    "receipt",
+                    "sys_object_id",
+                    "vendor",
+                    "yagra_version",
+                ],
+            ),
+        ] {
+            let v = serde_json::to_value(PublicSummary {
+                receipt: "7K3F-9Q2M",
+                kind: SupportFileKind::Problem,
+                generated_at: Utc::now(),
+                yagra_version: "1.0.0",
+                device,
+            })
+            .unwrap();
+            let mut keys: Vec<_> = v.as_object().unwrap().keys().cloned().collect();
+            keys.sort();
+            assert_eq!(keys, want);
+        }
     }
 
     #[tokio::test]

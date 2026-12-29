@@ -104,6 +104,7 @@ mod session;
 pub(crate) mod subnet_overlaps;
 mod support;
 mod support_collect;
+mod support_device;
 mod support_history;
 pub(crate) mod system;
 #[cfg(test)]
@@ -442,6 +443,9 @@ pub struct ApiState {
     /// holding it here keeps the disclosure boundary visible: this is the one handle in the API
     /// state that can make another host send its log body.
     pub poller_logs: Option<Arc<yagra_ops::poller_logs::PollerLogCollector>>,
+    /// Has a poller read one of its devices through (ADR-297 stage 4). `None` where
+    /// [`Self::poller_logs`] is, and beside it for the same reason.
+    pub device_reads: Option<Arc<yagra_ops::device_reads::DeviceReadCollector>>,
 }
 
 /// Build the `/api/v1` router backed by the given state.
@@ -1061,6 +1065,7 @@ mod tests {
             metrics: None,
             started: std::time::SystemTime::now(),
             poller_logs: None,
+            device_reads: None,
         }
     }
 
@@ -1102,6 +1107,7 @@ mod tests {
             metrics: None,
             started: std::time::SystemTime::now(),
             poller_logs: None,
+            device_reads: None,
         };
         (state, token)
     }
@@ -1141,6 +1147,7 @@ mod tests {
             metrics: None,
             started: std::time::SystemTime::now(),
             poller_logs: None,
+            device_reads: None,
         };
         (state, token)
     }

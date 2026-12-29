@@ -3,12 +3,17 @@
 // form needs before it can be sent, how far back the logs reach, and what each file is called.
 
 import type {
+  DeviceOutcome,
+  DeviceReadEnd,
+  DeviceValue,
+  SupportFailure,
   SupportFile,
   SupportFileEntry,
   SupportFileRequest,
   SupportNotice,
   SupportSection,
   SupportStep,
+  ValueMatch,
 } from '../types/api';
 import { localInputToUnix } from '../lib/format';
 
@@ -58,10 +63,23 @@ export function logsWantedFrom(since: string, nowS: number): number | null {
   return Math.max(Math.min(s, nowS) - HOUR_S, nowS - LOG_MAX_S);
 }
 
+/** What the browser says about itself. */
+export interface Client {
+  userAgent: string;
+  language: string;
+  version: string;
+}
+
+const clientBody = (c: Client) => ({
+  user_agent: c.userAgent,
+  language: c.language,
+  web_version: c.version,
+});
+
 /** The request for a draft with no errors left. */
 export function problemRequest(
   d: ProblemDraft,
-  client: { userAgent: string; language: string; version: string },
+  client: Client,
 ): SupportFileRequest | null {
   const since = localInputToUnix(d.since);
   if (since === null) return null;
@@ -70,16 +88,101 @@ export function problemRequest(
     what: d.what.trim(),
     since: new Date(since * 1000).toISOString(),
     node_id: d.where === 'node' ? (d.node?.id ?? null) : null,
-    client: {
-      user_agent: client.userAgent,
-      language: client.language,
-      web_version: client.version,
-    },
+    client: clientBody(client),
   };
 }
 
+/** The two things a file can be made for. */
+export const SUPPORT_KINDS = ['problem', 'device'] as const satisfies readonly SupportFile['kind'][];
+export type SupportKind = (typeof SUPPORT_KINDS)[number];
+
+/** The values a device request can name, each with the unit its field ends in. */
+export const DEVICE_VALUES = [
+  'cpu_percent',
+  'memory_percent',
+  'temperature',
+  'power_supply',
+  'fan',
+] as const satisfies readonly DeviceValue[];
+export const DEVICE_VALUE_UNITS: Record<DeviceValue, string | undefined> = {
+  cpu_percent: '%',
+  memory_percent: '%',
+  temperature: '°C',
+  power_supply: undefined,
+  fan: undefined,
+};
+/** The longest texts core takes, in characters. */
+export const SHOWN_MAX = 64;
+export const OTHER_MAX = 1000;
+
+export interface DeviceDraft {
+  node: { id: string; name: string } | null;
+  /** The values ticked, each with what the device's own screen shows for it. */
+  wanted: Partial<Record<DeviceValue, string>>;
+  other: string;
+}
+
+/** The fields still wrong, each with the last part of its `support.device.error.*` key. */
+export function deviceErrors(d: DeviceDraft): Partial<Record<'node' | 'wanted', string>> {
+  const out: Partial<Record<'node' | 'wanted', string>> = {};
+  if (d.node === null) out.node = 'nodeMissing';
+  if (Object.keys(d.wanted).length === 0 && d.other.trim() === '') out.wanted = 'wantedMissing';
+  return out;
+}
+
+/** The request for a draft with no errors left. */
+export function deviceRequest(
+  d: DeviceDraft,
+  wide: boolean,
+  client: Client,
+): SupportFileRequest | null {
+  if (d.node === null) return null;
+  return {
+    kind: 'device',
+    node_id: d.node.id,
+    wanted: DEVICE_VALUES.flatMap((value) => {
+      const shown = d.wanted[value];
+      return shown === undefined ? [] : [{ value, shown: shown.trim() || null }];
+    }),
+    other: d.other.trim() || null,
+    wide,
+    client: clientBody(client),
+  };
+}
+
+/** What was entered, with its unit unless the person wrote one. */
+export const shownText = (value: DeviceValue, shown: string): string =>
+  /^[\d.]+$/.test(shown) ? `${shown} ${DEVICE_VALUE_UNITS[value] ?? ''}`.trim() : shown;
+
+/** Whether reading more of the device could still find a number that was entered. */
+export const canReadWider = (o: DeviceOutcome): boolean =>
+  !o.wide && o.values.some((v) => v.result === 'not_found');
+
+export const VALUE_MATCHES = [
+  'found',
+  'not_found',
+  'unchecked',
+] as const satisfies readonly ValueMatch[];
+export const DEVICE_READ_ENDS = [
+  'rows',
+  'time',
+  'silent',
+] as const satisfies readonly DeviceReadEnd[];
+
+/** Why core made no file. */
+export const SUPPORT_FAILURES = [
+  'no_snmp',
+  'no_poller',
+  'poller_too_old',
+  'poller_silent',
+  'no_answer',
+  'rejected',
+  'internal',
+] as const satisfies readonly SupportFailure[];
+
 export const SUPPORT_STEPS = [
   'collecting',
+  'reading_device',
   'poller_logs',
   'checking',
 ] as const satisfies readonly SupportStep[];
@@ -87,6 +190,7 @@ export const SUPPORT_STEPS = [
 export const SUPPORT_SECTIONS = [
   'input',
   'node',
+  'device',
   'alerts',
   'config_backup',
   'config',
@@ -95,11 +199,14 @@ export const SUPPORT_SECTIONS = [
   'logs',
 ] as const satisfies readonly SupportSection[];
 
+type SectionHolds = 'namesAndAddresses' | 'nodeNames' | 'userNames' | 'namesMayRemain';
+
 /** What a section says about the network it came from, as the last part of a `support.holds.*` key.
  *  `null` for one that names nothing. */
-export const SECTION_HOLDS: Record<SupportSection, 'namesAndAddresses' | 'nodeNames' | 'userNames' | null> = {
+export const SECTION_HOLDS: Record<SupportSection, SectionHolds | null> = {
   input: null,
   node: 'namesAndAddresses',
+  device: 'namesMayRemain',
   alerts: 'nodeNames',
   config_backup: 'nodeNames',
   config: 'namesAndAddresses',
@@ -121,7 +228,11 @@ export const SUPPORT_NOTICES = [
  *  here - a log file, one a newer core adds - is shown as it is. */
 export const FILE_KEYS: Readonly<Record<string, string>> = {
   'report.json': 'report',
+  'request.json': 'request',
   'public.json': 'public',
+  'device/identity.json': 'deviceIdentity',
+  'device/values.json': 'deviceValues',
+  'device/walk.snmprec': 'deviceWalk',
   'node/identity.json': 'nodeIdentity',
   'node/interfaces.json': 'nodeInterfaces',
   'node/collection.json': 'nodeCollection',

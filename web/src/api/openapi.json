@@ -28957,7 +28957,7 @@
             }
           },
           "400": {
-            "description": "No description, one that is too long, or a start in the future",
+            "description": "No description, one that is too long, a start in the future, or a device request that names no value",
             "content": {
               "application/json": {
                 "schema": {
@@ -28978,6 +28978,16 @@
           },
           "403": {
             "description": "Role lacks any of ManageSystem, ManageCredentials or ViewAudit, or the caller is an API token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The node does not exist",
             "content": {
               "application/json": {
                 "schema": {
@@ -37595,6 +37605,114 @@
           "neighbor"
         ]
       },
+      "DeviceOutcome": {
+        "type": "object",
+        "description": "How reading the device went.",
+        "required": [
+          "rows",
+          "left_out",
+          "wide",
+          "values"
+        ],
+        "properties": {
+          "left_out": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Values left out for holding a secret.",
+            "minimum": 0
+          },
+          "rows": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Values carried.",
+            "minimum": 0
+          },
+          "stopped": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DeviceReadEnd",
+                "description": "Why it ended early. Absent when the device was read through."
+              }
+            ]
+          },
+          "values": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MatchedValue"
+            }
+          },
+          "wide": {
+            "type": "boolean",
+            "description": "Whether the wider range was read."
+          }
+        }
+      },
+      "DeviceReadEnd": {
+        "type": "string",
+        "description": "Why the device was not read through.",
+        "enum": [
+          "rows",
+          "time",
+          "silent"
+        ]
+      },
+      "DeviceRequest": {
+        "type": "object",
+        "description": "What to monitor on one device, as the person who wants it says it.",
+        "required": [
+          "node_id"
+        ],
+        "properties": {
+          "client": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ClientInfo",
+                "description": "What the browser says about itself."
+              }
+            ]
+          },
+          "node_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The device: a node that is monitored over SNMP."
+          },
+          "other": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Anything else to monitor, in the person's own words. At most 1000 characters."
+          },
+          "wanted": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WantedValue"
+            },
+            "description": "The values to monitor. A value named twice counts once."
+          },
+          "wide": {
+            "type": "boolean",
+            "description": "Also read the rest of the standard range and other makers' ranges."
+          }
+        }
+      },
+      "DeviceValue": {
+        "type": "string",
+        "description": "A value somebody wants monitored.",
+        "enum": [
+          "cpu_percent",
+          "memory_percent",
+          "temperature",
+          "power_supply",
+          "fan"
+        ]
+      },
       "DiffLine": {
         "type": "object",
         "description": "One line of a diff.",
@@ -43716,6 +43834,28 @@
               "string",
               "null"
             ]
+          }
+        }
+      },
+      "MatchedValue": {
+        "type": "object",
+        "description": "One wanted value and the outcome.",
+        "required": [
+          "value",
+          "result"
+        ],
+        "properties": {
+          "result": {
+            "$ref": "#/components/schemas/ValueMatch"
+          },
+          "shown": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "value": {
+            "$ref": "#/components/schemas/DeviceValue"
           }
         }
       },
@@ -54112,6 +54252,12 @@
         "type": "string",
         "description": "Why no file was made.",
         "enum": [
+          "no_snmp",
+          "no_poller",
+          "poller_too_old",
+          "poller_silent",
+          "no_answer",
+          "rejected",
           "internal"
         ]
       },
@@ -54142,6 +54288,17 @@
               "$ref": "#/components/schemas/SupportFileEntry"
             },
             "description": "What is in it. Empty until it is ready."
+          },
+          "device": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DeviceOutcome",
+                "description": "How reading the device went. Present when `state` is `ready` and `kind` is `device`."
+              }
+            ]
           },
           "expires_at": {
             "type": [
@@ -54195,6 +54352,15 @@
             "type": "string",
             "description": "The receipt number: also in the file's name and inside it, to talk about it by."
           },
+          "rows_read": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "How many values the device has given so far. Present while `step` is `reading_device`.",
+            "minimum": 0
+          },
           "state": {
             "$ref": "#/components/schemas/SupportFileState"
           },
@@ -54239,7 +54405,8 @@
         "type": "string",
         "description": "What a support file is for.",
         "enum": [
-          "problem"
+          "problem",
+          "device"
         ]
       },
       "SupportFileRequest": {
@@ -54266,6 +54433,29 @@
               }
             ],
             "description": "Something in Yagra went wrong."
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DeviceRequest",
+                "description": "A device should be monitored better. Core has the node's poller read what the device\nanswers, which takes up to ten minutes."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "kind"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "device"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "A device should be monitored better. Core has the node's poller read what the device\nanswers, which takes up to ten minutes."
           }
         ],
         "description": "What to make a support file about."
@@ -54285,6 +54475,7 @@
         "enum": [
           "input",
           "node",
+          "device",
           "alerts",
           "config_backup",
           "config",
@@ -54298,6 +54489,7 @@
         "description": "What is being done right now, in the order it is done.",
         "enum": [
           "collecting",
+          "reading_device",
           "poller_logs",
           "checking"
         ]
@@ -56208,6 +56400,15 @@
           }
         }
       },
+      "ValueMatch": {
+        "type": "string",
+        "description": "Whether what the screen shows is among the answers.",
+        "enum": [
+          "found",
+          "not_found",
+          "unchecked"
+        ]
+      },
       "Verdict": {
         "type": "string",
         "description": "The answer for one series, and for one hypothesis.",
@@ -56311,6 +56512,25 @@
           "cancelled",
           "other_backup"
         ]
+      },
+      "WantedValue": {
+        "type": "object",
+        "description": "One of them, with what the device's own screen shows for it now.",
+        "required": [
+          "value"
+        ],
+        "properties": {
+          "shown": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What the device's own screen shows, as it is written there."
+          },
+          "value": {
+            "$ref": "#/components/schemas/DeviceValue"
+          }
+        }
       },
       "WebTlsImport": {
         "type": "object",

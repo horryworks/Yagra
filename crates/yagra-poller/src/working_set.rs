@@ -72,8 +72,10 @@ use std::net::IpAddr;
 use std::time::{Duration, Instant};
 
 use uuid::Uuid;
-use yagra_bus::{JobSpec, NodeJobs, PollJob, SyncMsg, WorkingSetDelta, WorkingSetSnapshot};
-use yagra_common::NodeId;
+use yagra_bus::{
+    DeviceReadRefusal, JobSpec, NodeJobs, PollJob, SyncMsg, WorkingSetDelta, WorkingSetSnapshot,
+};
+use yagra_common::{NodeId, SnmpCredential};
 
 use crate::timers::{TimerKey, Timers};
 
@@ -150,6 +152,13 @@ pub enum ApplyOutcome {
     /// Nothing actionable happened: a stale/duplicate message, or a snapshot chunk buffered while
     /// its siblings are still in flight.
     Ignored,
+}
+
+/// Where and with what one node is asked over SNMP. **Holds a credential in plaintext**, so it has
+/// no `Debug`.
+pub struct SnmpAccess {
+    pub target: IpAddr,
+    pub credential: SnmpCredential,
 }
 
 /// The poller's authoritative set of polling specs and its sync-protocol state (ADR-020).
@@ -712,6 +721,25 @@ impl WorkingSet {
         out.sort_unstable();
         out.dedup();
         out
+    }
+
+    /// How `node` is asked over SNMP, for a read of the whole device (ADR-297 stage 4), or why it
+    /// cannot be. The address and the credential are the ones its own checks use, so a request
+    /// names a node and nothing else.
+    pub fn snmp_access(&self, node: NodeId) -> Result<SnmpAccess, DeviceReadRefusal> {
+        let specs = self
+            .nodes
+            .get(&node)
+            .ok_or(DeviceReadRefusal::NotAssigned)?;
+        specs
+            .iter()
+            .find_map(|s| {
+                Some(SnmpAccess {
+                    target: s.spec.target,
+                    credential: s.spec.check.snmp_credential()?,
+                })
+            })
+            .ok_or(DeviceReadRefusal::NoSnmp)
     }
 
     /// Whether `node` is assigned to this poller at `target` — the one question a config-backup

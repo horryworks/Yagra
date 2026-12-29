@@ -140,3 +140,7 @@
   color: var(--text-tertiary);
   font-size: var(--font-sm);
 }
+
+.nodepick-action {
+  color: var(--accent-color);
+}

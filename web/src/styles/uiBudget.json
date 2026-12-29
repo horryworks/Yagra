@@ -116,7 +116,7 @@
       "why": "before ADR-246"
     },
     "components/NodePicker/NodePicker.css": {
-      "lines": 142,
+      "lines": 146,
       "why": "before ADR-246"
     },
     "components/NodeRules/NodeRulesView.css": {
@@ -396,7 +396,7 @@
       "why": "before ADR-246"
     },
     "pages/SupportBundlePage.css": {
-      "lines": 97,
+      "lines": 117,
       "why": "the folding list of what a support file holds, with a size per section (ADR-297)"
     },
     "pages/SystemHealthPage.css": {

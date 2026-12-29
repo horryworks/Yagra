@@ -54,7 +54,7 @@ const AGENT_ANSWERED: ColumnOutcome = ColumnOutcome::Answered;
 
 /// Open a v3 session against `target` and run engine discovery (id/boots/time) — required
 /// before authenticated requests.
-async fn open_session(
+pub(crate) async fn open_session(
     target: IpAddr,
     params: &SnmpV3Params,
     timeout: Duration,

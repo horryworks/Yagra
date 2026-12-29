@@ -182,11 +182,16 @@ import { RUN_STATES } from './troubleshoot/runFilters';
 import { HTTP_AUTH_SCHEMES } from './pages/httpAuthCredential';
 import { BUNDLE_TABLES } from './pages/configBundle';
 import {
+  DEVICE_READ_ENDS,
+  DEVICE_VALUES,
   FILE_KEYS,
   SECTION_HOLDS,
+  SUPPORT_FAILURES,
+  SUPPORT_KINDS,
   SUPPORT_NOTICES,
   SUPPORT_SECTIONS,
   SUPPORT_STEPS,
+  VALUE_MATCHES,
 } from './pages/supportFile';
 import { RETENTION_FIELDS, RETENTION_SUBJECTS } from './pages/retentionSettings';
 import {
@@ -1086,7 +1091,11 @@ describe('i18n coverage for enum-driven dynamic keys', () => {
     expectKeys('support notice', locales, 'support.notice.', SUPPORT_NOTICES);
     expectKeys('support file', locales, 'support.file.', Object.values(FILE_KEYS));
     expectKeys('support holds', locales, 'support.holds.', Object.values(SECTION_HOLDS).filter((h) => h !== null));
-    expectKeys('support failure', locales, 'support.failure.', ['internal', 'gone', 'download']);
+    expectKeys('support failure', locales, 'support.failure.', [...SUPPORT_FAILURES, 'gone', 'download']);
+    expectKeys('support kind', locales, 'support.kind.', SUPPORT_KINDS);
+    expectKeys('device value', locales, 'support.device.value.', DEVICE_VALUES);
+    expectKeys('device value match', locales, 'support.device.match.', VALUE_MATCHES);
+    expectKeys('device read end', locales, 'support.device.stopped.', DEVICE_READ_ENDS);
   });
 
   it('every config-bundle section and note has strings (system:bundle.*)', () => {

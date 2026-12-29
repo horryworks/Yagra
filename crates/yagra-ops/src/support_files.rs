@@ -7,6 +7,7 @@
 //! screen makes it again - the archive holds logs and the audit trail, and a second copy lying on a
 //! volume is a thing to protect that nobody needs.
 
+use crate::device_request::DeviceOutcome;
 use crate::support_bundle::{Finished, ManifestFile, Notice};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -23,6 +24,8 @@ pub const KEEP: Duration = Duration::from_secs(30 * 60);
 pub enum SupportFileKind {
     /// Something in Yagra went wrong.
     Problem,
+    /// A device should be monitored better.
+    Device,
 }
 
 impl SupportFileKind {
@@ -30,6 +33,7 @@ impl SupportFileKind {
     fn file_word(self) -> &'static str {
         match self {
             Self::Problem => "report",
+            Self::Device => "device",
         }
     }
 }
@@ -40,6 +44,8 @@ impl SupportFileKind {
 pub enum SupportStep {
     /// Reading the state of Yagra.
     Collecting,
+    /// The poller is reading the device.
+    ReadingDevice,
     /// Waiting for the remote pollers' logs.
     PollerLogs,
     /// Looking for secret values, then compressing.
@@ -50,6 +56,18 @@ pub enum SupportStep {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, utoipa::ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum SupportFailure {
+    /// The node is not monitored over SNMP.
+    NoSnmp,
+    /// No running poller has the node.
+    NoPoller,
+    /// The node's poller is of a version that cannot read a device through.
+    PollerTooOld,
+    /// The node's poller did not answer, or stopped answering.
+    PollerSilent,
+    /// The device did not answer.
+    NoAnswer,
+    /// The device refused the credential.
+    Rejected,
     /// Core could not assemble the archive. Its log says why.
     Internal,
 }
@@ -62,6 +80,8 @@ pub enum SupportSection {
     Input,
     /// The one node the report is about.
     Node,
+    /// What the device answers.
+    Device,
     /// Alerts and the notifications sent for them.
     Alerts,
     /// Config backup.
@@ -79,8 +99,9 @@ pub enum SupportSection {
 /// The section a path in the archive belongs to. Everything nobody sorted is Yagra's own state.
 fn section_of(path: &str) -> SupportSection {
     match path.split('/').next().unwrap_or_default() {
-        "report.json" | "public.json" => SupportSection::Input,
+        "report.json" | "request.json" | "public.json" => SupportSection::Input,
         "node" => SupportSection::Node,
+        "device" => SupportSection::Device,
         "alerts" => SupportSection::Alerts,
         "config-backup" => SupportSection::ConfigBackup,
         "config" => SupportSection::Config,
@@ -108,6 +129,8 @@ pub struct Ready {
     pub notices: Vec<Notice>,
     /// The first hour the carried core log covers. `None` when it carries none.
     pub logs_from: Option<DateTime<Utc>>,
+    /// How reading the device went. `None` when the file is not about a device.
+    pub device: Option<DeviceOutcome>,
 }
 
 /// The entries of a finished bundle, sorted by section.
@@ -132,6 +155,7 @@ impl From<Finished> for Ready {
             logs_from: logs_from(&contents),
             contents,
             notices: f.notices,
+            device: None,
         }
     }
 }
@@ -162,6 +186,8 @@ pub struct SupportFile {
     pub state: SupportFileState,
     /// What is being done. Present while `state` is `making`.
     pub step: Option<SupportStep>,
+    /// How many values the device has given so far. Present while `step` is `reading_device`.
+    pub rows_read: Option<u32>,
     /// Why there is no file. Present when `state` is `failed`.
     pub failure: Option<SupportFailure>,
     /// The name the download has. Present when `state` is `ready`, like everything below.
@@ -174,6 +200,8 @@ pub struct SupportFile {
     pub notices: Vec<Notice>,
     /// The first hour the carried core log covers. Absent when no core log is carried.
     pub logs_from: Option<DateTime<Utc>>,
+    /// How reading the device went. Present when `state` is `ready` and `kind` is `device`.
+    pub device: Option<DeviceOutcome>,
     /// When core discards it.
     pub expires_at: Option<DateTime<Utc>>,
 }
@@ -188,7 +216,7 @@ pub enum SupportFileState {
 }
 
 enum Phase {
-    Making(SupportStep),
+    Making(SupportStep, Option<u32>),
     Ready {
         ready: Arc<Ready>,
         expires_at: DateTime<Utc>,
@@ -249,7 +277,7 @@ impl SupportFiles {
             let mut slot = self.slot();
             if slot
                 .as_ref()
-                .is_some_and(|s| matches!(s.phase, Phase::Making(_)) && s.by != by)
+                .is_some_and(|s| matches!(s.phase, Phase::Making(..)) && s.by != by)
             {
                 return Err(Busy);
             }
@@ -258,7 +286,7 @@ impl SupportFiles {
                 kind,
                 by: by.to_owned(),
                 asked_at: now,
-                phase: Phase::Making(SupportStep::Collecting),
+                phase: Phase::Making(SupportStep::Collecting, None),
                 task: None,
             });
         }
@@ -289,7 +317,7 @@ impl SupportFiles {
         let s = slot.as_ref().filter(|s| s.id == id)?;
         let mut v = SupportFile::empty(id, s.kind);
         match &s.phase {
-            Phase::Making(step) => v.step = Some(*step),
+            Phase::Making(step, rows) => (v.step, v.rows_read) = (Some(*step), *rows),
             Phase::Failed(why) => {
                 (v.state, v.step, v.failure) = (SupportFileState::Failed, None, Some(*why));
             }
@@ -300,6 +328,7 @@ impl SupportFiles {
                 v.contents.clone_from(&ready.contents);
                 v.notices.clone_from(&ready.notices);
                 v.logs_from = ready.logs_from;
+                v.device.clone_from(&ready.device);
                 v.expires_at = Some(*expires_at);
             }
         }
@@ -313,7 +342,7 @@ impl SupportFiles {
         let s = slot.as_ref().filter(|s| s.id == id)?;
         match &s.phase {
             Phase::Ready { ready, .. } => Some((s.filename(), ready.clone())),
-            Phase::Making(_) | Phase::Failed(_) => None,
+            Phase::Making(..) | Phase::Failed(_) => None,
         }
     }
 
@@ -357,12 +386,14 @@ impl SupportFile {
             kind,
             state: SupportFileState::Making,
             step: Some(SupportStep::Collecting),
+            rows_read: None,
             failure: None,
             filename: None,
             bytes: None,
             contents: Vec::new(),
             notices: Vec::new(),
             logs_from: None,
+            device: None,
             expires_at: None,
         }
     }
@@ -383,9 +414,18 @@ impl Ticket {
 
     /// Say what is being done now.
     pub fn step(&self, step: SupportStep) {
+        self.set(step, None);
+    }
+
+    /// Say how many values the device has given so far.
+    pub fn rows_read(&self, rows: u32) {
+        self.set(SupportStep::ReadingDevice, Some(rows));
+    }
+
+    fn set(&self, step: SupportStep, rows: Option<u32>) {
         self.files.update(self.id, |p| {
-            if matches!(p, Phase::Making(_)) {
-                *p = Phase::Making(step);
+            if matches!(p, Phase::Making(..)) {
+                *p = Phase::Making(step, rows);
             }
         });
     }
@@ -411,7 +451,7 @@ struct Unfinished(Ticket);
 impl Drop for Unfinished {
     fn drop(&mut self) {
         self.0.files.update(self.0.id, |p| {
-            if matches!(p, Phase::Making(_)) {
+            if matches!(p, Phase::Making(..)) {
                 *p = Phase::Failed(SupportFailure::Internal);
             }
         });
@@ -444,6 +484,7 @@ mod tests {
             contents: Vec::new(),
             notices: Vec::new(),
             logs_from: None,
+            device: None,
         }
     }
 
@@ -566,7 +607,9 @@ mod tests {
         for (path, want) in [
             ("report.json", SupportSection::Input),
             ("public.json", SupportSection::Input),
+            ("request.json", SupportSection::Input),
             ("node/identity.json", SupportSection::Node),
+            ("device/walk.snmprec", SupportSection::Device),
             ("alerts/active.json", SupportSection::Alerts),
             ("config-backup/status.json", SupportSection::ConfigBackup),
             ("config/bundle.json", SupportSection::Config),

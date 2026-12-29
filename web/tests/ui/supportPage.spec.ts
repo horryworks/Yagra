@@ -96,3 +96,58 @@ test.describe('when the file is there', () => {
     await expect(page.getByLabel(/What happened/)).toHaveValue(/sw-01/);
   });
 });
+
+test.describe('a device support request', () => {
+  const NODE = '00000000-0000-4000-8000-000000000001';
+  const device = {
+    ...ready,
+    kind: 'device',
+    filename: 'yagra-device-20260101-7K3F-9Q2M.tar.gz',
+    contents: [
+      { path: 'request.json', section: 'input', bytes: 300 },
+      { path: 'device/walk.snmprec', section: 'device', bytes: 900_000 },
+    ],
+    notices: [],
+    device: {
+      rows: 12_345,
+      stopped: 'time',
+      left_out: 2,
+      wide: false,
+      values: [
+        { value: 'cpu_percent', shown: '12', result: 'found' },
+        { value: 'temperature', shown: '38.5', result: 'not_found' },
+      ],
+    },
+  };
+  test.use({
+    mockConfig: { overrides: { ...BOOTSTRAP_OVERRIDES, [FILES]: device, [ONE]: device } },
+  });
+
+  test('says what was found, what is missing, and reads more when asked', async ({ page, mock }) => {
+    await page.goto(`${PATH}?node=${NODE}`);
+    await page.getByRole('button', { name: 'Request device support' }).click();
+    await page.getByRole('button', { name: 'Make file' }).click();
+    await expect(page.getByText('Choose at least one value')).toBeVisible();
+    await page.getByLabel('CPU', { exact: true }).check();
+    await page.getByLabel('CPU: Value now').fill('12');
+    await page.getByRole('button', { name: 'Make file' }).click();
+
+    await expect(page.locator('.sup-value').filter({ hasText: 'CPU' }).getByText('Found')).toBeVisible();
+    await expect(page.getByText('Not found')).toBeVisible();
+    await expect(page.getByText(/time limit was reached/)).toBeVisible();
+    await expect(page.getByText(/^2 values are left out/)).toBeVisible();
+    await expect(page.getByText('Names may remain')).toBeVisible();
+    await page.getByRole('button', { name: 'Read more of the device' }).click();
+    await expect
+      .poll(() => mock.served.filter((r) => r === `POST ${FILES}`).length)
+      .toBe(2);
+  });
+
+  test('a node that is not there yet can be added from the picker', async ({ page }) => {
+    await page.goto(PATH);
+    await page.getByRole('button', { name: 'Request device support' }).click();
+    await page.locator('.nodepick-trigger').click();
+    await page.getByRole('button', { name: 'Add node' }).click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+  });
+});

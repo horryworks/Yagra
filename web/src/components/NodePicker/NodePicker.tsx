@@ -32,6 +32,8 @@ interface Props {
   /** Node ids to hide from the results (e.g. self + descendants when picking a dependency
    *  upstream, to avoid offering a cycle-forming choice). */
   exclude?: ReadonlySet<string>;
+  /** A last row under the list, for a caller that can act when the node is not in it. */
+  action?: { label: string; onClick: () => void };
 }
 
 export function NodePicker({
@@ -42,6 +44,7 @@ export function NodePicker({
   id,
   className,
   exclude,
+  action,
 }: Props) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
@@ -237,6 +240,18 @@ export function NodePicker({
               )}
             </div>
           </div>
+          {action && (
+            <button
+              type="button"
+              className="nodepick-option nodepick-action"
+              onClick={() => {
+                setOpen(false);
+                action.onClick();
+              }}
+            >
+              {action.label}
+            </button>
+          )}
         </div>
       )}
     </div>

@@ -28,6 +28,7 @@ pub mod ids;
 pub mod l3;
 pub mod link_mode;
 pub mod mac;
+pub mod mail_mask;
 pub mod meraki;
 pub mod metric;
 pub mod neighbor;
@@ -151,7 +152,7 @@ pub use routing::{
     OID_DEFAULT_ROUTE_IPCIDR,
 };
 pub use severity::Severity;
-pub use snmp_auth::SnmpV3Auth;
+pub use snmp_auth::{SnmpCredential, SnmpV3Auth};
 pub use snmp_failure::SnmpFailure;
 pub use state::NodeState;
 pub use thresholds::{

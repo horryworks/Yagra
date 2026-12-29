@@ -342,7 +342,13 @@
     "nodePick": "Choose a node",
     "leftOut": "Left out",
     "leftOutProblem": "Passwords and keys, metric values, syslog and trap text, flows",
+    "leftOutDevice": "Passwords and keys, routes, ARP, MAC tables, neighbors. Names, addresses and serial numbers are replaced",
     "logsLate": "Logs start at {{from}}. Nothing older is kept.",
+    "kind": {
+      "label": "What the file is for",
+      "problem": "Report a problem",
+      "device": "Request device support"
+    },
     "problem": {
       "what": "What happened",
       "whatExample": "Example: sw-01 came back, but its alert stays open",
@@ -360,15 +366,54 @@
         "nodeMissing": "Choose a node"
       }
     },
+    "device": {
+      "addNode": "Add node",
+      "wanted": "Values to monitor",
+      "shown": "Value now",
+      "other": "Anything else",
+      "otherExample": "Example: number of VPN sessions",
+      "rows": "{{n}} values",
+      "read": "Read from the device",
+      "wider": "Read more of the device",
+      "value": {
+        "cpu_percent": "CPU",
+        "memory_percent": "Memory",
+        "temperature": "Temperature",
+        "power_supply": "Power supply",
+        "fan": "Fan"
+      },
+      "match": {
+        "found": "Found",
+        "not_found": "Not found",
+        "unchecked": "Not compared"
+      },
+      "stopped": {
+        "rows": "The device was not read to the end: the size limit was reached.",
+        "time": "The device was not read to the end: the time limit was reached.",
+        "silent": "Part of the device did not answer."
+      },
+      "leftOutRows": "{{n}} values are left out: a secret was found in them.",
+      "error": {
+        "nodeMissing": "Choose a node",
+        "wantedMissing": "Choose at least one value"
+      }
+    },
     "step": {
       "collecting": "Reading the state of Yagra…",
       "poller_logs": "Waiting for the pollers' logs…",
-      "checking": "Looking for secret values…"
+      "checking": "Looking for secret values…",
+      "reading_device": "Reading the device…"
     },
     "failure": {
       "internal": "The file could not be made. The cause is in the log of core.",
       "gone": "Core no longer has this file. Make it again.",
-      "download": "The file could not be downloaded."
+      "download": "The file could not be downloaded.",
+      "no_snmp": "This node is not monitored over SNMP.",
+      "no_poller": "No running poller has this node. A node just added needs a minute.",
+      "poller_too_old": "Upgrade this node's poller first.",
+      "poller_silent": "The poller stopped answering. Try again.",
+      "no_answer": "The device did not answer over SNMP.",
+      "rejected": "The device refused the SNMP credential."
     },
     "section": {
       "input": "What you entered",
@@ -378,12 +423,14 @@
       "config": "Monitoring settings",
       "yagra": "State of Yagra",
       "audit": "Audit log",
-      "logs": "Logs"
+      "logs": "Logs",
+      "device": "The device"
     },
     "holds": {
       "namesAndAddresses": "Names and IP addresses",
       "nodeNames": "Node names",
-      "userNames": "User names"
+      "userNames": "User names",
+      "namesMayRemain": "Names may remain"
     },
     "notice": {
       "secret_found": "{{subject}} is left out: a secret value was found in it.",
@@ -426,7 +473,11 @@
       "dbMigrations": "Database updates applied",
       "dbTables": "Table sizes",
       "dbConnections": "Database connections",
-      "coreMetrics": "Internal counters of core"
+      "coreMetrics": "Internal counters of core",
+      "request": "Values to monitor",
+      "deviceIdentity": "Maker, model, OS and what is collected today",
+      "deviceValues": "Where the entered values were found",
+      "deviceWalk": "What the device answers over SNMP"
     }
   },
   "settings": {

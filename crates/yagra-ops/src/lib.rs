@@ -20,6 +20,8 @@
 use async_trait::async_trait;
 use uuid::Uuid;
 
+pub mod device_reads;
+pub mod device_request;
 #[cfg(test)]
 mod module_source;
 pub mod poller_bundle;

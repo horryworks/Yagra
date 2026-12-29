@@ -23,6 +23,8 @@ yagra-hoststats = { path = "../yagra-hoststats" }
 tokio = { workspace = true }
 tracing = { workspace = true }
 anyhow = { workspace = true }
+# Addresses and names inside the text a device answers (`device_read/mask.rs`).
+regex = { workspace = true }
 futures = { workspace = true }
 metrics = { workspace = true }
 uuid = { workspace = true }

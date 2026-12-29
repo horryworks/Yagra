@@ -9366,6 +9366,48 @@ export interface components {
          * @enum {string}
          */
         DeviceClassSource: "wireless_controller" | "meraki" | "profile" | "neighbor";
+        /** @description How reading the device went. */
+        DeviceOutcome: {
+            /**
+             * Format: int32
+             * @description Values left out for holding a secret.
+             */
+            left_out: number;
+            /**
+             * Format: int32
+             * @description Values carried.
+             */
+            rows: number;
+            stopped?: null | components["schemas"]["DeviceReadEnd"];
+            values: components["schemas"]["MatchedValue"][];
+            /** @description Whether the wider range was read. */
+            wide: boolean;
+        };
+        /**
+         * @description Why the device was not read through.
+         * @enum {string}
+         */
+        DeviceReadEnd: "rows" | "time" | "silent";
+        /** @description What to monitor on one device, as the person who wants it says it. */
+        DeviceRequest: {
+            client?: null | components["schemas"]["ClientInfo"];
+            /**
+             * Format: uuid
+             * @description The device: a node that is monitored over SNMP.
+             */
+            node_id: string;
+            /** @description Anything else to monitor, in the person's own words. At most 1000 characters. */
+            other?: string | null;
+            /** @description The values to monitor. A value named twice counts once. */
+            wanted?: components["schemas"]["WantedValue"][];
+            /** @description Also read the rest of the standard range and other makers' ranges. */
+            wide?: boolean;
+        };
+        /**
+         * @description A value somebody wants monitored.
+         * @enum {string}
+         */
+        DeviceValue: "cpu_percent" | "memory_percent" | "temperature" | "power_supply" | "fan";
         /** @description One line of a diff. */
         DiffLine: {
             kind: components["schemas"]["DiffLineKind"];
@@ -12284,6 +12326,12 @@ export interface components {
             priority: number;
             sysdescr_regex?: string | null;
             sysobjectid_prefix?: string | null;
+        };
+        /** @description One wanted value and the outcome. */
+        MatchedValue: {
+            result: components["schemas"]["ValueMatch"];
+            shown?: string | null;
+            value: components["schemas"]["DeviceValue"];
         };
         /** @description One rule that reaches a port, and whether it is the one in force there. */
         MatchingThreshold: {
@@ -17431,7 +17479,7 @@ export interface components {
          * @description Why no file was made.
          * @enum {string}
          */
-        SupportFailure: "internal";
+        SupportFailure: "no_snmp" | "no_poller" | "poller_too_old" | "poller_silent" | "no_answer" | "rejected" | "internal";
         /** @description A support file: being made, ready, or failed. */
         SupportFile: {
             /**
@@ -17441,6 +17489,7 @@ export interface components {
             bytes?: number | null;
             /** @description What is in it. Empty until it is ready. */
             contents: components["schemas"]["SupportFileEntry"][];
+            device?: null | components["schemas"]["DeviceOutcome"];
             /**
              * Format: date-time
              * @description When core discards it.
@@ -17461,6 +17510,11 @@ export interface components {
             notices: components["schemas"]["Notice"][];
             /** @description The receipt number: also in the file's name and inside it, to talk about it by. */
             receipt: string;
+            /**
+             * Format: int32
+             * @description How many values the device has given so far. Present while `step` is `reading_device`.
+             */
+            rows_read?: number | null;
             state: components["schemas"]["SupportFileState"];
             step?: null | components["schemas"]["SupportStep"];
         };
@@ -17479,12 +17533,15 @@ export interface components {
          * @description What a support file is for.
          * @enum {string}
          */
-        SupportFileKind: "problem";
+        SupportFileKind: "problem" | "device";
         /** @description What to make a support file about. */
-        SupportFileRequest: components["schemas"]["ProblemReport"] & {
+        SupportFileRequest: (components["schemas"]["ProblemReport"] & {
             /** @enum {string} */
             kind: "problem";
-        };
+        }) | (components["schemas"]["DeviceRequest"] & {
+            /** @enum {string} */
+            kind: "device";
+        });
         /**
          * @description Whether the file can be downloaded yet.
          * @enum {string}
@@ -17494,12 +17551,12 @@ export interface components {
          * @description Which part of the file an entry belongs to.
          * @enum {string}
          */
-        SupportSection: "input" | "node" | "alerts" | "config_backup" | "config" | "yagra" | "audit" | "logs";
+        SupportSection: "input" | "node" | "device" | "alerts" | "config_backup" | "config" | "yagra" | "audit" | "logs";
         /**
          * @description What is being done right now, in the order it is done.
          * @enum {string}
          */
-        SupportStep: "collecting" | "poller_logs" | "checking";
+        SupportStep: "collecting" | "reading_device" | "poller_logs" | "checking";
         /** @description Many nodes switched on or off at once (ADR-224 decision 4). */
         SwitchBody: {
             /**
@@ -18548,6 +18605,11 @@ export interface components {
             username: string;
         };
         /**
+         * @description Whether what the screen shows is among the answers.
+         * @enum {string}
+         */
+        ValueMatch: "found" | "not_found" | "unchecked";
+        /**
          * @description The answer for one series, and for one hypothesis.
          * @enum {string}
          */
@@ -18594,6 +18656,12 @@ export interface components {
          * @enum {string}
          */
         WaitReason: "login_limit" | "device_limit" | "no_answer" | "cancelled" | "other_backup";
+        /** @description One of them, with what the device's own screen shows for it now. */
+        WantedValue: {
+            /** @description What the device's own screen shows, as it is written there. */
+            shown?: string | null;
+            value: components["schemas"]["DeviceValue"];
+        };
         /** @description A certificate chain and its private key, in PEM. */
         WebTlsImport: {
             /**
@@ -42036,7 +42104,7 @@ export interface operations {
                     "application/json": components["schemas"]["SupportFile"];
                 };
             };
-            /** @description No description, one that is too long, or a start in the future */
+            /** @description No description, one that is too long, a start in the future, or a device request that names no value */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -42056,6 +42124,15 @@ export interface operations {
             };
             /** @description Role lacks any of ManageSystem, ManageCredentials or ViewAudit, or the caller is an API token */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description The node does not exist */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

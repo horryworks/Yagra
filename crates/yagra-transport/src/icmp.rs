@@ -430,6 +430,15 @@ impl Transport for LiveTransport {
         crate::snmp::snmp_get_v2c(target, community, oids, timeout).await
     }
 
+    async fn open_raw_snmp(
+        &self,
+        target: IpAddr,
+        credential: &yagra_common::SnmpCredential,
+        timeout: Duration,
+    ) -> Result<Box<dyn crate::RawSnmpSession>, TransportError> {
+        crate::raw_read::open(target, credential, timeout).await
+    }
+
     async fn snmp_v3_get(
         &self,
         target: IpAddr,

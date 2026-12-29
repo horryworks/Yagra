@@ -91,6 +91,10 @@ pub(crate) fn allow_list(scope: &PollerScope) -> Permissions {
             // Config-backup relay frames back to core (ADR-210 stage 5). The reply subject only:
             // publish on `yagra.poller.relay.{id}` would let one site open sessions through another.
             subjects::relay_reply(),
+            // Rows read from one of this poller's devices (ADR-297 stage 4). The reply subject only:
+            // publish on `yagra.poller.deviceread.{id}` would let one site have another site's
+            // devices read.
+            subjects::device_read_reply(),
         ],
         // core → this poller. The working-set (`assign.{id}`) and pool jobs — which carry the
         // continuous monitoring credentials — are scoped to this poller / its pool only, so a
@@ -133,6 +137,9 @@ pub(crate) fn allow_list(scope: &PollerScope) -> Permissions {
             // would let one site receive the login sessions meant for another site's devices.
             // Appended rather than inserted because the JWT-shape test names `sub.allow[0]`.
             subjects::relay_for(&scope.id),
+            // Requests to read one of its own devices, and only its own (ADR-297 stage 4).
+            // Appended rather than inserted because the JWT-shape test names `sub.allow[0]`.
+            subjects::device_read_for(&scope.id),
             "_INBOX.>".to_owned(),
         ],
     }
@@ -715,6 +722,27 @@ mod tests {
     /// The support-log family (ADR-045 Inc.4), whose asymmetry is the security property: a poller
     /// may **answer** on the shared reply subject and may **be asked** only on its own id. The
     /// inverse of either would let one site pull another site's log body off the bus.
+    #[test]
+    fn a_poller_may_answer_a_device_read_but_never_ask_for_one() {
+        let perms = allow_list(&PollerScope::new("edge-1", "tokyo"));
+        assert!(perms
+            .subscribe
+            .contains(&"yagra.poller.deviceread.edge-1".to_owned()));
+        assert!(perms
+            .publish
+            .contains(&"yagra.poller.devicereadreply".to_owned()));
+        assert!(!perms
+            .publish
+            .iter()
+            .any(|s| s.starts_with("yagra.poller.deviceread.")));
+        for s in &perms.subscribe {
+            assert!(
+                !s.starts_with("yagra.poller.deviceread.") || s.ends_with(".edge-1"),
+                "{s}"
+            );
+        }
+    }
+
     #[test]
     fn a_poller_may_answer_a_log_request_but_never_issue_one() {
         let perms = allow_list(&PollerScope::new("edge-1", "tokyo"));

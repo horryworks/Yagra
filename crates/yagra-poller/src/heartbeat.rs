@@ -191,9 +191,12 @@ async fn run_heartbeat_loop<B>(
                 yagra_bus::CAP_MERAKI_SWITCH_PORTS.to_owned(),
                 // …and the wireless tier (ADR-168), withheld from a pool for the same reason.
                 yagra_bus::CAP_MERAKI_WIRELESS.to_owned(),
+                // This build reads one of its devices through when core asks (ADR-297 stage 4).
+                // Unconditional, because the subscription is.
+                yagra_bus::CAP_DEVICE_READ.to_owned(),
             ]
             .into_iter()
-            // Unlike the ten above, these two are conditional and come from the same read: the
+            // Unlike the eleven above, these two are conditional and come from the same read: the
             // site updater beside this poller is alive (`self-upgrade`), and it has vouched for
             // itself (`site-prepared`, ADR-051 Inc.7). Claiming the first unconditionally would
             // make core send commands into sites that cannot act on them and report every such

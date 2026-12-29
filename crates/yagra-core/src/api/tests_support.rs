@@ -59,6 +59,7 @@ fn base(store: Arc<dyn MetricStore>, public_dashboard: bool) -> ApiState {
         metrics: None,
         started: std::time::SystemTime::now(),
         poller_logs: None,
+        device_reads: None,
     }
 }
 
@@ -592,6 +593,7 @@ async fn live_state_with(
         metrics: None,
         started: std::time::SystemTime::now(),
         poller_logs: None,
+        device_reads: None,
     }
 }
 

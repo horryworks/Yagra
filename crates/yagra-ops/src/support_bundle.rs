@@ -363,8 +363,9 @@ pub struct Manifest {
     pub version: u32,
     pub generated_at: DateTime<Utc>,
     pub core_version: &'static str,
-    /// The log window actually applied, in hours.
-    pub window_hours: u32,
+    /// The log window actually applied, in hours. Absent when the archive carries no logs.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub window_hours: Option<u32>,
     pub files: Vec<ManifestFile>,
     pub omitted: Vec<Omission>,
     pub redaction: RedactionReport,
@@ -419,6 +420,33 @@ fn standing_omissions() -> Vec<Omission> {
     ]
 }
 
+/// The fixed omissions of an archive about one device.
+fn device_omissions() -> Vec<Omission> {
+    vec![
+        Omission::new(
+            "Every credential, and every row that holds one",
+            "The poller drops a row whose value is, or contains, a credential it polls with, before \
+             the row leaves it. Core looks again for the credentials it stores.",
+        ),
+        Omission::new(
+            "The network around the device",
+            "Routes, ARP, MAC tables, neighbours, wireless clients, sessions and logs are never \
+             asked for, nor are the ranges known to hold keys and passwords. They say nothing about \
+             what the device can be monitored for.",
+        ),
+        Omission::new(
+            "Names, addresses and serial numbers",
+            "They are replaced before the rows leave the poller, the same value always by the same \
+             replacement. ⚠️ This is a best effort: a maker's own range can hold a name in a place \
+             nobody expects, so this archive is one to send privately.",
+        ),
+        Omission::new(
+            "Anything about this deployment besides its version",
+            "No configuration, log, alert or audit entry is carried.",
+        ),
+    ]
+}
+
 // ── Assembly ──────────────────────────────────────────────────────────────────────────────────
 
 /// One file destined for the archive.
@@ -437,7 +465,7 @@ pub struct BundleBuilder {
     files: Vec<BundleFile>,
     omitted: Vec<Omission>,
     notices: Vec<Notice>,
-    window_hours: u32,
+    window_hours: Option<u32>,
 }
 
 impl BundleBuilder {
@@ -447,7 +475,18 @@ impl BundleBuilder {
             files: Vec::new(),
             omitted: standing_omissions(),
             notices: Vec::new(),
-            window_hours,
+            window_hours: Some(window_hours),
+        }
+    }
+
+    /// For an archive about one device's answers: nothing of this deployment is in it.
+    #[must_use]
+    pub fn for_device() -> Self {
+        Self {
+            files: Vec::new(),
+            omitted: device_omissions(),
+            notices: Vec::new(),
+            window_hours: None,
         }
     }
 
@@ -620,20 +659,31 @@ fn append<W: Write>(
 /// The human-facing index, written for whoever has to approve the archive leaving the site.
 fn readme_text(m: &Manifest) -> String {
     let mut s = String::new();
-    s.push_str("Yagra support bundle\n====================\n\n");
+    let (title, about) = match m.window_hours {
+        Some(_) => (
+            "Yagra support bundle",
+            "This archive is a diagnostic snapshot of one Yagra deployment.",
+        ),
+        None => (
+            "Yagra device support request",
+            "This archive holds what one device answers over SNMP, so it can be monitored better.",
+        ),
+    };
+    s.push_str(&format!("{title}\n{}\n\n", "=".repeat(title.len())));
     s.push_str(&format!(
-        "Generated : {}\nCore      : v{}\nLog window: the last {} hour(s)\nFormat    : {} v{}\n\n",
+        "Generated : {}\nCore      : v{}\n",
         m.generated_at.to_rfc3339(),
         m.core_version,
-        m.window_hours,
-        m.format,
-        m.version
     ));
-    s.push_str(
-        "This archive is a diagnostic snapshot of one Yagra deployment. Every file in it is JSON\n\
+    if let Some(hours) = m.window_hours {
+        s.push_str(&format!("Log window: the last {hours} hour(s)\n"));
+    }
+    s.push_str(&format!("Format    : {} v{}\n\n", m.format, m.version));
+    s.push_str(&format!(
+        "{about} Every file in it is JSON\n\
          or plain text and can be read before the archive is released.\n\n\
          WHAT IS IN IT\n-------------\n",
-    );
+    ));
     for f in &m.files {
         s.push_str(&format!(
             "  {:<40} {:>10} bytes  {}\n",
@@ -989,7 +1039,7 @@ mod tests {
             version: BUNDLE_VERSION,
             generated_at: Utc::now(),
             core_version: "0.0.0",
-            window_hours: 6,
+            window_hours: Some(6),
             files: Vec::new(),
             omitted: Vec::new(),
             redaction: RedactionReport {

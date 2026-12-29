@@ -32,7 +32,7 @@ use yagra_common::{
     ArpColumn, ArpSummary, DnsChain, DnsRecordType, Duplex, ExpectedStatus, HostSample, HttpAuth,
     HttpMethod, IfIndex, InterfaceField, L3Column, L3Snapshot, MerakiTier, MetricKind,
     NeighborColumn, NeighborSet, NodeId, OpticalFlavor, RoutingColumn, RoutingSnapshot, SeriesKey,
-    SnmpV3Auth,
+    SnmpCredential, SnmpV3Auth,
 };
 
 /// Capability token a poller advertises in [`HeartbeatMsg::caps`] when it attaches the original
@@ -154,6 +154,14 @@ pub const SITE_PREPARED_FIELD: &str = "prepared";
 /// and says so in the bundle's omissions **naming the poller**, which is the whole difference
 /// between "this site sent nothing" and "there was nothing to send".
 pub const CAP_LOG_SHIP: &str = "log-ship";
+
+/// Capability token a poller advertises in [`HeartbeatMsg::caps`] when it can answer a
+/// [`DeviceReadRequest`] (ADR-297 stage 4).
+///
+/// Core asks only a poller that claims it. A poller from before it does not subscribe, so the
+/// person asking would wait for an answer that cannot come; without the token they are told at once
+/// that the poller has to be updated.
+pub const CAP_DEVICE_READ: &str = "device-read";
 
 /// Capability token a poller advertises in [`HeartbeatMsg::caps`] when it carries a config-backup
 /// relay (ADR-210 stage 5 decision 45): it answers a [`RelayFrame`] that opens a session by
@@ -1270,6 +1278,97 @@ impl PollerLogChunk {
     }
 }
 
+/// Core asks the poller a node is assigned to for what the device answers over SNMP, to make a
+/// device support request (ADR-297 stage 4). Published on
+/// [`crate::subjects::device_read_for`], for the reason [`PollerLogRequest`] has a subject of its
+/// own.
+///
+/// **It carries no credential and no address.** The poller already polls the device; it looks the
+/// node up in its own working set and refuses one it does not hold.
+///
+/// A poller reads one device at a time and the newest request wins: core makes one file at a time,
+/// so an older one has nobody waiting for it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeviceReadRequest {
+    /// Sanitized id of the poller this is addressed to, redundant with the subject like
+    /// [`PollerLogRequest::poller_id`].
+    pub poller_id: String,
+    pub request_id: Uuid,
+    pub node_id: NodeId,
+    /// Stop this read instead of starting it.
+    #[serde(default)]
+    pub cancel: bool,
+    /// Read every maker's range and the whole standard tree, not only the parts a device is
+    /// normally described by.
+    #[serde(default)]
+    pub wide: bool,
+}
+
+/// One step of the answer to a [`DeviceReadRequest`]: how far the read is, then the rows.
+///
+/// A flat struct with a terminal flag, for the reason [`PollerLogChunk`] is one. **The rows are
+/// already safe to carry when they are sent:** the poller leaves out every row holding a credential
+/// it polls with and replaces names, addresses and serial numbers before the first of them.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeviceReadChunk {
+    pub request_id: Uuid,
+    pub poller_id: String,
+    /// Position among the chunks that carry rows, from 0. A progress message repeats the next one.
+    #[serde(default)]
+    pub seq: u32,
+    /// Nothing follows.
+    #[serde(default)]
+    pub last: bool,
+    /// Rows read so far.
+    #[serde(default)]
+    pub rows_read: u32,
+    /// Whole lines of the recording: `oid|type|value`, the format a simulated agent (snmpsim)
+    /// serves. ASCII. Empty on a progress message.
+    #[serde(default)]
+    pub lines: String,
+    /// Why nothing is sent. Terminal.
+    #[serde(default)]
+    pub refused: Option<DeviceReadRefusal>,
+    /// Why the read ended early. On the last chunk only.
+    #[serde(default)]
+    pub stopped: Option<DeviceReadStop>,
+    /// How many rows were left out for holding a secret. On the last chunk only.
+    #[serde(default)]
+    pub left_out: u32,
+}
+
+/// Why a poller read nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DeviceReadRefusal {
+    /// The node is not in its working set.
+    NotAssigned,
+    /// The node is not polled over SNMP.
+    NoSnmp,
+    /// The device did not answer.
+    NoAnswer,
+    /// The device answered, and refused the credential.
+    Rejected,
+    /// A reason this build does not know.
+    #[serde(other)]
+    Other,
+}
+
+/// Why a read ended before the device had been read through.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DeviceReadStop {
+    /// The row limit.
+    Rows,
+    /// The time limit.
+    Time,
+    /// The device stopped answering, or did not answer for part of its tree.
+    Silent,
+    /// A reason this build does not know.
+    #[serde(other)]
+    Other,
+}
+
 /// Where a config-backup relay session connects (ADR-210 stage 5 decision 46). Carried only by the
 /// frame that opens a session.
 ///
@@ -1589,6 +1688,35 @@ impl CheckSpec {
                 .collect(),
             Self::MerakiCollect(c) => vec![c.api_key.as_str()],
         }
+    }
+
+    /// The SNMP credential this check asks the device with, if it is an SNMP check. **Plaintext.**
+    #[must_use]
+    pub fn snmp_credential(&self) -> Option<SnmpCredential> {
+        let community = match self {
+            Self::Icmp(_) | Self::Dns(_) | Self::Http(_) | Self::MerakiCollect(_) => return None,
+            Self::Snmp(c) => c.community.clone(),
+            Self::SnmpTable(c) => c.community.clone(),
+            Self::SnmpOptical(c) => c.community.clone(),
+            Self::SnmpMau(c) => c.community.clone(),
+            Self::SnmpNeighbors(c) => c.community.clone(),
+            Self::SnmpL3(c) => c.community.clone(),
+            Self::SnmpArp(c) => c.community.clone(),
+            Self::SnmpRouting(c) => c.community.clone(),
+            Self::SnmpWlanAp(c) => c.community.clone(),
+            Self::SnmpVlans(c) => c.community.clone(),
+            Self::SnmpV3(c) => return Some(SnmpCredential::V3(c.auth.clone())),
+            Self::SnmpV3Table(c) => return Some(SnmpCredential::V3(c.auth.clone())),
+            Self::SnmpV3Optical(c) => return Some(SnmpCredential::V3(c.auth.clone())),
+            Self::SnmpV3Mau(c) => return Some(SnmpCredential::V3(c.auth.clone())),
+            Self::SnmpV3Neighbors(c) => return Some(SnmpCredential::V3(c.auth.clone())),
+            Self::SnmpV3L3(c) => return Some(SnmpCredential::V3(c.auth.clone())),
+            Self::SnmpV3Arp(c) => return Some(SnmpCredential::V3(c.auth.clone())),
+            Self::SnmpV3Routing(c) => return Some(SnmpCredential::V3(c.auth.clone())),
+            Self::SnmpV3WlanAp(c) => return Some(SnmpCredential::V3(c.auth.clone())),
+            Self::SnmpV3Vlans(c) => return Some(SnmpCredential::V3(c.auth.clone())),
+        };
+        Some(SnmpCredential::V2c(community))
     }
 }
 
@@ -6000,6 +6128,57 @@ mod tests {
         assert!(
             offenders.is_empty(),
             "{offenders:?} build a PollResult field by field — use `PollResult {{ .., ..PollResult::new(..) }}`"
+        );
+    }
+
+    /// ADR-017 for the device read (ADR-297 stage 4): a missing field takes its default, an unknown
+    /// one is ignored, and a reason a newer poller gives is still a reason.
+    #[test]
+    fn the_device_read_messages_tolerate_missing_and_unknown_fields() {
+        let id = Uuid::from_u128(1);
+        let req: DeviceReadRequest = serde_json::from_value(serde_json::json!({
+            "poller_id": "edge-1", "request_id": id, "node_id": id, "later": 1,
+        }))
+        .unwrap();
+        assert!(!req.cancel && !req.wide);
+        let chunk: DeviceReadChunk = serde_json::from_value(serde_json::json!({
+            "request_id": id, "poller_id": "edge-1", "later": 1,
+        }))
+        .unwrap();
+        assert_eq!(
+            chunk,
+            DeviceReadChunk {
+                request_id: id,
+                poller_id: "edge-1".into(),
+                ..Default::default()
+            }
+        );
+        let chunk: DeviceReadChunk = serde_json::from_value(serde_json::json!({
+            "request_id": id, "poller_id": "edge-1", "last": true,
+            "refused": "a_new_reason", "stopped": "another",
+        }))
+        .unwrap();
+        assert_eq!(chunk.refused, Some(DeviceReadRefusal::Other));
+        assert_eq!(chunk.stopped, Some(DeviceReadStop::Other));
+    }
+
+    /// The request names a node and carries nothing else about it: no credential, no address.
+    #[test]
+    fn a_device_read_request_carries_no_credential_and_no_address() {
+        let id = Uuid::from_u128(1);
+        let v = serde_json::to_value(DeviceReadRequest {
+            poller_id: "edge-1".into(),
+            request_id: id,
+            node_id: NodeId(id),
+            cancel: false,
+            wide: true,
+        })
+        .unwrap();
+        let mut keys: Vec<_> = v.as_object().unwrap().keys().cloned().collect();
+        keys.sort();
+        assert_eq!(
+            keys,
+            ["cancel", "node_id", "poller_id", "request_id", "wide"]
         );
     }
 }

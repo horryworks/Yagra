@@ -54,7 +54,7 @@ pub const CONF_FILE: &str = "callout.conf";
 /// authenticates against the static `poller` account, had its subscription to the new relay
 /// subject refused for two days while every screen said the poller was ready (2026-10-23).
 /// `the_revision_moves_with_the_broker_configuration` fails until both are bumped.
-pub const NATS_CONFIG_REVISION: u32 = 1;
+pub const NATS_CONFIG_REVISION: u32 = 2;
 
 /// The static accounts that skip the callout, in the order the generated file lists them.
 ///
@@ -391,7 +391,7 @@ mod tests {
         let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
         let pinned: &[(u32, &str)] = &[(
             NATS_CONFIG_REVISION,
-            "f28714241c6c008cdf88c50b58cb181b762c6743a8e1aebbad2339158aa5f7e8",
+            "81edd02132be80e65e6604014a39a7c87241ced6294fd19817224fe6fb91e2f9",
         )];
         assert_eq!(
             pinned,

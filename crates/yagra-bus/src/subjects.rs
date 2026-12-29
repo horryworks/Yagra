@@ -188,6 +188,21 @@ pub fn poller_log_reply() -> String {
     format!("{ROOT}.poller.logreply")
 }
 
+/// Subject core asks one poller to read one of its devices on, e.g. `yagra.poller.deviceread.edge-1`
+/// (ADR-297 stage 4). Its own token and scoped to the poller's id in both allow-lists, for the
+/// reasons [`poller_logs_for`] gives: a wildcard would let one site answer for another's device.
+#[must_use]
+pub fn device_read_for(poller: &str) -> String {
+    format!("{ROOT}.poller.deviceread.{}", sanitize_token(poller))
+}
+
+/// Subject pollers publish [`crate::messages::DeviceReadChunk`]s back on, consumed by core. Outside
+/// the request family, so a poller's publish grant cannot reach a request subject.
+#[must_use]
+pub fn device_read_reply() -> String {
+    format!("{ROOT}.poller.devicereadreply")
+}
+
 /// Subject core publishes one poller's config-backup relay frames on, e.g.
 /// `yagra.poller.relay.edge-1` (ADR-210 stage 5 decision 45).
 ///
@@ -377,6 +392,16 @@ mod tests {
         assert_eq!(relay_for("a.b"), "yagra.poller.relay.a-b");
         assert_eq!(relay_reply(), "yagra.poller.relayreply");
         assert!(!relay_reply().starts_with("yagra.poller.relay."));
+    }
+
+    #[test]
+    fn the_device_read_family_is_addressed_and_the_reply_sits_outside_it() {
+        assert_eq!(
+            device_read_for("edge.example.com"),
+            "yagra.poller.deviceread.edge-example-com"
+        );
+        assert_eq!(device_read_reply(), "yagra.poller.devicereadreply");
+        assert!(!device_read_reply().starts_with("yagra.poller.deviceread."));
     }
 
     #[test]

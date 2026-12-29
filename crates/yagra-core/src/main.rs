@@ -88,7 +88,7 @@ use yagra_base::repo::{NodeListing, NodeRepo, StaticNodeList};
 use yagra_base::secrets::CredentialStore;
 use yagra_base::{config_gen, groups, neighbors, repo, secrets};
 use yagra_bus::{NatsBus, PollResult, DEFAULT_POOL};
-use yagra_ops::{poller_logs, relocation, support_bundle, upgrade};
+use yagra_ops::{device_reads, poller_logs, relocation, support_bundle, upgrade};
 use yagra_telemetry::prometheus::{Handle as PrometheusHandle, Recorder as PrometheusRecorder};
 
 #[tokio::main]
@@ -1086,6 +1086,8 @@ async fn run_live(cfg: Config, metrics: PrometheusHandle) -> anyhow::Result<()> 
     // Support-log retrieval from remote-site pollers (ADR-045 Inc.4). Process-lifetime subscriber,
     // on every core; `poller_logs::start` carries why it is neither per-bundle nor leader-gated.
     let poller_log_collector = poller_logs::start(bus.clone(), &shutdown).await;
+    // The same, for a device support request (ADR-297 stage 4).
+    let device_read_collector = device_reads::start(bus.clone(), &shutdown).await;
 
     // What an anonymous request may reach (ADR-123). Starts **closed** and is filled in by the
     // refresh task, which also keeps a standby core in step — see `api::public_access::start` for
@@ -1126,6 +1128,7 @@ async fn run_live(cfg: Config, metrics: PrometheusHandle) -> anyhow::Result<()> 
         metrics: Some(metrics.clone()),
         started: std::time::SystemTime::now(),
         poller_logs: Some(poller_log_collector),
+        device_reads: Some(device_read_collector),
     };
 
     // A fresh install's one NetFlow close (ADR-278 Inc.2). On every core; `start` carries why.
@@ -1992,6 +1995,7 @@ async fn run_skeleton(metrics: PrometheusHandle) -> anyhow::Result<()> {
         metrics: Some(metrics.clone()),
         started: std::time::SystemTime::now(),
         poller_logs: None,
+        device_reads: None,
     };
     // No internal listener: skeleton mode has no database, so no oxidized to serve (ADR-217).
     serve(
@@ -3037,7 +3041,7 @@ mod tests {
     /// ADR-090's property. Every background task now starts inside the module that owns its
     /// subject — `passive::ipasn::start_reload`, `certs::authcallout::start`, `auth::start_sessions`,
     /// `upgrade::start`, `certs::webtls::materialize_and_renew`, `poller_logs::start`,
-    /// `tsdb::host_collector::start`, `runtime::leader::run_leader_work` — or in [`LeaderTasks`], which is the
+    /// `device_reads::start`, `tsdb::host_collector::start`, `runtime::leader::run_leader_work` — or in [`LeaderTasks`], which is the
     /// same rule for the leader-gated half. That is what makes "is this safe on every core?" a
     /// question with a written answer next to the loop, instead of a comment in the wiring.
     ///

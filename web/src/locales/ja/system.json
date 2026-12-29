@@ -334,7 +334,13 @@
     "nodePick": "ノードを選ぶ",
     "leftOut": "入れていないもの",
     "leftOutProblem": "パスワードと鍵、メトリクスの値、syslog とトラップの本文、フロー",
+    "leftOutDevice": "パスワードと鍵、経路、ARP、MAC アドレス表、隣接機器。名前・アドレス・シリアル番号は置き換え済み",
     "logsLate": "ログは {{from}} からです。それより前は残っていません。",
+    "kind": {
+      "label": "ファイルの目的",
+      "problem": "不具合の報告",
+      "device": "機器の対応依頼"
+    },
     "problem": {
       "what": "何が起きましたか",
       "whatExample": "例: sw-01 が復旧したのに、アラートが閉じない",
@@ -352,15 +358,54 @@
         "nodeMissing": "ノードを選んでください"
       }
     },
+    "device": {
+      "addNode": "ノードを追加",
+      "wanted": "監視したい値",
+      "shown": "今の値",
+      "other": "ほかに監視したい値",
+      "otherExample": "例: VPN のセッション数",
+      "rows": "{{n}} 件",
+      "read": "機器から読んだ値",
+      "wider": "範囲を広げて読み直す",
+      "value": {
+        "cpu_percent": "CPU",
+        "memory_percent": "メモリ",
+        "temperature": "温度",
+        "power_supply": "電源",
+        "fan": "ファン"
+      },
+      "match": {
+        "found": "見つかりました",
+        "not_found": "見つかりません",
+        "unchecked": "照合していません"
+      },
+      "stopped": {
+        "rows": "大きさの上限に達したので、途中までです。",
+        "time": "時間の上限に達したので、途中までです。",
+        "silent": "機器の一部は応答しませんでした。"
+      },
+      "leftOutRows": "{{n}} 件は入っていません。秘密の値が見つかりました。",
+      "error": {
+        "nodeMissing": "ノードを選んでください",
+        "wantedMissing": "1 つ以上選んでください"
+      }
+    },
     "step": {
       "collecting": "Yagra の状態を集めています…",
       "poller_logs": "ポーラーのログを待っています…",
-      "checking": "秘密の値が無いか調べています…"
+      "checking": "秘密の値が無いか調べています…",
+      "reading_device": "機器を読んでいます…"
     },
     "failure": {
       "internal": "ファイルを作れませんでした。原因は core のログにあります。",
       "gone": "このファイルはもう残っていません。作り直してください。",
-      "download": "ファイルをダウンロードできませんでした。"
+      "download": "ファイルをダウンロードできませんでした。",
+      "no_snmp": "このノードは SNMP で監視していません。",
+      "no_poller": "担当のポーラーが動いていません。追加した直後なら 1 分ほど待ってください。",
+      "poller_too_old": "先に、担当のポーラーをアップグレードしてください。",
+      "poller_silent": "ポーラーの応答が止まりました。もう一度試してください。",
+      "no_answer": "機器が SNMP に応答しませんでした。",
+      "rejected": "機器が SNMP の認証情報を拒否しました。"
     },
     "section": {
       "input": "入力した内容",
@@ -370,12 +415,14 @@
       "config": "Yagra の設定",
       "yagra": "Yagra の状態",
       "audit": "監査ログ",
-      "logs": "ログ"
+      "logs": "ログ",
+      "device": "機器"
     },
     "holds": {
       "namesAndAddresses": "名前と IP アドレス",
       "nodeNames": "ノード名",
-      "userNames": "ユーザー名"
+      "userNames": "ユーザー名",
+      "namesMayRemain": "名前が残ることがあります"
     },
     "notice": {
       "secret_found": "{{subject}} は入っていません。秘密の値が見つかりました。",
@@ -418,7 +465,11 @@
       "dbMigrations": "適用済みのデータベース更新",
       "dbTables": "テーブルの大きさ",
       "dbConnections": "データベースの接続",
-      "coreMetrics": "core の内部カウンター"
+      "coreMetrics": "core の内部カウンター",
+      "request": "監視したい値",
+      "deviceIdentity": "メーカー・機種・OS と、今集めている項目",
+      "deviceValues": "入力した値が見つかった場所",
+      "deviceWalk": "機器の SNMP の応答"
     }
   },
   "settings": {

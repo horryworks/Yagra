@@ -341,6 +341,7 @@ mod tests {
             metrics: None,
             started: std::time::SystemTime::now(),
             poller_logs: None,
+            device_reads: None,
         }
     }
 

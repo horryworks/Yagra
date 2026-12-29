@@ -52,6 +52,15 @@ pub struct SnmpV3Auth {
     pub priv_key: Option<String>,
 }
 
+/// What it takes to ask one agent, of either version. **Plaintext**, like [`SnmpV3Auth`], and
+/// without `Debug` so that it cannot be logged by accident.
+#[derive(Clone, PartialEq, Eq)]
+pub enum SnmpCredential {
+    /// The v2c community.
+    V2c(String),
+    V3(SnmpV3Auth),
+}
+
 impl SnmpV3Auth {
     /// The plaintext secrets this credential carries, borrowed, in field order, absent entries
     /// skipped. Feeds the support bundle's fail-closed redaction scan (ADR-045 Inc.4).

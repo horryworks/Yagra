@@ -7,9 +7,9 @@
 //! implementation (the production path) slots in behind the same trait later.
 
 use crate::messages::{
-    AuthRevoke, DiscoveryCancel, DiscoveryJob, DiscoveryResult, EventMsg, FlowBatch, HeartbeatMsg,
-    PollJob, PollResult, PollerLogChunk, PollerLogRequest, PollerUpgradeMsg, RawFlowDatagram,
-    RelayFrame, SyncMsg, SyncRequest,
+    AuthRevoke, DeviceReadChunk, DeviceReadRequest, DiscoveryCancel, DiscoveryJob, DiscoveryResult,
+    EventMsg, FlowBatch, HeartbeatMsg, PollJob, PollResult, PollerLogChunk, PollerLogRequest,
+    PollerUpgradeMsg, RawFlowDatagram, RelayFrame, SyncMsg, SyncRequest,
 };
 use async_trait::async_trait;
 use thiserror::Error;
@@ -131,6 +131,16 @@ pub trait LogBus: Send + Sync {
     async fn publish_poller_log_chunk(&self, msg: PollerLogChunk) -> Result<(), BusError>;
 }
 
+/// The device-read crossing (ADR-297 stage 4): core asks a poller to read one of its devices, and
+/// the poller answers with rows. Both directions on one trait, as [`LogBus`] has them.
+#[async_trait]
+pub trait DeviceReadBus: Send + Sync {
+    /// Core → one poller: read this node, or stop reading it.
+    async fn publish_device_read_request(&self, msg: DeviceReadRequest) -> Result<(), BusError>;
+    /// Poller → core: progress, rows, or the reason there are none.
+    async fn publish_device_read_chunk(&self, msg: DeviceReadChunk) -> Result<(), BusError>;
+}
+
 /// The config-backup relay (ADR-210 stage 5): core carries a device login session to the poller
 /// assigned to the device.
 ///
@@ -241,6 +251,8 @@ pub struct InMemoryBus {
     // the reply is a single fan-in subject, so it needs none.
     poller_log_requests: broadcast::Sender<(String, PollerLogRequest)>,
     poller_log_chunks: broadcast::Sender<PollerLogChunk>,
+    device_read_requests: broadcast::Sender<DeviceReadRequest>,
+    device_read_chunks: broadcast::Sender<DeviceReadChunk>,
     // Config-backup relay frames (ADR-210 stage 5): towards a poller with its routing key, and the
     // single fan-in back.
     relay_to_poller: broadcast::Sender<(String, RelayFrame)>,
@@ -269,6 +281,8 @@ impl InMemoryBus {
         let (poller_upgrades, _) = broadcast::channel(capacity);
         let (poller_log_requests, _) = broadcast::channel(capacity);
         let (poller_log_chunks, _) = broadcast::channel(capacity);
+        let (device_read_requests, _) = broadcast::channel(capacity);
+        let (device_read_chunks, _) = broadcast::channel(capacity);
         let (relay_to_poller, _) = broadcast::channel(capacity);
         let (relay_to_core, _) = broadcast::channel(capacity);
         Self {
@@ -290,6 +304,8 @@ impl InMemoryBus {
             poller_upgrades,
             poller_log_requests,
             poller_log_chunks,
+            device_read_requests,
+            device_read_chunks,
             relay_to_poller,
             relay_to_core,
         }
@@ -419,6 +435,16 @@ impl InMemoryBus {
     #[must_use]
     pub fn subscribe_poller_log_chunks(&self) -> broadcast::Receiver<PollerLogChunk> {
         self.poller_log_chunks.subscribe()
+    }
+
+    /// Subscribe to the device-read requests core publishes, whoever they are addressed to.
+    pub fn subscribe_device_read_requests(&self) -> broadcast::Receiver<DeviceReadRequest> {
+        self.device_read_requests.subscribe()
+    }
+
+    /// Subscribe to the device-read answers pollers publish.
+    pub fn subscribe_device_read_chunks(&self) -> broadcast::Receiver<DeviceReadChunk> {
+        self.device_read_chunks.subscribe()
     }
 
     /// Subscribe to relay frames, with the poller id they are addressed to — poller side (ADR-210
@@ -555,6 +581,19 @@ impl LogBus for InMemoryBus {
 
     async fn publish_poller_log_chunk(&self, msg: PollerLogChunk) -> Result<(), BusError> {
         let _ = self.poller_log_chunks.send(msg);
+        Ok(())
+    }
+}
+
+#[async_trait]
+impl DeviceReadBus for InMemoryBus {
+    async fn publish_device_read_request(&self, msg: DeviceReadRequest) -> Result<(), BusError> {
+        let _ = self.device_read_requests.send(msg);
+        Ok(())
+    }
+
+    async fn publish_device_read_chunk(&self, msg: DeviceReadChunk) -> Result<(), BusError> {
+        let _ = self.device_read_chunks.send(msg);
         Ok(())
     }
 }

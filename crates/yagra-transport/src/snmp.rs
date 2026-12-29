@@ -36,7 +36,7 @@ use std::time::Duration;
 /// `noSuchObject` / `noSuchInstance` on the column base into [`BaseAnswer::NoSuch`], the way
 /// `csnmp::walk_bulk` swallowed it. What does arrive here from a column walk is a page or a base
 /// GET that errored, and the answer decides whether [`RetryAllowance`] may send it again.
-fn outcome_of(err: &SnmpClientError) -> ColumnOutcome {
+pub(crate) fn outcome_of(err: &SnmpClientError) -> ColumnOutcome {
     // Exhaustive since the client is ours (ADR-213 decision 4): a new variant has to be placed.
     match err {
         SnmpClientError::TimedOut

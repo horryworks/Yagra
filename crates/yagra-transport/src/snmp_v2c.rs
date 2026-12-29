@@ -42,12 +42,17 @@ impl ObjectIdentifier {
         other.0.starts_with(&self.0)
     }
 
+    /// The arcs themselves.
+    pub(crate) fn into_arcs(self) -> Vec<u32> {
+        self.0
+    }
+
     fn to_wire(&self) -> Option<snmp2::Oid<'static>> {
         let arcs: Vec<u64> = self.0.iter().map(|&a| u64::from(a)).collect();
         snmp2::Oid::from(arcs.as_slice()).ok()
     }
 
-    fn from_wire(oid: &snmp2::Oid<'_>) -> Option<Self> {
+    pub(crate) fn from_wire(oid: &snmp2::Oid<'_>) -> Option<Self> {
         oid.iter()?
             .map(|a| u32::try_from(a).ok())
             .collect::<Option<Vec<u32>>>()
@@ -108,7 +113,7 @@ pub(crate) enum BindingValue {
 
 /// One binding of a reply.
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum Binding {
+pub(crate) enum Binding {
     Value(ObjectValue),
     Exception(BindingValue),
 }
@@ -309,7 +314,7 @@ fn decode_reply(
 }
 
 /// One binding's value, owned. A type a v2c agent never answers a GET with is a decode failure.
-fn binding_of(value: &Value<'_>) -> Result<Binding, SnmpClientError> {
+pub(crate) fn binding_of(value: &Value<'_>) -> Result<Binding, SnmpClientError> {
     Ok(match value {
         Value::Integer(i) => Binding::Value(ObjectValue::Integer(*i)),
         Value::Counter32(c) => Binding::Value(ObjectValue::Counter32(*c)),
@@ -343,7 +348,7 @@ fn binding_of(value: &Value<'_>) -> Result<Binding, SnmpClientError> {
 }
 
 /// A GETBULK reply's bindings as a page, by csnmp's rules (see the module doc).
-fn bulk_result(
+pub(crate) fn bulk_result(
     cursor: &ObjectIdentifier,
     bindings: Vec<(ObjectIdentifier, Binding)>,
 ) -> Result<BulkResult, SnmpClientError> {

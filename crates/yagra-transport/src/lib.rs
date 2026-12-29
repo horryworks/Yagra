@@ -28,6 +28,7 @@ mod meraki_http_tests;
 mod meraki_neighbors;
 #[cfg(test)]
 mod module_source;
+mod raw_read;
 mod snmp;
 mod snmp_v2c;
 mod snmp_v3;
@@ -49,6 +50,9 @@ pub use meraki_neighbors::MERAKI_NEIGHBOR_FORMAT;
 /// able to say so, and to be told which column the deadline fell in (Increment 10). The budget's
 /// multiple of the timeout is exported too, so a caller running two walks back to back can size the
 /// second to the time the first left (ADR-201 Increment 2).
+#[cfg(any(test, feature = "test-util"))]
+pub use raw_read::FakeAgent;
+pub use raw_read::{RawPage, RawReadError, RawRow, RawSnmpSession, RawValue};
 pub use walk_budget::{
     ColumnEnd, ColumnReport, TableWalk, Truncation, WalkLimits, WALK_BUDGET_TIMEOUTS,
 };
@@ -687,6 +691,19 @@ pub trait Transport: Send + Sync {
         spec: &MerakiCollectSpec,
         timeout: Duration,
     ) -> Result<MerakiCollected, MerakiFetchError>;
+
+    /// Open a conversation that reads an agent's tree with the wire types kept (ADR-297 stage 4).
+    ///
+    /// The one method with a default: it is asked for by one feature, on a person's request, and a
+    /// stand-in that polls has nothing to say to it.
+    async fn open_raw_snmp(
+        &self,
+        _target: IpAddr,
+        _credential: &yagra_common::SnmpCredential,
+        _timeout: Duration,
+    ) -> Result<Box<dyn RawSnmpSession>, TransportError> {
+        Err(TransportError::Unimplemented("raw snmp"))
+    }
 }
 
 /// A canned [`Transport`] for tests and the single-process walking skeleton.

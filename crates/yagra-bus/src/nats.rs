@@ -10,11 +10,13 @@
 //! pool subject and pollers consume them with a **queue group** so each job is delivered
 //! to exactly one poller (load-balanced), while results fan in on a single subject.
 
-use crate::bus::{Bus, BusError, DiscoveryBus, LogBus, PeerBus, RelayBus, SyncBus, UpgradeBus};
+use crate::bus::{
+    Bus, BusError, DeviceReadBus, DiscoveryBus, LogBus, PeerBus, RelayBus, SyncBus, UpgradeBus,
+};
 use crate::messages::{
-    AuthRevoke, DiscoveryCancel, DiscoveryJob, DiscoveryResult, EventMsg, FlowBatch, HeartbeatMsg,
-    PollJob, PollResult, PollerLogChunk, PollerLogRequest, PollerUpgradeMsg, RawFlowDatagram,
-    RelayFrame, SyncMsg, SyncRequest,
+    AuthRevoke, DeviceReadChunk, DeviceReadRequest, DiscoveryCancel, DiscoveryJob, DiscoveryResult,
+    EventMsg, FlowBatch, HeartbeatMsg, PollJob, PollResult, PollerLogChunk, PollerLogRequest,
+    PollerUpgradeMsg, RawFlowDatagram, RelayFrame, SyncMsg, SyncRequest,
 };
 use crate::subjects;
 use async_nats::Client;
@@ -565,6 +567,41 @@ impl NatsBus {
         ))
     }
 
+    /// Subscribe to the requests to read one of this poller's own devices - poller side (ADR-297
+    /// stage 4).
+    pub async fn subscribe_device_read_requests(
+        &self,
+        poller_id: &str,
+    ) -> Result<impl Stream<Item = DeviceReadRequest>, BusError> {
+        let sub = self
+            .client
+            .subscribe(subjects::device_read_for(poller_id))
+            .await
+            .map_err(|e| BusError::Publish(format!("subscribe device read requests: {e}")))?;
+        Ok(decoded::<DeviceReadRequest>(
+            Arc::clone(&self.bytes),
+            sub,
+            "DeviceReadRequest",
+        ))
+    }
+
+    /// Subscribe to what pollers read from devices - core side (ADR-297 stage 4). One fan-in
+    /// subject; the consumer routes by `request_id`.
+    pub async fn subscribe_device_read_chunks(
+        &self,
+    ) -> Result<impl Stream<Item = DeviceReadChunk>, BusError> {
+        let sub = self
+            .client
+            .subscribe(subjects::device_read_reply())
+            .await
+            .map_err(|e| BusError::Publish(format!("subscribe device read chunks: {e}")))?;
+        Ok(decoded::<DeviceReadChunk>(
+            Arc::clone(&self.bytes),
+            sub,
+            "DeviceReadChunk",
+        ))
+    }
+
     /// Subscribe to support-log chunks from every poller — core side (ADR-045 Inc.4). One fan-in
     /// subject; the consumer routes by `request_id`, so a chunk for a request that has already
     /// timed out is dropped rather than mis-attributed.
@@ -907,6 +944,29 @@ impl LogBus for NatsBus {
     async fn publish_poller_log_chunk(&self, msg: PollerLogChunk) -> Result<(), BusError> {
         self.publish_json(subjects::poller_log_reply(), &msg, "poller log chunk", None)
             .await
+    }
+}
+
+#[async_trait]
+impl DeviceReadBus for NatsBus {
+    async fn publish_device_read_request(&self, msg: DeviceReadRequest) -> Result<(), BusError> {
+        self.publish_json(
+            subjects::device_read_for(&msg.poller_id),
+            &msg,
+            "device read request",
+            Some(("to", &msg.poller_id)),
+        )
+        .await
+    }
+
+    async fn publish_device_read_chunk(&self, msg: DeviceReadChunk) -> Result<(), BusError> {
+        self.publish_json(
+            subjects::device_read_reply(),
+            &msg,
+            "device read chunk",
+            None,
+        )
+        .await
     }
 }
 

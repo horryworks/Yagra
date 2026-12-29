@@ -30,6 +30,7 @@ static GLOBAL_ALLOC: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 mod arp;
 mod assignment;
+mod device_read;
 mod discovery;
 mod flow;
 /// What ADR-103 bought, written as checks. Test-only, like `module_source`.
@@ -302,6 +303,9 @@ async fn main() -> anyhow::Result<()> {
     // Support-log requests (ADR-045 Inc.4): core asks this poller for a window of its own
     // on-disk log so a support bundle can carry a remote site's evidence.
     support_logs::start(&bus, &identity.id, &working_set, &shutdown).await?;
+
+    // Device support requests (ADR-297 stage 4): core asks what one of this poller's devices answers.
+    device_read::start(&bus, &identity.id, &working_set, &transport, &shutdown).await?;
 
     // The config-backup relay (ADR-210 stage 5): core's oxidized logs in to this poller's devices
     // through here.

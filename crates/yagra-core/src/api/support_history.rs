@@ -10,8 +10,10 @@
 //! the people an email went to) is left out of the delivery rows too.
 
 use super::ApiState;
+use crate::alerts::notification_log::DeliveryRow;
 use chrono::{DateTime, Utc};
 use yagra_base::config_backup::{Attempt, BackupOverview, OverviewState};
+use yagra_common::mail_mask::mask_mail;
 use yagra_ops::support_bundle::{BundleBuilder, BundleError, NoticeKind};
 
 /// Alert transitions carried: the history's own page maximum.
@@ -79,14 +81,12 @@ async fn add_alerts(
     };
     match admin.deliveries.list(&filter).await {
         Ok(mut rows) => {
-            for row in &mut rows {
-                row.destination = None;
-            }
+            rows.iter_mut().for_each(without_addresses);
             say_if_cut(b, DELIVERIES, rows.len(), DELIVERY_ROWS as usize);
             b.add_json(
                 DELIVERIES,
                 "Notifications sent or refused in the window, newest first, without their \
-                 destination",
+                 destination, the service's reply, and any mail address in an error",
                 &rows,
             )?;
         }
@@ -110,7 +110,7 @@ async fn add_alerts(
                 .map(|c| {
                     serde_json::json!({
                         "id": c.id,
-                        "name": c.name,
+                        "name": channel_name(&c.name),
                         "kind": c.kind,
                         "enabled": c.enabled,
                         "has_template": c.subject_template.is_some() || c.body_template.is_some(),
@@ -137,6 +137,29 @@ async fn add_alerts(
             b.unreadable(MAINTENANCE, "PostgreSQL was not readable");
             Ok(())
         }
+    }
+}
+
+/// Take the recipients out of a delivery. A mail server repeats them in its refusal, and the text a
+/// service answers with is its own to fill, so the one is masked and the other is not carried.
+fn without_addresses(row: &mut DeliveryRow) {
+    row.destination = None;
+    row.response = None;
+    if let Some(name) = &mut row.channel_name {
+        *name = channel_name(name);
+    }
+    let errors = row.attempt_log.iter_mut().map(|a| &mut a.error);
+    for error in errors.chain([&mut row.error]).flatten() {
+        *error = mask_mail(error);
+    }
+}
+
+/// A channel's name, unless somebody named it by where it sends: such a URL can carry the key.
+fn channel_name(name: &str) -> String {
+    if name.contains("://") {
+        "(named by its URL)".to_owned()
+    } else {
+        mask_mail(name)
     }
 }
 
@@ -251,6 +274,7 @@ async fn add_upgrade(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::alerts::notification_log::{DeliveryAttempt, DeliveryEvent, DeliveryResult};
     use crate::api::tests_support::live_state;
 
     fn written(b: &BundleBuilder, path: &str) -> serde_json::Value {
@@ -312,6 +336,48 @@ mod tests {
         assert_eq!(routing["channels"][0]["kind"], "webhook");
         let text = routing.to_string();
         assert!(!text.contains("10.0.0.9"), "{text}");
+    }
+
+    /// A mail server repeats the recipient in its refusal, and the reply is text of its own.
+    #[test]
+    fn a_delivery_goes_in_without_its_recipients() {
+        let refused = "550 <alex@mail.example.net>: no such user";
+        let mut row = DeliveryRow {
+            id: 1,
+            at: "2026-01-01T00:00:00Z".to_owned(),
+            channel_id: None,
+            channel_name: Some("https://hooks.example.com/services/key".to_owned()),
+            channel_kind: None,
+            destination: Some("alex@mail.example.net".to_owned()),
+            route: None,
+            route_rules: Vec::new(),
+            event: DeliveryEvent::Test,
+            result: DeliveryResult::Failed,
+            side: None,
+            status: Some(550),
+            attempts: 1,
+            duration_ms: 5,
+            subject: "test".to_owned(),
+            check_id: None,
+            node_id: None,
+            subject_name: None,
+            severity: None,
+            error: Some(refused.to_owned()),
+            response: Some("hi alex".to_owned()),
+            attempt_log: vec![DeliveryAttempt {
+                at: None,
+                duration_ms: 5,
+                side: None,
+                status: Some(550),
+                error: Some(refused.to_owned()),
+            }],
+        };
+        without_addresses(&mut row);
+        assert_eq!((&row.destination, &row.response), (&None, &None));
+        assert_eq!(row.channel_name.as_deref(), Some("(named by its URL)"));
+        let masked = Some("550 <user@example.com>: no such user".to_owned());
+        assert_eq!(row.error, masked);
+        assert_eq!(row.attempt_log[0].error, masked);
     }
 
     #[test]

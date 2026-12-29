@@ -58,7 +58,8 @@ export function AddNodeModal({
    *  `null` = ungrouped. */
   groupId: string | null;
   onClose: () => void;
-  onCreated: () => void;
+  /** Called with the new node's id once it is where it belongs. */
+  onCreated: (id: string) => void;
 }) {
   const { t } = useTranslation('nodes');
   const [kind, setKind] = useState<AddableKind>('device');
@@ -113,8 +114,9 @@ export function AddNodeModal({
         group
           ? api.moveNodes([id], group).then((r) => {
               if (r.moved < r.requested) throw new Error(t('err.moveNode'));
+              return id;
             })
-          : undefined,
+          : id,
       )
       // No `setBusy(false)` here: success unmounts the dialog, and re-enabling it first would open
       // a window where the button is live again with the node already created.
