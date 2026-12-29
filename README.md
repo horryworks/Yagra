@@ -70,7 +70,8 @@ polling**. Users access it through the WebUI.
 > environment, and the rotated logs of core **and of the pollers**, including a poller at a remote
 > site that ships a window of its own log over the bus on request; name a node and the archive also
 > carries that one node's stored state. All of it scanned for secrets before it is written, on the
-> side that holds them. And the **LLM
+> side that holds them. The same screen can **ask for better support of a device**: the node's poller
+> reads what the device answers over SNMP into one file, with names and addresses replaced. And the **LLM
 > root-cause explanation now investigates rather than guesses**, calling the read-only MCP tools
 > under the caller's own visibility scope and storing what it looked up beside its answer.
 > **Every metric a device reports is now visible and chartable** rather than only the ones the UI was
