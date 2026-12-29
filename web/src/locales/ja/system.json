@@ -320,18 +320,99 @@
       "info": "Core ⇄ ポーラーはメッセージの中身だけを数えるため、プロトコルと TLS の上乗せは「その他」に入ります。コンテナで動く部品では、そのコンテナ自身の通信量です。"
     }
   },
-  "supportBundle": {
-    "title": "バンドルを取得",
-    "window": "ログの対象期間",
-    "windowHours_one": "直近 1 時間",
-    "windowHours_other": "直近 {{count}} 時間",
-    "node": "対象のノード",
-    "nodeAny": "デプロイ全体",
-    "action": "バンドルをダウンロード",
-    "busy": "収集中…",
-    "done": "{{file}}（{{size}}）をダウンロードしました。",
-    "err": "サポートバンドルを作成できませんでした。",
-    "info": "中の MANIFEST.json に、入れたものと入れなかったものが書かれています。外へ送る前に中身を確認してください。"
+  "support": {
+    "make": "ファイルを作成",
+    "making": "ファイルを作成中",
+    "stop": "中止",
+    "back": "入力に戻る",
+    "download": "ダウンロード",
+    "contents": "ファイルの中身",
+    "receipt": "受付番号",
+    "filename": "ファイル",
+    "size": "圧縮後のサイズ",
+    "node": "ノード",
+    "nodePick": "ノードを選ぶ",
+    "leftOut": "入れていないもの",
+    "leftOutProblem": "パスワードと鍵、メトリクスの値、syslog とトラップの本文、フロー",
+    "logsLate": "ログは {{from}} からです。それより前は残っていません。",
+    "problem": {
+      "what": "何が起きましたか",
+      "whatExample": "例: sw-01 が復旧したのに、アラートが閉じない",
+      "since": "いつから",
+      "logs": "入るログ: {{from}} から今まで",
+      "where": "どこで",
+      "oneNode": "特定のノード",
+      "all": "Yagra 全体",
+      "error": {
+        "whatMissing": "起きたことを入力してください",
+        "whatLong": "4,000 文字以内にしてください",
+        "sinceMissing": "日付と時刻を入力してください",
+        "sinceFuture": "まだ来ていない時刻です",
+        "whereMissing": "どちらかを選んでください",
+        "nodeMissing": "ノードを選んでください"
+      }
+    },
+    "step": {
+      "collecting": "Yagra の状態を集めています…",
+      "poller_logs": "ポーラーのログを待っています…",
+      "checking": "秘密の値が無いか調べています…"
+    },
+    "failure": {
+      "internal": "ファイルを作れませんでした。原因は core のログにあります。",
+      "gone": "このファイルはもう残っていません。作り直してください。",
+      "download": "ファイルをダウンロードできませんでした。"
+    },
+    "section": {
+      "input": "入力した内容",
+      "node": "ノード",
+      "alerts": "アラートと通知",
+      "config_backup": "設定バックアップ",
+      "config": "Yagra の設定",
+      "yagra": "Yagra の状態",
+      "audit": "監査ログ",
+      "logs": "ログ"
+    },
+    "holds": {
+      "namesAndAddresses": "名前と IP アドレス",
+      "nodeNames": "ノード名",
+      "userNames": "ユーザー名"
+    },
+    "notice": {
+      "secret_found": "{{subject}} は入っていません。秘密の値が見つかりました。",
+      "unreadable": "{{subject}} は読めませんでした。",
+      "poller_silent": "{{subject}} のログは入っていません。応答がありませんでした。",
+      "logs_unchecked": "ログは入っていません。復号できない認証情報があり、秘密の値が無いか調べられませんでした。",
+      "logs_cut": "古いログは入っていません。大きさの上限を超えました。",
+      "truncated": "{{subject}} は件数の上限までです。"
+    },
+    "file": {
+      "report": "起きたこと・時刻・場所",
+      "public": "公開してよい要約",
+      "nodeIdentity": "ノードの情報と担当のポーラー",
+      "nodeInterfaces": "インターフェースの一覧",
+      "nodeCollection": "収集する項目",
+      "nodeMetrics": "届いているメトリクス",
+      "nodeAlerts": "ノードのアラートの履歴",
+      "alertsActive": "今のアラート",
+      "configBundle": "ノード・フォルダ・アラートルール・プロファイル",
+      "auditRecent": "新しい順に 500 件",
+      "provenance": "動いているビルド",
+      "env": "起動時の設定",
+      "version": "バージョン",
+      "deployment": "使っている機能",
+      "dependencies": "データベースとバスの状態",
+      "pollers": "ポーラー",
+      "pollLoop": "ポーリングの回数",
+      "pools": "プール",
+      "gaps": "監視が止まっていた時間",
+      "hosts": "CPU・メモリ・ディスク",
+      "forwarding": "イベントの転送",
+      "credentials": "認証情報を復号できるか",
+      "dbMigrations": "適用済みのデータベース更新",
+      "dbTables": "テーブルの大きさ",
+      "dbConnections": "データベースの接続",
+      "coreMetrics": "core の内部カウンター"
+    }
   },
   "settings": {
     "saved": "保存しました。",
@@ -690,11 +771,11 @@
       "title": "書き出し",
       "action": "バンドルをダウンロード",
       "done": "{{count}} 行を {{file}} に書き出しました。",
-      "err": "設定バンドルを書き出せませんでした。"
+      "err": "設定を書き出せませんでした。"
     },
     "import": {
       "title": "取り込み",
-      "pickAria": "設定バンドルのファイルを選択",
+      "pickAria": "設定のファイルを選択",
       "reading": "ファイルを読み込んでいます…",
       "picked": "{{file}} を読み込みました（{{count}} 行）。",
       "warning": "適用すると同じ id の行を上書きし（削除はしません）、「確認」でその結果を先に見られます。",
@@ -702,7 +783,7 @@
       "apply": "バンドルを適用",
       "err": {
         "invalid-json": "このファイルは正しい JSON ではありません。",
-        "not-a-bundle": "このファイルは Yagra の設定バンドルではありません。",
+        "not-a-bundle": "このファイルは Yagra が書き出した設定ではありません。",
         "version": "このバンドルは新しいバージョンの Yagra が書き出したものです（バンドルバージョン {{version}}）。先にこのデプロイを更新してください。",
         "read": "このファイルを読み込めませんでした。",
         "failed": "取り込みに失敗しました。変更は行われていません。"

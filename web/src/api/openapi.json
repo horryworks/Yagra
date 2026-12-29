@@ -28927,6 +28927,294 @@
         }
       }
     },
+    "/api/v1/system/support-files": {
+      "post": {
+        "tags": [
+          "system"
+        ],
+        "summary": "Start making a support file.",
+        "description": "Core keeps one file at a time, in memory, for thirty minutes. Poll `GET` for how far it is; the\nanswer lists what is in the file once it is ready. A caller's earlier file is replaced.",
+        "operationId": "start_support_file",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SupportFileRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Started",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupportFile"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No description, one that is too long, or a start in the future",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role lacks any of ManageSystem, ManageCredentials or ViewAudit, or the caller is an API token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Somebody else's file is being made",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Inventory storage is unavailable (skeleton mode), or this core is not the leader",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/system/support-files/{id}": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "summary": "How far a support file is, and what is in it once it is ready.",
+        "operationId": "get_support_file",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The file's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file's state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupportFile"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role lacks any of ManageSystem, ManageCredentials or ViewAudit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Core does not hold it: it was discarded, replaced or older than thirty minutes, or core restarted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Inventory storage is unavailable (skeleton mode), or this core is not the leader",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "system"
+        ],
+        "summary": "Stop making a support file, or discard a finished one.",
+        "operationId": "discard_support_file",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The file's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Stopped and discarded"
+          },
+          "401": {
+            "description": "No valid bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role lacks any of ManageSystem, ManageCredentials or ViewAudit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Core does not hold it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Inventory storage is unavailable (skeleton mode), or this core is not the leader",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/system/support-files/{id}/archive": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "summary": "Download a finished support file.",
+        "operationId": "download_support_file",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The file's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A gzipped tar of JSON and text files",
+            "content": {
+              "application/gzip": {}
+            }
+          },
+          "401": {
+            "description": "No valid bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role lacks any of ManageSystem, ManageCredentials or ViewAudit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There is no finished file with this id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Inventory storage is unavailable (skeleton mode), or this core is not the leader",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/system/upgrade": {
       "get": {
         "tags": [
@@ -34357,6 +34645,28 @@
           },
           "sso_enabled": {
             "type": "boolean"
+          }
+        }
+      },
+      "ClientInfo": {
+        "type": "object",
+        "description": "The browser the report was written in.",
+        "required": [
+          "user_agent",
+          "language",
+          "web_version"
+        ],
+        "properties": {
+          "language": {
+            "type": "string",
+            "description": "The language the WebUI is shown in."
+          },
+          "user_agent": {
+            "type": "string"
+          },
+          "web_version": {
+            "type": "string",
+            "description": "The version of the WebUI that is loaded."
           }
         }
       },
@@ -47068,6 +47378,34 @@
           }
         }
       },
+      "Notice": {
+        "type": "object",
+        "description": "Something a person has to be told about this file, beside the manifest's own words: the screen\nsays it in their language.",
+        "required": [
+          "kind",
+          "subject"
+        ],
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/NoticeKind"
+          },
+          "subject": {
+            "type": "string",
+            "description": "What it is about: a path in the archive, or a poller's name. Empty when the kind says all."
+          }
+        }
+      },
+      "NoticeKind": {
+        "type": "string",
+        "enum": [
+          "secret_found",
+          "unreadable",
+          "poller_silent",
+          "logs_unchecked",
+          "logs_cut",
+          "truncated"
+        ]
+      },
       "NotificationDefaultRoute": {
         "type": "object",
         "description": "The env-configured default notification route (ADR-200 Inc.28): whether it exists, and which\nkinds of channel it is made of.\n\nKinds only, by design — the webhook URL, the mail server and the addresses are never returned,\nfor the same reason a channel's sealed config is not.",
@@ -48888,6 +49226,44 @@
               "type": "string"
             },
             "description": "Stored credential ids, tried in this order; the first that answers wins, as in a range\nscan. Empty means \"ICMP and nothing else\", which is allowed but tells the caller little."
+          }
+        }
+      },
+      "ProblemReport": {
+        "type": "object",
+        "description": "What went wrong, as the person who saw it says it.",
+        "required": [
+          "what",
+          "since"
+        ],
+        "properties": {
+          "client": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ClientInfo",
+                "description": "What the browser says about itself."
+              }
+            ]
+          },
+          "node_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The node it happened to. Absent when it is not about one node."
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it started. Logs are carried from an hour before this."
+          },
+          "what": {
+            "type": "string",
+            "description": "What happened, in the person's own words. At most 4000 characters."
           }
         }
       },
@@ -53731,6 +54107,200 @@
             "description": "The folder whose subtree to examine. `null` examines the whole inventory the caller may\nsee, ungrouped nodes included."
           }
         }
+      },
+      "SupportFailure": {
+        "type": "string",
+        "description": "Why no file was made.",
+        "enum": [
+          "internal"
+        ]
+      },
+      "SupportFile": {
+        "type": "object",
+        "description": "A support file: being made, ready, or failed.",
+        "required": [
+          "id",
+          "receipt",
+          "kind",
+          "state",
+          "contents",
+          "notices"
+        ],
+        "properties": {
+          "bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The size of the download, compressed.",
+            "minimum": 0
+          },
+          "contents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SupportFileEntry"
+            },
+            "description": "What is in it. Empty until it is ready."
+          },
+          "expires_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When core discards it."
+          },
+          "failure": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SupportFailure",
+                "description": "Why there is no file. Present when `state` is `failed`."
+              }
+            ]
+          },
+          "filename": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name the download has. Present when `state` is `ready`, like everything below."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/SupportFileKind"
+          },
+          "logs_from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "The first hour the carried core log covers. Absent when no core log is carried."
+          },
+          "notices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Notice"
+            },
+            "description": "What had to be left out this time. Empty when everything was read."
+          },
+          "receipt": {
+            "type": "string",
+            "description": "The receipt number: also in the file's name and inside it, to talk about it by."
+          },
+          "state": {
+            "$ref": "#/components/schemas/SupportFileState"
+          },
+          "step": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SupportStep",
+                "description": "What is being done. Present while `state` is `making`."
+              }
+            ]
+          }
+        }
+      },
+      "SupportFileEntry": {
+        "type": "object",
+        "description": "One file inside the archive.",
+        "required": [
+          "path",
+          "section",
+          "bytes"
+        ],
+        "properties": {
+          "bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Its size before compression.",
+            "minimum": 0
+          },
+          "path": {
+            "type": "string",
+            "description": "Its path in the archive."
+          },
+          "section": {
+            "$ref": "#/components/schemas/SupportSection"
+          }
+        }
+      },
+      "SupportFileKind": {
+        "type": "string",
+        "description": "What a support file is for.",
+        "enum": [
+          "problem"
+        ]
+      },
+      "SupportFileRequest": {
+        "oneOf": [
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ProblemReport",
+                "description": "Something in Yagra went wrong."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "kind"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "problem"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "Something in Yagra went wrong."
+          }
+        ],
+        "description": "What to make a support file about."
+      },
+      "SupportFileState": {
+        "type": "string",
+        "description": "Whether the file can be downloaded yet.",
+        "enum": [
+          "making",
+          "ready",
+          "failed"
+        ]
+      },
+      "SupportSection": {
+        "type": "string",
+        "description": "Which part of the file an entry belongs to.",
+        "enum": [
+          "input",
+          "node",
+          "alerts",
+          "config_backup",
+          "config",
+          "yagra",
+          "audit",
+          "logs"
+        ]
+      },
+      "SupportStep": {
+        "type": "string",
+        "description": "What is being done right now, in the order it is done.",
+        "enum": [
+          "collecting",
+          "poller_logs",
+          "checking"
+        ]
       },
       "SwitchBody": {
         "type": "object",

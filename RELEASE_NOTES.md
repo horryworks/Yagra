@@ -10,11 +10,20 @@
 
 ## Unreleased
 
+### New Features
+
+- **Settings ▸ Support makes a file for a problem report.** It replaces the "Support bundle" screen. You enter what happened, since when, and whether it is about one node or all of Yagra. The file carries those answers and the logs from one hour before the problem until now.
+  - The screen shows what the file holds before you download it, and says what was left out and why. A file is kept for 30 minutes.
+  - Each file has a receipt number, also in its name. `public.json` inside holds only the receipt number, the kind of file, the time and the Yagra version, so it can be posted publicly. The rest holds names and IP addresses.
+  - "Report a problem…" in a node's menu opens the screen with that node chosen.
+  - API: `POST /api/v1/system/support-files`, `GET` and `DELETE …/{id}`, `GET …/{id}/archive`. `GET /api/v1/system/support-bundle` still works.
+
 ### Improvements
 
 - **One secret in one log no longer stops the whole support bundle.** Only the file that holds it is left out, and `MANIFEST.json` names the file and the reason, never the value. `GET /api/v1/system/support-bundle` no longer answers `500 support_bundle_redaction_failed`.
   - The bundle's files are now also checked for the credentials stored in Yagra. If one of them cannot be decrypted, every log is left out.
   - More is recognized: a password that holds a `/` inside a URL, stored password hashes, and, in a remote poller's log, URLs with a password and Yagra API tokens.
+- **"Configuration bundle" is now called "Copy settings".** It copies settings to another Yagra; "Move to another server" moves everything. The screen, its address and the file are unchanged.
 
 ### Bug Fixes
 

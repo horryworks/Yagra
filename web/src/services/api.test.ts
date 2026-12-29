@@ -1513,7 +1513,7 @@ describe('api client', () => {
     setUnauthorizedHandler(onUnauth);
     mockFetch(401, { error: { code: 'unauthorized', message: 'a valid bearer token is required' } });
 
-    await expect(api.downloadSupportBundle()).rejects.toMatchObject({ status: 401 });
+    await expect(api.downloadSupportFile('f')).rejects.toMatchObject({ status: 401 });
     expect(getToken()).toBeNull();
     expect(onUnauth).toHaveBeenCalledOnce();
 
@@ -1526,7 +1526,7 @@ describe('api client', () => {
     setUnauthorizedHandler(onUnauth);
     mockFetch(503, { error: { code: 'unavailable', message: 'try again' } });
 
-    await expect(api.downloadSupportBundle()).rejects.toMatchObject({ status: 503 });
+    await expect(api.downloadSupportFile('f')).rejects.toMatchObject({ status: 503 });
     expect(getToken()).toBe('good-token');
     expect(onUnauth).not.toHaveBeenCalled();
 

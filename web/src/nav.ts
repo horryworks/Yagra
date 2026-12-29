@@ -425,21 +425,20 @@ export const NAV: NavSection[] = [
             path: '/settings/config-bundle',
             implemented: true,
           },
+          // Beside Copy settings: one carries the monitoring settings to another deployment, the other
+          // moves this whole one (ADR-121, ADR-297).
+          {
+            labelKey: 'settings.relocation',
+            descKey: 'descriptions.settingsRelocation',
+            path: '/settings/relocation',
+            implemented: true,
+          },
           // Split out of Yagra health by ADR-055 Inc.6: that page is read-only self-monitoring
           // anyone with View may open, this is an Admin-only write-out of the deployment's state.
           {
             labelKey: 'settings.supportBundle',
             descKey: 'descriptions.settingsSupportBundle',
             path: '/settings/support-bundle',
-            implemented: true,
-          },
-          // Beside the support bundle rather than beside Upgrade: both are write-outs of this
-          // deployment's own state that leave the host, and both are Admin-only. Upgrade is about
-          // the version, which is a different question (ADR-121).
-          {
-            labelKey: 'settings.relocation',
-            descKey: 'descriptions.settingsRelocation',
-            path: '/settings/relocation',
             implemented: true,
           },
           // About sits at the end of System, not in Personal. It describes the deployment (build,

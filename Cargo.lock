@@ -4897,6 +4897,7 @@ dependencies = [
  "axum",
  "chrono",
  "data-encoding",
+ "flate2",
  "futures",
  "lettre",
  "metrics",

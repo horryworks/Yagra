@@ -89,7 +89,7 @@ const PROSE_CEILING: Record<string, [number, number]> = {
   'settings-tokens': [857, 458],
   'settings-upgrade': [3291, 1856], // the JA term sweep: one word per concept, longer in places (ADR-209, 2026-10-21)
   suppression: [697, 444], // + maintenanceForm.err.{date,time,gap,backwards}: errors shown only on a wrong date or time (ADR-261, 2026-11-20)
-  system: [15587, 8829], // + the Yagra Census integration screen: its one-line note, its state lines, the probe's three answers, the shallower-depth confirmation and its errors (ADR-286 Inc.1, 2026-12-21); the flow reception switches: the confirm, the NetFlow row's label (ADR-278 Inc.2, 2026-12-02), and the state sentence for a change the updater could not apply (2026-12-03); the import result says why a row with an invalid value was skipped (ADR-040, 2026-12-24)
+  system: [16325, 9238], // + the Support screen: what a file holds, one name per file, and what was left out of it and why (ADR-297, 2026-12-29); + the Yagra Census integration screen: its one-line note, its state lines, the probe's three answers, the shallower-depth confirmation and its errors (ADR-286 Inc.1, 2026-12-21); the flow reception switches: the confirm, the NetFlow row's label (ADR-278 Inc.2, 2026-12-02), and the state sentence for a change the updater could not apply (2026-12-03); the import result says why a row with an invalid value was skipped (ADR-040, 2026-12-24)
   topology: [1860, 1078], // + dragging boxes into place: the moved / undo line and the Alt hint (ADR-274, 2026-11-29)
   troubleshoot: [4017, 2067], // + Investigate: question cards, the four ways to pick a target and the folder answer's counts and three state sentences (ADR-251 Inc.2, 2026-11-09)
 };
@@ -168,7 +168,7 @@ const PAGE_NOTES: Record<string, PageNote> = {
 // press 16 (ADR-228): the Interfaces headers sort when pressed, so their three ⓘ went.
 // tip 26, press 15 (ADR-236): the set-parent dialog, the poller anchor and the two comparison
 // verdicts went with the dependency screen; the grouping level gained one ⓘ.
-const INFO_COUNT = { tip: 27, press: 17 }; // + the routing rule list's "Taken first" press: a lower rule above takes this one's alerts first, and the list cannot say which without it (ADR-277 Inc.2); + the grouping exceptions' ⓘ: which of two exceptions wins is not visible on the screen (ADR-262)
+const INFO_COUNT = { tip: 26, press: 17 }; // - the support bundle's, gone with the form it explained (ADR-297); + the routing rule list's "Taken first" press: a lower rule above takes this one's alerts first, and the list cannot say which without it (ADR-277 Inc.2); + the grouping exceptions' ⓘ: which of two exceptions wins is not visible on the screen (ADR-262)
 
 /** The files whose `<InfoPress` takes `text=` instead of an `.info` key, with the reason. Their
  *  text is not counted, capped or held to a key here, so each one says why that is right. Checked

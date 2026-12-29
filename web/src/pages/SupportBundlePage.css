@@ -1,8 +1,97 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
-/* Settings ▸ Support bundle (ADR-045). The frame, the fields and the action row are the shared
-   parts (ADR-246); what is left is how wide the two fields may grow - a select of four windows and
-   a node name do not need the whole card. */
+/* Settings ▸ Support (ADR-297). The frame, the fields and the action row are the shared parts
+   (ADR-246); what is this screen's own is the list of what a file holds, which folds per row. */
 
-.sb-fields {
-  max-width: 480px;
+.sup-fields {
+  max-width: 560px;
+}
+
+/* Only there to switch the whole form off while a file is made. */
+.sup-set {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+/* Prose, not a pasted block: the shared text area is monospaced. */
+.sup-fields .sup-what {
+  font-family: inherit;
+}
+
+.sup-busy {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-1);
+  max-width: 360px;
+  color: var(--text-secondary);
+  font-size: var(--font-sm);
+}
+
+.sup-list {
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+}
+
+.sup-row + .sup-row {
+  border-top: 1px solid var(--border-color);
+}
+
+.sup-row > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 36px;
+  padding: 0 var(--space-3);
+  cursor: pointer;
+  list-style: none;
+}
+
+.sup-row > summary::-webkit-details-marker {
+  display: none;
+}
+
+.sup-row > summary:hover {
+  background: var(--bg-tertiary);
+}
+
+.sup-row > summary svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  position: relative;
+  top: -0.5px;
+  color: var(--text-tertiary);
+  transform: rotate(-90deg);
+}
+
+.sup-row[open] > summary svg {
+  transform: none;
+}
+
+.sup-name,
+.sup-size {
+  font-size: var(--font-base);
+  line-height: 20px;
+}
+
+.sup-size {
+  margin-left: auto;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.sup-row ul {
+  margin: 0;
+  padding: 0 var(--space-3) var(--space-2) var(--space-6);
+  color: var(--text-secondary);
+  font-size: var(--font-sm);
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+.sup-notices p {
+  margin: 0;
 }

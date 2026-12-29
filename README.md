@@ -65,7 +65,7 @@ polling**. Users access it through the WebUI.
 > the same walks surface **hosts on your network that nothing is monitoring**. Yagra now also
 > **watches its own coverage**: a poller pool that still has nodes but no live poller raises a
 > critical alert, instead of letting a whole site drift quietly to *unknown* while every dashboard
-> stays calm. For deployments nobody can open a shell on, Settings ▸ Support bundle produces a
+> stays calm. For deployments nobody can open a shell on, Settings ▸ Support produces a
 > **downloadable support bundle** — health sections, applied migrations, the allow-listed
 > environment, and the rotated logs of core **and of the pollers**, including a poller at a remote
 > site that ships a window of its own log over the bus on request; name a node and the archive also

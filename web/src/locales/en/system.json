@@ -328,18 +328,99 @@
       "info": "Core ⇄ poller counts message contents only, so protocol and TLS overhead lands in Other. In a container, this is the container's own traffic, not the host's."
     }
   },
-  "supportBundle": {
-    "title": "Take a bundle",
-    "window": "Log window",
-    "windowHours_one": "Last hour",
-    "windowHours_other": "Last {{count}} hours",
-    "node": "About one node",
-    "nodeAny": "Whole deployment",
-    "action": "Download bundle",
-    "busy": "Collecting…",
-    "done": "Downloaded {{file}} ({{size}}).",
-    "err": "The support bundle could not be produced.",
-    "info": "MANIFEST.json inside lists what the archive carries and what it leaves out. Read it before sending the archive anywhere."
+  "support": {
+    "make": "Make file",
+    "making": "Making the file",
+    "stop": "Stop",
+    "back": "Back to the form",
+    "download": "Download",
+    "contents": "What is in the file",
+    "receipt": "Receipt number",
+    "filename": "File",
+    "size": "Compressed size",
+    "node": "Node",
+    "nodePick": "Choose a node",
+    "leftOut": "Left out",
+    "leftOutProblem": "Passwords and keys, metric values, syslog and trap text, flows",
+    "logsLate": "Logs start at {{from}}. Nothing older is kept.",
+    "problem": {
+      "what": "What happened",
+      "whatExample": "Example: sw-01 came back, but its alert stays open",
+      "since": "Since when",
+      "logs": "Logs from {{from}} until now",
+      "where": "Where",
+      "oneNode": "One node",
+      "all": "All of Yagra",
+      "error": {
+        "whatMissing": "Say what happened",
+        "whatLong": "Keep it to 4,000 characters",
+        "sinceMissing": "Enter a date and a time",
+        "sinceFuture": "This time has not come yet",
+        "whereMissing": "Choose one",
+        "nodeMissing": "Choose a node"
+      }
+    },
+    "step": {
+      "collecting": "Reading the state of Yagra…",
+      "poller_logs": "Waiting for the pollers' logs…",
+      "checking": "Looking for secret values…"
+    },
+    "failure": {
+      "internal": "The file could not be made. The cause is in the log of core.",
+      "gone": "Core no longer has this file. Make it again.",
+      "download": "The file could not be downloaded."
+    },
+    "section": {
+      "input": "What you entered",
+      "node": "The node",
+      "alerts": "Alerts and notifications",
+      "config_backup": "Config backup",
+      "config": "Monitoring settings",
+      "yagra": "State of Yagra",
+      "audit": "Audit log",
+      "logs": "Logs"
+    },
+    "holds": {
+      "namesAndAddresses": "Names and IP addresses",
+      "nodeNames": "Node names",
+      "userNames": "User names"
+    },
+    "notice": {
+      "secret_found": "{{subject}} is left out: a secret value was found in it.",
+      "unreadable": "{{subject}} could not be read.",
+      "poller_silent": "The log of {{subject}} is missing: it did not answer.",
+      "logs_unchecked": "Logs are left out: a stored credential cannot be decrypted, so they could not be checked for it.",
+      "logs_cut": "The oldest logs are left out: the file would be too large.",
+      "truncated": "{{subject}} is cut off at its row limit."
+    },
+    "file": {
+      "report": "What happened, since when, where",
+      "public": "Summary that may be made public",
+      "nodeIdentity": "The node and its poller",
+      "nodeInterfaces": "Interfaces",
+      "nodeCollection": "What is collected",
+      "nodeMetrics": "Metrics that arrive",
+      "nodeAlerts": "Alert history of the node",
+      "alertsActive": "Active alerts",
+      "configBundle": "Nodes, folders, alert rules, profiles",
+      "auditRecent": "Latest 500 entries",
+      "provenance": "Running build",
+      "env": "Start-up settings",
+      "version": "Version",
+      "deployment": "Features in use",
+      "dependencies": "Databases and the message bus",
+      "pollers": "Pollers",
+      "pollLoop": "Polling counters",
+      "pools": "Pools",
+      "gaps": "Times nothing was monitored",
+      "hosts": "CPU, memory and disk",
+      "forwarding": "Event forwarding",
+      "credentials": "Whether credentials can be decrypted",
+      "dbMigrations": "Database updates applied",
+      "dbTables": "Table sizes",
+      "dbConnections": "Database connections",
+      "coreMetrics": "Internal counters of core"
+    }
   },
   "settings": {
     "saved": "Saved.",
@@ -716,11 +797,11 @@
       "title": "Export",
       "action": "Download bundle",
       "done": "Exported {{count}} rows to {{file}}.",
-      "err": "Could not export the configuration bundle."
+      "err": "Could not export the settings."
     },
     "import": {
       "title": "Import",
-      "pickAria": "Choose a configuration bundle file",
+      "pickAria": "Choose a settings file",
       "reading": "Reading the file…",
       "picked": "Loaded {{file}} — {{count}} rows.",
       "warning": "Applying overwrites rows that share an id and deletes nothing; Check shows exactly what it would do.",
@@ -728,7 +809,7 @@
       "apply": "Apply bundle",
       "err": {
         "invalid-json": "That file is not valid JSON.",
-        "not-a-bundle": "That file is not a Yagra configuration bundle.",
+        "not-a-bundle": "That file was not exported from Yagra.",
         "version": "This bundle was written by a newer Yagra (bundle version {{version}}). Upgrade this deployment first.",
         "read": "Could not read that file.",
         "failed": "The import failed. Nothing was changed."

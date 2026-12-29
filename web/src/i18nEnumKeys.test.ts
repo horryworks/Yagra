@@ -181,6 +181,13 @@ import { TERMINAL_JOB_STATES, TOOL_GROUPS } from './troubleshoot/data';
 import { RUN_STATES } from './troubleshoot/runFilters';
 import { HTTP_AUTH_SCHEMES } from './pages/httpAuthCredential';
 import { BUNDLE_TABLES } from './pages/configBundle';
+import {
+  FILE_KEYS,
+  SECTION_HOLDS,
+  SUPPORT_NOTICES,
+  SUPPORT_SECTIONS,
+  SUPPORT_STEPS,
+} from './pages/supportFile';
 import { RETENTION_FIELDS, RETENTION_SUBJECTS } from './pages/retentionSettings';
 import {
   BODY_MATCH_MODES,
@@ -1070,6 +1077,16 @@ describe('i18n coverage for enum-driven dynamic keys', () => {
 
   it('every role has a sub-label in the add-user dialog (access:users.roleSub.*)', () => {
     expectKeys('role sub-label', { en: enAccess, ja: jaAccess }, 'users.roleSub.', ROLES);
+  });
+
+  it('every support-file step, section, notice and file has strings (system:support.*)', () => {
+    const locales = { en: enSystem, ja: jaSystem };
+    expectKeys('support step', locales, 'support.step.', SUPPORT_STEPS);
+    expectKeys('support section', locales, 'support.section.', SUPPORT_SECTIONS);
+    expectKeys('support notice', locales, 'support.notice.', SUPPORT_NOTICES);
+    expectKeys('support file', locales, 'support.file.', Object.values(FILE_KEYS));
+    expectKeys('support holds', locales, 'support.holds.', Object.values(SECTION_HOLDS).filter((h) => h !== null));
+    expectKeys('support failure', locales, 'support.failure.', ['internal', 'gone', 'download']);
   });
 
   it('every config-bundle section and note has strings (system:bundle.*)', () => {

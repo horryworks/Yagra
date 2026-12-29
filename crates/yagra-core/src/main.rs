@@ -1011,6 +1011,7 @@ async fn run_live(cfg: Config, metrics: PrometheusHandle) -> anyhow::Result<()> 
         llm: llm_repo,
         config_bundle: Arc::new(config_bundle::ConfigBundleRepo::new(repo.pool().clone())),
         support: Arc::new(support_bundle::SupportRepo::new(repo.pool().clone())),
+        support_files: yagra_ops::support_files::SupportFiles::default(),
     }));
     // Session store, plus the three revocation tasks when a signing key is mounted. On every core;
     // `auth::start_sessions` carries the fail-closed rule and why none of it is leader-gated.

@@ -6,12 +6,14 @@ import { nodeHeaderActions, type NodeHeaderCaps } from './nodeHeaderActions';
 const all: NodeHeaderCaps = {
   canConfig: true,
   canMaintenance: true,
+  canSupport: true,
   pinsReady: true,
   inline: true,
 };
 const none: NodeHeaderCaps = {
   canConfig: false,
   canMaintenance: false,
+  canSupport: false,
   pinsReady: false,
   inline: false,
 };
@@ -34,6 +36,7 @@ describe('nodeHeaderActions', () => {
       'rediscover',
       'changeAddress',
       'nameFromDevice',
+      'support',
       'delete',
     ]);
   });

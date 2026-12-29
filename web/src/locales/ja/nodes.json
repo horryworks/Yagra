@@ -290,6 +290,7 @@
     "rediscover": "再検出…",
     "changeAddress": "アドレスを変更…",
     "nameFromDevice": "名前を sysName に合わせる…",
+    "reportProblem": "不具合を報告…",
     "moveByPrefix": "IP レンジで移動…",
     "delete": "削除…",
     "showOnMap": "マップで表示",

@@ -103,6 +103,7 @@ pub(crate) mod scope;
 mod session;
 pub(crate) mod subnet_overlaps;
 mod support;
+mod support_collect;
 pub(crate) mod system;
 #[cfg(test)]
 pub(crate) mod tests_support;
@@ -306,6 +307,8 @@ pub struct AdminState {
     /// per-table sizes, connection counts. Reads nothing a normal endpoint reads, which is the
     /// point — the questions a bundle answers are the ones no page asks.
     pub support: Arc<yagra_ops::support_bundle::SupportRepo>,
+    /// The one support file being made or held for download (ADR-297).
+    pub support_files: yagra_ops::support_files::SupportFiles,
 }
 
 /// Default range window when `from`/`to` are omitted (seconds).
@@ -937,7 +940,10 @@ fn changes_monitoring_config(path: &str) -> bool {
         // They stay audited, and here that is the whole point: the download is the one API
         // response in this product that carries secrets.
         || path == "/api/v1/system/relocation"
-        || path == "/api/v1/system/relocation/archive")
+        || path == "/api/v1/system/relocation/archive"
+        // Making and discarding a support file (ADR-297): it reads the deployment and keeps the
+        // archive in memory, so there is nothing for a rebuild to pick up.
+        || path.starts_with("/api/v1/system/support-files"))
 }
 
 /// Whether a path writes how a node's configuration is backed up (ADR-210 stage 13).

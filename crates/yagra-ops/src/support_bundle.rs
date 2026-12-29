@@ -301,6 +301,39 @@ impl Omission {
     }
 }
 
+/// Something a person has to be told about this file, beside the manifest's own words: the screen
+/// says it in their language.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+pub struct Notice {
+    pub kind: NoticeKind,
+    /// What it is about: a path in the archive, or a poller's name. Empty when the kind says all.
+    pub subject: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum NoticeKind {
+    /// A secret value was found in `subject`, so that file was left out.
+    SecretFound,
+    /// `subject` could not be read.
+    Unreadable,
+    /// The poller `subject` did not send its log.
+    PollerSilent,
+    /// No log is carried: a stored credential could not be decrypted to look for it.
+    LogsUnchecked,
+    /// The oldest logs were left out for size.
+    LogsCut,
+    /// `subject` stops at its row limit.
+    Truncated,
+}
+
+/// A finished archive, and what is in it.
+pub struct Finished {
+    pub archive: Vec<u8>,
+    pub files: Vec<ManifestFile>,
+    pub notices: Vec<Notice>,
+}
+
 /// What the redaction scan did, reported so a reviewer can see it ran rather than trusting that it
 /// did.
 #[derive(Debug, Clone, Serialize)]
@@ -403,6 +436,7 @@ pub struct BundleFile {
 pub struct BundleBuilder {
     files: Vec<BundleFile>,
     omitted: Vec<Omission>,
+    notices: Vec<Notice>,
     window_hours: u32,
 }
 
@@ -412,6 +446,7 @@ impl BundleBuilder {
         Self {
             files: Vec::new(),
             omitted: standing_omissions(),
+            notices: Vec::new(),
             window_hours,
         }
     }
@@ -438,7 +473,6 @@ impl BundleBuilder {
         });
     }
 
-    /// Record something this run could not collect, or chose not to.
     /// The paths added so far. Test-only: a collector's job is to decide *what goes in*, and
     /// asserting that through `finish` would mean gzipping and re-parsing a tar to learn a
     /// filename.
@@ -458,15 +492,40 @@ impl BundleBuilder {
             .collect()
     }
 
+    /// Record something this run could not collect, or chose not to.
     pub fn omit(&mut self, what: impl Into<String>, why: impl Into<String>) {
         self.omitted.push(Omission::new(what, why));
+    }
+
+    /// Tell the person who asked, on top of the manifest's own entry.
+    pub fn notice(&mut self, kind: NoticeKind, subject: impl Into<String>) {
+        self.notices.push(Notice {
+            kind,
+            subject: subject.into(),
+        });
+    }
+
+    /// Record a file that could not be read, in the manifest and on the screen.
+    pub fn unreadable(&mut self, path: &str, why: impl Into<String>) {
+        self.omit(path, why);
+        self.notice(NoticeKind::Unreadable, path);
+    }
+
+    /// What will be told so far. Test-only, like [`Self::omissions`].
+    #[cfg(any(test, feature = "test-util"))]
+    pub fn notices(&self) -> &[Notice] {
+        &self.notices
     }
 
     /// Scan everything, prepend the manifest and README, and produce the gzipped tar.
     ///
     /// `now` is passed in rather than read here so the timestamp in the manifest, the archive
     /// headers and the download filename are one value.
-    pub fn finish(mut self, scan: &SecretScan, now: DateTime<Utc>) -> Result<Vec<u8>, BundleError> {
+    pub fn finish(
+        mut self,
+        scan: &SecretScan,
+        now: DateTime<Utc>,
+    ) -> Result<Finished, BundleError> {
         let files_scanned = self.files.len();
         let bytes_scanned = self.files.iter().map(|f| f.bytes.len()).sum();
         for f in std::mem::take(&mut self.files) {
@@ -478,6 +537,7 @@ impl BundleBuilder {
                         rule = %rule,
                         "left a file out of the support bundle: the redaction scan matched"
                     );
+                    self.notice(NoticeKind::SecretFound, f.path.as_str());
                     self.omit(
                         f.path,
                         format!(
@@ -529,7 +589,11 @@ impl BundleBuilder {
             append(&mut tar, &f.path, &f.bytes, mtime)?;
         }
         let gz = tar.finish()?;
-        Ok(gz.finish()?)
+        Ok(Finished {
+            archive: gz.finish()?,
+            files: manifest.files,
+            notices: self.notices,
+        })
     }
 }
 
@@ -967,7 +1031,7 @@ mod tests {
             "the log",
             b"connecting to postgres://yagra:s3cretpw@db:5432/yagra".to_vec(),
         );
-        let out = b.finish(&SecretScan::new(), Utc::now()).unwrap();
+        let out = b.finish(&SecretScan::new(), Utc::now()).unwrap().archive;
 
         let mut whole = String::new();
         let mut paths = Vec::new();
@@ -1013,7 +1077,7 @@ mod tests {
             .unwrap();
         b.add_bytes("metrics/core.prom", "the scrape", b"yagra_up 1\n".to_vec());
         b.omit("something", "a reason");
-        let out = b.finish(&SecretScan::new(), Utc::now()).unwrap();
+        let out = b.finish(&SecretScan::new(), Utc::now()).unwrap().archive;
 
         // gzip magic — the response really is an archive, not a JSON error rendered as one.
         assert_eq!(&out[..2], &[0x1f, 0x8b]);
@@ -1063,7 +1127,7 @@ mod tests {
         for i in 0..5 {
             b.add_bytes(&format!("s/{i}.json"), "a section", vec![b'x'; 10 + i]);
         }
-        let out = b.finish(&SecretScan::new(), Utc::now()).unwrap();
+        let out = b.finish(&SecretScan::new(), Utc::now()).unwrap().archive;
         let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(&out[..]));
         let mut in_archive: Vec<(String, u64)> = archive
             .entries()
@@ -1107,7 +1171,7 @@ mod tests {
     fn the_readme_states_both_halves_of_the_contract() {
         let mut b = BundleBuilder::new(6);
         b.add_bytes("health/version.json", "the running version", b"{}".to_vec());
-        let out = b.finish(&SecretScan::new(), Utc::now()).unwrap();
+        let out = b.finish(&SecretScan::new(), Utc::now()).unwrap().archive;
         let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(&out[..]));
         let mut readme = String::new();
         for entry in archive.entries().unwrap() {

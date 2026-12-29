@@ -28,6 +28,7 @@ export const NODE_HEADER_MORE = [
   'rediscover',
   'changeAddress',
   'nameFromDevice',
+  'support',
   'delete',
 ] as const;
 export type NodeHeaderMore = (typeof NODE_HEADER_MORE)[number];
@@ -50,6 +51,8 @@ export interface NodeHeaderCaps {
   canConfig: boolean;
   /** `manage_maintenance`. */
   canMaintenance: boolean;
+  /** Everything core asks of whoever makes a support file (ADR-297). */
+  canSupport: boolean;
   /** The account's pins have loaded; until then a pin would press into nothing. */
   pinsReady: boolean;
   /** The split pane, which can open the node's own page; the page cannot open itself. */
@@ -83,6 +86,7 @@ export function nodeHeaderActions(
     // Only a device's address is chosen by hand: a sync writes a Meraki node's and an AP's (ADR-281).
     changeAddress: caps.canConfig && device,
     nameFromDevice: caps.canConfig && deviceNameOffer(node, node.name) !== null,
+    support: caps.canSupport,
     delete: caps.canConfig,
   };
   return {

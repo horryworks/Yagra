@@ -1,0 +1,98 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Settings ▸ Support, from the form to the download (ADR-297).
+//
+// Why a browser: what the page does between pressing the button and the file being there - the
+// poll, the stop, the way back with the form still filled in - is state across requests in a
+// `.tsx`, which Vitest does not load.
+
+import type { Page } from '@playwright/test';
+import { expect, test } from '../support/app';
+import { BOOTSTRAP_OVERRIDES } from '../support/bootstrap';
+
+const PATH = '/settings/support-bundle';
+const FILES = '/api/v1/system/support-files';
+const ONE = `${FILES}/{id}`;
+
+const making = {
+  id: '00000000-0000-4000-8000-0000000000aa',
+  receipt: '7K3F-9Q2M',
+  kind: 'problem',
+  state: 'making',
+  step: 'poller_logs',
+  contents: [],
+  notices: [],
+};
+const ready = {
+  ...making,
+  state: 'ready',
+  step: null,
+  filename: 'yagra-report-20260101-7K3F-9Q2M.tar.gz',
+  bytes: 1_234_567,
+  contents: [
+    { path: 'report.json', section: 'input', bytes: 300 },
+    { path: 'alerts/active.json', section: 'alerts', bytes: 2_000 },
+    { path: 'config/bundle.json', section: 'config', bytes: 90_000 },
+    { path: 'health/hosts.json', section: 'yagra', bytes: 4_000 },
+    { path: 'logs/remote/yagra-poller-site-b.2026-01-01-10.log', section: 'logs', bytes: 700_000 },
+  ],
+  notices: [{ kind: 'poller_silent', subject: 'poller-site-a' }],
+};
+
+async function send(page: Page) {
+  await page.goto(PATH);
+  await page.getByLabel(/What happened/).fill('sw-01 came back, but its alert stays open');
+  await page.getByRole('button', { name: 'All of Yagra' }).click();
+  await page.getByRole('button', { name: 'Make file' }).click();
+}
+
+test('an empty form names what is missing and asks core for nothing', async ({ page, mock }) => {
+  await page.goto(PATH);
+  await page.getByRole('button', { name: 'Make file' }).click();
+  await expect(page.getByText('Say what happened')).toBeVisible();
+  await expect(page.getByText('Choose one')).toBeVisible();
+  expect(mock.served).not.toContain(`POST ${FILES}`);
+});
+
+test('a node opened from its own page is already chosen', async ({ page }) => {
+  await page.goto(`${PATH}?node=00000000-0000-4000-8000-000000000001`);
+  await expect(page.getByRole('button', { name: 'One node' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.sup-fields .field-label, .sup-fields label').filter({ hasText: /^Node/ })).toBeVisible();
+});
+
+test.describe('while the file is being made', () => {
+  test.use({
+    mockConfig: { overrides: { ...BOOTSTRAP_OVERRIDES, [FILES]: making, [ONE]: making } },
+  });
+
+  test('it says where the work is, and Stop gives the form back', async ({ page, mock }) => {
+    await send(page);
+    await expect(page.getByText("Waiting for the pollers' logs…")).toBeVisible();
+    await expect(page.getByLabel(/What happened/)).toBeDisabled();
+    await page.getByRole('button', { name: 'Stop' }).click();
+    await expect(page.getByLabel(/What happened/)).toHaveValue(/sw-01/);
+    await expect(page.getByLabel(/What happened/)).toBeEnabled();
+    await expect.poll(() => mock.served).toContain(`DELETE ${FILES}/${making.id}`);
+  });
+});
+
+test.describe('when the file is there', () => {
+  test.use({
+    mockConfig: { overrides: { ...BOOTSTRAP_OVERRIDES, [FILES]: making, [ONE]: ready } },
+  });
+
+  test('it lists what is inside, says what is missing, and goes back to the filled form', async ({
+    page,
+  }) => {
+    await send(page);
+    await expect(page.getByText('7K3F-9Q2M', { exact: true })).toBeVisible();
+    await expect(page.getByText(/log of poller-site-a is missing/)).toBeVisible();
+    const logs = page.locator('.sup-row').filter({ hasText: 'Logs' });
+    await expect(logs.getByText('Names and IP addresses')).toBeVisible();
+    // One line high: an icon with no size of its own once filled the whole card.
+    expect((await logs.locator('summary').boundingBox())!.height).toBeLessThan(50);
+    await logs.locator('summary').click();
+    await expect(logs.getByText('yagra-poller-site-b.2026-01-01-10.log')).toBeVisible();
+    await page.getByRole('button', { name: 'Back to the form' }).click();
+    await expect(page.getByLabel(/What happened/)).toHaveValue(/sw-01/);
+  });
+});

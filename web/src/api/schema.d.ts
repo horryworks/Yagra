@@ -5962,6 +5962,62 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/system/support-files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start making a support file.
+         * @description Core keeps one file at a time, in memory, for thirty minutes. Poll `GET` for how far it is; the
+         *     answer lists what is in the file once it is ready. A caller's earlier file is replaced.
+         */
+        post: operations["start_support_file"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system/support-files/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How far a support file is, and what is in it once it is ready. */
+        get: operations["get_support_file"];
+        put?: never;
+        post?: never;
+        /** Stop making a support file, or discard a finished one. */
+        delete: operations["discard_support_file"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system/support-files/{id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download a finished support file. */
+        get: operations["download_support_file"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/system/upgrade": {
         parameters: {
             query?: never;
@@ -7934,6 +7990,14 @@ export interface components {
             /** @description Whether an LLM provider is configured *and* enabled. */
             rca_enabled: boolean;
             sso_enabled: boolean;
+        };
+        /** @description The browser the report was written in. */
+        ClientInfo: {
+            /** @description The language the WebUI is shown in. */
+            language: string;
+            user_agent: string;
+            /** @description The version of the WebUI that is loaded. */
+            web_version: string;
         };
         /**
          * @description Why a node's `state` is not a current reading (ADR-164 decision 18, ADR-064 Inc.G).
@@ -14211,6 +14275,17 @@ export interface components {
             notes: string;
         };
         /**
+         * @description Something a person has to be told about this file, beside the manifest's own words: the screen
+         *     says it in their language.
+         */
+        Notice: {
+            kind: components["schemas"]["NoticeKind"];
+            /** @description What it is about: a path in the archive, or a poller's name. Empty when the kind says all. */
+            subject: string;
+        };
+        /** @enum {string} */
+        NoticeKind: "secret_found" | "unreadable" | "poller_silent" | "logs_unchecked" | "logs_cut" | "truncated";
+        /**
          * @description The env-configured default notification route (ADR-200 Inc.28): whether it exists, and which
          *     kinds of channel it is made of.
          *
@@ -15112,6 +15187,22 @@ export interface components {
              *     scan. Empty means "ICMP and nothing else", which is allowed but tells the caller little.
              */
             credential_ids?: string[];
+        };
+        /** @description What went wrong, as the person who saw it says it. */
+        ProblemReport: {
+            client?: null | components["schemas"]["ClientInfo"];
+            /**
+             * Format: uuid
+             * @description The node it happened to. Absent when it is not about one node.
+             */
+            node_id?: string | null;
+            /**
+             * Format: date-time
+             * @description When it started. Logs are carried from an hour before this.
+             */
+            since: string;
+            /** @description What happened, in the person's own words. At most 4000 characters. */
+            what: string;
         };
         /** @description Create/update body. `category` is optional on create (defaults to generic SNMP). */
         ProfileBody: {
@@ -17336,6 +17427,79 @@ export interface components {
              */
             group_id?: string | null;
         };
+        /**
+         * @description Why no file was made.
+         * @enum {string}
+         */
+        SupportFailure: "internal";
+        /** @description A support file: being made, ready, or failed. */
+        SupportFile: {
+            /**
+             * Format: int64
+             * @description The size of the download, compressed.
+             */
+            bytes?: number | null;
+            /** @description What is in it. Empty until it is ready. */
+            contents: components["schemas"]["SupportFileEntry"][];
+            /**
+             * Format: date-time
+             * @description When core discards it.
+             */
+            expires_at?: string | null;
+            failure?: null | components["schemas"]["SupportFailure"];
+            /** @description The name the download has. Present when `state` is `ready`, like everything below. */
+            filename?: string | null;
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["SupportFileKind"];
+            /**
+             * Format: date-time
+             * @description The first hour the carried core log covers. Absent when no core log is carried.
+             */
+            logs_from?: string | null;
+            /** @description What had to be left out this time. Empty when everything was read. */
+            notices: components["schemas"]["Notice"][];
+            /** @description The receipt number: also in the file's name and inside it, to talk about it by. */
+            receipt: string;
+            state: components["schemas"]["SupportFileState"];
+            step?: null | components["schemas"]["SupportStep"];
+        };
+        /** @description One file inside the archive. */
+        SupportFileEntry: {
+            /**
+             * Format: int64
+             * @description Its size before compression.
+             */
+            bytes: number;
+            /** @description Its path in the archive. */
+            path: string;
+            section: components["schemas"]["SupportSection"];
+        };
+        /**
+         * @description What a support file is for.
+         * @enum {string}
+         */
+        SupportFileKind: "problem";
+        /** @description What to make a support file about. */
+        SupportFileRequest: components["schemas"]["ProblemReport"] & {
+            /** @enum {string} */
+            kind: "problem";
+        };
+        /**
+         * @description Whether the file can be downloaded yet.
+         * @enum {string}
+         */
+        SupportFileState: "making" | "ready" | "failed";
+        /**
+         * @description Which part of the file an entry belongs to.
+         * @enum {string}
+         */
+        SupportSection: "input" | "node" | "alerts" | "config_backup" | "config" | "yagra" | "audit" | "logs";
+        /**
+         * @description What is being done right now, in the order it is done.
+         * @enum {string}
+         */
+        SupportStep: "collecting" | "poller_logs" | "checking";
         /** @description Many nodes switched on or off at once (ADR-224 decision 4). */
         SwitchBody: {
             /**
@@ -41840,6 +42004,250 @@ export interface operations {
                 };
             };
             /** @description Inventory storage is unavailable (skeleton mode) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    start_support_file: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SupportFileRequest"];
+            };
+        };
+        responses: {
+            /** @description Started */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SupportFile"];
+                };
+            };
+            /** @description No description, one that is too long, or a start in the future */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description No valid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Role lacks any of ManageSystem, ManageCredentials or ViewAudit, or the caller is an API token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Somebody else's file is being made */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Inventory storage is unavailable (skeleton mode), or this core is not the leader */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    get_support_file: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The file's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file's state */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SupportFile"];
+                };
+            };
+            /** @description No valid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Role lacks any of ManageSystem, ManageCredentials or ViewAudit */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Core does not hold it: it was discarded, replaced or older than thirty minutes, or core restarted */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Inventory storage is unavailable (skeleton mode), or this core is not the leader */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    discard_support_file: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The file's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Stopped and discarded */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No valid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Role lacks any of ManageSystem, ManageCredentials or ViewAudit */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Core does not hold it */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Inventory storage is unavailable (skeleton mode), or this core is not the leader */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    download_support_file: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The file's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A gzipped tar of JSON and text files */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/gzip": unknown;
+                };
+            };
+            /** @description No valid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Role lacks any of ManageSystem, ManageCredentials or ViewAudit */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description There is no finished file with this id */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Inventory storage is unavailable (skeleton mode), or this core is not the leader */
             503: {
                 headers: {
                     [name: string]: unknown;

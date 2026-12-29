@@ -2259,6 +2259,15 @@ export type CredentialHealth = components['schemas']['CredentialHealth'];
  *  disaster recovery is a database dump (`scripts/yagra-backup.sh`). */
 export type ConfigBundle = components['schemas']['ConfigBundle'];
 
+/** The one support file core makes or holds (ADR-297). The sets anything iterates are arrays in
+ *  `pages/supportFile.ts`, checked against these. */
+export type SupportFile = components['schemas']['SupportFile'];
+export type SupportFileEntry = components['schemas']['SupportFileEntry'];
+export type SupportFileRequest = components['schemas']['SupportFileRequest'];
+export type SupportNotice = components['schemas']['Notice'];
+export type SupportSection = components['schemas']['SupportSection'];
+export type SupportStep = components['schemas']['SupportStep'];
+
 /** What an import did: per-table counts plus what it skipped or changed and why. */
 export type ImportReport = components['schemas']['ImportReport'];
 

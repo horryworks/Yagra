@@ -232,7 +232,7 @@ export const SCREEN_EXPECT: Record<string, Expect> = {
   },
   '/settings/support-bundle': {
     kind: 'none',
-    why: 'A log-window select, a node picker and one button; the screen reads nothing until an operator presses it. The node picker does resolve names from the API, but only once opened.',
+    why: 'A form the person fills in; the screen reads nothing until its button is pressed. The node picker does resolve names from the API, but only once opened.',
   },
   '/settings/relocation': MARKER,
   '/settings/upgrade': MARKER,

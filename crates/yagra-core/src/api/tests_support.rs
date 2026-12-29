@@ -538,6 +538,7 @@ async fn live_state_with(
         llm: llm_repo.clone(),
         config_bundle: Arc::new(crate::config_bundle::ConfigBundleRepo::new(pool.clone())),
         support: Arc::new(yagra_ops::support_bundle::SupportRepo::new(pool.clone())),
+        support_files: yagra_ops::support_files::SupportFiles::default(),
     });
 
     ApiState {

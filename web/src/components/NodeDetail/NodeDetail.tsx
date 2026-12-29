@@ -71,6 +71,7 @@ import {
   type NodeHeaderMore,
 } from './nodeHeaderActions';
 import { investigateHref } from '../../troubleshoot/investigate/investigate';
+import { supportHref } from '../../pages/supportFile';
 import { thresholdRulesHref } from '../../pages/thresholdQuery';
 import { nodeSubLineParts } from './nodeIdentity';
 import { NODE_KIND_SPEC, nodeBadges } from '../../lib/nodeKind';
@@ -209,6 +210,10 @@ export function NodeDetail({
   // alike; the tree keeps its own for the selection and for folders.
   const [dialog, setDialog] = useState<NodeHeaderDialog | null>(null);
   const canMaintenance = useCan('manage_maintenance');
+  const canSystem = useCan('manage_system');
+  const canCredentials = useCan('manage_credentials');
+  const canAudit = useCan('view_audit');
+  const canSupport = canSystem && canCredentials && canAudit;
   const pinsReady = usePinsStore((s) => s.status === 'ready');
   const pinned = usePinsStore((s) => s.nodeIds.has(nodeId));
   const setNodePinned = usePinsStore((s) => s.setNodePinned);
@@ -429,7 +434,7 @@ export function NodeDetail({
 
   const state = status?.state ?? 'unknown';
   const header = nodeHeaderActions(
-    { canConfig: canEdit, canMaintenance, pinsReady, inline: variant === 'inline' },
+    { canConfig: canEdit, canMaintenance, canSupport, pinsReady, inline: variant === 'inline' },
     node,
     groups,
   );
@@ -479,6 +484,13 @@ export function NodeDetail({
             onMove
               ? onMove({ id: node.id, name: node.name, group_id: node.group_id ?? null })
               : setDialog('move'),
+        };
+      case 'support':
+        // Settings > Support with this node chosen (ADR-297).
+        return {
+          key,
+          label: t('detail.reportProblem'),
+          onSelect: () => navigate(supportHref(node.id)),
         };
       case 'delete':
         return { key, label: t('detail.delete'), danger: true, onSelect: () => setDeleting(true) };

@@ -2650,6 +2650,30 @@ pub(crate) const ROUTES: &[(&str, &str, Scoping, Mcp)] = &[
         NO_MCP_WRITE,
     ),
     (
+        "POST",
+        "/api/v1/system/support-files",
+        Global("a diagnostic file about the deployment itself; it demands the support bundle's three permissions, whose holder is unscoped"),
+        NO_MCP_WRITE,
+    ),
+    (
+        "GET",
+        "/api/v1/system/support-files/:id",
+        Global("a diagnostic file about the deployment itself; it demands the support bundle's three permissions, whose holder is unscoped"),
+        Exempt("the progress and file list of an archive a person is making in the WebUI; what the archive says is already a tool, section by section"),
+    ),
+    (
+        "GET",
+        "/api/v1/system/support-files/:id/archive",
+        Global("a diagnostic file about the deployment itself; it demands the support bundle's three permissions, whose holder is unscoped"),
+        Exempt("a gzipped tar has no MCP transport"),
+    ),
+    (
+        "DELETE",
+        "/api/v1/system/support-files/:id",
+        Global("a diagnostic file about the deployment itself; it demands the support bundle's three permissions, whose holder is unscoped"),
+        NO_MCP_WRITE,
+    ),
+    (
         "GET",
         "/api/v1/system/support-bundle",
         Global(
@@ -3289,6 +3313,12 @@ mod tests {
     /// so the tree names it and the check is satisfied — a literal that is *shown* counts the
     /// same as one that is *sent*, because both mean the WebUI knows the route exists.
     const ROUTES_WITHOUT_A_WEBUI_CALLER: &[(&str, &str, &str)] = &[
+        (
+            "GET",
+            "/api/v1/system/support-bundle",
+            "a script that fetches a bundle in one request, documented in RELEASE_NOTES; the WebUI \
+             uses support-files since ADR-297",
+        ),
         (
             "GET",
             "/healthz",
