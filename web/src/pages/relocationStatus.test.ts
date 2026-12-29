@@ -205,7 +205,17 @@ describe('targetScreenUrl', () => {
   });
 
   it('still names the new server when the reported URL does not parse', () => {
-    expect(targetScreenUrl('new-host/', '/settings/auth')).toBe('new-host/settings/auth');
+    // With no scheme the link would resolve against the OLD server's address.
+    expect(targetScreenUrl('new-host/', '/settings/auth')).toBe('https://new-host/settings/auth');
+    expect(targetScreenUrl('new-host:8443', '/settings/auth')).toBe(
+      'https://new-host:8443/settings/auth',
+    );
+  });
+
+  it('never makes a link that runs a script', () => {
+    for (const bad of ['javascript:alert(1)', 'data:text/html,x', 'javascript://x/%0aalert(1)']) {
+      expect(targetScreenUrl(bad, '/settings/auth')).toMatch(/^(https:|about:blank$)/);
+    }
   });
 });
 
@@ -236,6 +246,11 @@ describe('validateTarget', () => {
     expect(validateTarget({ ...good, user: '1st' })).toContain('badUser');
     expect(validateTarget({ ...good, dir: '../etc' })).toContain('badDir');
     expect(validateTarget({ ...good, dir: 'a/b' })).toContain('badDir');
+    expect(validateTarget({ ...good, dir: '.' })).toContain('badDir');
+    expect(validateTarget({ ...good, dir: '..' })).toContain('badDir');
+    expect(validateTarget({ ...good, dir: '-x' })).toContain('badDir');
+    expect(validateTarget({ ...good, host: '-x' })).toContain('badHost');
+    expect(validateTarget({ ...good, dir: '.yagra' })).toEqual([]);
     expect(validateTarget({ ...good, secret: '' })).toContain('noSecret');
   });
 

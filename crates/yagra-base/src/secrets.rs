@@ -305,6 +305,24 @@ impl CliLoginSecret {
         }
         Ok(secret)
     }
+
+    /// Refuse a login that would send the device more than one line. oxidized types each field and
+    /// presses Enter, so the text after a line feed reaches the device as a command, and Yagra
+    /// offers no free-text command to a device anywhere (ADR-222).
+    ///
+    /// Asked when a login is saved, never by [`Self::parse`]: a login stored before this existed
+    /// keeps working and can still be read back.
+    pub fn check_single_line(&self) -> Result<(), &'static str> {
+        let fields = [
+            self.username.as_str(),
+            self.password.as_str(),
+            self.enable.as_deref().unwrap_or_default(),
+        ];
+        if fields.iter().any(|f| f.chars().any(char::is_control)) {
+            return Err("a field must not contain a line break or another control character");
+        }
+        Ok(())
+    }
 }
 
 /// Credential kind for pushing config backups to a Git repository (ADR-210 stage 4 decision 30).
@@ -935,6 +953,26 @@ mod tests {
         assert_eq!(s.enable, None);
         assert!(CliLoginSecret::parse(br#"{"username":"ops","password":""}"#).is_err());
         assert!(CliLoginSecret::parse(br#"{"username":""}"#).is_err());
+    }
+
+    /// Each field is typed at the device followed by Enter, so none may carry a second line.
+    #[test]
+    fn a_cli_login_field_with_a_control_character_is_not_a_single_line() {
+        let check = |doc: &str| {
+            CliLoginSecret::parse(doc.as_bytes())
+                .expect("a stored login still parses")
+                .check_single_line()
+        };
+        assert!(check(r#"{"username":"ops","password":"p w\"\\é","enable":"e"}"#).is_ok());
+        assert!(check(r#"{"password":"pw"}"#).is_ok());
+        for doc in [
+            r#"{"username":"ops\nreload","password":"pw"}"#,
+            r#"{"username":"ops","password":"pw\r\nreload"}"#,
+            r#"{"username":"ops","password":"pw","enable":"en\n"}"#,
+            r#"{"username":"ops","password":"pw\u0003"}"#,
+        ] {
+            assert!(check(doc).is_err(), "{doc}");
+        }
     }
     use yagra_secrets::KeyProvider;
 

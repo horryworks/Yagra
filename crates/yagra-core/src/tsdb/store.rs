@@ -982,11 +982,14 @@ fn selector(key: &SeriesKey) -> String {
     }
 }
 
-/// Escape a PromQL / exposition **label value** (`` then `"`). Host self-series labels
-/// (`instance` = poller id or `core`, `mount` = a configured alias) are already sanitized and
-/// low-cardinality, but escape defensively so a stray quote can't break the selector or a line.
+/// Escape a PromQL / exposition **label value**: the backslash first, then the quote and the line
+/// feed. The host self-series labels (`instance`, `pool`, `mount`) arrive in a poller's heartbeat
+/// and nothing upstream checks their characters, so this is what keeps one from ending the line
+/// early: an unescaped line feed would let a poller write any series into the import.
 fn promql_label_escape(v: &str) -> String {
-    v.replace('\\', "\\\\").replace('"', "\\\"")
+    v.replace('\\', "\\\\")
+        .replace('"', "\\\"")
+        .replace('\n', "\\n")
 }
 
 /// Coerce a non-finite reading to `0` — VictoriaMetrics rejects `NaN`/`Inf` in an exposition line.
@@ -2789,6 +2792,28 @@ mod tests {
     #[test]
     fn label_values_are_escaped() {
         assert_eq!(promql_label_escape("a\"b\\c"), "a\\\"b\\\\c");
+        assert_eq!(promql_label_escape("a\nb"), "a\\nb");
+        // A backslash already before an `n` stays a backslash, not a line feed.
+        assert_eq!(promql_label_escape("a\\nb"), "a\\\\nb");
+    }
+
+    /// A poller names itself, its pool and its mounts, so none of them may add a line of its own.
+    #[test]
+    fn a_line_feed_in_a_heartbeat_string_adds_no_series() {
+        let evil = "x\"} 1 1\nicmp_rtt_ms{node=\"forged";
+        let sample = HostSample {
+            disks: vec![yagra_common::DiskUsage {
+                mount: evil.to_owned(),
+                used_bytes: 1,
+                size_bytes: 2,
+            }],
+            ..HostSample::default()
+        };
+        let body = host_prometheus_lines(evil, "poller", Some(evil), &sample, 42);
+        assert!(body.lines().count() >= 10, "{body}");
+        for line in body.lines() {
+            assert!(line.starts_with("yagra_host_"), "a forged line: {line}");
+        }
     }
 
     #[test]

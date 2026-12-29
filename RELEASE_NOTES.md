@@ -10,6 +10,17 @@
 
 ## Unreleased
 
+### Bug Fixes
+
+- **Moving to another server: the target directory can no longer be `.` or `..`, and neither it nor the host may start with `-`.** `.` and `..` were accepted although the form asks for a plain name, and would have unpacked the archive over the home directory or its parent.
+- Moving to another server: an unusual character in what the new server answers no longer makes the progress on the page disappear.
+
+### Security
+
+- A device login is refused with `400` when its user name, password or enable password contains a line break or another control character, because the text after it would reach the device as a command. The WebUI's form could not enter one; the API could. Logins already saved are not changed.
+- A poller can no longer add metrics that are not its own by putting a line break in its ID, its pool or a disk's name.
+- Moving to another server: the page links to the new server only when the address it reports is an https one, and otherwise to the host you entered.
+
 ## v0.3.115 — Alert rules filtered from the column headers, one word for one thing across the WebUI, and no new config backup version when only a date changed
 
 ### Improvements

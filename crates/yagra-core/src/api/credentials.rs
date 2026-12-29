@@ -209,7 +209,9 @@ fn check_secret_shape(kind: &str, secret: &[u8]) -> Result<(), ApiError> {
         }
     }
     if kind == yagra_base::secrets::KIND_CLI_LOGIN {
-        if let Err(reason) = yagra_base::secrets::CliLoginSecret::parse(secret) {
+        if let Err(reason) = yagra_base::secrets::CliLoginSecret::parse(secret)
+            .and_then(|login| login.check_single_line())
+        {
             return Err(ApiError::bad_request(
                 "invalid_credential",
                 format!("invalid CLI login credential: {reason}"),
@@ -1470,6 +1472,15 @@ mod tests {
         ] {
             assert!(!offered.contains(&kind), "{kind} must not be offered");
         }
+    }
+
+    /// A login that would type a second line at the device is refused before it is stored.
+    #[test]
+    fn a_cli_login_carrying_a_second_line_is_refused_when_saved() {
+        assert!(check_secret_shape("cli_login", br#"{"username":"u","password":"p"}"#).is_ok());
+        assert!(
+            check_secret_shape("cli_login", br#"{"username":"u","password":"p\nreload"}"#).is_err()
+        );
     }
 
     /// An Admin reads a credential back, and the read leaves an audit row naming it (ADR-210).

@@ -1598,7 +1598,7 @@ services:
           printf '%s %s: %s\n' "$$(date -u +%H:%M:%S)" "$$2" "$$3" >> "$$LOG"
         }
         rfail() { FIN=$$(date +%s); rsay failed "$$1" "$$2"; exit 1; }
-        sanitize() { tr -d '"\\' | tr '\n\r\t' '   ' | tail -c 240; }
+        sanitize() { tr -d '"\\' | tr '\n\r\t' '   ' | tr -c -d ' -~' | tail -c 240; }
         num() { case "$$1" in ''|*[!0-9]*) echo 0 ;; *) echo "$$1" ;; esac; }
         # However this exits — success, failure, or the container being killed — the secrets go.
         # The work directory goes with them: it holds an unencrypted copy of the KEK.
@@ -1674,7 +1674,8 @@ services:
           # The checks run THERE, from the script that will do the restore — one answer, not two.
           sshx 'sh -s -- --preflight' < /tmp/relocate.sh > /tmp/pf 2>&1 \
             || rfail preflight "the host checks could not run on $$HOST — $$(sanitize < /tmp/pf)"
-          pf() { sed -n "s/^$$1=//p" /tmp/pf | head -1; }
+          # Its answers go into the status file's JSON, so they are stripped like any other output.
+          pf() { sed -n "s/^$$1=//p" /tmp/pf | head -1 | tr -d '"\\' | tr -c -d ' -~'; }
           [ "$$(pf bare)" = yes ] \
             || rfail preflight "$$HOST is not bare: $$(pf bare_reason). This never replaces a deployment — remove that one first, on that host, with: docker compose -f docker-compose.deploy.yml down -v"
           [ "$$(pf arch)" = x86_64 ] || rfail preflight "$$HOST reports $$(pf arch); the images are amd64 only"
@@ -1854,7 +1855,10 @@ services:
         VERDICT=$$(grep -E '^RESULT ' "$$LOG" | tail -1)
         case "$$VERDICT" in
           "RESULT ok"*)
-            URL="\"$$(printf '%s' "$$VERDICT" | sed -n 's/.*url=\([^ ]*\).*/\1/p')\""
+            # The WebUI turns this into a link, so only an https address is taken from the new
+            # server; anything else falls back to the host this run was given.
+            NEWURL=$$(printf '%s' "$$VERDICT" | sed -n 's/.*url=\(https:\/\/[A-Za-z0-9._:-]*\).*/\1/p')
+            URL="\"$${NEWURL:-https://$$HOST}\""
             # The archive is every secret this deployment holds, and it has now been delivered.
             rm -f "$$R/$$FILE"; FILE_JSON=null; SIZE=null
             FIN=$$(date +%s); rsay done push "the new server is up"
@@ -2078,6 +2082,8 @@ services:
                 echo "$$RPORT" | grep -Eq '^[0-9]{1,5}$$' || { reject_relocation "$$ID" "malformed target port"; return; }
                 echo "$$RUSER" | grep -Eq '^[a-z_][a-z0-9_-]{0,31}$$' || { reject_relocation "$$ID" "malformed target user"; return; }
                 echo "$$RDIR" | grep -Eq '^[A-Za-z0-9._-]{1,64}$$' || { reject_relocation "$$ID" "malformed target directory"; return; }
+                case "$$RHOST" in -*) reject_relocation "$$ID" "malformed target host"; return ;; esac
+                case "$$RDIR" in .|..|-*) reject_relocation "$$ID" "malformed target directory"; return ;; esac
                 case "$$RAUTH" in password|key) ;; *) reject_relocation "$$ID" "unsupported authentication kind"; return ;; esac
               fi
               echo "$$BY" | grep -Eq '^[0-9A-Za-z._@-]{1,64}$$' || BY=unknown

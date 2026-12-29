@@ -176,13 +176,18 @@ export const STOP_OLD_SERVER_COMMAND = 'docker compose -p yagra -f docker-compos
 
 /** A screen on the NEW server, for the "before you call this done" list. Those steps are done in
  *  the new deployment's WebUI, so an in-app link would send the operator to the wrong host.
- *  Falls back to plain concatenation when the reported URL does not parse. */
+ *  The new server reports the URL, so only an http(s) address becomes a link: a bare host name is
+ *  read as https, and anything else (`javascript:`) opens a blank page. */
 export function targetScreenUrl(targetUrl: string, path: string): string {
-  try {
-    return new URL(path, targetUrl).href;
-  } catch {
-    return targetUrl.replace(/\/+$/, '') + path;
+  for (const base of [targetUrl, `https://${targetUrl}`]) {
+    try {
+      const url = new URL(path, base);
+      if (url.protocol === 'https:' || url.protocol === 'http:') return url.href;
+    } catch {
+      // Not a base address in this form; try the next.
+    }
   }
+  return 'about:blank';
 }
 
 /** What the operator typed into the target form. Strings, because that is what an input holds. */
@@ -208,11 +213,11 @@ export interface TargetForm {
 export function validateTarget(f: TargetForm): string[] {
   const out: string[] = [];
   const host = f.host.trim();
-  if (host === '' || host.length > 253 || !/^[A-Za-z0-9.:-]+$/.test(host)) out.push('badHost');
+  if (host === '' || host.length > 253 || !/^(?!-)[A-Za-z0-9.:-]+$/.test(host)) out.push('badHost');
   const port = Number(f.port);
   if (!/^\d{1,5}$/.test(f.port.trim()) || port < 1 || port > 65535) out.push('badPort');
   if (!/^[a-z_][a-z0-9_-]{0,31}$/.test(f.user.trim())) out.push('badUser');
-  if (!/^[A-Za-z0-9._-]{1,64}$/.test(f.dir.trim())) out.push('badDir');
+  if (!/^(?!-|\.{1,2}$)[A-Za-z0-9._-]{1,64}$/.test(f.dir.trim())) out.push('badDir');
   if (f.secret === '') out.push('noSecret');
   return out;
 }

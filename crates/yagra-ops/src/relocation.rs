@@ -276,6 +276,7 @@ impl RelocationOptions {
             };
         };
         if t.host.is_empty()
+            || t.host.starts_with('-')
             || t.host.len() > 253
             || !t
                 .host
@@ -297,7 +298,12 @@ impl RelocationOptions {
         {
             return Err("the target user is not a Linux user name");
         }
+        // `.` and `..` pass the charset and are paths: the archive would be unpacked over the home
+        // directory, or over its parent, which for root is `/`.
         if t.dir.is_empty()
+            || t.dir == "."
+            || t.dir == ".."
+            || t.dir.starts_with('-')
             || t.dir.len() > 64
             || !t
                 .dir
@@ -856,10 +862,16 @@ mod tests {
         };
         assert!(bad(|t| t.host = "a host".to_owned()).is_err());
         assert!(bad(|t| t.host = String::new()).is_err());
+        assert!(bad(|t| t.host = "-oProxyCommand".to_owned()).is_err());
+        assert!(bad(|t| t.host = "2001:db8::1".to_owned()).is_ok());
+        assert!(bad(|t| t.dir = "-x".to_owned()).is_err());
         assert!(bad(|t| t.user = "Root".to_owned()).is_err());
         assert!(bad(|t| t.user = "1st".to_owned()).is_err());
         assert!(bad(|t| t.dir = "../etc".to_owned()).is_err());
         assert!(bad(|t| t.dir = "a/b".to_owned()).is_err());
+        assert!(bad(|t| t.dir = ".".to_owned()).is_err());
+        assert!(bad(|t| t.dir = "..".to_owned()).is_err());
+        assert!(bad(|t| t.dir = ".yagra".to_owned()).is_ok());
         assert!(bad(|t| t.port = 0).is_err());
         // A push with nowhere to push to is the one shape that is refused for a missing field
         // rather than a malformed one.
@@ -1244,6 +1256,40 @@ mod tests {
                 "this line echoes something out of the secret directory: {line}"
             );
         }
+    }
+
+    /// The sidecar re-checks what core checked, `.` and `..` included.
+    #[test]
+    fn the_sidecar_refuses_a_directory_that_is_a_path() {
+        let arm = relocate_arm(&compose());
+        assert!(
+            arm.contains(r#"case "$$RDIR" in .|..|-*) reject_relocation"#),
+            "the sidecar accepts `.`, `..` or a leading `-` as the target directory:\n{arm}"
+        );
+        assert!(
+            arm.contains(r#"case "$$RHOST" in -*) reject_relocation"#),
+            "the sidecar accepts a target host that starts with `-`:\n{arm}"
+        );
+    }
+
+    /// Text from the new server goes into a JSON file that `rsay` writes with a bare `printf`, and
+    /// the URL becomes a link. So each of the three ways in strips or restricts it.
+    #[test]
+    fn text_from_the_target_cannot_break_the_status_file() {
+        let body = relocate_procedure(&compose());
+        for helper in ["sanitize() {", "pf() {"] {
+            let line = body
+                .lines()
+                .find(|l| l.trim_start().starts_with(helper))
+                .unwrap_or_else(|| panic!("`{helper}` is gone from the procedure"));
+            for strip in [r#"tr -d '"\\'"#, "tr -c -d ' -~'"] {
+                assert!(line.contains(strip), "`{helper}` lost {strip}: {line}");
+            }
+        }
+        assert!(
+            body.contains(r"s/.*url=\(https:\/\/[A-Za-z0-9._:-]*\).*/\1/p"),
+            "the reported URL is no longer held to https and a host's characters"
+        );
     }
 
     /// Installing Docker on someone else's machine is a root action, so it happens only when it was
