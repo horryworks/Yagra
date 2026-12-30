@@ -6,6 +6,7 @@ import type {
   DeviceClass,
   DeviceReadEnd,
   DeviceValue,
+  GithubFailure,
   NodeDetail,
   ProblemArea,
   SupportConversation,
@@ -293,6 +294,22 @@ const everySendFailureListed: Exclude<
   : never = true;
 void everySendFailureListed;
 
+/** Why GitHub gave no permission, or took no issue. */
+export const GITHUB_FAILURES = [
+  'unreachable',
+  'denied',
+  'expired',
+  'refused',
+] as const satisfies readonly GithubFailure[];
+
+/** Whether something is going on that ends without this screen: the file is being made or sent, its
+ *  issue is being posted, or GitHub is waiting for the person. */
+export const isMoving = (f: SupportFile): boolean =>
+  f.state === 'making' ||
+  f.send?.state === 'sending' ||
+  f.issue?.state === 'posting' ||
+  f.github?.state === 'waiting';
+
 /** Why a conversation is not known or a message did not arrive: core's error code, and the last part
  *  of its `support.requests.failure.*` key. */
 export const TALK_FAILURES = {
@@ -393,6 +410,9 @@ export function logsStartLate(file: Pick<SupportFile, 'logs_from'>, wantedS: num
 export function supportHref(nodeId: string): string {
   return `/settings/support-bundle?node=${encodeURIComponent(nodeId)}`;
 }
+
+/** Where the code is entered. Written here, not taken from an answer: people sign in there. */
+export const GITHUB_DEVICE_URL = 'https://github.com/login/device';
 
 /** Longest title and body core publishes, in characters. */
 export const TITLE_MAX = 200;

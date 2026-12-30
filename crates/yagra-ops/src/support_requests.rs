@@ -5,6 +5,7 @@
 //! What it keeps is the token that reads the replies, sealed; the words and the file are not kept.
 
 use crate::support_files::{receipt_of, Ready, SupportFileKind};
+use crate::support_github::{Github, GithubFailure, Post, Posted};
 use crate::support_send::{
     seal, AskFailure, Choices, Envelope, FileNote, Intake, SupportConversation, SupportSendFailure,
     Token, MAX_FILE_BYTES, SEAL_BYTES,
@@ -31,6 +32,8 @@ pub struct SupportRequest {
     pub title: String,
     /// Its sender agreed that the text may be published.
     pub public: bool,
+    /// The GitHub issue its sender posted with their own account. Absent when they did not.
+    pub issue_url: Option<String>,
     /// Whether the file arrived. False while it is on its way.
     pub file_sent: bool,
     /// Who sent it.
@@ -87,6 +90,15 @@ impl SupportRequestRepo {
         Ok(())
     }
 
+    async fn issue_posted(&self, id: Uuid, url: &str) -> anyhow::Result<()> {
+        sqlx::query("UPDATE support_requests SET issue_url = $2 WHERE id = $1")
+            .bind(id)
+            .bind(url)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
     /// The token of a request, or `None` when there is no such request.
     async fn token(&self, id: Uuid) -> anyhow::Result<Option<Token>> {
         let row = sqlx::query(
@@ -108,7 +120,7 @@ impl SupportRequestRepo {
     /// The database could not be read.
     pub async fn list(&self) -> anyhow::Result<Vec<SupportRequest>> {
         let rows = sqlx::query(
-            "SELECT id, kind, title, is_public, file_sent, created_by, created_at \
+            "SELECT id, kind, title, is_public, issue_url, file_sent, created_by, created_at \
              FROM support_requests ORDER BY created_at DESC, id",
         )
         .fetch_all(&self.pool)
@@ -137,6 +149,7 @@ fn read_row(r: &sqlx::postgres::PgRow, kind: SupportFileKind) -> anyhow::Result<
         kind,
         title: r.try_get("title")?,
         public: r.try_get("is_public")?,
+        issue_url: r.try_get("issue_url")?,
         file_sent: r.try_get("file_sent")?,
         created_by: r.try_get("created_by")?,
         created_at: r.try_get("created_at")?,
@@ -159,6 +172,7 @@ pub struct Parcel {
 pub struct SupportSender {
     pub requests: SupportRequestRepo,
     intake: Intake,
+    pub github: Github,
     /// `YAGRA_ENABLE_SUPPORT_SEND`: whether this deployment may send at all.
     pub enabled: bool,
     /// This is a development build, so what it sends is a trial.
@@ -167,10 +181,17 @@ pub struct SupportSender {
 
 impl SupportSender {
     #[must_use]
-    pub fn new(requests: SupportRequestRepo, intake: Intake, enabled: bool, lab: bool) -> Self {
+    pub fn new(
+        requests: SupportRequestRepo,
+        intake: Intake,
+        github: Github,
+        enabled: bool,
+        lab: bool,
+    ) -> Self {
         Self {
             requests,
             intake,
+            github,
             enabled,
             lab,
         }
@@ -216,6 +237,24 @@ impl SupportSender {
             .map_err(internal("remembering its file"))?;
         tracing::info!(receipt = %receipt_of(p.id), "support request sent");
         Ok(())
+    }
+
+    /// Post the issue of a request that has arrived, remember where it is, and tell the developers.
+    ///
+    /// # Errors
+    /// Why it is not on GitHub.
+    pub async fn publish(&self, id: Uuid, p: Post) -> Result<Posted, GithubFailure> {
+        let at = self.github.post(&p).await?;
+        // It is on GitHub now whatever happens next, so neither of these makes it a failure.
+        if let Err(e) = self.requests.issue_posted(id, &at.url).await {
+            tracing::error!(error = %e, "support issue: remembering it failed");
+        }
+        let said = format!("Published by its sender: {}", at.url);
+        if let Err(why) = self.converse(id, Some(&said)).await {
+            tracing::warn!(?why, "support issue: the developers were not told of it");
+        }
+        tracing::info!(receipt = %receipt_of(id), number = at.number, "support issue posted");
+        Ok(at)
     }
 
     /// What was said about a request; with `text`, after adding that to it.
@@ -272,7 +311,14 @@ mod tests {
         let (addr, _) = serve(replies).await;
         let kek: Kek = Arc::new(yagra_secrets::StaticKeyProvider::single([7; 32]));
         let intake = Intake::at(&format!("http://{addr}"));
-        SupportSender::new(SupportRequestRepo::new(pool, kek), intake, true, false)
+        let github = Github::at(&format!("http://{addr}"), &format!("http://{addr}"));
+        SupportSender::new(
+            SupportRequestRepo::new(pool, kek),
+            intake,
+            github,
+            true,
+            false,
+        )
     }
 
     const WANTED: &str = r#"{"receipt":"A","file":"wanted"}"#;

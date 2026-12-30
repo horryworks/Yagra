@@ -1,0 +1,28 @@
+# Labels an issue that somebody posted from the Support screen of their own Yagra (ADR-300).
+#
+# GitHub ignores a label set by an account that may not write to the repository, so the screen
+# cannot set one. It ends the issue with a comment that says what the issue is about, and this
+# reads that comment. Anybody can write the same comment by hand; all it gets them is the label.
+#
+# The issue's text is only ever compared in the `if:` and never reaches a command.
+name: label support issues
+
+on:
+  issues:
+    types: [opened]
+
+permissions:
+  issues: write
+
+jobs:
+  label:
+    if: contains(github.event.issue.body, '<!-- yagra-support:')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          ISSUE: ${{ github.event.issue.number }}
+          LABEL: ${{ contains(github.event.issue.body, '<!-- yagra-support: device -->') && 'kind:device' || 'bug' }}
+        run: gh issue edit "$ISSUE" --add-label "$LABEL"

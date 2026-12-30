@@ -1051,6 +1051,7 @@ async fn run_live(cfg: Config, metrics: PrometheusHandle) -> anyhow::Result<()> 
         support_sender: Arc::new(support_requests::SupportSender::new(
             support_requests::SupportRequestRepo::new(repo.pool().clone(), kek.clone()),
             yagra_ops::support_send::Intake::default(),
+            yagra_ops::support_github::Github::default(),
             cfg.enable_support_send,
             support_bundle::is_development_build(),
         )),

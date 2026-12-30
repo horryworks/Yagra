@@ -9,6 +9,7 @@
 
 use crate::device_request::DeviceOutcome;
 use crate::support_bundle::{Finished, ManifestFile, Notice};
+use crate::support_github::{Account, Code, GithubFailure, Post, Posted};
 use crate::support_send::{Outline, SealError, SupportSendFailure, SupportText, Token};
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
@@ -234,6 +235,12 @@ pub struct SupportFile {
     pub downloaded: bool,
     /// How sending it to the developers goes. Absent until it is sent.
     pub send: Option<SupportSend>,
+    /// The sender's permission to post on GitHub for them. Absent until it is asked for, and again
+    /// once the issue is posted.
+    pub github: Option<SupportGithub>,
+    /// How posting the issue with the sender's own account goes. Present once `send` is `sent`,
+    /// when they asked for it.
+    pub issue: Option<SupportIssue>,
     /// When core discards it.
     pub expires_at: Option<DateTime<Utc>>,
 }
@@ -264,6 +271,95 @@ impl SupportSend {
         };
         Self { state, failure }
     }
+}
+
+/// Permission to post on GitHub for the person at the screen.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+pub struct SupportGithub {
+    pub state: SupportGithubState,
+    /// What to enter at `https://github.com/login/device`. Present while `state` is `waiting`.
+    pub user_code: Option<String>,
+    /// The account that agreed. Present when `state` is `allowed`.
+    pub account: Option<String>,
+    /// Why there is no permission. Present when `state` is `failed`.
+    pub failure: Option<GithubFailure>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SupportGithubState {
+    Waiting,
+    Allowed,
+    Failed,
+}
+
+/// How posting an issue goes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+pub struct SupportIssue {
+    pub state: SupportIssueState,
+    /// Present when `state` is `posted`, like `url`.
+    pub number: Option<u64>,
+    pub url: Option<String>,
+    /// Why it is not on GitHub. Present when `state` is `failed`; it can be tried again.
+    pub failure: Option<GithubFailure>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SupportIssueState {
+    Posting,
+    Posted,
+    Failed,
+}
+
+impl SupportIssue {
+    fn of(result: Option<Result<Posted, GithubFailure>>) -> Self {
+        let (state, at, failure) = match result {
+            None => (SupportIssueState::Posting, None, None),
+            Some(Ok(at)) => (SupportIssueState::Posted, Some(at), None),
+            Some(Err(why)) => (SupportIssueState::Failed, None, Some(why)),
+        };
+        let (number, url) = at.map(|a| (a.number, a.url)).unzip();
+        Self {
+            state,
+            number,
+            url,
+            failure,
+        }
+    }
+}
+
+/// A task that stops when whatever holds it goes.
+struct Task(tokio::task::AbortHandle);
+
+impl Drop for Task {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+/// The permission being asked for, or given. Only `by` can use it.
+struct Permission {
+    /// Tells one asking from the next.
+    nth: Uuid,
+    by: Uuid,
+    now: Permitted,
+    task: Option<Task>,
+}
+
+enum Permitted {
+    Waiting(String),
+    Allowed(Account),
+    Failed(GithubFailure),
+}
+
+/// The issue to post with the sender's own account, once the file has arrived.
+struct OwnIssue {
+    by: Uuid,
+    text: SupportText,
+    tried: Option<DateTime<Utc>>,
+    now: SupportIssue,
+    task: Option<Task>,
 }
 
 /// Sending the file: the token stays the same when it is sent again, which is what makes that one
@@ -304,6 +400,8 @@ struct Slot {
     downloaded: bool,
     task: Option<tokio::task::AbortHandle>,
     sending: Option<Sending>,
+    permission: Option<Permission>,
+    issue: Option<OwnIssue>,
 }
 
 impl Drop for Slot {
@@ -338,6 +436,24 @@ pub enum NoSend {
     Already,
     /// The system gave no random bytes.
     NoToken,
+}
+
+/// Why an issue is not being posted.
+#[derive(Debug, PartialEq, Eq)]
+pub enum NoPost {
+    /// There is no file with this id that arrived and has an issue to post.
+    Gone,
+    /// It is being posted, or has been.
+    Already,
+    /// This person has given no permission on GitHub, or it is no longer good.
+    NotAllowed,
+}
+
+/// The words somebody publishes with their own account.
+pub struct Own {
+    /// Who they are here.
+    pub by: Uuid,
+    pub text: SupportText,
 }
 
 impl From<SealError> for NoSend {
@@ -379,6 +495,8 @@ impl SupportFiles {
                 downloaded: false,
                 task: None,
                 sending: None,
+                permission: None,
+                issue: None,
             });
         }
         let ticket = Ticket {
@@ -428,6 +546,10 @@ impl SupportFiles {
                 v.text = Some(ready.outline.text.clone());
                 v.downloaded = s.downloaded;
                 v.send = s.sending.as_ref().map(|s| s.now);
+                v.github = s.permission.as_ref().map(Permission::view);
+                if s.has_arrived() {
+                    v.issue = s.issue.as_ref().map(|i| i.now.clone());
+                }
             }
         }
         Some(v)
@@ -439,12 +561,148 @@ impl SupportFiles {
             .is_some_and(|s| s.id == id && s.is_at_work())
     }
 
-    /// Send the finished file with `work`. After a failure it can be sent again, with the same
-    /// token.
+    /// Wait with `work` for the person `by` to agree on GitHub to `code`. Asking again drops what
+    /// was asked before. `None` when there is no finished file with this id.
+    pub fn ask_permission<F, Fut>(
+        &self,
+        id: Uuid,
+        by: Uuid,
+        code: Code,
+        work: F,
+    ) -> Option<SupportFile>
+    where
+        F: FnOnce(Code) -> Fut,
+        Fut: std::future::Future<Output = Result<Account, GithubFailure>> + Send + 'static,
+    {
+        let nth = Uuid::new_v4();
+        {
+            let mut slot = self.slot();
+            let s = slot.as_mut().filter(|s| s.id == id && s.is_ready())?;
+            s.permission = Some(Permission {
+                nth,
+                by,
+                now: Permitted::Waiting(code.user_code.clone()),
+                task: None,
+            });
+        }
+        let (files, work) = (self.clone(), work(code));
+        let task = tokio::spawn(async move {
+            let result = work.await;
+            files.permission(id, nth, |p| {
+                p.now = match result {
+                    Ok(account) => Permitted::Allowed(account),
+                    Err(why) => Permitted::Failed(why),
+                };
+            });
+        });
+        let task = Task(task.abort_handle());
+        self.permission(id, nth, |p| p.task = Some(task));
+        self.view(id)
+    }
+
+    fn permission(&self, id: Uuid, nth: Uuid, f: impl FnOnce(&mut Permission)) {
+        let mut slot = self.slot();
+        let held = slot.as_mut().filter(|s| s.id == id);
+        if let Some(p) = held.and_then(|s| s.permission.as_mut()) {
+            if p.nth == nth {
+                f(p);
+            }
+        }
+    }
+
+    /// Drop the permission, asked for or given. Whether there is a file with this id.
+    pub fn drop_permission(&self, id: Uuid) -> bool {
+        let mut slot = self.slot();
+        let held = slot.as_mut().filter(|s| s.id == id);
+        held.map(|s| s.permission = None).is_some()
+    }
+
+    /// Whether `by` may post on GitHub now.
+    #[must_use]
+    pub fn is_permitted(&self, id: Uuid, by: Uuid) -> bool {
+        let slot = self.slot();
+        let held = slot.as_ref().filter(|s| s.id == id);
+        held.is_some_and(|s| s.account(by).is_some())
+    }
+
+    /// Post the issue the file was sent with, using `work`. `by` is the one who gave the
+    /// permission. After a failure it can be posted again.
     ///
     /// # Errors
     /// Why it did not start.
-    pub fn send<F, Fut>(&self, id: Uuid, work: F) -> Result<SupportFile, NoSend>
+    pub fn post<F, Fut>(&self, id: Uuid, by: Uuid, work: F) -> Result<SupportFile, NoPost>
+    where
+        F: FnOnce(Post) -> Fut,
+        Fut: std::future::Future<Output = Result<Posted, GithubFailure>> + Send + 'static,
+    {
+        let post = {
+            let mut slot = self.slot();
+            let s = slot.as_mut().filter(|s| s.id == id).ok_or(NoPost::Gone)?;
+            if !s.has_arrived() {
+                return Err(NoPost::Gone);
+            }
+            let account = s.account(by);
+            let kind = s.kind;
+            let i = s.issue.as_mut().ok_or(NoPost::Gone)?;
+            if i.task.is_some() && i.now.state != SupportIssueState::Failed
+                || i.now.state == SupportIssueState::Posted
+            {
+                return Err(NoPost::Already);
+            }
+            let Some(account) = account.filter(|_| i.by == by) else {
+                if i.by == by {
+                    i.now = SupportIssue::of(Some(Err(GithubFailure::Expired)));
+                }
+                return Err(NoPost::NotAllowed);
+            };
+            i.now = SupportIssue::of(None);
+            Post {
+                kind,
+                text: i.text.clone(),
+                account,
+                tried: i.tried.replace(i.tried.unwrap_or_else(Utc::now)),
+            }
+        };
+        let done = Unposted(self.clone(), id);
+        let work = work(post);
+        let task = tokio::spawn(async move {
+            let result = work.await;
+            done.0.posted(id, result);
+        });
+        if let Some(i) = self.slot().as_mut().and_then(|s| s.issue.as_mut()) {
+            i.task = Some(Task(task.abort_handle()));
+        }
+        self.view(id).ok_or(NoPost::Gone)
+    }
+
+    fn posted(&self, id: Uuid, result: Result<Posted, GithubFailure>) {
+        let mut slot = self.slot();
+        let Some(s) = slot.as_mut().filter(|s| s.id == id) else {
+            return;
+        };
+        let Some(i) = &mut s.issue else { return };
+        if i.now.state != SupportIssueState::Posting {
+            return;
+        }
+        // Nothing left to do with the token, or nothing that can be done with it.
+        if matches!(result, Ok(_) | Err(GithubFailure::Expired)) {
+            s.permission = None;
+        }
+        i.now = SupportIssue::of(Some(result));
+    }
+
+    /// Send the finished file with `work`. After a failure it can be sent again, with the same
+    /// token. What `own` holds is kept for [`Self::post`], which `arrived` may call.
+    ///
+    /// # Errors
+    /// Why it did not start.
+    pub fn send<F, Fut>(
+        &self,
+        id: Uuid,
+        own: Option<Own>,
+        work: F,
+        arrived: impl FnOnce() + Send + 'static,
+    ) -> Result<SupportFile, NoSend>
     where
         F: FnOnce(Outgoing) -> Fut,
         Fut: std::future::Future<Output = Result<(), SupportSendFailure>> + Send + 'static,
@@ -471,6 +729,13 @@ impl SupportFiles {
                 ready: ready.clone(),
                 token: token.clone(),
             };
+            s.issue = own.map(|o| OwnIssue {
+                by: o.by,
+                text: o.text,
+                tried: None,
+                now: SupportIssue::of(None),
+                task: None,
+            });
             s.sending = Some(Sending {
                 token,
                 now: SupportSend::of(None),
@@ -482,7 +747,11 @@ impl SupportFiles {
         let work = work(outgoing);
         let task = tokio::spawn(async move {
             let result = work.await;
+            let ok = result.is_ok();
             done.0.sent(id, result);
+            if ok {
+                arrived();
+            }
         });
         if let Some(s) = self.slot().as_mut().filter(|s| s.id == id) {
             if let Some(sending) = &mut s.sending {
@@ -545,6 +814,39 @@ pub struct Outgoing {
     pub token: Token,
 }
 
+/// Marks the posting failed when it ends without a result, which is a panic. The issue may be there,
+/// which is what "unreachable" says.
+struct Unposted(SupportFiles, Uuid);
+
+impl Drop for Unposted {
+    fn drop(&mut self) {
+        self.0.posted(self.1, Err(GithubFailure::Unreachable));
+    }
+}
+
+impl Permission {
+    fn view(&self) -> SupportGithub {
+        let (state, user_code, account, failure) = match &self.now {
+            Permitted::Waiting(code) => {
+                (SupportGithubState::Waiting, Some(code.clone()), None, None)
+            }
+            Permitted::Allowed(a) => (
+                SupportGithubState::Allowed,
+                None,
+                Some(a.login.clone()),
+                None,
+            ),
+            Permitted::Failed(why) => (SupportGithubState::Failed, None, None, Some(*why)),
+        };
+        SupportGithub {
+            state,
+            user_code,
+            account,
+            failure,
+        }
+    }
+}
+
 /// Marks the sending failed when it ends without a result, which is a panic.
 struct Unsent(SupportFiles, Uuid);
 
@@ -555,13 +857,39 @@ impl Drop for Unsent {
 }
 
 impl Slot {
-    /// The file is being made or sent.
+    fn is_ready(&self) -> bool {
+        matches!(self.phase, Phase::Ready { .. })
+    }
+
+    fn has_arrived(&self) -> bool {
+        let sending = self.sending.as_ref();
+        sending.is_some_and(|s| s.now.state == SupportSendState::Sent)
+    }
+
+    /// The GitHub account `by` gave permission for.
+    fn account(&self, by: Uuid) -> Option<Account> {
+        match &self.permission {
+            Some(Permission {
+                by: who,
+                now: Permitted::Allowed(account),
+                ..
+            }) if *who == by => Some(account.clone()),
+            _ => None,
+        }
+    }
+
+    /// The file is being made or sent, or its issue posted.
     fn is_at_work(&self) -> bool {
         matches!(self.phase, Phase::Making(..))
             || self
                 .sending
                 .as_ref()
                 .is_some_and(|s| s.now.state == SupportSendState::Sending)
+            || self.has_arrived()
+                && self
+                    .issue
+                    .as_ref()
+                    .is_some_and(|i| i.now.state == SupportIssueState::Posting)
     }
 
     fn filename(&self) -> String {
@@ -593,6 +921,8 @@ impl SupportFile {
             text: None,
             downloaded: false,
             send: None,
+            github: None,
+            issue: None,
             expires_at: None,
         }
     }
@@ -734,15 +1064,20 @@ mod tests {
         let tokens = Arc::new(Mutex::new(Vec::new()));
         let note = tokens.clone();
         files
-            .send(v.id, |o| {
-                note.lock().unwrap().push(o.token.expose().to_owned());
-                async move {
-                    wait.await.ok();
-                    Err(SupportSendFailure::Full)
-                }
-            })
+            .send(
+                v.id,
+                None,
+                |o| {
+                    note.lock().unwrap().push(o.token.expose().to_owned());
+                    async move {
+                        wait.await.ok();
+                        Err(SupportSendFailure::Full)
+                    }
+                },
+                || panic!("it did not arrive"),
+            )
             .unwrap();
-        let again = files.send(v.id, |_| async { Ok(()) });
+        let again = files.send(v.id, None, |_| async { Ok(()) }, || ());
         assert_eq!(again, Err(NoSend::Already));
         // Somebody else does not get to replace a file on its way.
         let other = files.start(SupportFileKind::Problem, "b", today(), |_| async {
@@ -755,17 +1090,25 @@ mod tests {
 
         let note = tokens.clone();
         files
-            .send(v.id, |o| {
-                note.lock().unwrap().push(o.token.expose().to_owned());
-                async { Ok(()) }
-            })
+            .send(
+                v.id,
+                None,
+                |o| {
+                    note.lock().unwrap().push(o.token.expose().to_owned());
+                    async { Ok(()) }
+                },
+                || (),
+            )
             .unwrap();
         until(SupportSendState::Sent).await;
         let tokens = tokens.lock().unwrap();
         assert_eq!(tokens[0], tokens[1]);
-        assert_eq!(files.send(v.id, |_| async { Ok(()) }), Err(NoSend::Already));
         assert_eq!(
-            files.send(Uuid::new_v4(), |_| async { Ok(()) }),
+            files.send(v.id, None, |_| async { Ok(()) }, || ()),
+            Err(NoSend::Already)
+        );
+        assert_eq!(
+            files.send(Uuid::new_v4(), None, |_| async { Ok(()) }, || ()),
             Err(NoSend::Gone)
         );
     }
@@ -780,7 +1123,9 @@ mod tests {
             .unwrap();
         settled(&files, v.id).await;
         files.download(v.id).unwrap();
-        files.send(v.id, |_| async { panic!("broken") }).unwrap();
+        files
+            .send(v.id, None, |_| async { panic!("broken") }, || ())
+            .unwrap();
         for _ in 0..200 {
             if let Some(why) = files.view(v.id).unwrap().send.unwrap().failure {
                 assert_eq!(why, SupportSendFailure::Internal);
@@ -789,6 +1134,136 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
         panic!("never settled");
+    }
+
+    fn code() -> Code {
+        Code::for_test("WDJB-MJHT")
+    }
+
+    fn alice() -> Account {
+        Account {
+            login: "alice".into(),
+            token: Token::stored("t".into()),
+        }
+    }
+
+    async fn until(files: &SupportFiles, id: Uuid, done: impl Fn(&SupportFile) -> bool) {
+        for _ in 0..200 {
+            if done(&files.view(id).unwrap()) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        panic!("never: {:?}", files.view(id));
+    }
+
+    /// The issue waits for the file, only the person who agreed can post it, a lost answer is
+    /// looked for the next time, and the token goes with the issue.
+    #[tokio::test]
+    async fn an_issue_is_posted_by_the_person_who_agreed_and_once() {
+        let files = SupportFiles::default();
+        let v = files
+            .start(SupportFileKind::Problem, "a", today(), |_| async {
+                Ok(ready())
+            })
+            .unwrap();
+        settled(&files, v.id).await;
+        files.download(v.id).unwrap();
+        let (me, other) = (Uuid::new_v4(), Uuid::new_v4());
+        let allow = || files.ask_permission(v.id, me, code(), |_| async { Ok(alice()) });
+        assert!(files
+            .ask_permission(Uuid::new_v4(), me, code(), |_| async { Ok(alice()) })
+            .is_none());
+        assert_eq!(
+            allow().unwrap().github.unwrap().user_code.as_deref(),
+            Some("WDJB-MJHT")
+        );
+        until(&files, v.id, |v| {
+            v.github.as_ref().unwrap().account.as_deref() == Some("alice")
+        })
+        .await;
+        assert!(files.is_permitted(v.id, me) && !files.is_permitted(v.id, other));
+
+        let ok = || {
+            Ok(Posted {
+                number: 7,
+                url: "u".into(),
+            })
+        };
+        assert_eq!(
+            files.post(v.id, me, |_| async move { ok() }),
+            Err(NoPost::Gone)
+        );
+        let own = Own {
+            by: me,
+            text: ready().outline.text,
+        };
+        let (again, id) = (files.clone(), v.id);
+        files
+            .send(
+                v.id,
+                Some(own),
+                |_| async { Ok(()) },
+                move || {
+                    let lost = |p: Post| async move {
+                        assert!(p.tried.is_none());
+                        Err(GithubFailure::Unreachable)
+                    };
+                    again.post(id, me, lost).unwrap();
+                },
+            )
+            .unwrap();
+        let state = |want| move |v: &SupportFile| v.issue.as_ref().map(|i| i.state) == Some(want);
+        until(&files, v.id, state(SupportIssueState::Failed)).await;
+        assert!(!files.is_at_work(v.id));
+
+        assert_eq!(
+            files.post(v.id, other, |_| async move { ok() }),
+            Err(NoPost::NotAllowed)
+        );
+        let issue = files.view(v.id).unwrap().issue.unwrap();
+        assert_eq!(issue.failure, Some(GithubFailure::Unreachable));
+        let now = files
+            .post(v.id, me, |p| async move {
+                assert!(p.tried.is_some());
+                ok()
+            })
+            .unwrap();
+        assert_eq!(now.issue.unwrap().state, SupportIssueState::Posting);
+        until(&files, v.id, state(SupportIssueState::Posted)).await;
+        assert!(
+            files.view(v.id).unwrap().github.is_none(),
+            "the token is gone"
+        );
+        assert_eq!(
+            files.post(v.id, me, |_| async move { ok() }),
+            Err(NoPost::Already)
+        );
+    }
+
+    /// Asked again, the answer to the first code no longer counts; and one that was dropped is gone.
+    #[tokio::test]
+    async fn only_the_last_code_counts() {
+        let files = SupportFiles::default();
+        let v = files
+            .start(SupportFileKind::Problem, "a", today(), |_| async {
+                Ok(ready())
+            })
+            .unwrap();
+        settled(&files, v.id).await;
+        let me = Uuid::new_v4();
+        let (go, wait) = tokio::sync::oneshot::channel::<()>();
+        files.ask_permission(v.id, me, code(), |_| async {
+            wait.await.ok();
+            Ok(alice())
+        });
+        files.ask_permission(v.id, me, code(), |_| async { Err(GithubFailure::Denied) });
+        go.send(()).ok();
+        let failed = |v: &SupportFile| v.github.as_ref().unwrap().failure.is_some();
+        until(&files, v.id, failed).await;
+        assert!(!files.is_permitted(v.id, me));
+        assert!(files.drop_permission(v.id));
+        assert!(files.view(v.id).unwrap().github.is_none());
     }
 
     async fn settled(files: &SupportFiles, id: Uuid) -> SupportFile {
@@ -819,7 +1294,7 @@ mod tests {
         assert!(name.contains(&done.receipt), "{name}");
         assert!(!done.downloaded);
         assert_eq!(
-            files.send(v.id, |_| async { Ok(()) }),
+            files.send(v.id, None, |_| async { Ok(()) }, || ()),
             Err(NoSend::NotDownloaded)
         );
         assert_eq!(files.download(v.id).unwrap().1.archive, b"gz");

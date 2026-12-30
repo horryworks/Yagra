@@ -40,6 +40,7 @@ import {
   GITHUB_FIELDS,
   githubForm,
   githubFormFits,
+  isMoving,
   logsWantedFrom,
   makesFile,
   nowS,
@@ -148,8 +149,8 @@ function SupportWizard({ onFresh }: { onFresh: () => void }) {
   );
 
   const making = file?.state === 'making' ? file.id : null;
-  /** The file whose state changes without this screen: being made, or on its way. */
-  const moving = file?.send?.state === 'sending' ? file.id : making;
+  /** The file whose state changes without this screen. */
+  const moving = file && isMoving(file) ? file.id : null;
   useEffect(() => {
     if (moving === null) return undefined;
     let gone = false;

@@ -206,6 +206,7 @@ test.describe('sending the file', () => {
 
       await expect(page.locator('.sup-published')).toHaveCount(0);
       await page.getByLabel(/^Publish a summary on GitHub/).check();
+      await page.getByRole('button', { name: "Yagra's developers" }).click();
       const shown = page.locator('.sup-published');
       await expect(shown).toContainText('1.0.0');
       await expect(shown.getByLabel('Body')).toHaveValue(text.body);
@@ -218,7 +219,7 @@ test.describe('sending the file', () => {
       const asked = page.waitForRequest((r) => r.url().endsWith('/send'));
       await press(page).click();
       expect((await asked).postDataJSON()).toEqual({
-        public: { title: 'An alert stays open', body: 'It came back.' },
+        public: { title: 'An alert stays open', body: 'It came back.', publisher: 'developers' },
         contact: 'user@example.com',
       });
       await expect(page.getByText(/could not be reached/)).toBeVisible();
@@ -244,6 +245,95 @@ test.describe('sending the file', () => {
       await page.getByRole('button', { name: 'New request' }).click();
       await expect(page.getByLabel(/^What can we help with/)).toHaveValue('');
       await expect.poll(() => mock.served).toContain(`DELETE ${FILES}/${ready.id}`);
+    });
+  });
+
+  test.describe('with an issue of the sender\'s own', () => {
+    const github = (g: { state: string; user_code?: string; account?: string; failure?: string }) => ({
+      ...state(null),
+      downloaded: true,
+      github: { user_code: null, account: null, failure: null, ...g },
+    });
+    const allowed = github({ state: 'allowed', account: 'alice' });
+    const after = (issue: object) => ({
+      ...state({ state: 'sent' }),
+      downloaded: true,
+      issue: { number: null, url: null, failure: null, ...issue },
+    });
+    const URL_7 = 'https://github.com/example/example/issues/7';
+    const run = (one: Override, sent: Override) => {
+      const c = config(one, sent);
+      return {
+        mockConfig: {
+          overrides: {
+            ...c.mockConfig.overrides,
+            [ONE]: { ...state(null), downloaded: true },
+            [`${ONE}/github`]: one,
+            [`${ONE}/issue`]: after({ state: 'posted', number: 7, url: URL_7 }),
+          },
+        },
+      };
+    };
+    const toSend = async (page: Page) => {
+      await send(page);
+      await agree(page);
+      await page.getByLabel(/^Publish a summary on GitHub/).check();
+    };
+    const allow = (page: Page) => page.getByRole('button', { name: 'Allow on GitHub' });
+
+    test.describe('that is allowed, and fails once', () => {
+      test.use(run(allowed, { ...after({ state: 'failed', failure: 'unreachable' }), github: allowed.github }));
+
+      test('needs the permission, names the account, and is posted again without the file', async ({ page, mock }) => {
+        await toSend(page);
+        await press(page).click();
+        await expect(page.getByText('Allow it on GitHub')).toBeVisible();
+        await allow(page).click();
+        await expect(page.getByText('alice', { exact: true })).toBeVisible();
+        const asked = page.waitForRequest((r) => r.url().endsWith('/send'));
+        await press(page).click();
+        expect((await asked).postDataJSON().public.publisher).toBe('sender');
+        await expect(page.getByText('Sent', { exact: true })).toBeVisible();
+        await expect(page.getByText(/does not make a second one/)).toBeVisible();
+        await page.getByRole('button', { name: 'Publish again' }).click();
+        await expect(page.getByRole('link', { name: '#7' })).toHaveAttribute('href', URL_7);
+        expect(mock.served.filter((r) => r.endsWith('/send'))).toHaveLength(1);
+      });
+    });
+
+    test.describe('that waits for GitHub', () => {
+      const waiting = github({ state: 'waiting', user_code: 'WDJB-MJHT' });
+      test.use(run(waiting, waiting));
+
+      test('shows the code, opens GitHub, and can be stopped', async ({ page, mock, context }) => {
+        await context.route('https://github.com/**', (r) => r.fulfill({ body: 'github' }));
+        // The page asks again while it waits; core then still says "waiting".
+        await page.route(`**${FILES}/${ready.id}`, (r) =>
+          mock.served.includes(`POST ${FILES}/${ready.id}/github`) ? r.fulfill({ json: waiting }) : r.fallback(),
+        );
+        await toSend(page);
+        await allow(page).click();
+        await expect(page.getByText('WDJB-MJHT')).toBeVisible();
+        const opened = context.waitForEvent('page');
+        await page.getByRole('button', { name: 'Open GitHub' }).click();
+        expect((await opened).url()).toBe('https://github.com/login/device');
+        await page.getByRole('button', { name: 'Stop' }).click();
+        await expect(allow(page)).toBeVisible();
+        await expect.poll(() => mock.served).toContain(`DELETE ${FILES}/${ready.id}/github`);
+      });
+    });
+
+    test.describe('that was declined', () => {
+      const declined = github({ state: 'failed', failure: 'denied' });
+      test.use(run(declined, declined));
+
+      test('says so and leaves the developers as the other way', async ({ page }) => {
+        await toSend(page);
+        await allow(page).click();
+        await expect(page.getByText('It was not allowed on GitHub.')).toBeVisible();
+        await page.getByRole('button', { name: "Yagra's developers" }).click();
+        await expect(allow(page)).toHaveCount(0);
+      });
     });
   });
 

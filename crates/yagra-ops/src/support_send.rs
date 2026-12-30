@@ -111,7 +111,9 @@ pub fn seal(file: &[u8]) -> Result<Vec<u8>, SealError> {
 }
 
 /// What proves a request is this deployment's: 32 random bytes. Whoever has it reads the replies.
-#[derive(Clone)]
+///
+/// Also what acts for a person on GitHub: like this one it is never printed.
+#[derive(Clone, PartialEq, Eq)]
 pub struct Token(String);
 
 impl Token {
@@ -275,6 +277,8 @@ pub struct Choices {
     /// What may be published, once a developer lets it through. The words are its sender's own
     /// and may differ from what the developers are told. `None` keeps the request private.
     pub public: Option<SupportText>,
+    /// Its sender publishes it themselves, so the developers are not asked to.
+    pub by_sender: bool,
     /// Where to write to, for somebody who does not come back to the screen.
     pub contact: Option<String>,
 }
@@ -304,7 +308,7 @@ impl<'a> Envelope<'a> {
             body: &text.body,
             facts: text.facts.iter().chain(&outline.private_facts).collect(),
             group_key: outline.group_key.as_deref(),
-            public: choices.public.as_ref(),
+            public: choices.public.as_ref().filter(|_| !choices.by_sender),
             contact: choices.contact.as_deref(),
             language: outline.language.as_deref(),
             lab,
@@ -738,6 +742,7 @@ mod tests {
         assert!(private["public"].is_null());
         assert_eq!(private["facts"].as_array().unwrap().len(), 2);
         let public = as_json(&Choices {
+            by_sender: false,
             public: Some(SupportText {
                 title: "in other words".into(),
                 ..outline.text.clone()

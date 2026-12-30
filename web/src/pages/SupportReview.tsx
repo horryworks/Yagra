@@ -14,15 +14,19 @@ import { Badge } from '../components/ui/Badge';
 import { Callout } from '../components/ui/Section';
 import { Facts } from '../components/ui/Facts';
 import { ProgressBar } from '../components/ui/ProgressBar';
-import { CheckIcon, ChevronDownIcon, SendIcon } from '../components/ui/icons';
+import { CheckIcon, ChevronDownIcon, OpenOutsideIcon, SendIcon } from '../components/ui/icons';
+import { Segmented } from '../components/ui/Segmented';
+import '../components/ui/ScreenLink.css';
 import { api, ApiError, errMsg } from '../services/api';
 import { saveBlob } from '../lib/download';
+import { useCopy } from '../lib/useCopy';
 import { formatBytes, formatCount, formatScheduleTime } from '../lib/format';
 import type { SupportFile } from '../types/api';
 import {
   addressOk,
   BODY_MAX,
   FILE_KEYS,
+  GITHUB_DEVICE_URL,
   logsStartLate,
   SECTION_HOLDS,
   sectionRows,
@@ -56,6 +60,8 @@ export function SupportReview({
   const words = file.text?.body !== file.text?.title ? (file.text?.body ?? '') : '';
   const [title, setTitle] = useState(file.text?.title ?? '');
   const [body, setBody] = useState(words);
+  /** Published with their own GitHub account, not by the developers. */
+  const [own, setOwn] = useState(true);
   const [contact, setContact] = useState('');
   const [looked, setLooked] = useState(false);
   const [agreed, setAgreed] = useState(false);
@@ -69,10 +75,13 @@ export function SupportReview({
   const send = file.send;
   const sending = send?.state === 'sending';
   const sent = send?.state === 'sent';
+  const allowed = file.github?.state === 'allowed';
+  const issue = file.issue;
   const device = file.device;
   const errors = {
     contact: addressOk(contact) ? null : t('support.send.contactBad'),
     title: isPublic && title.trim() === '' ? t('support.enter') : null,
+    github: isPublic && own && !allowed ? t('support.send.permission.missing') : null,
     looked: looked ? null : t('support.send.lookedMissing'),
     agreed: agreed ? null : t('support.send.agreedMissing'),
   };
@@ -82,6 +91,8 @@ export function SupportReview({
     const code = e instanceof ApiError ? e.code : null;
     if (e instanceof ApiError && e.status === 404) setError(t('support.failure.gone'));
     else if (code === 'text_holds_secret') setError(t('support.send.secret'));
+    else if (code === 'github_unreachable') setError(t('support.send.permission.unreachable'));
+    else if (code === 'github_not_allowed') setError(t('support.send.permission.missing'));
     else setError(errMsg(e, fallback));
   };
   const download = () => {
@@ -96,32 +107,70 @@ export function SupportReview({
       .catch(failed(t('support.failure.download')))
       .finally(() => setBusy(false));
   };
+  const run = (what: Promise<SupportFile>, fallback: string) => {
+    setBusy(true);
+    setError(null);
+    what
+      .then(onFile)
+      .catch(failed(fallback))
+      .finally(() => setBusy(false));
+  };
+  const allow = () => run(api.askSupportGithub(file.id), t('support.send.permission.refused'));
+  /** What was allowed is not kept for somebody who no longer wants it. */
+  const forget = () => {
+    if (!file.github) return;
+    onFile({ ...file, github: null });
+    // Nothing to tell: core drops it with the file at the latest.
+    api.dropSupportGithub(file.id).catch(() => undefined);
+  };
   const submit = () => {
     setTries((n) => n + 1);
     if (Object.values(errors).some((e) => e !== null)) return;
-    setBusy(true);
-    setError(null);
-    api
-      .sendSupportFile(file.id, {
-        public: isPublic ? { title: title.trim(), body: body.trim() } : null,
+    run(
+      api.sendSupportFile(file.id, {
+        public: isPublic
+          ? { title: title.trim(), body: body.trim(), publisher: own ? 'sender' : 'developers' }
+          : null,
         contact: contact.trim() || null,
-      })
-      .then(onFile)
-      .catch(failed(t('support.send.failure.internal')))
-      .finally(() => setBusy(false));
+      }),
+      t('support.send.failure.internal'),
+    );
   };
   const trouble = error ?? (send?.failure ? t(`support.send.failure.${send.failure}`) : null);
 
+  const why = issue?.failure ? t(`support.send.issueFailure.${issue.failure}`) : null;
+  const permission = (
+    <Permission
+      file={file}
+      error={sent ? why : said('github')}
+      busy={busy}
+      onAsk={allow}
+      onForget={forget}
+    />
+  );
+
   if (sent) {
+    const posting = issue?.state === 'posting';
+    // While there is no permission, the field that asks for it says why.
+    const note = error ?? (allowed && issue?.failure !== 'expired' ? why : null);
     return (
       <Card
         footer={
           <>
-            {trouble && <SaveNote tone="error">{trouble}</SaveNote>}
+            {note && <SaveNote tone="error">{note}</SaveNote>}
+            {why && allowed && (
+              <Button
+                variant="outline"
+                onClick={() => run(api.postSupportIssue(file.id), t('support.send.issueFailure.unreachable'))}
+                disabled={busy}
+              >
+                {t('support.send.postAgain')}
+              </Button>
+            )}
             <Button variant="outline" onClick={download} disabled={busy}>
               {t('support.download')}
             </Button>
-            <Button variant="outline" onClick={onFresh}>
+            <Button variant="outline" onClick={onFresh} disabled={posting}>
               {t('support.send.again')}
             </Button>
           </>
@@ -137,13 +186,24 @@ export function SupportReview({
               { label: t('support.receipt'), value: file.receipt },
               {
                 label: t('support.requests.public'),
-                value: t(isPublic ? 'support.requests.publicWaiting' : 'support.requests.publicNo'),
+                value: issue ? (
+                  issue.url ? (
+                    <a className="screen-link" href={issue.url} target="_blank" rel="noopener noreferrer">
+                      {`#${issue.number}`}
+                    </a>
+                  ) : (
+                    t(posting ? 'support.send.posting' : 'support.send.notPosted')
+                  )
+                ) : (
+                  t(isPublic ? 'support.requests.publicWaiting' : 'support.requests.publicNo')
+                ),
               },
               ...(contact.trim()
                 ? [{ label: t('support.send.contactSent'), value: contact.trim() }]
                 : []),
             ]}
           />
+          {why && <Fields className="sup-fields">{permission}</Fields>}
         </Stack>
       </Card>
     );
@@ -259,7 +319,10 @@ export function SupportReview({
               {file.text && (
                 <CheckField
                   checked={isPublic}
-                  onChange={setPublic}
+                  onChange={(on) => {
+                    setPublic(on);
+                    if (!on) forget();
+                  }}
                   label={t('support.send.public')}
                   detail={
                     <>
@@ -272,7 +335,26 @@ export function SupportReview({
               )}
               {file.text && isPublic && (
                 <>
-                  <p className="sup-about">{t('support.send.publicHow')}</p>
+                  <FieldGroup label={t('support.send.publisher')}>
+                    <Segmented
+                      ariaLabel={t('support.send.publisher')}
+                      value={own ? 'sender' : 'developers'}
+                      onChange={(v) => {
+                        setOwn(v === 'sender');
+                        if (v !== 'sender') forget();
+                      }}
+                      options={[
+                        { value: 'sender', label: t('support.send.publisherSender') },
+                        { value: 'developers', label: t('support.send.publisherDevelopers') },
+                      ]}
+                    />
+                  </FieldGroup>
+                  {own && permission}
+                  {(!own || allowed) && (
+                    <p className="sup-about">
+                      {t(own ? 'support.send.ownHow' : 'support.send.publicHow')}
+                    </p>
+                  )}
                   <FieldGroup label={t('support.send.published')}>
                     <div className="sup-published">
                       <Field label={t('support.send.title')} required error={said('title')}>
@@ -305,6 +387,79 @@ export function SupportReview({
         )}
       </Stack>
     </Card>
+  );
+}
+
+/** The person's agreement on GitHub: asked for, waited for, and then the account that gave it. */
+function Permission({
+  file,
+  error,
+  busy,
+  onAsk,
+  onForget,
+}: {
+  file: SupportFile;
+  error: string | null;
+  busy: boolean;
+  onAsk: () => void;
+  onForget: () => void;
+}) {
+  const { t } = useTranslation('system');
+  const { copied, copy } = useCopy();
+  const github = file.github;
+  const code = github?.user_code;
+  if (github?.state === 'allowed') {
+    return (
+      <FieldGroup label={t('support.send.account')}>
+        <div className="sup-account">
+          <span>{github.account}</span>
+          <button type="button" className="sup-link" onClick={onForget}>
+            {t('support.send.accountChange')}
+          </button>
+        </div>
+      </FieldGroup>
+    );
+  }
+  if (code) {
+    return (
+      <FieldGroup label={t('support.send.code')}>
+        <div className="sup-account">
+          <code>{code}</code>
+          <Button variant="outline" onClick={() => copy(code)}>
+            {t(copied ? 'support.send.copied' : 'support.send.copy')}
+          </Button>
+          <Button
+            variant="outline"
+            onClick={() => window.open(GITHUB_DEVICE_URL, '_blank', 'noopener,noreferrer')}
+          >
+            {t('support.send.openGithub')}
+            <OpenOutsideIcon />
+          </Button>
+        </div>
+        <div className="sup-account">
+          <span role="status">{t('support.send.waiting')}</span>
+          <Button variant="outline" onClick={onForget}>
+            {t('support.stop')}
+          </Button>
+        </div>
+        <ProgressBar value={null} label={t('support.send.waiting')} />
+      </FieldGroup>
+    );
+  }
+  const why = github?.failure ? t(`support.send.permission.${github.failure}`) : error;
+  return (
+    <FieldGroup label={t('support.send.account')}>
+      <div>
+        <Button variant="outline" onClick={onAsk} disabled={busy}>
+          {t('support.send.allow')}
+        </Button>
+      </div>
+      {why && (
+        <p className="field-error" role="alert">
+          {why}
+        </p>
+      )}
+    </FieldGroup>
   );
 }
 

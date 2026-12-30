@@ -18,7 +18,7 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use yagra_ops::support_bundle::env_scan;
-use yagra_ops::support_files::{NoSend, SupportFile};
+use yagra_ops::support_files::{NoPost, NoSend, Own, SupportFile, SupportFiles};
 use yagra_ops::support_requests::{Parcel, SupportRequest, SupportSender};
 use yagra_ops::support_send::{AskFailure, Choices, SupportConversation, SupportText};
 
@@ -26,6 +26,9 @@ use yagra_ops::support_send::{AskFailure, Choices, SupportConversation, SupportT
 #[derive(utoipa::OpenApi)]
 #[openapi(paths(
     send_support_file,
+    ask_support_github,
+    drop_support_github,
+    post_support_issue,
     list_support_requests,
     get_support_conversation,
     add_support_message
@@ -38,6 +41,14 @@ pub(super) fn routes() -> Router<ApiState> {
         .route(
             "/api/v1/system/support-files/:id/send",
             post(send_support_file),
+        )
+        .route(
+            "/api/v1/system/support-files/:id/github",
+            post(ask_support_github).delete(drop_support_github),
+        )
+        .route(
+            "/api/v1/system/support-files/:id/issue",
+            post(post_support_issue),
         )
         .route(
             "/api/v1/system/support-requests",
@@ -58,6 +69,16 @@ const MAX_CONTACT_CHARS: usize = 254;
 /// The longest body the intake takes, in characters.
 const MAX_BODY_CHARS: usize = 8000;
 
+/// Who the public issue is posted by.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum SupportPublisher {
+    /// The sender, with their own GitHub account, as soon as the file has arrived.
+    Sender,
+    /// The developers of Yagra, after they looked at it.
+    Developers,
+}
+
 /// What the sender lets everyone read, in their own words.
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
 pub(crate) struct SupportPublicText {
@@ -65,6 +86,7 @@ pub(crate) struct SupportPublicText {
     title: String,
     /// At most 8000 characters.
     body: String,
+    publisher: SupportPublisher,
 }
 
 impl SupportPublicText {
@@ -82,7 +104,11 @@ impl SupportPublicText {
                 format!("body must be at most {MAX_BODY_CHARS} characters"),
             ));
         }
-        Ok(Self { title, body })
+        Ok(Self {
+            title,
+            body,
+            publisher: self.publisher,
+        })
     }
 }
 
@@ -155,7 +181,8 @@ async fn refuse_secrets(admin: &AdminState, words: &[&str]) -> ApiResult<()> {
 /// Send a finished support file to the developers.
 ///
 /// The file must have been downloaded: whoever sends it is to have looked at it. It is sealed for them first, so nothing on the way can read it. Poll the file for `send`: whether
-/// it has arrived. One that did not can be sent again, and is still one request.
+/// it has arrived. One that did not can be sent again, and is still one request. With `publisher`
+/// `sender` the issue is posted after that; `issue` says how it went.
 #[utoipa::path(
     post, path = "/api/v1/system/support-files/{id}/send", tag = "system",
     params(("id" = uuid::Uuid, Path, description = "The file's id")),
@@ -166,7 +193,7 @@ async fn refuse_secrets(admin: &AdminState, words: &[&str]) -> ApiResult<()> {
         (status = 401, description = "No valid bearer token", body = super::error::ErrorBody),
         (status = 403, description = "Role lacks any of ManageSystem, ManageCredentials or ViewAudit, or the caller is an API token", body = super::error::ErrorBody),
         (status = 404, description = "There is no finished file with this id", body = super::error::ErrorBody),
-        (status = 409, description = "It has not been downloaded (`support_not_downloaded`), is being sent or has been, or `YAGRA_ENABLE_SUPPORT_SEND` is off", body = super::error::ErrorBody),
+        (status = 409, description = "It has not been downloaded (`support_not_downloaded`), the caller gave no permission on GitHub (`github_not_allowed`), it is being sent or has been, or `YAGRA_ENABLE_SUPPORT_SEND` is off", body = super::error::ErrorBody),
         (status = 503, description = "Inventory storage is unavailable (skeleton mode), or this core is not the leader", body = super::error::ErrorBody),
     ),
 )]
@@ -182,29 +209,57 @@ async fn send_support_file(
     if let Some(p) = &public {
         refuse_secrets(&admin, &[&p.title, &p.body]).await?;
     }
-    admin
-        .support_files
-        .send(id, |o| async move {
-            let choices = Choices {
-                public: public.map(|p| SupportText {
-                    title: p.title,
-                    body: p.body,
-                    facts: o.ready.outline.text.facts.clone(),
-                }),
-                contact,
-            };
-            sender
-                .deliver(Parcel {
-                    id,
-                    kind: o.kind,
-                    filename: o.filename,
-                    ready: o.ready,
-                    token: o.token,
-                    choices,
-                    by: session.username,
-                })
-                .await
-        })
+    let files = &admin.support_files;
+    let by_sender = public
+        .as_ref()
+        .is_some_and(|p| p.publisher == SupportPublisher::Sender);
+    if by_sender && !files.is_permitted(id, session.user_id) {
+        return Err(not_allowed());
+    }
+    let shown = files
+        .view(id)
+        .and_then(|f| f.text)
+        .ok_or_else(no_such_file)?;
+    let public = public.map(|p| SupportText {
+        title: p.title,
+        body: p.body,
+        facts: shown.facts,
+    });
+    let own = public.clone().filter(|_| by_sender).map(|text| Own {
+        by: session.user_id,
+        text,
+    });
+    let (held, poster) = (files.clone(), sender.clone());
+    let arrived = move || {
+        if by_sender {
+            // Refused only when the permission was dropped meanwhile, which the file then says.
+            let _ = start_posting(&held, poster, id, session.user_id);
+        }
+    };
+    files
+        .send(
+            id,
+            own,
+            |o| async move {
+                let choices = Choices {
+                    public,
+                    by_sender,
+                    contact,
+                };
+                sender
+                    .deliver(Parcel {
+                        id,
+                        kind: o.kind,
+                        filename: o.filename,
+                        ready: o.ready,
+                        token: o.token,
+                        choices,
+                        by: session.username,
+                    })
+                    .await
+            },
+            arrived,
+        )
         .map(|f| (StatusCode::ACCEPTED, Json(f)))
         .map_err(|e| match e {
             NoSend::Gone => no_such_file(),
@@ -217,6 +272,123 @@ async fn send_support_file(
                 "this file is being sent or has been sent",
             ),
             NoSend::NoToken => ApiError::internal("this file could not be sent"),
+        })
+}
+
+fn not_allowed() -> ApiError {
+    ApiError::conflict("github_not_allowed", "give the permission on GitHub first")
+}
+
+fn start_posting(
+    files: &SupportFiles,
+    sender: Arc<SupportSender>,
+    id: uuid::Uuid,
+    by: uuid::Uuid,
+) -> Result<SupportFile, NoPost> {
+    files.post(id, by, |p| async move { sender.publish(id, p).await })
+}
+
+/// Ask GitHub for permission to post an issue for the person at the screen.
+///
+/// `github.user_code` in the answer is to be entered at `https://github.com/login/device`. Poll the
+/// file for `github`: whether they agreed. The permission is for the issues of Yagra's own
+/// repository, only the account that asked can use it, and core forgets it once the issue is posted.
+#[utoipa::path(
+    post, path = "/api/v1/system/support-files/{id}/github", tag = "system",
+    params(("id" = uuid::Uuid, Path, description = "The file's id")),
+    responses(
+        (status = 202, description = "Waiting for the person to agree", body = SupportFile),
+        (status = 401, description = "No valid bearer token", body = super::error::ErrorBody),
+        (status = 403, description = "Role lacks any of ManageSystem, ManageCredentials or ViewAudit, or the caller is an API token", body = super::error::ErrorBody),
+        (status = 404, description = "There is no finished file with this id", body = super::error::ErrorBody),
+        (status = 409, description = "`YAGRA_ENABLE_SUPPORT_SEND` is off", body = super::error::ErrorBody),
+        (status = 502, description = "GitHub gave no code", body = super::error::ErrorBody),
+        (status = 503, description = "Inventory storage is unavailable (skeleton mode), or this core is not the leader", body = super::error::ErrorBody),
+    ),
+)]
+async fn ask_support_github(
+    _guard: SupportAccess,
+    admin: Admin,
+    Caller(session): Caller,
+    Path(id): Path<uuid::Uuid>,
+) -> ApiResult<(StatusCode, Json<SupportFile>)> {
+    let sender = sender_of(&admin)?;
+    if admin
+        .support_files
+        .view(id)
+        .is_none_or(|f| f.text.is_none())
+    {
+        return Err(no_such_file());
+    }
+    let code =
+        sender.github.code().await.map_err(|_| {
+            ApiError::bad_gateway("github_unreachable", "GitHub could not be reached")
+        })?;
+    admin
+        .support_files
+        .ask_permission(id, session.user_id, code, |code| async move {
+            sender.github.wait(code).await
+        })
+        .map(|f| (StatusCode::ACCEPTED, Json(f)))
+        .ok_or_else(no_such_file)
+}
+
+/// Stop waiting for the permission on GitHub, or forget one that was given.
+#[utoipa::path(
+    delete, path = "/api/v1/system/support-files/{id}/github", tag = "system",
+    params(("id" = uuid::Uuid, Path, description = "The file's id")),
+    responses(
+        (status = 204, description = "Forgotten"),
+        (status = 401, description = "No valid bearer token", body = super::error::ErrorBody),
+        (status = 403, description = "Role lacks any of ManageSystem, ManageCredentials or ViewAudit, or the caller is an API token", body = super::error::ErrorBody),
+        (status = 404, description = "Core does not hold the file", body = super::error::ErrorBody),
+        (status = 503, description = "Inventory storage is unavailable (skeleton mode), or this core is not the leader", body = super::error::ErrorBody),
+    ),
+)]
+async fn drop_support_github(
+    _guard: SupportAccess,
+    admin: Admin,
+    _: Caller,
+    Path(id): Path<uuid::Uuid>,
+) -> ApiResult<StatusCode> {
+    if admin.support_files.drop_permission(id) {
+        Ok(StatusCode::NO_CONTENT)
+    } else {
+        Err(no_such_file())
+    }
+}
+
+/// Post the issue again, after it failed. The file is not sent again.
+///
+/// An earlier try whose answer was lost is looked for first, so there is one issue.
+#[utoipa::path(
+    post, path = "/api/v1/system/support-files/{id}/issue", tag = "system",
+    params(("id" = uuid::Uuid, Path, description = "The file's id")),
+    responses(
+        (status = 202, description = "Being posted", body = SupportFile),
+        (status = 401, description = "No valid bearer token", body = super::error::ErrorBody),
+        (status = 403, description = "Role lacks any of ManageSystem, ManageCredentials or ViewAudit, or the caller is an API token", body = super::error::ErrorBody),
+        (status = 404, description = "There is no file with this id that was sent with an issue to post", body = super::error::ErrorBody),
+        (status = 409, description = "The caller gave no permission on GitHub (`github_not_allowed`), it is being posted or has been (`support_already_posted`), or `YAGRA_ENABLE_SUPPORT_SEND` is off", body = super::error::ErrorBody),
+        (status = 503, description = "Inventory storage is unavailable (skeleton mode), or this core is not the leader", body = super::error::ErrorBody),
+    ),
+)]
+async fn post_support_issue(
+    _guard: SupportAccess,
+    admin: Admin,
+    Caller(session): Caller,
+    Path(id): Path<uuid::Uuid>,
+) -> ApiResult<(StatusCode, Json<SupportFile>)> {
+    let sender = sender_of(&admin)?;
+    start_posting(&admin.support_files, sender, id, session.user_id)
+        .map(|f| (StatusCode::ACCEPTED, Json(f)))
+        .map_err(|e| match e {
+            NoPost::Gone => no_such_file(),
+            NoPost::Already => ApiError::conflict(
+                "support_already_posted",
+                "this issue is being posted or has been posted",
+            ),
+            NoPost::NotAllowed => not_allowed(),
         })
 }
 
@@ -361,6 +533,7 @@ mod tests {
     use super::*;
     use crate::api::tests_support::{self, live_state, private_state};
     use yagra_common::Role;
+    use yagra_ops::support_github::Github;
     use yagra_ops::support_requests::SupportRequestRepo;
     use yagra_ops::support_send::Intake;
 
@@ -404,8 +577,13 @@ mod tests {
         let send = format!("{FILES}/{}/send", uuid::Uuid::new_v4());
         let one = format!("{SENT}/{}", uuid::Uuid::new_v4());
         let say = format!("{one}/messages");
+        let github = send.replace("/send", "/github");
+        let issue = send.replace("/send", "/issue");
         for (method, path) in [
             ("POST", &*send),
+            ("POST", &github),
+            ("DELETE", &github),
+            ("POST", &issue),
             ("GET", SENT),
             ("GET", &one),
             ("POST", &say),
@@ -430,6 +608,7 @@ mod tests {
         admin.support_sender = Arc::new(SupportSender::new(
             SupportRequestRepo::new(pool, kek),
             Intake::at(base),
+            Github::at(base, base),
             enabled,
             false,
         ));
@@ -487,7 +666,7 @@ mod tests {
         let send = format!("{one}/send");
         let words = |title: &str| {
             serde_json::json!({
-                "public": { "title": title, "body": "" }, "contact": "user@example.com",
+                "public": { "title": title, "body": "", "publisher": "developers" }, "contact": "user@example.com",
             })
         };
         // Not before somebody has it to look at, and never with a secret or without a title.
@@ -580,6 +759,91 @@ mod tests {
         assert_eq!(status, StatusCode::NOT_FOUND);
     }
 
+    /// The sender agrees on GitHub, the developers get the file as a private one, and the issue
+    /// follows with the sender's token; its address is kept and the developers are told.
+    #[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn a_sender_publishes_with_their_own_account(pool: sqlx::PgPool) {
+        const URL: &str = "https://github.com/horryworks/Yagra/issues/7";
+        let code = r#"{"device_code":"d","user_code":"WDJB-MJHT","expires_in":900,"interval":0}"#;
+        let made = serde_json::json!({
+            "number": 7, "html_url": URL, "title": "t", "body": null, "created_at": chrono::Utc::now(),
+        });
+        let (addr, seen) = yagra_base::httpfake::serve(vec![
+            (200, code.to_owned()),
+            (200, r#"{"access_token":"ghu_secret"}"#.to_owned()),
+            (200, r#"{"login":"alice"}"#.to_owned()),
+            (201, r#"{"receipt":"A","file":"done"}"#.to_owned()),
+            (403, "{}".to_owned()),
+            (200, "[]".to_owned()),
+            (201, made.to_string()),
+            (200, THREAD.to_owned()),
+        ])
+        .await;
+        let st = state(pool, &format!("http://{addr}"), true).await;
+        let token = tests_support::token(&st, Role::Admin);
+        let one = self::made(&st, &token).await;
+        until(&st, &token, &one, |v| v["state"] == "ready").await;
+        let get = format!("{one}/archive");
+        tests_support::status_of(st.clone(), "GET", &get, Some(&token)).await;
+
+        let (send, github, issue) = (
+            format!("{one}/send"),
+            format!("{one}/github"),
+            format!("{one}/issue"),
+        );
+        let ask = serde_json::json!({
+            "public": { "title": "blank graphs", "body": "b", "publisher": "sender" }, "contact": null,
+        });
+        let (status, v) = tests_support::send(&st, "POST", &send, &token, Some(ask.clone())).await;
+        assert_eq!(
+            (status, &v["error"]["code"]),
+            (StatusCode::CONFLICT, &"github_not_allowed".into())
+        );
+        let (status, v) = tests_support::send(&st, "POST", &issue, &token, None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{v}");
+
+        let (status, v) = tests_support::send(&st, "POST", &github, &token, None).await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{v}");
+        assert_eq!(v["github"]["user_code"], "WDJB-MJHT");
+        let v = until(&st, &token, &one, |v| v["github"]["state"] == "allowed").await;
+        assert_eq!(v["github"]["account"], "alice");
+        assert!(!v.to_string().contains("ghu_secret"));
+
+        let (status, v) = tests_support::send(&st, "POST", &send, &token, Some(ask)).await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{v}");
+        let v = until(&st, &token, &one, |v| v["issue"]["state"] == "failed").await;
+        assert_eq!(v["send"]["state"], "sent");
+        assert_eq!(v["issue"]["failure"], "refused");
+        let (status, v) = tests_support::send(&st, "POST", &issue, &token, None).await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{v}");
+        let v = until(&st, &token, &one, |v| v["issue"]["state"] == "posted").await;
+        assert_eq!(
+            (&v["issue"]["number"], &v["issue"]["url"]),
+            (&7.into(), &URL.into())
+        );
+        assert!(v["github"].is_null());
+        let (status, _) = tests_support::send(&st, "POST", &issue, &token, None).await;
+        assert_eq!(status, StatusCode::CONFLICT);
+
+        let (_, v) = tests_support::send(&st, "GET", SENT, &token, None).await;
+        assert_eq!(v["items"][0]["issue_url"], URL);
+        let (status, _) = tests_support::send(&st, "DELETE", &github, &token, None).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+
+        let seen = seen.lock().unwrap();
+        let given: serde_json::Value = serde_json::from_str(&seen[3].body).unwrap();
+        assert!(
+            given["public"].is_null(),
+            "the developers do not publish it too"
+        );
+        let posted: serde_json::Value = serde_json::from_str(&seen[6].body).unwrap();
+        assert_eq!(posted["title"], "blank graphs");
+        assert!(posted["body"].as_str().unwrap().contains("`Upgrade`"));
+        assert!(seen[6].head.contains("Bearer ghu_secret"));
+        assert!(seen[7].body.contains(URL));
+    }
+
     /// Writing to the developers speaks for a person, so even an Admin's API token cannot.
     #[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
     #[ignore = "needs DATABASE_URL"]
@@ -595,6 +859,8 @@ mod tests {
         let id = uuid::Uuid::new_v4();
         for (path, body) in [
             (format!("{FILES}/{id}/send"), serde_json::json!({})),
+            (format!("{FILES}/{id}/github"), serde_json::json!({})),
+            (format!("{FILES}/{id}/issue"), serde_json::json!({})),
             (
                 format!("{SENT}/{id}/messages"),
                 serde_json::json!({ "text": "hello" }),

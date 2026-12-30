@@ -187,6 +187,7 @@ import {
   DEVICE_READ_ENDS,
   DEVICE_VALUES,
   FILE_KEYS,
+  GITHUB_FAILURES,
   GITHUB_FIELDS,
   PROBLEM_AREAS,
   SECTION_HOLDS,
@@ -1108,6 +1109,9 @@ describe('i18n coverage for enum-driven dynamic keys', () => {
     expectKeys('support holds', locales, 'support.holds.', Object.values(SECTION_HOLDS).filter((h) => h !== null));
     expectKeys('support failure', locales, 'support.failure.', [...SUPPORT_FAILURES, 'gone', 'download']);
     expectKeys('support send failure', locales, 'support.send.failure.', SEND_FAILURES);
+    for (const prefix of ['support.send.permission.', 'support.send.issueFailure.']) {
+      expectKeys('GitHub failure', locales, prefix, GITHUB_FAILURES);
+    }
     expectKeys('support talk failure', locales, 'support.requests.failure.', [...Object.values(TALK_FAILURES), 'internal']);
     expectKeys('support message sender', locales, 'support.requests.from.', ['developer', 'user']);
     expectKeys('support topic', locales, 'support.topic.', SUPPORT_TOPICS);

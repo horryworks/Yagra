@@ -6128,6 +6128,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/system/support-files/{id}/github": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask GitHub for permission to post an issue for the person at the screen.
+         * @description `github.user_code` in the answer is to be entered at `https://github.com/login/device`. Poll the
+         *     file for `github`: whether they agreed. The permission is for the issues of Yagra's own
+         *     repository, only the account that asked can use it, and core forgets it once the issue is posted.
+         */
+        post: operations["ask_support_github"];
+        /** Stop waiting for the permission on GitHub, or forget one that was given. */
+        delete: operations["drop_support_github"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system/support-files/{id}/issue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Post the issue again, after it failed. The file is not sent again.
+         * @description An earlier try whose answer was lost is looked for first, so there is one issue.
+         */
+        post: operations["post_support_issue"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/system/support-files/{id}/send": {
         parameters: {
             query?: never;
@@ -6140,7 +6183,8 @@ export interface paths {
         /**
          * Send a finished support file to the developers.
          * @description The file must have been downloaded: whoever sends it is to have looked at it. It is sealed for them first, so nothing on the way can read it. Poll the file for `send`: whether
-         *     it has arrived. One that did not can be sent again, and is still one request.
+         *     it has arrived. One that did not can be sent again, and is still one request. With `publisher`
+         *     `sender` the issue is posted after that; `issue` says how it went.
          */
         post: operations["send_support_file"];
         delete?: never;
@@ -11127,6 +11171,11 @@ export interface components {
          * @enum {string}
          */
         GitAuth: "https_token" | "ssh_key" | "unknown";
+        /**
+         * @description Why GitHub did not do it.
+         * @enum {string}
+         */
+        GithubFailure: "unreachable" | "denied" | "expired" | "refused";
         /** @description Create/update body for a group. `group_type` is a validated [`GroupType`] key. */
         GroupBody: {
             group_type: string;
@@ -17946,8 +17995,10 @@ export interface components {
             failure?: null | components["schemas"]["SupportFailure"];
             /** @description The name the download has. Present when `state` is `ready`, like everything below. */
             filename?: string | null;
+            github?: null | components["schemas"]["SupportGithub"];
             /** Format: uuid */
             id: string;
+            issue?: null | components["schemas"]["SupportIssue"];
             kind: components["schemas"]["SupportFileKind"];
             /**
              * Format: date-time
@@ -17997,6 +18048,30 @@ export interface components {
          * @enum {string}
          */
         SupportFileState: "making" | "ready" | "failed";
+        /** @description Permission to post on GitHub for the person at the screen. */
+        SupportGithub: {
+            /** @description The account that agreed. Present when `state` is `allowed`. */
+            account?: string | null;
+            failure?: null | components["schemas"]["GithubFailure"];
+            state: components["schemas"]["SupportGithubState"];
+            /** @description What to enter at `https://github.com/login/device`. Present while `state` is `waiting`. */
+            user_code?: string | null;
+        };
+        /** @enum {string} */
+        SupportGithubState: "waiting" | "allowed" | "failed";
+        /** @description How posting an issue goes. */
+        SupportIssue: {
+            failure?: null | components["schemas"]["GithubFailure"];
+            /**
+             * Format: int64
+             * @description Present when `state` is `posted`, like `url`.
+             */
+            number?: number | null;
+            state: components["schemas"]["SupportIssueState"];
+            url?: string | null;
+        };
+        /** @enum {string} */
+        SupportIssueState: "posting" | "posted" | "failed";
         /** @description One message about a request. */
         SupportMessage: {
             /** Format: date-time */
@@ -18025,9 +18100,15 @@ export interface components {
         SupportPublicText: {
             /** @description At most 8000 characters. */
             body: string;
+            publisher: components["schemas"]["SupportPublisher"];
             /** @description 1 to 200 characters. */
             title: string;
         };
+        /**
+         * @description Who the public issue is posted by.
+         * @enum {string}
+         */
+        SupportPublisher: "sender" | "developers";
         /** @description One request that was sent. */
         SupportRequest: {
             /** Format: date-time */
@@ -18038,6 +18119,8 @@ export interface components {
             file_sent: boolean;
             /** Format: uuid */
             id: string;
+            /** @description The GitHub issue its sender posted with their own account. Absent when they did not. */
+            issue_url?: string | null;
             kind: components["schemas"]["SupportFileKind"];
             /** @description Its sender agreed that the text may be published. */
             public: boolean;
@@ -43348,6 +43431,208 @@ export interface operations {
             };
         };
     };
+    ask_support_github: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The file's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Waiting for the person to agree */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SupportFile"];
+                };
+            };
+            /** @description No valid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Role lacks any of ManageSystem, ManageCredentials or ViewAudit, or the caller is an API token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description There is no finished file with this id */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description `YAGRA_ENABLE_SUPPORT_SEND` is off */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description GitHub gave no code */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Inventory storage is unavailable (skeleton mode), or this core is not the leader */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    drop_support_github: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The file's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Forgotten */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No valid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Role lacks any of ManageSystem, ManageCredentials or ViewAudit, or the caller is an API token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Core does not hold the file */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Inventory storage is unavailable (skeleton mode), or this core is not the leader */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    post_support_issue: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The file's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Being posted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SupportFile"];
+                };
+            };
+            /** @description No valid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Role lacks any of ManageSystem, ManageCredentials or ViewAudit, or the caller is an API token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description There is no file with this id that was sent with an issue to post */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description The caller gave no permission on GitHub (`github_not_allowed`), it is being posted or has been (`support_already_posted`), or `YAGRA_ENABLE_SUPPORT_SEND` is off */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Inventory storage is unavailable (skeleton mode), or this core is not the leader */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
     send_support_file: {
         parameters: {
             query?: never;
@@ -43409,7 +43694,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
-            /** @description It has not been downloaded (`support_not_downloaded`), is being sent or has been, or `YAGRA_ENABLE_SUPPORT_SEND` is off */
+            /** @description It has not been downloaded (`support_not_downloaded`), the caller gave no permission on GitHub (`github_not_allowed`), it is being sent or has been, or `YAGRA_ENABLE_SUPPORT_SEND` is off */
             409: {
                 headers: {
                     [name: string]: unknown;

@@ -76,7 +76,8 @@ function Request({ request }: { request: SupportRequestRow }) {
       .finally(() => setSending(false));
   };
 
-  const url = talk?.public_url;
+  // One its sender published is not known to the developers' server.
+  const url = request.issue_url ?? talk?.public_url;
   return (
     <details className="sup-row">
       <summary>
@@ -100,7 +101,7 @@ function Request({ request }: { request: SupportRequestRow }) {
             ...(request.file_sent
               ? []
               : [{ label: t('support.requests.file'), value: t('support.requests.fileLost') }]),
-            ...(talk && talk.public !== 'no'
+            ...(url || (talk && talk.public !== 'no')
               ? [
                   {
                     label: t('support.requests.public'),

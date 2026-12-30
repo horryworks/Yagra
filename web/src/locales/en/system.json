@@ -550,6 +550,34 @@
       "warn": {
         "problem": "horryworks and the contributors horryworks has invited can read it. It holds device names, IP addresses and logs. Secrets may remain in it. Once sent, it cannot be taken back.",
         "device": "horryworks and the contributors horryworks has invited can read it. It holds what the device answered. Names and secrets may remain in it. Once sent, it cannot be taken back."
+      },
+      "publisher": "Published by",
+      "publisherSender": "My GitHub account",
+      "publisherDevelopers": "Yagra's developers",
+      "ownHow": "It is public as soon as you send. Everyone can see the account name.",
+      "account": "GitHub account",
+      "accountChange": "Change",
+      "allow": "Allow on GitHub",
+      "code": "Code to enter on GitHub",
+      "copy": "Copy",
+      "copied": "Copied",
+      "openGithub": "Open GitHub",
+      "waiting": "Waiting for you to allow it…",
+      "posting": "Publishing…",
+      "notPosted": "Could not be published",
+      "postAgain": "Publish again",
+      "permission": {
+        "missing": "Allow it on GitHub",
+        "unreachable": "Yagra cannot reach GitHub. Choose \"Yagra's developers\" to publish it.",
+        "denied": "It was not allowed on GitHub.",
+        "expired": "The code ran out. Allow it again.",
+        "refused": "GitHub did not take the permission. Choose \"Yagra's developers\" to publish it."
+      },
+      "issueFailure": {
+        "unreachable": "GitHub could not be reached. Publishing again does not make a second one.",
+        "denied": "GitHub did not allow the post.",
+        "expired": "The permission on GitHub ran out. Allow it again.",
+        "refused": "This account could not post it. Core's log says why."
       }
     },
     "downloadNext": "Download the support bundle and continue",

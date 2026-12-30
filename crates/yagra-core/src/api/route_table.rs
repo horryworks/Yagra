@@ -2729,6 +2729,24 @@ pub(crate) const ROUTES: &[(&str, &str, Scoping, Mcp)] = &[
         NO_MCP_WRITE,
     ),
     (
+        "POST",
+        "/api/v1/system/support-files/:id/github",
+        Global("asks for permission to publish a support request about the deployment itself; it demands the support bundle's three permissions, whose holder is unscoped"),
+        NO_MCP_WRITE,
+    ),
+    (
+        "DELETE",
+        "/api/v1/system/support-files/:id/github",
+        Global("forgets that permission; it demands the support bundle's three permissions, whose holder is unscoped"),
+        NO_MCP_WRITE,
+    ),
+    (
+        "POST",
+        "/api/v1/system/support-files/:id/issue",
+        Global("publishes a support request about the deployment itself; it demands the support bundle's three permissions, whose holder is unscoped"),
+        NO_MCP_WRITE,
+    ),
+    (
         "GET",
         "/api/v1/system/support-requests",
         Global("what an administrator sent to the developers about the deployment itself; it demands the support bundle's three permissions, whose holder is unscoped"),

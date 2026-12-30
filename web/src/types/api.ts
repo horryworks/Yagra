@@ -2290,6 +2290,7 @@ export type SupportSection = components['schemas']['SupportSection'];
 export type SupportStep = components['schemas']['SupportStep'];
 export type SupportFailure = components['schemas']['SupportFailure'];
 export type SupportSendFailure = components['schemas']['SupportSendFailure'];
+export type GithubFailure = components['schemas']['GithubFailure'];
 export type SupportSendRequest = components['schemas']['SupportSendRequest'];
 export type ProblemArea = components['schemas']['ProblemArea'];
 export type SupportText = components['schemas']['SupportText'];

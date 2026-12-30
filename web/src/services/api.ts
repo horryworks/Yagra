@@ -745,6 +745,18 @@ export const api = {
   sendSupportFile: (id: string, body: SupportSendRequest): Promise<SupportFile> =>
     apiPost('/api/v1/system/support-files/{id}/send', { path: { id }, body }),
 
+  /** Ask GitHub to let core post one issue as the person at the screen. `github` in the answer has
+   *  the code they enter there. */
+  askSupportGithub: (id: string): Promise<SupportFile> =>
+    apiPost('/api/v1/system/support-files/{id}/github', { path: { id } }),
+
+  dropSupportGithub: (id: string): Promise<void> =>
+    apiDelete('/api/v1/system/support-files/{id}/github', { path: { id } }),
+
+  /** Post the issue again, after it failed. The file is not sent again. */
+  postSupportIssue: (id: string): Promise<SupportFile> =>
+    apiPost('/api/v1/system/support-files/{id}/issue', { path: { id } }),
+
   /** What was sent from here, and whether this deployment may send at all. */
   listSupportRequests: (): Promise<SupportRequests> => apiGet('/api/v1/system/support-requests'),
 

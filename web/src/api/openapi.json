@@ -29788,13 +29788,255 @@
         }
       }
     },
+    "/api/v1/system/support-files/{id}/github": {
+      "post": {
+        "tags": [
+          "system"
+        ],
+        "summary": "Ask GitHub for permission to post an issue for the person at the screen.",
+        "description": "`github.user_code` in the answer is to be entered at `https://github.com/login/device`. Poll the\nfile for `github`: whether they agreed. The permission is for the issues of Yagra's own\nrepository, only the account that asked can use it, and core forgets it once the issue is posted.",
+        "operationId": "ask_support_github",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The file's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Waiting for the person to agree",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupportFile"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role lacks any of ManageSystem, ManageCredentials or ViewAudit, or the caller is an API token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There is no finished file with this id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`YAGRA_ENABLE_SUPPORT_SEND` is off",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "GitHub gave no code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Inventory storage is unavailable (skeleton mode), or this core is not the leader",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "system"
+        ],
+        "summary": "Stop waiting for the permission on GitHub, or forget one that was given.",
+        "operationId": "drop_support_github",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The file's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Forgotten"
+          },
+          "401": {
+            "description": "No valid bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role lacks any of ManageSystem, ManageCredentials or ViewAudit, or the caller is an API token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Core does not hold the file",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Inventory storage is unavailable (skeleton mode), or this core is not the leader",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/system/support-files/{id}/issue": {
+      "post": {
+        "tags": [
+          "system"
+        ],
+        "summary": "Post the issue again, after it failed. The file is not sent again.",
+        "description": "An earlier try whose answer was lost is looked for first, so there is one issue.",
+        "operationId": "post_support_issue",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The file's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Being posted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupportFile"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role lacks any of ManageSystem, ManageCredentials or ViewAudit, or the caller is an API token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There is no file with this id that was sent with an issue to post",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The caller gave no permission on GitHub (`github_not_allowed`), it is being posted or has been (`support_already_posted`), or `YAGRA_ENABLE_SUPPORT_SEND` is off",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Inventory storage is unavailable (skeleton mode), or this core is not the leader",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/system/support-files/{id}/send": {
       "post": {
         "tags": [
           "system"
         ],
         "summary": "Send a finished support file to the developers.",
-        "description": "The file must have been downloaded: whoever sends it is to have looked at it. It is sealed for them first, so nothing on the way can read it. Poll the file for `send`: whether\nit has arrived. One that did not can be sent again, and is still one request.",
+        "description": "The file must have been downloaded: whoever sends it is to have looked at it. It is sealed for them first, so nothing on the way can read it. Poll the file for `send`: whether\nit has arrived. One that did not can be sent again, and is still one request. With `publisher`\n`sender` the issue is posted after that; `issue` says how it went.",
         "operationId": "send_support_file",
         "parameters": [
           {
@@ -29870,7 +30112,7 @@
             }
           },
           "409": {
-            "description": "It has not been downloaded (`support_not_downloaded`), is being sent or has been, or `YAGRA_ENABLE_SUPPORT_SEND` is off",
+            "description": "It has not been downloaded (`support_not_downloaded`), the caller gave no permission on GitHub (`github_not_allowed`), it is being sent or has been, or `YAGRA_ENABLE_SUPPORT_SEND` is off",
             "content": {
               "application/json": {
                 "schema": {
@@ -42036,6 +42278,16 @@
           "https_token",
           "ssh_key",
           "unknown"
+        ]
+      },
+      "GithubFailure": {
+        "type": "string",
+        "description": "Why GitHub did not do it.",
+        "enum": [
+          "unreachable",
+          "denied",
+          "expired",
+          "refused"
         ]
       },
       "GroupBody": {
@@ -55910,9 +56162,31 @@
             ],
             "description": "The name the download has. Present when `state` is `ready`, like everything below."
           },
+          "github": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SupportGithub",
+                "description": "The sender's permission to post on GitHub for them. Absent until it is asked for, and again\nonce the issue is posted."
+              }
+            ]
+          },
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "issue": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SupportIssue",
+                "description": "How posting the issue with the sender's own account goes. Present once `send` is `sent`,\nwhen they asked for it."
+              }
+            ]
           },
           "kind": {
             "$ref": "#/components/schemas/SupportFileKind"
@@ -56075,6 +56349,97 @@
           "failed"
         ]
       },
+      "SupportGithub": {
+        "type": "object",
+        "description": "Permission to post on GitHub for the person at the screen.",
+        "required": [
+          "state"
+        ],
+        "properties": {
+          "account": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The account that agreed. Present when `state` is `allowed`."
+          },
+          "failure": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/GithubFailure",
+                "description": "Why there is no permission. Present when `state` is `failed`."
+              }
+            ]
+          },
+          "state": {
+            "$ref": "#/components/schemas/SupportGithubState"
+          },
+          "user_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What to enter at `https://github.com/login/device`. Present while `state` is `waiting`."
+          }
+        }
+      },
+      "SupportGithubState": {
+        "type": "string",
+        "enum": [
+          "waiting",
+          "allowed",
+          "failed"
+        ]
+      },
+      "SupportIssue": {
+        "type": "object",
+        "description": "How posting an issue goes.",
+        "required": [
+          "state"
+        ],
+        "properties": {
+          "failure": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/GithubFailure",
+                "description": "Why it is not on GitHub. Present when `state` is `failed`; it can be tried again."
+              }
+            ]
+          },
+          "number": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Present when `state` is `posted`, like `url`.",
+            "minimum": 0
+          },
+          "state": {
+            "$ref": "#/components/schemas/SupportIssueState"
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "SupportIssueState": {
+        "type": "string",
+        "enum": [
+          "posting",
+          "posted",
+          "failed"
+        ]
+      },
       "SupportMessage": {
         "type": "object",
         "description": "One message about a request.",
@@ -56136,18 +56501,30 @@
         "description": "What the sender lets everyone read, in their own words.",
         "required": [
           "title",
-          "body"
+          "body",
+          "publisher"
         ],
         "properties": {
           "body": {
             "type": "string",
             "description": "At most 8000 characters."
           },
+          "publisher": {
+            "$ref": "#/components/schemas/SupportPublisher"
+          },
           "title": {
             "type": "string",
             "description": "1 to 200 characters."
           }
         }
+      },
+      "SupportPublisher": {
+        "type": "string",
+        "description": "Who the public issue is posted by.",
+        "enum": [
+          "sender",
+          "developers"
+        ]
       },
       "SupportRequest": {
         "type": "object",
@@ -56178,6 +56555,13 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "issue_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The GitHub issue its sender posted with their own account. Absent when they did not."
           },
           "kind": {
             "$ref": "#/components/schemas/SupportFileKind"

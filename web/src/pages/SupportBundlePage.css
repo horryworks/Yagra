@@ -45,6 +45,23 @@
   white-space: pre-wrap;
 }
 
+/* The GitHub account, or the code to enter there, with what can be done about it. */
+.sup-account {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--font-md);
+}
+
+.sup-account code {
+  margin-right: var(--space-2);
+  font-size: var(--font-xl);
+  font-weight: 600;
+  line-height: 28px;
+  user-select: all;
+}
+
 /* A sentence of the form that is not under a field. */
 .sup-about {
   margin: 0;

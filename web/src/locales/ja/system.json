@@ -542,6 +542,34 @@
       "warn": {
         "problem": "サポートバンドルを読めるのは horryworks と、horryworks が招いたコントリビューターです。機器の名前、IP アドレス、ログが入っています。秘密情報が残っていることがあります。送ったあとは取り消せません。",
         "device": "サポートバンドルを読めるのは horryworks と、horryworks が招いたコントリビューターです。機器が返した値が入っています。名前や秘密情報が残っていることがあります。送ったあとは取り消せません。"
+      },
+      "publisher": "投稿する人",
+      "publisherSender": "自分の GitHub アカウント",
+      "publisherDevelopers": "Yagra の開発者",
+      "ownHow": "送るとすぐ公開されます。アカウント名はだれでも見られます。",
+      "account": "GitHub アカウント",
+      "accountChange": "変更",
+      "allow": "GitHub で許可する",
+      "code": "GitHub で入力するコード",
+      "copy": "コピー",
+      "copied": "コピーしました",
+      "openGithub": "GitHub を開く",
+      "waiting": "許可を待っています…",
+      "posting": "公開しています…",
+      "notPosted": "公開できませんでした",
+      "postAgain": "もう一度投稿",
+      "permission": {
+        "missing": "GitHub で許可してください",
+        "unreachable": "Yagra から GitHub に接続できません。「Yagra の開発者」を選べば公開できます。",
+        "denied": "GitHub で許可されませんでした。",
+        "expired": "期限が切れました。もう一度許可してください。",
+        "refused": "GitHub が許可を受け付けませんでした。「Yagra の開発者」を選べば公開できます。"
+      },
+      "issueFailure": {
+        "unreachable": "GitHub に接続できませんでした。もう一度投稿しても、2 件にはなりません。",
+        "denied": "GitHub が投稿を許可しませんでした。",
+        "expired": "GitHub の許可が切れました。もう一度許可してください。",
+        "refused": "このアカウントでは投稿できませんでした。理由は core のログにあります。"
       }
     },
     "downloadNext": "サポートバンドルをダウンロードして次へ",

@@ -613,10 +613,11 @@ async fn live_state_with(
         config_bundle: Arc::new(crate::config_bundle::ConfigBundleRepo::new(pool.clone())),
         support: Arc::new(yagra_ops::support_bundle::SupportRepo::new(pool.clone())),
         support_files: yagra_ops::support_files::SupportFiles::default(),
-        // Points at nothing: a test that sends brings its own intake, never the real one.
+        // Point at nothing: a test that sends brings its own, never the real ones.
         support_sender: Arc::new(yagra_ops::support_requests::SupportSender::new(
             yagra_ops::support_requests::SupportRequestRepo::new(pool.clone(), kek.clone()),
             yagra_ops::support_send::Intake::at("http://127.0.0.1:9"),
+            yagra_ops::support_github::Github::at("http://127.0.0.1:9", "http://127.0.0.1:9"),
             true,
             false,
         )),
