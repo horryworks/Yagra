@@ -5078,6 +5078,7 @@ dependencies = [
  "metrics",
  "mimalloc",
  "rand 0.8.6",
+ "regex",
  "serde_json",
  "snmp2",
  "socket2 0.5.10",
