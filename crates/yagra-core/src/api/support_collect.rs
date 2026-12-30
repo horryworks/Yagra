@@ -282,7 +282,7 @@ pub(super) async fn build(
                 );
             }
         }
-        b.finish(&scan, now)
+        b.finish(scan, now)
     })
     .await
     // A `JoinError` here means the assembly panicked or was cancelled — the bundle genuinely was
@@ -974,7 +974,7 @@ mod tests {
         assert!(omitted.contains(&"logs/remote/ (edge-1)"), "{omitted:?}");
         assert!(omitted.contains(&"logs/remote/ (edge-2)"), "{omitted:?}");
         b.finish(
-            &yagra_common::secret_scan::SecretScan::new(),
+            yagra_common::secret_scan::SecretScan::new(),
             chrono::Utc::now(),
         )
         .expect("the bundle still builds");

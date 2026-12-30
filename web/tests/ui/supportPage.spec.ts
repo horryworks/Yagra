@@ -170,6 +170,97 @@ test.describe('sending the file', () => {
   });
 });
 
+test.describe('the requests that were sent', () => {
+  const LIST = '/api/v1/system/support-requests';
+  const row = (n: number, over = {}) => ({
+    id: `00000000-0000-4000-8000-0000000001${String(n).padStart(2, '0')}`,
+    receipt: '7K3F-9Q2M',
+    kind: 'problem',
+    title: `request ${n}`,
+    public: true,
+    file_sent: true,
+    created_by: 'admin',
+    created_at: '2026-01-01T00:00:00Z',
+    ...over,
+  });
+  const talk = {
+    public: 'published',
+    public_url: 'https://github.com/example/example/issues/1',
+    messages: [
+      { id: 1, sender: 'developer', text: 'Which version is it?', at: '2026-01-02T00:00:00Z' },
+    ],
+  };
+  const config = (items: ReturnType<typeof row>[], conversation: typeof talk) => ({
+    mockConfig: {
+      overrides: {
+        ...BOOTSTRAP_OVERRIDES,
+        [LIST]: { can_send: true, items },
+        [`${LIST}/{id}`]: conversation,
+        [`${LIST}/{id}/messages`]: {
+          ...talk,
+          messages: [...talk.messages, { id: 2, sender: 'user', text: '1.0.0', at: '2026-01-03T00:00:00Z' }],
+        },
+      },
+    },
+  });
+
+  test.describe('and answered', () => {
+    test.use(config([row(1, { file_sent: false })], talk));
+
+    test('show the answer, take one back, and lead to the public issue', async ({ page }) => {
+      await page.goto(PATH);
+      const one = page.locator('.sup-row', { hasText: 'request 1' });
+      await expect(one.getByText('Answered')).toBeVisible();
+      await one.locator('summary').click();
+      await expect(one.getByText('Which version is it?')).toBeVisible();
+      await expect(one.getByText('Did not arrive')).toBeVisible();
+      await expect(one.getByRole('link', { name: 'Open on GitHub' })).toHaveAttribute('href', talk.public_url);
+      const say = one.getByRole('button', { name: 'Send message' });
+      await expect(say).toBeDisabled();
+      await one.getByLabel('Message to the developers').fill(' 1.0.0 ');
+      const asked = page.waitForRequest((r) => r.url().endsWith('/messages'));
+      await say.click();
+      expect((await asked).postDataJSON()).toEqual({ text: '1.0.0' });
+      await expect(one.locator('.sup-said')).toHaveCount(2);
+      await expect(one.getByText('Waiting for an answer')).toBeVisible();
+      await expect(one.getByLabel('Message to the developers')).toHaveValue('');
+    });
+  });
+
+  test.describe('and are many', () => {
+    test.use(config(Array.from({ length: 12 }, (_, n) => row(n)), { ...talk, messages: [] }));
+
+    test('are asked about only once they are shown', async ({ page, mock }) => {
+      await page.goto(PATH);
+      const asked = () => mock.served.filter((r) => r.startsWith(`GET ${LIST}/`)).length;
+      await expect.poll(asked).toBe(10);
+      await page.getByRole('button', { name: 'Show all 12' }).click();
+      await expect.poll(asked).toBe(12);
+      await expect(page.locator('.sup-row')).toHaveCount(12);
+    });
+  });
+
+  test.describe('and cannot be asked about', () => {
+    test.use(config([row(1)], talk));
+
+    test('say why and can be asked again', async ({ page }) => {
+      let down = true;
+      await page.route(`**${LIST}/*`, (route) =>
+        down
+          ? route.fulfill({ status: 502, json: { error: { code: 'support_unreachable', message: 'm' } } })
+          : route.fallback(),
+      );
+      await page.goto(PATH);
+      await expect(page.getByText('Could not check')).toBeVisible();
+      await page.locator('.sup-row summary').click();
+      await expect(page.getByText('support.yagra.dev could not be reached.')).toBeVisible();
+      down = false;
+      await page.getByRole('button', { name: 'Try again' }).click();
+      await expect(page.getByText('Which version is it?')).toBeVisible();
+    });
+  });
+});
+
 test.describe('a device support request', () => {
   const NODE = '00000000-0000-4000-8000-000000000001';
   const nodeOf = (kind: string) => ({

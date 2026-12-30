@@ -42,6 +42,7 @@ import type {
   ConfigBundle,
   SupportFile,
   SupportFileRequest,
+  SupportConversation,
   SupportRequests,
   SupportSendRequest,
   CredentialSummary,
@@ -746,6 +747,14 @@ export const api = {
 
   /** What was sent from here, and whether this deployment may send at all. */
   listSupportRequests: (): Promise<SupportRequests> => apiGet('/api/v1/system/support-requests'),
+
+  /** What was said about one of them. Core asks the developers' server at this call only. */
+  getSupportConversation: (id: string): Promise<SupportConversation> =>
+    apiGet('/api/v1/system/support-requests/{id}', { path: { id } }),
+
+  /** Write to the developers about it. Answers the conversation with the new message. */
+  addSupportMessage: (id: string, text: string): Promise<SupportConversation> =>
+    apiPost('/api/v1/system/support-requests/{id}/messages', { path: { id }, body: { text } }),
 
   /** This deployment's monitoring configuration as a portable bundle (ADR-040). Admin-only, and it
    *  carries no secrets. */

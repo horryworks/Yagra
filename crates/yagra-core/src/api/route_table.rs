@@ -2736,6 +2736,18 @@ pub(crate) const ROUTES: &[(&str, &str, Scoping, Mcp)] = &[
     ),
     (
         "GET",
+        "/api/v1/system/support-requests/:id",
+        Global("what the developers replied about the deployment itself; it demands the support bundle's three permissions, whose holder is unscoped"),
+        Exempt("correspondence between a person and the developers of Yagra; it says nothing about the network that is monitored"),
+    ),
+    (
+        "POST",
+        "/api/v1/system/support-requests/:id/messages",
+        Global("a message to the developers about the deployment itself; it demands the support bundle's three permissions, whose holder is unscoped"),
+        NO_MCP_WRITE,
+    ),
+    (
+        "GET",
         "/api/v1/system/support-bundle",
         Global(
             "a diagnostic snapshot of the deployment itself; it demands ManageSystem + \

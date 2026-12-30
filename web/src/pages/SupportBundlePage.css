@@ -40,7 +40,8 @@
   overflow-wrap: anywhere;
 }
 
-.sup-published p {
+.sup-published p,
+.sup-said {
   margin: 0;
   white-space: pre-wrap;
 }
@@ -95,6 +96,10 @@
   line-height: 20px;
 }
 
+.sup-title {
+  min-width: 0;
+}
+
 .sup-size {
   margin-left: auto;
   color: var(--text-secondary);
@@ -102,7 +107,8 @@
   white-space: nowrap;
 }
 
-.sup-row ul {
+.sup-row ul,
+.sup-row .sup-talk {
   margin: 0;
   padding: 0 var(--space-3) var(--space-2) var(--space-6);
   color: var(--text-secondary);

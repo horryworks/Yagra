@@ -29943,6 +29943,214 @@
         }
       }
     },
+    "/api/v1/system/support-requests/{id}": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "summary": "What the developers replied to a request, and what was written back.",
+        "description": "Core asks them when this is called and at no other time.",
+        "operationId": "get_support_conversation",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The request's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The messages, oldest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupportConversation"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role lacks any of ManageSystem, ManageCredentials or ViewAudit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There is no such request, or the developers no longer keep it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`YAGRA_ENABLE_SUPPORT_SEND` is off",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The developers' server could not be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Inventory storage is unavailable (skeleton mode), or this core is not the leader",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/system/support-requests/{id}/messages": {
+      "post": {
+        "tags": [
+          "system"
+        ],
+        "summary": "Write to the developers about a request.",
+        "description": "A text that holds a stored credential, a token or a private key is refused.",
+        "operationId": "add_support_message",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The request's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SupportMessageRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The messages, with this one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupportConversation"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`text` is empty, too long, or holds a secret",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role lacks any of ManageSystem, ManageCredentials or ViewAudit, or the caller is an API token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There is no such request, or the developers no longer keep it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "No more messages are taken for this request, or `YAGRA_ENABLE_SUPPORT_SEND` is off",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The developers' server could not be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Inventory storage is unavailable (skeleton mode), or this core is not the leader",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/system/upgrade": {
       "get": {
         "tags": [
@@ -55382,6 +55590,33 @@
           }
         }
       },
+      "SupportConversation": {
+        "type": "object",
+        "description": "What was said about a request, and whether everyone can read it.",
+        "required": [
+          "public",
+          "messages"
+        ],
+        "properties": {
+          "messages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SupportMessage"
+            },
+            "description": "Oldest first."
+          },
+          "public": {
+            "$ref": "#/components/schemas/SupportPublic"
+          },
+          "public_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where everyone reads it. Present when `public` is `published`."
+          }
+        }
+      },
       "SupportFact": {
         "type": "object",
         "description": "One line about a request, as a name and a value.",
@@ -55640,6 +55875,62 @@
           "making",
           "ready",
           "failed"
+        ]
+      },
+      "SupportMessage": {
+        "type": "object",
+        "description": "One message about a request.",
+        "required": [
+          "id",
+          "sender",
+          "text",
+          "at"
+        ],
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "sender": {
+            "$ref": "#/components/schemas/SupportMessageSender"
+          },
+          "text": {
+            "type": "string"
+          }
+        }
+      },
+      "SupportMessageRequest": {
+        "type": "object",
+        "description": "A message to the developers.",
+        "required": [
+          "text"
+        ],
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "1 to 4000 characters."
+          }
+        }
+      },
+      "SupportMessageSender": {
+        "type": "string",
+        "description": "Who wrote a message.",
+        "enum": [
+          "developer",
+          "user"
+        ]
+      },
+      "SupportPublic": {
+        "type": "string",
+        "description": "Whether everyone can read a request.",
+        "enum": [
+          "no",
+          "waiting",
+          "published"
         ]
       },
       "SupportRequest": {

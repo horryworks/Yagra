@@ -333,6 +333,8 @@ pub struct Finished {
     pub archive: Vec<u8>,
     pub files: Vec<ManifestFile>,
     pub notices: Vec<Notice>,
+    /// What the files were checked with, for the words that are sent beside them.
+    pub scan: SecretScan,
 }
 
 /// What the redaction scan did, reported so a reviewer can see it ran rather than trusting that it
@@ -570,11 +572,7 @@ impl BundleBuilder {
     ///
     /// `now` is passed in rather than read here so the timestamp in the manifest, the archive
     /// headers and the download filename are one value.
-    pub fn finish(
-        mut self,
-        scan: &SecretScan,
-        now: DateTime<Utc>,
-    ) -> Result<Finished, BundleError> {
+    pub fn finish(mut self, scan: SecretScan, now: DateTime<Utc>) -> Result<Finished, BundleError> {
         let files_scanned = self.files.len();
         let bytes_scanned = self.files.iter().map(|f| f.bytes.len()).sum();
         for f in std::mem::take(&mut self.files) {
@@ -642,6 +640,7 @@ impl BundleBuilder {
             archive: gz.finish()?,
             files: manifest.files,
             notices: self.notices,
+            scan,
         })
     }
 }
@@ -1098,7 +1097,7 @@ mod tests {
             "the log",
             b"connecting to postgres://yagra:s3cretpw@db:5432/yagra".to_vec(),
         );
-        let out = b.finish(&SecretScan::new(), Utc::now()).unwrap().archive;
+        let out = b.finish(SecretScan::new(), Utc::now()).unwrap().archive;
 
         let mut whole = String::new();
         let mut paths = Vec::new();
@@ -1144,7 +1143,7 @@ mod tests {
             .unwrap();
         b.add_bytes("metrics/core.prom", "the scrape", b"yagra_up 1\n".to_vec());
         b.omit("something", "a reason");
-        let out = b.finish(&SecretScan::new(), Utc::now()).unwrap().archive;
+        let out = b.finish(SecretScan::new(), Utc::now()).unwrap().archive;
 
         // gzip magic — the response really is an archive, not a JSON error rendered as one.
         assert_eq!(&out[..2], &[0x1f, 0x8b]);
@@ -1194,7 +1193,7 @@ mod tests {
         for i in 0..5 {
             b.add_bytes(&format!("s/{i}.json"), "a section", vec![b'x'; 10 + i]);
         }
-        let out = b.finish(&SecretScan::new(), Utc::now()).unwrap().archive;
+        let out = b.finish(SecretScan::new(), Utc::now()).unwrap().archive;
         let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(&out[..]));
         let mut in_archive: Vec<(String, u64)> = archive
             .entries()
@@ -1238,7 +1237,7 @@ mod tests {
     fn the_readme_states_both_halves_of_the_contract() {
         let mut b = BundleBuilder::new(6);
         b.add_bytes("health/version.json", "the running version", b"{}".to_vec());
-        let out = b.finish(&SecretScan::new(), Utc::now()).unwrap().archive;
+        let out = b.finish(SecretScan::new(), Utc::now()).unwrap().archive;
         let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(&out[..]));
         let mut readme = String::new();
         for entry in archive.entries().unwrap() {

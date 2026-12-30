@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import { ApiError } from '../services/api';
 import { describe, expect, it } from 'vitest';
 import { unixToLocalInput } from '../lib/format';
 import {
+  answered,
+  talkFailure,
   addressOk,
   deviceErrors,
   deviceRequest,
@@ -164,5 +167,24 @@ describe('the address to answer to', () => {
     for (const bad of ['user', '@example.com', 'user@', 'a b@example.com', 'a@b@c', long]) {
       expect(addressOk(bad), bad).toBe(false);
     }
+  });
+});
+
+describe('what was said about a request', () => {
+  const said = (...senders: ('developer' | 'user')[]) => ({
+    messages: senders.map((sender, id) => ({ id, sender, text: 't', at: '2026-01-01T00:00:00Z' })),
+  });
+
+  it('is answered while the last word is the developers\'', () => {
+    expect(answered(said())).toBe(false);
+    expect(answered(said('developer'))).toBe(true);
+    expect(answered(said('developer', 'user'))).toBe(false);
+  });
+
+  it('names the failures it knows and calls every other one internal', () => {
+    const failed = (code: string) => talkFailure(new ApiError(code, 'm', 400));
+    expect(failed('text_holds_secret')).toBe('secret');
+    expect(failed('toString')).toBe('internal');
+    expect(talkFailure(new TypeError('no network'))).toBe('internal');
   });
 });

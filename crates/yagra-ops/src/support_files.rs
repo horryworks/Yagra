@@ -158,7 +158,7 @@ fn contents_of(files: &[ManifestFile]) -> Vec<SupportFileEntry> {
 }
 
 impl Ready {
-    /// A finished archive and what it is about.
+    /// A finished archive and what it is about, checked with what the archive was checked with.
     #[must_use]
     pub fn new(f: Finished, outline: Outline) -> Self {
         let contents = contents_of(&f.files);
@@ -168,7 +168,7 @@ impl Ready {
             contents,
             notices: f.notices,
             device: None,
-            outline,
+            outline: outline.without_secrets(&f.scan),
         }
     }
 

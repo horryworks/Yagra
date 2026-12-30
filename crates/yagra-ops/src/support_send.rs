@@ -9,6 +9,7 @@
 //! every product of the family uses the same one.
 
 use crate::support_files::SupportFileKind;
+use chrono::{DateTime, Utc};
 use data_encoding::{BASE64, BASE64URL_NOPAD};
 use ring::aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_256_GCM};
 use ring::agreement::{agree_ephemeral, EphemeralPrivateKey, UnparsedPublicKey, ECDH_P256};
@@ -18,6 +19,7 @@ use serde::{Deserialize, Serialize};
 use std::time::Duration;
 use uuid::Uuid;
 use yagra_base::http::{client, Redirects};
+use yagra_common::secret_scan::{contains_private_key_block, SecretScan};
 
 /// Where requests go. Not a setting: a deployment that must not send switches it off, and one that
 /// could be pointed elsewhere could be pointed at somebody else.
@@ -121,6 +123,12 @@ impl Token {
         Ok(Self(BASE64URL_NOPAD.encode(&raw)))
     }
 
+    /// A token that was stored.
+    #[must_use]
+    pub fn stored(text: String) -> Self {
+        Self(text)
+    }
+
     /// The text to seal and store.
     #[must_use]
     pub fn expose(&self) -> &str {
@@ -169,6 +177,52 @@ pub struct Outline {
     pub group_key: Option<String>,
     /// The language the WebUI is shown in, to answer in.
     pub language: Option<String>,
+}
+
+/// Written in place of a line that held a secret.
+const TAKEN_OUT: &str = "[a line that held a password or a key was taken out]";
+
+impl Outline {
+    /// The same words without the secrets `scan` knows. They leave as plain text, unlike the file,
+    /// and somebody describing a problem may paste a password into it.
+    #[must_use]
+    pub fn without_secrets(mut self, scan: &SecretScan) -> Self {
+        // The title is the body's first line cut short, and half a password is not recognised.
+        let title = self.text.title.as_str();
+        let mut lines = self.text.body.lines();
+        if lines.any(|l| l.trim().starts_with(title) && scan.check(l.as_bytes()).is_some()) {
+            self.text.title = TAKEN_OUT.to_owned();
+        }
+        let facts = self.text.facts.iter_mut().chain(&mut self.private_facts);
+        for s in [&mut self.text.title, &mut self.text.body]
+            .into_iter()
+            .chain(facts.map(|f| &mut f.value))
+        {
+            take_out(s, scan);
+        }
+        let clean = |s: &String| scan.check(s.as_bytes()).is_none();
+        self.group_key = self.group_key.filter(clean);
+        self.language = self.language.filter(clean);
+        self
+    }
+}
+
+fn take_out(s: &mut String, scan: &SecretScan) {
+    let holds = |s: &str| scan.check(s.as_bytes()).is_some();
+    if !holds(s) {
+        return;
+    }
+    let lines: Vec<&str> = s
+        .lines()
+        .map(|l| if holds(l) { TAKEN_OUT } else { l })
+        .collect();
+    let left = lines.join("\n");
+    // A private key is many lines and only two of them say so; another secret may span two.
+    *s = if contains_private_key_block(s) || holds(&left) {
+        TAKEN_OUT.to_owned()
+    } else {
+        left
+    };
 }
 
 /// The file, as a request announces it.
@@ -258,6 +312,104 @@ pub enum SupportSendFailure {
     Internal,
 }
 
+/// What was said about a request, and whether everyone can read it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+pub struct SupportConversation {
+    pub public: SupportPublic,
+    /// Where everyone reads it. Present when `public` is `published`.
+    pub public_url: Option<String>,
+    /// Oldest first.
+    pub messages: Vec<SupportMessage>,
+}
+
+/// Whether everyone can read a request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SupportPublic {
+    /// Its sender did not ask for it.
+    No,
+    /// The developers have not let it through yet.
+    Waiting,
+    Published,
+}
+
+/// One message about a request.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+pub struct SupportMessage {
+    pub id: i64,
+    pub sender: SupportMessageSender,
+    pub text: String,
+    pub at: DateTime<Utc>,
+}
+
+/// Who wrote a message.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SupportMessageSender {
+    Developer,
+    /// Somebody at this deployment.
+    User,
+}
+
+/// Why the replies could not be asked for, or a message did not arrive.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AskFailure {
+    /// The intake could not be reached, or something else answered in its place.
+    Unreachable,
+    /// It no longer has the request.
+    Gone,
+    /// It takes no more messages about this request.
+    MessageLimit,
+    Refused,
+    /// The token of the request could not be read here.
+    Internal,
+}
+
+/// The conversation as the intake writes it. A word this build does not know came from a newer one.
+#[derive(Deserialize)]
+struct Thread {
+    public: String,
+    public_url: Option<String>,
+    messages: Vec<Said>,
+}
+#[derive(Deserialize)]
+struct Said {
+    id: i64,
+    sender: String,
+    text: String,
+    created_at: i64,
+}
+
+impl From<Thread> for SupportConversation {
+    fn from(t: Thread) -> Self {
+        // It becomes a link on a page, so it is one to where the issues are or it is nothing.
+        let public_url = t
+            .public_url
+            .filter(|u| u.starts_with("https://github.com/"));
+        let message = |m: Said| {
+            Some(SupportMessage {
+                id: m.id,
+                sender: match m.sender.as_str() {
+                    "developer" => SupportMessageSender::Developer,
+                    "user" => SupportMessageSender::User,
+                    _ => return None,
+                },
+                text: m.text,
+                at: DateTime::from_timestamp(m.created_at, 0)?,
+            })
+        };
+        Self {
+            public: match t.public.as_str() {
+                "published" => SupportPublic::Published,
+                "waiting" => SupportPublic::Waiting,
+                _ => SupportPublic::No,
+            },
+            public_url,
+            messages: t.messages.into_iter().filter_map(message).collect(),
+        }
+    }
+}
+
 #[derive(Deserialize)]
 struct Taken {
     file: String,
@@ -333,7 +485,75 @@ impl Intake {
             .body(sealed)
             .send()
             .await;
-        answered::<Taken>(sent).await.map(drop)
+        answered::<Taken>(sent).await?;
+        Ok(())
+    }
+
+    /// What was said about a request that was handed in.
+    ///
+    /// # Errors
+    /// Why it is not known.
+    pub async fn thread(&self, id: Uuid, token: &Token) -> Result<SupportConversation, AskFailure> {
+        let ask = self.ask.get(format!("{}/v1/requests/{id}", self.base));
+        let sent = ask.bearer_auth(token.expose()).send().await;
+        Ok(answered::<Thread>(sent).await?.into())
+    }
+
+    /// Add to what was said.
+    ///
+    /// # Errors
+    /// Why it did not arrive.
+    pub async fn say(
+        &self,
+        id: Uuid,
+        token: &Token,
+        text: &str,
+    ) -> Result<SupportConversation, AskFailure> {
+        let sent = self
+            .ask
+            .post(format!("{}/v1/requests/{id}/messages", self.base))
+            .bearer_auth(token.expose())
+            .json(&serde_json::json!({ "text": text }))
+            .send()
+            .await;
+        Ok(answered::<Thread>(sent).await?.into())
+    }
+}
+
+/// Why there is no answer.
+enum NoAnswer {
+    /// The intake could not be reached, or something else answered in its place.
+    Nobody,
+    /// It said no, with this code.
+    No(String),
+}
+
+impl From<NoAnswer> for SupportSendFailure {
+    fn from(why: NoAnswer) -> Self {
+        let NoAnswer::No(code) = why else {
+            return Self::Unreachable;
+        };
+        match code.as_str() {
+            "daily_limit" => Self::DailyLimit,
+            "full" => Self::Full,
+            "file_too_large" => Self::TooLarge,
+            "internal" => Self::Unreachable,
+            _ => Self::Refused,
+        }
+    }
+}
+
+impl From<NoAnswer> for AskFailure {
+    fn from(why: NoAnswer) -> Self {
+        let NoAnswer::No(code) = why else {
+            return Self::Unreachable;
+        };
+        match code.as_str() {
+            "not_found" => Self::Gone,
+            "message_limit" => Self::MessageLimit,
+            "internal" => Self::Unreachable,
+            _ => Self::Refused,
+        }
     }
 }
 
@@ -341,35 +561,71 @@ impl Intake {
 /// sent or the address with a token in it.
 async fn answered<T: serde::de::DeserializeOwned>(
     sent: reqwest::Result<reqwest::Response>,
-) -> Result<T, SupportSendFailure> {
-    let unreachable = |e: reqwest::Error| {
+) -> Result<T, NoAnswer> {
+    let nobody = |e: reqwest::Error| {
         tracing::warn!(error = %e.without_url(), "support request: the intake did not answer");
-        SupportSendFailure::Unreachable
+        NoAnswer::Nobody
     };
-    let resp = sent.map_err(unreachable)?;
+    let resp = sent.map_err(nobody)?;
     let status = resp.status();
     if status.is_success() {
-        return resp.json().await.map_err(unreachable);
+        return resp.json().await.map_err(nobody);
     }
     // A proxy or a sign-in page in between answers too, but not in the intake's words.
     let Ok(Problem { error }) = resp.json::<Problem>().await else {
         tracing::warn!(%status, "support request: something else answered for the intake");
-        return Err(SupportSendFailure::Unreachable);
+        return Err(NoAnswer::Nobody);
     };
     tracing::warn!(%status, code = %error.code, "support request: not taken");
-    Err(match error.code.as_str() {
-        "daily_limit" => SupportSendFailure::DailyLimit,
-        "full" => SupportSendFailure::Full,
-        "file_too_large" => SupportSendFailure::TooLarge,
-        "internal" => SupportSendFailure::Unreachable,
-        _ => SupportSendFailure::Refused,
-    })
+    Err(NoAnswer::No(error.code))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use yagra_base::httpfake::serve;
+
+    fn typed(title: &str, body: &str, fact: &str) -> Outline {
+        Outline {
+            text: SupportText {
+                title: title.into(),
+                body: body.into(),
+                facts: vec![SupportFact::new("Model", fact)],
+            },
+            private_facts: vec![SupportFact::new("Browser", fact)],
+            group_key: Some(fact.into()),
+            language: Some("en".into()),
+        }
+    }
+
+    #[test]
+    fn a_secret_somebody_typed_does_not_leave_as_plain_text() {
+        let scan = SecretScan::new().with_literals("x", ["swordfish9".to_owned()]);
+        let clean = |o: Outline| o.without_secrets(&scan);
+
+        let fine = typed("it broke", "it broke\n\nyesterday", "C9300");
+        assert_eq!(
+            clean(fine.clone()),
+            fine,
+            "ordinary words are left as they are"
+        );
+
+        let body = "it broke\nsnmp uses swordfish9 here\nsince noon";
+        let o = clean(typed("it broke", body, "a swordfish9"));
+        assert_eq!(o.text.title, "it broke");
+        assert_eq!(o.text.body, format!("it broke\n{TAKEN_OUT}\nsince noon"));
+        assert_eq!(o.text.facts[0].value, TAKEN_OUT);
+        assert_eq!(o.private_facts[0].value, TAKEN_OUT);
+        assert_eq!((o.group_key, o.language.as_deref()), (None, Some("en")));
+
+        // The title was cut in the middle of the password.
+        let o = clean(typed("use swordf", "use swordfish9", ""));
+        assert_eq!((&*o.text.title, &*o.text.body), (TAKEN_OUT, TAKEN_OUT));
+
+        // Its middle lines look like nothing.
+        let key = "help\n-----BEGIN PRIVATE KEY-----\nMIIEabc\n-----END PRIVATE KEY-----";
+        assert_eq!(clean(typed("help", key, "")).text.body, TAKEN_OUT);
+    }
 
     /// The other side of [`seal_for`], as the developers' tool does it.
     fn open(sealed: &[u8], key: EphemeralPrivateKey, recipient: &[u8]) -> Option<Vec<u8>> {
@@ -506,6 +762,57 @@ mod tests {
         // A sign-in page of a network in between, with either kind of status.
         assert_eq!(asked(200, "<html>").await, Err(F::Unreachable));
         assert_eq!(asked(403, "<html>").await, Err(F::Unreachable));
+    }
+
+    #[tokio::test]
+    async fn a_conversation_is_read_and_what_is_not_known_is_left_out() {
+        let body = r#"{"receipt":"A","created_at":1,"file":"stored","public":"published",
+            "public_url":"javascript:alert(1)","messages":[
+            {"id":1,"sender":"developer","text":"try this","created_at":1767052900},
+            {"id":2,"sender":"robot","text":"x","created_at":1767052901},
+            {"id":3,"sender":"user","text":"it works","created_at":1767052902}]}"#;
+        let (addr, seen) = serve(vec![(200, body.into()), (200, body.into())]).await;
+        let (intake, token) = (Intake::at(&format!("http://{addr}")), Token::new().unwrap());
+        let c = intake.thread(Uuid::nil(), &token).await.unwrap();
+        assert_eq!((c.public, c.public_url), (SupportPublic::Published, None));
+        let who: Vec<_> = c.messages.iter().map(|m| (m.id, m.sender)).collect();
+        assert_eq!(
+            who,
+            [
+                (1, SupportMessageSender::Developer),
+                (3, SupportMessageSender::User)
+            ]
+        );
+        intake.say(Uuid::nil(), &token, "it works").await.unwrap();
+        let seen = seen.lock().unwrap();
+        let path = format!("/v1/requests/{}", Uuid::nil());
+        assert_eq!((&*seen[0].method, &*seen[0].path), ("GET", &*path));
+        assert_eq!(seen[1].path, format!("{path}/messages"));
+        assert_eq!(seen[1].body, r#"{"text":"it works"}"#);
+        for s in seen.iter() {
+            assert!(s.head.contains(&format!("Bearer {}", token.expose())));
+        }
+    }
+
+    #[tokio::test]
+    async fn each_reason_there_is_no_conversation_is_told_apart() {
+        use AskFailure as F;
+        for (status, body, want) in [
+            (404, r#"{"error":{"code":"not_found"}}"#, F::Gone),
+            (
+                429,
+                r#"{"error":{"code":"message_limit"}}"#,
+                F::MessageLimit,
+            ),
+            (400, r#"{"error":{"code":"invalid_request"}}"#, F::Refused),
+            (500, r#"{"error":{"code":"internal"}}"#, F::Unreachable),
+            (404, "<html>", F::Unreachable),
+        ] {
+            let (addr, _) = serve(vec![(status, body.into())]).await;
+            let intake = Intake::at(&format!("http://{addr}"));
+            let got = intake.thread(Uuid::nil(), &Token::new().unwrap()).await;
+            assert_eq!(got, Err(want), "{status} {body}");
+        }
     }
 
     #[tokio::test]

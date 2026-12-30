@@ -396,8 +396,8 @@
       "why": "before ADR-246"
     },
     "pages/SupportBundlePage.css": {
-      "lines": 117,
-      "why": "the folding list of what a support file holds, with a size per section (ADR-297)"
+      "lines": 122,
+      "why": "the folding list of what a support file holds, with a size per section (ADR-297), and of the requests that were sent (ADR-300)"
     },
     "pages/SystemHealthPage.css": {
       "lines": 84,

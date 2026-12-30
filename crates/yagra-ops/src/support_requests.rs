@@ -6,15 +6,15 @@
 
 use crate::support_files::{receipt_of, Ready, SupportFileKind};
 use crate::support_send::{
-    seal, Choices, Envelope, FileNote, Intake, SupportSendFailure, Token, MAX_FILE_BYTES,
-    SEAL_BYTES,
+    seal, AskFailure, Choices, Envelope, FileNote, Intake, SupportConversation, SupportSendFailure,
+    Token, MAX_FILE_BYTES, SEAL_BYTES,
 };
 use chrono::{DateTime, Utc};
 use serde::Serialize;
 use sqlx::{PgPool, Row};
 use std::sync::Arc;
 use uuid::Uuid;
-use yagra_base::sealed_row::BindSealed;
+use yagra_base::sealed_row::{sealed_from_row, BindSealed};
 use yagra_base::secrets::Kek;
 use yagra_secrets::EnvelopeCipher;
 
@@ -85,6 +85,21 @@ impl SupportRequestRepo {
             .execute(&self.pool)
             .await?;
         Ok(())
+    }
+
+    /// The token of a request, or `None` when there is no such request.
+    async fn token(&self, id: Uuid) -> anyhow::Result<Option<Token>> {
+        let row = sqlx::query(
+            "SELECT key_id, wrapped_dek, dek_nonce, ciphertext, ct_nonce \
+             FROM support_requests WHERE id = $1",
+        )
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await?;
+        let Some(row) = row else { return Ok(None) };
+        let plain = self.cipher.open(&sealed_from_row(&row)?)?;
+        let text = std::str::from_utf8(plain.as_slice())?;
+        Ok(Some(Token::stored(text.to_owned())))
     }
 
     /// Every request sent, newest first.
@@ -202,6 +217,26 @@ impl SupportSender {
         tracing::info!(receipt = %receipt_of(p.id), "support request sent");
         Ok(())
     }
+
+    /// What was said about a request; with `text`, after adding that to it.
+    ///
+    /// # Errors
+    /// Why it is not known, or the text did not arrive.
+    pub async fn converse(
+        &self,
+        id: Uuid,
+        text: Option<&str>,
+    ) -> Result<SupportConversation, AskFailure> {
+        let token = self.requests.token(id).await.map_err(|e| {
+            tracing::error!(error = %e, "support request: reading its token failed");
+            AskFailure::Internal
+        })?;
+        let token = token.ok_or(AskFailure::Gone)?;
+        match text {
+            None => self.intake.thread(id, &token).await,
+            Some(text) => self.intake.say(id, &token, text).await,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -275,6 +310,10 @@ mod tests {
         let one = s.requests.list().await.unwrap();
         assert_eq!((one.len(), one[0].file_sent), (1, true));
         assert!(one[0].public, "the last choice counts");
+
+        // The stored token is the one the request was handed in with.
+        let read = s.requests.token(id).await.unwrap().unwrap();
+        assert_eq!(read.expose(), token.expose());
         assert_eq!(
             (one[0].receipt.as_str(), one[0].created_by.as_str()),
             (&*receipt_of(id), "a")
@@ -315,5 +354,6 @@ mod tests {
             .map(|r| r.id)
             .collect();
         assert_eq!(left, [new]);
+        assert_eq!(s.converse(old, None).await, Err(AskFailure::Gone));
     }
 }

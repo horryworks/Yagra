@@ -475,6 +475,35 @@
       "deviceIdentity": "Maker, model, OS and what is collected today",
       "deviceWalk": "What the device answers over SNMP"
     },
+    "requests": {
+      "title": "Requests sent",
+      "all": "Show all {{n}}",
+      "answered": "Answered",
+      "waiting": "Waiting for an answer",
+      "unknown": "Could not check",
+      "at": "Sent",
+      "by": "Sent by",
+      "file": "File",
+      "fileLost": "Did not arrive",
+      "public": "Public issue",
+      "publicOpen": "Open on GitHub",
+      "publicWaiting": "Waiting for the developers",
+      "from": {
+        "developer": "Developers",
+        "user": "From here"
+      },
+      "message": "Message to the developers",
+      "say": "Send message",
+      "again": "Try again",
+      "failure": {
+        "unreachable": "support.yagra.dev could not be reached.",
+        "gone": "The developers no longer keep this request.",
+        "limit": "No more messages are taken for this request.",
+        "refused": "The message was not accepted. The reason is in the log of core.",
+        "secret": "Take the password, token or key out of the message.",
+        "internal": "Something went wrong. The cause is in the log of core."
+      }
+    },
     "send": {
       "action": "Send to the developers",
       "sending": "Sending the file…",

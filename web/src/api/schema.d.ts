@@ -6163,6 +6163,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/system/support-requests/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What the developers replied to a request, and what was written back.
+         * @description Core asks them when this is called and at no other time.
+         */
+        get: operations["get_support_conversation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system/support-requests/{id}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Write to the developers about a request.
+         * @description A text that holds a stored credential, a token or a private key is refused.
+         */
+        post: operations["add_support_message"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/system/upgrade": {
         parameters: {
             query?: never;
@@ -17790,6 +17830,14 @@ export interface components {
              */
             group_id?: string | null;
         };
+        /** @description What was said about a request, and whether everyone can read it. */
+        SupportConversation: {
+            /** @description Oldest first. */
+            messages: components["schemas"]["SupportMessage"][];
+            public: components["schemas"]["SupportPublic"];
+            /** @description Where everyone reads it. Present when `public` is `published`. */
+            public_url?: string | null;
+        };
         /** @description One line about a request, as a name and a value. */
         SupportFact: {
             name: string;
@@ -17869,6 +17917,30 @@ export interface components {
          * @enum {string}
          */
         SupportFileState: "making" | "ready" | "failed";
+        /** @description One message about a request. */
+        SupportMessage: {
+            /** Format: date-time */
+            at: string;
+            /** Format: int64 */
+            id: number;
+            sender: components["schemas"]["SupportMessageSender"];
+            text: string;
+        };
+        /** @description A message to the developers. */
+        SupportMessageRequest: {
+            /** @description 1 to 4000 characters. */
+            text: string;
+        };
+        /**
+         * @description Who wrote a message.
+         * @enum {string}
+         */
+        SupportMessageSender: "developer" | "user";
+        /**
+         * @description Whether everyone can read a request.
+         * @enum {string}
+         */
+        SupportPublic: "no" | "waiting" | "published";
         /** @description One request that was sent. */
         SupportRequest: {
             /** Format: date-time */
@@ -43292,6 +43364,173 @@ export interface operations {
             };
             /** @description Role lacks any of ManageSystem, ManageCredentials or ViewAudit */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Inventory storage is unavailable (skeleton mode), or this core is not the leader */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    get_support_conversation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The request's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The messages, oldest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SupportConversation"];
+                };
+            };
+            /** @description No valid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Role lacks any of ManageSystem, ManageCredentials or ViewAudit */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description There is no such request, or the developers no longer keep it */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description `YAGRA_ENABLE_SUPPORT_SEND` is off */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description The developers' server could not be reached */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Inventory storage is unavailable (skeleton mode), or this core is not the leader */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    add_support_message: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The request's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SupportMessageRequest"];
+            };
+        };
+        responses: {
+            /** @description The messages, with this one */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SupportConversation"];
+                };
+            };
+            /** @description `text` is empty, too long, or holds a secret */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description No valid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Role lacks any of ManageSystem, ManageCredentials or ViewAudit, or the caller is an API token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description There is no such request, or the developers no longer keep it */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description No more messages are taken for this request, or `YAGRA_ENABLE_SUPPORT_SEND` is off */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description The developers' server could not be reached */
+            502: {
                 headers: {
                     [name: string]: unknown;
                 };

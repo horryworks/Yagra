@@ -194,6 +194,7 @@ import {
   SUPPORT_SECTIONS,
   SUPPORT_STEPS,
   SEND_FAILURES,
+  TALK_FAILURES,
 } from './pages/supportFile';
 import { RETENTION_FIELDS, RETENTION_SUBJECTS } from './pages/retentionSettings';
 import {
@@ -1104,6 +1105,8 @@ describe('i18n coverage for enum-driven dynamic keys', () => {
     expectKeys('support holds', locales, 'support.holds.', Object.values(SECTION_HOLDS).filter((h) => h !== null));
     expectKeys('support failure', locales, 'support.failure.', [...SUPPORT_FAILURES, 'gone', 'download']);
     expectKeys('support send failure', locales, 'support.send.failure.', SEND_FAILURES);
+    expectKeys('support talk failure', locales, 'support.requests.failure.', [...Object.values(TALK_FAILURES), 'internal']);
+    expectKeys('support message sender', locales, 'support.requests.from.', ['developer', 'user']);
     expectKeys('support kind', locales, 'support.kind.', SUPPORT_KINDS);
     expectKeys('device value', locales, 'support.device.value.', DEVICE_VALUES);
     expectKeys('device read end', locales, 'support.device.stopped.', DEVICE_READ_ENDS);

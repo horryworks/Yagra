@@ -296,7 +296,7 @@ pub(super) async fn make(
              simulated agent (snmpsim) serves. Names, addresses and serial numbers are replaced",
             recording.to_bytes(),
         );
-        let made = b.finish(&scan, now)?;
+        let made = b.finish(scan, now)?;
         tracing::info!(
             bytes = made.archive.len(),
             rows = outcome.rows,

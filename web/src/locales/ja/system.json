@@ -467,6 +467,35 @@
       "deviceIdentity": "メーカー・機種・OS と、今集めている項目",
       "deviceWalk": "機器の SNMP の応答"
     },
+    "requests": {
+      "title": "送った依頼",
+      "all": "{{n}} 件すべてを表示",
+      "answered": "返事あり",
+      "waiting": "返事待ち",
+      "unknown": "確認できません",
+      "at": "送った日時",
+      "by": "送った人",
+      "file": "ファイル",
+      "fileLost": "届いていません",
+      "public": "公開の Issue",
+      "publicOpen": "GitHub で開く",
+      "publicWaiting": "開発者の確認待ち",
+      "from": {
+        "developer": "開発者",
+        "user": "こちらから"
+      },
+      "message": "開発者へのメッセージ",
+      "say": "メッセージを送る",
+      "again": "もう一度",
+      "failure": {
+        "unreachable": "support.yagra.dev につながりませんでした。",
+        "gone": "この依頼は、もう開発者のところに残っていません。",
+        "limit": "この依頼には、もうメッセージを送れません。",
+        "refused": "受け付けられませんでした。理由は core のログにあります。",
+        "secret": "メッセージからパスワード、トークン、鍵を取り除いてください。",
+        "internal": "うまくいきませんでした。原因は core のログにあります。"
+      }
+    },
     "send": {
       "action": "開発者に送る",
       "sending": "ファイルを送っています…",

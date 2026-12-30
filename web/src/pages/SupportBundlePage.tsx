@@ -33,6 +33,7 @@ import { useCan } from '../store';
 import { api, ApiError, errMsg } from '../services/api';
 import { pollWhileVisible } from '../lib/sharedPoll';
 import { saveBlob } from '../lib/download';
+import { SupportRequestList } from './SupportRequestList';
 import { displayTimeZone } from '../lib/timeZone';
 import { formatBytes, formatCount, formatScheduleTime, unixToLocalInput } from '../lib/format';
 import {
@@ -40,6 +41,7 @@ import {
   type NodeGroup,
   type SupportFile,
   type SupportFileRequest,
+  type SupportRequests,
   type SupportText,
 } from '../types/api';
 import {
@@ -143,13 +145,18 @@ function SupportFileMaker() {
 
   /** Only a deployment that says so may not send; one that has not answered refuses the request
    *  itself. */
-  const [canSend, setCanSend] = useState(true);
+  const [requests, setRequests] = useState<SupportRequests | null>(null);
+  const canSend = requests?.can_send ?? true;
+  const arrived = file?.send?.state === 'sent';
   useEffect(() => {
     api
       .listSupportRequests()
-      .then((r) => setCanSend(r.can_send))
+      .then(setRequests)
       .catch(() => undefined);
-  }, []);
+  }, [arrived]);
+  const sentBefore = canSend && !!requests && requests.items.length > 0 && (
+    <SupportRequestList items={requests.items} />
+  );
 
   const making = file?.state === 'making' ? file.id : null;
   /** The file whose state changes without this screen: being made, or on its way. */
@@ -226,83 +233,89 @@ function SupportFileMaker() {
 
   if (file?.state === 'ready') {
     return (
-      <Result
-        file={file}
-        canSend={canSend}
-        onSent={setFile}
-        wantedFrom={file.kind === 'problem' ? wanted.current : null}
-        onBack={discard}
-        onWider={() => send(deviceRequest(device, true, client()))}
-      />
+      <>
+        <Result
+          file={file}
+          canSend={canSend}
+          onSent={setFile}
+          wantedFrom={file.kind === 'problem' ? wanted.current : null}
+          onBack={discard}
+          onWider={() => send(deviceRequest(device, true, client()))}
+        />
+        {sentBefore}
+      </>
     );
   }
   const busy = starting || making !== null;
   const labelOf = (node: { id: string; name: string } | null) =>
     node ? node.name || nodeName(node.id) : undefined;
   return (
-    <Card
-      footer={
-        busy ? (
-          <>
-            <div className="sup-busy" role="status">
-              <span>
-                {t(`support.step.${file?.step ?? 'collecting'}`)}
-                {!!file?.rows_read && ` ${t('support.device.rows', { n: formatCount(file.rows_read) })}`}
-              </span>
-              <ProgressBar value={null} label={t('support.making')} />
-            </div>
-            <Button variant="outline" onClick={discard} disabled={!file}>
-              {t('support.stop')}
-            </Button>
-          </>
-        ) : (
-          <>
-            {error && <SaveNote tone="error">{error}</SaveNote>}
-            <Button variant="primary" onClick={make}>
-              {t('support.make')}
-            </Button>
-          </>
-        )
-      }
-    >
-      <fieldset className="sup-set" disabled={busy}>
-        <Stack gap={16}>
-          <Segmented
-            ariaLabel={t('support.kind.label')}
-            value={kind}
-            onChange={(v) => {
-              setKind(v === 'device' ? 'device' : 'problem');
-              setTried(false);
-              setError(null);
-            }}
-            options={SUPPORT_KINDS.map((k) => ({ value: k, label: t(`support.kind.${k}`) }))}
-          />
-          {kind === 'problem' ? (
-            <ProblemForm
-              draft={draft}
-              errors={tried ? problemErrors(draft, nowS()) : {}}
-              nodeLabel={labelOf(draft.node)}
-              onChange={(patch) => setDraft((d) => ({ ...d, ...patch }))}
-            />
+    <>
+      <Card
+        footer={
+          busy ? (
+            <>
+              <div className="sup-busy" role="status">
+                <span>
+                  {t(`support.step.${file?.step ?? 'collecting'}`)}
+                  {!!file?.rows_read && ` ${t('support.device.rows', { n: formatCount(file.rows_read) })}`}
+                </span>
+                <ProgressBar value={null} label={t('support.making')} />
+              </div>
+              <Button variant="outline" onClick={discard} disabled={!file}>
+                {t('support.stop')}
+              </Button>
+            </>
           ) : (
-            <DeviceForm
-              draft={device}
-              errors={tried ? deviceErrors(device) : {}}
-              nodeLabel={labelOf(device.node)}
-              onChange={(patch) => setDevice((d) => ({ ...d, ...patch }))}
-              onNode={(node) => {
-                setDevice((d) => withNode(d, node));
-                if (node) chooseDevice(node.id);
+            <>
+              {error && <SaveNote tone="error">{error}</SaveNote>}
+              <Button variant="primary" onClick={make}>
+                {t('support.make')}
+              </Button>
+            </>
+          )
+        }
+      >
+        <fieldset className="sup-set" disabled={busy}>
+          <Stack gap={16}>
+            <Segmented
+              ariaLabel={t('support.kind.label')}
+              value={kind}
+              onChange={(v) => {
+                setKind(v === 'device' ? 'device' : 'problem');
+                setTried(false);
+                setError(null);
               }}
-              onAdded={(id) => {
-                setDevice((d) => withNode(d, null));
-                chooseDevice(id);
-              }}
+              options={SUPPORT_KINDS.map((k) => ({ value: k, label: t(`support.kind.${k}`) }))}
             />
-          )}
-        </Stack>
-      </fieldset>
-    </Card>
+            {kind === 'problem' ? (
+              <ProblemForm
+                draft={draft}
+                errors={tried ? problemErrors(draft, nowS()) : {}}
+                nodeLabel={labelOf(draft.node)}
+                onChange={(patch) => setDraft((d) => ({ ...d, ...patch }))}
+              />
+            ) : (
+              <DeviceForm
+                draft={device}
+                errors={tried ? deviceErrors(device) : {}}
+                nodeLabel={labelOf(device.node)}
+                onChange={(patch) => setDevice((d) => ({ ...d, ...patch }))}
+                onNode={(node) => {
+                  setDevice((d) => withNode(d, node));
+                  if (node) chooseDevice(node.id);
+                }}
+                onAdded={(id) => {
+                  setDevice((d) => withNode(d, null));
+                  chooseDevice(id);
+                }}
+              />
+            )}
+          </Stack>
+        </fieldset>
+      </Card>
+      {sentBefore}
+    </>
   );
 }
 

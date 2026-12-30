@@ -8,7 +8,7 @@
 use super::error::{ApiError, ApiResult};
 use super::extract::{Admin, Caller};
 use super::support::{no_such_file, SupportAccess};
-use super::ApiState;
+use super::{AdminState, ApiState};
 use axum::{
     extract::Path,
     http::StatusCode,
@@ -16,13 +16,20 @@ use axum::{
     Json, Router,
 };
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
+use yagra_ops::support_bundle::env_scan;
 use yagra_ops::support_files::{NoSend, SupportFile};
-use yagra_ops::support_requests::{Parcel, SupportRequest};
-use yagra_ops::support_send::Choices;
+use yagra_ops::support_requests::{Parcel, SupportRequest, SupportSender};
+use yagra_ops::support_send::{AskFailure, Choices, SupportConversation};
 
 /// This domain's slice of the OpenAPI document (ADR-035), merged by [`super::openapi::document`].
 #[derive(utoipa::OpenApi)]
-#[openapi(paths(send_support_file, list_support_requests))]
+#[openapi(paths(
+    send_support_file,
+    list_support_requests,
+    get_support_conversation,
+    add_support_message
+))]
 pub(super) struct Doc;
 
 /// The routes, merged into `/api/v1` by [`super::router`].
@@ -35,6 +42,14 @@ pub(super) fn routes() -> Router<ApiState> {
         .route(
             "/api/v1/system/support-requests",
             get(list_support_requests),
+        )
+        .route(
+            "/api/v1/system/support-requests/:id",
+            get(get_support_conversation),
+        )
+        .route(
+            "/api/v1/system/support-requests/:id/messages",
+            post(add_support_message),
         )
 }
 
@@ -78,6 +93,17 @@ fn is_address(s: &str) -> bool {
             .is_some_and(|(a, b)| !a.is_empty() && !b.is_empty() && !b.contains('@'))
 }
 
+/// What talks to the developers, unless this deployment may not.
+fn sender_of(admin: &AdminState) -> ApiResult<Arc<SupportSender>> {
+    if !admin.support_sender.enabled {
+        return Err(ApiError::conflict(
+            "support_send_off",
+            "sending is switched off by YAGRA_ENABLE_SUPPORT_SEND",
+        ));
+    }
+    Ok(admin.support_sender.clone())
+}
+
 /// Send a finished support file to the developers.
 ///
 /// It is sealed for them first, so nothing on the way can read it. Poll the file for `send`: whether
@@ -103,13 +129,7 @@ async fn send_support_file(
     Path(id): Path<uuid::Uuid>,
     Json(req): Json<SupportSendRequest>,
 ) -> ApiResult<(StatusCode, Json<SupportFile>)> {
-    let sender = admin.support_sender.clone();
-    if !sender.enabled {
-        return Err(ApiError::conflict(
-            "support_send_off",
-            "sending is switched off by YAGRA_ENABLE_SUPPORT_SEND",
-        ));
-    }
+    let sender = sender_of(&admin)?;
     let choices = req.choices()?;
     admin
         .support_files
@@ -174,17 +194,128 @@ async fn list_support_requests(
     }))
 }
 
+fn not_known(why: AskFailure) -> ApiError {
+    match why {
+        AskFailure::Unreachable => ApiError::bad_gateway(
+            "support_unreachable",
+            "the developers' server could not be reached",
+        ),
+        AskFailure::Gone => ApiError::not_found(
+            "support_request_not_found",
+            "this request is not known, or is no longer kept",
+        ),
+        AskFailure::MessageLimit => ApiError::conflict(
+            "support_message_limit",
+            "no more messages are taken for this request",
+        ),
+        AskFailure::Refused => ApiError::bad_gateway(
+            "support_refused",
+            "the developers' server did not take it; core's log says why",
+        ),
+        AskFailure::Internal => ApiError::internal("this request could not be read"),
+    }
+}
+
+/// What the developers replied to a request, and what was written back.
+///
+/// Core asks them when this is called and at no other time.
+#[utoipa::path(
+    get, path = "/api/v1/system/support-requests/{id}", tag = "system",
+    params(("id" = uuid::Uuid, Path, description = "The request's id")),
+    responses(
+        (status = 200, description = "The messages, oldest first", body = SupportConversation),
+        (status = 401, description = "No valid bearer token", body = super::error::ErrorBody),
+        (status = 403, description = "Role lacks any of ManageSystem, ManageCredentials or ViewAudit", body = super::error::ErrorBody),
+        (status = 404, description = "There is no such request, or the developers no longer keep it", body = super::error::ErrorBody),
+        (status = 409, description = "`YAGRA_ENABLE_SUPPORT_SEND` is off", body = super::error::ErrorBody),
+        (status = 502, description = "The developers' server could not be reached", body = super::error::ErrorBody),
+        (status = 503, description = "Inventory storage is unavailable (skeleton mode), or this core is not the leader", body = super::error::ErrorBody),
+    ),
+)]
+async fn get_support_conversation(
+    _guard: SupportAccess,
+    admin: Admin,
+    Path(id): Path<uuid::Uuid>,
+) -> ApiResult<Json<SupportConversation>> {
+    let sender = sender_of(&admin)?;
+    sender.converse(id, None).await.map(Json).map_err(not_known)
+}
+
+/// The longest message the intake takes, in characters.
+const MAX_MESSAGE_CHARS: usize = 4000;
+
+/// A message to the developers.
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub(crate) struct SupportMessageRequest {
+    /// 1 to 4000 characters.
+    text: String,
+}
+
+/// Write to the developers about a request.
+///
+/// A text that holds a stored credential, a token or a private key is refused.
+#[utoipa::path(
+    post, path = "/api/v1/system/support-requests/{id}/messages", tag = "system",
+    params(("id" = uuid::Uuid, Path, description = "The request's id")),
+    request_body = SupportMessageRequest,
+    responses(
+        (status = 200, description = "The messages, with this one", body = SupportConversation),
+        (status = 400, description = "`text` is empty, too long, or holds a secret", body = super::error::ErrorBody),
+        (status = 401, description = "No valid bearer token", body = super::error::ErrorBody),
+        (status = 403, description = "Role lacks any of ManageSystem, ManageCredentials or ViewAudit, or the caller is an API token", body = super::error::ErrorBody),
+        (status = 404, description = "There is no such request, or the developers no longer keep it", body = super::error::ErrorBody),
+        (status = 409, description = "No more messages are taken for this request, or `YAGRA_ENABLE_SUPPORT_SEND` is off", body = super::error::ErrorBody),
+        (status = 502, description = "The developers' server could not be reached", body = super::error::ErrorBody),
+        (status = 503, description = "Inventory storage is unavailable (skeleton mode), or this core is not the leader", body = super::error::ErrorBody),
+    ),
+)]
+async fn add_support_message(
+    _guard: SupportAccess,
+    admin: Admin,
+    Path(id): Path<uuid::Uuid>,
+    Json(req): Json<SupportMessageRequest>,
+) -> ApiResult<Json<SupportConversation>> {
+    let sender = sender_of(&admin)?;
+    let text = req.text.trim();
+    if text.is_empty() || text.chars().count() > MAX_MESSAGE_CHARS {
+        return Err(ApiError::bad_request(
+            "invalid_text",
+            format!("text must be 1 to {MAX_MESSAGE_CHARS} characters"),
+        ));
+    }
+    let stored = admin.creds.secret_literals().await.map_err(|e| {
+        ApiError::from_internal(
+            e.as_ref(),
+            "read stored credentials",
+            "the text could not be checked for stored credentials",
+        )
+    })?;
+    let scan = env_scan().with_literals("a stored credential", stored);
+    if scan.check(text.as_bytes()).is_some() {
+        return Err(ApiError::bad_request(
+            "text_holds_secret",
+            "text holds a password, a token or a key",
+        ));
+    }
+    sender
+        .converse(id, Some(text))
+        .await
+        .map(Json)
+        .map_err(not_known)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::api::tests_support::{self, live_state, private_state};
-    use std::sync::Arc;
     use yagra_common::Role;
-    use yagra_ops::support_requests::{SupportRequestRepo, SupportSender};
+    use yagra_ops::support_requests::SupportRequestRepo;
     use yagra_ops::support_send::Intake;
 
     const FILES: &str = "/api/v1/system/support-files";
     const SENT: &str = "/api/v1/system/support-requests";
+    const THREAD: &str = r#"{"public":"waiting","public_url":null,"messages":[
+        {"id":1,"sender":"developer","text":"try this","created_at":1767052900}]}"#;
 
     #[test]
     fn an_address_is_checked_and_an_empty_one_is_none() {
@@ -215,11 +346,18 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn both_routes_are_shut_to_the_wrong_caller() {
+    async fn every_route_is_shut_to_the_wrong_caller() {
         let st = private_state();
         let operator = tests_support::token(&st, Role::Operator);
         let send = format!("{FILES}/{}/send", uuid::Uuid::new_v4());
-        for (method, path) in [("POST", &*send), ("GET", SENT)] {
+        let one = format!("{SENT}/{}", uuid::Uuid::new_v4());
+        let say = format!("{one}/messages");
+        for (method, path) in [
+            ("POST", &*send),
+            ("GET", SENT),
+            ("GET", &one),
+            ("POST", &say),
+        ] {
             for (token, want) in [
                 (None, StatusCode::UNAUTHORIZED),
                 (Some(operator.as_str()), StatusCode::FORBIDDEN),
@@ -279,9 +417,13 @@ mod tests {
     #[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
     #[ignore = "needs DATABASE_URL"]
     async fn a_file_is_sent_and_then_listed(pool: sqlx::PgPool) {
-        let (addr, seen) =
-            yagra_base::httpfake::serve(vec![(201, r#"{"receipt":"A","file":"done"}"#.to_owned())])
-                .await;
+        let (addr, seen) = yagra_base::httpfake::serve(vec![
+            (201, r#"{"receipt":"A","file":"done"}"#.to_owned()),
+            (200, THREAD.to_owned()),
+            (200, THREAD.to_owned()),
+            (429, r#"{"error":{"code":"message_limit"}}"#.to_owned()),
+        ])
+        .await;
         let st = state(pool, &format!("http://{addr}"), true).await;
         let token = tests_support::token(&st, Role::Admin);
         let one = made(&st, &token).await;
@@ -310,6 +452,47 @@ mod tests {
         assert_eq!(v["items"][0]["receipt"], file["receipt"]);
         assert_eq!(v["items"][0]["file_sent"], true);
         assert!(!v.to_string().contains("example.com"));
+
+        // The replies, and one back.
+        let one = format!("{SENT}/{}", v["items"][0]["id"].as_str().unwrap());
+        let (status, v) = tests_support::send(&st, "GET", &one, &token, None).await;
+        assert_eq!(status, StatusCode::OK, "{v}");
+        assert_eq!(v["messages"][0]["text"], "try this");
+        assert_eq!(v["public"], "waiting");
+        let say = format!("{one}/messages");
+        let said = |text: String| Some(serde_json::json!({ "text": text }));
+        let (status, v) =
+            tests_support::send(&st, "POST", &say, &token, said(" it works ".into())).await;
+        assert_eq!(status, StatusCode::OK, "{v}");
+        let sent = seen.lock().unwrap().last().unwrap().body.clone();
+        assert_eq!(sent, r#"{"text":"it works"}"#);
+
+        // These never leave.
+        let before = seen.lock().unwrap().len();
+        for (text, code) in [
+            (" ".to_owned(), "invalid_text"),
+            ("x".repeat(MAX_MESSAGE_CHARS + 1), "invalid_text"),
+            (
+                "-----BEGIN PRIVATE KEY-----".to_owned(),
+                "text_holds_secret",
+            ),
+        ] {
+            let (status, v) = tests_support::send(&st, "POST", &say, &token, said(text)).await;
+            assert_eq!(
+                (status, &v["error"]["code"]),
+                (StatusCode::BAD_REQUEST, &code.into())
+            );
+        }
+        assert_eq!(seen.lock().unwrap().len(), before);
+
+        let (status, v) = tests_support::send(&st, "POST", &say, &token, said("more".into())).await;
+        assert_eq!(
+            (status, &v["error"]["code"]),
+            (StatusCode::CONFLICT, &"support_message_limit".into())
+        );
+        let other = format!("{SENT}/{}", uuid::Uuid::new_v4());
+        let (status, _) = tests_support::send(&st, "GET", &other, &token, None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
     }
 
     #[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
@@ -329,6 +512,9 @@ mod tests {
         );
         let (_, v) = tests_support::send(&st, "GET", SENT, &token, None).await;
         assert_eq!(v["can_send"], false);
+        let one = format!("{SENT}/{}", uuid::Uuid::new_v4());
+        let (status, _) = tests_support::send(&st, "GET", &one, &token, None).await;
+        assert_eq!(status, StatusCode::CONFLICT);
         assert!(seen.lock().unwrap().is_empty());
     }
 }

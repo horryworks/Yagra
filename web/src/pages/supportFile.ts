@@ -7,6 +7,7 @@ import type {
   DeviceReadEnd,
   DeviceValue,
   NodeDetail,
+  SupportConversation,
   SupportFailure,
   SupportFile,
   SupportFileEntry,
@@ -17,6 +18,7 @@ import type {
   SupportStep,
 } from '../types/api';
 import { localInputToUnix } from '../lib/format';
+import { ApiError } from '../services/api';
 
 /** Longest description core takes, in characters. */
 export const WHAT_MAX = 4000;
@@ -254,6 +256,25 @@ const everySendFailureListed: Exclude<
   ? true
   : never = true;
 void everySendFailureListed;
+
+/** Why a conversation is not known or a message did not arrive: core's error code, and the last part
+ *  of its `support.requests.failure.*` key. */
+export const TALK_FAILURES = {
+  support_unreachable: 'unreachable',
+  support_request_not_found: 'gone',
+  support_message_limit: 'limit',
+  support_refused: 'refused',
+  text_holds_secret: 'secret',
+} as const;
+export type TalkFailure = (typeof TALK_FAILURES)[keyof typeof TALK_FAILURES] | 'internal';
+
+export const talkFailure = (e: unknown): TalkFailure =>
+  Object.entries(TALK_FAILURES).find(([c]) => e instanceof ApiError && c === e.code)?.[1] ??
+  'internal';
+
+/** Whose turn it is. */
+export const answered = (c: Pick<SupportConversation, 'messages'>): boolean =>
+  c.messages.at(-1)?.sender === 'developer';
 
 /** Whether an entered address can be sent: nothing, or what core takes for an email address. */
 export const addressOk = (s: string): boolean => {

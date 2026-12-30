@@ -24,12 +24,17 @@
   - Here `public.json` also holds the maker, the model, its SNMP model number and the OS version.
   - The node's poller must run this version or later; with an older one the screen says to upgrade it. The message bus gains two subjects, so an upgrade restarts the NATS container once.
 - **The Support screen can send the file to the developers.** Press "Send to the developers" when the file is ready. Yagra sends it to `support.yagra.dev` over HTTPS; "Download" stays beside it.
-  - Yagra encrypts the file before it leaves. Only the developers can open it. What you wrote, a few facts (such as the version, or a device's maker and model) and the email address are not encrypted; only the developers can read them there.
+  - Yagra encrypts the file before it leaves. Only the developers can open it. What you wrote, a few facts (such as the version, or a device's maker and model) and the email address are not encrypted; only the developers can read them there. A line of them that holds a stored credential, a token or a private key is taken out.
   - You choose who can read the request: the developers only (the default), or everyone. With "Everyone" the screen shows the text to be published before you send it. The file and the email address are never published.
   - The email address is optional.
   - If it does not arrive, the screen says why, and you can try again or download the file.
   - Nothing is sent until someone presses the button. `YAGRA_ENABLE_SUPPORT_SEND=false` removes the button and refuses the API call.
   - It needs the same privileges as making the file, and is written to the audit log. API: `POST /api/v1/system/support-files/{id}/send`, `GET /api/v1/system/support-requests`.
+- **The Support screen shows what you sent and what the developers answered.** Below the form, "Requests sent" lists each request with its receipt number. Open one to read the answers and to write back.
+  - Yagra asks `support.yagra.dev` for answers only while somebody opens the Support screen. It never asks in the background. An answer can take up to five minutes to appear.
+  - A message that holds a stored credential, a token or a private key is refused.
+  - When a request you made public has been published, its row links to the issue on GitHub.
+  - Answers are kept for one year. API: `GET /api/v1/system/support-requests/{id}`, `POST /api/v1/system/support-requests/{id}/messages`.
 
 ### Improvements
 
