@@ -642,6 +642,13 @@ pub(crate) const ROUTES: &[(&str, &str, Scoping, Mcp)] = &[
     ),
     (
         "GET",
+        "/api/v1/host-location",
+        // The switches and the routers' ARP entries alike are narrowed in SQL by their node's folder.
+        GroupFiltered,
+        Tool("locate_host"),
+    ),
+    (
+        "GET",
         "/api/v1/dashboard",
         Global("the caller's own widget layout; the widgets' queries are scoped individually"),
         Exempt(

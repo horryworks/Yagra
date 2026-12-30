@@ -107,6 +107,17 @@
     "memberNode_one": "{{count}} member node",
     "memberNode_other": "{{count}} member nodes"
   },
+  "host": {
+    "ifindex": "ifIndex {{n}}",
+    "uplink": "behind another switch",
+    "noPort": "Not on any switch port that was read.",
+    "notRead": "ARP or MAC address tables have not been read.",
+    "partial": "Not found, but some tables were read only in part.",
+    "notFound": "No host with this address was seen.",
+    "failed": "Could not search for this address.",
+    "more_one": "{{count}} more port",
+    "more_other": "{{count}} more ports"
+  },
   "inventory": {
     "groupCount": "{{count}} folders",
     "needAttention": "{{count}} need attention",

@@ -107,6 +107,16 @@
     "memberNode_one": "メンバーノード {{count}} 件",
     "memberNode_other": "メンバーノード {{count}} 件"
   },
+  "host": {
+    "ifindex": "ifIndex {{n}}",
+    "uplink": "別のスイッチの先",
+    "noPort": "読み取ったスイッチのポートには見つかりません。",
+    "notRead": "ARP か MAC アドレス表をまだ読み取っていません。",
+    "partial": "見つかりません。一部の表は途中までしか読めていません。",
+    "notFound": "このアドレスの端末は見つかりません。",
+    "failed": "このアドレスを検索できませんでした。",
+    "more_other": "ほか {{count}} 件"
+  },
   "inventory": {
     "groupCount": "フォルダ {{count}} 件",
     "needAttention": "要対応 {{count}} 件",

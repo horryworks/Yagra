@@ -64,6 +64,7 @@ pub(crate) mod groups;
 #[cfg(test)]
 mod guards;
 pub(crate) mod health;
+pub(crate) mod host_location;
 pub(crate) mod investigate;
 mod ldap;
 pub(crate) mod maintenance;
@@ -253,6 +254,8 @@ pub struct AdminState {
     /// Observed ARP/ND caches per node (ADR-043 Increment 3). Read here for the coverage line that
     /// tells an operator whether the endpoint list is complete or a sample.
     pub arp: Arc<crate::discover::arp::ArpRepo>,
+    /// Which port a host is behind, and which MAC its IP address has (ADR-303).
+    pub locations: Arc<crate::discover::fdb::EndpointLocationRepo>,
     /// Endpoints the fleet has seen but does not monitor (ADR-043 Increment 3). Recomputable from
     /// `arp` **except** for `first_seen`, which is why it is a table and not a view.
     pub discovered: Arc<crate::discover::arp::DiscoveredRepo>,
@@ -562,6 +565,7 @@ pub fn router(state: ApiState) -> Router {
         // The generated OpenAPI document itself (ADR-035) — unauthenticated, see `api/openapi.rs`.
         .merge(openapi::routes())
         .merge(discovery::routes())
+        .merge(host_location::routes())
         .merge(notifications::routes())
         .merge(delivery_hours::routes())
         .merge(alert_grouping::routes())

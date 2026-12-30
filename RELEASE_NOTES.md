@@ -44,6 +44,13 @@
   - If it does not arrive, the screen says why, and you can try again or download the file.
   - Nothing is sent until someone presses the button. `YAGRA_ENABLE_SUPPORT_SEND=false` removes the button and refuses the API call.
   - It needs the same privileges as making the file, and is written to the audit log. API: `POST /api/v1/system/support-files/{id}/send`, `POST` and `DELETE …/{id}/github`, `POST …/{id}/issue`, `GET /api/v1/system/support-requests`.
+- **Find which switch port a host is plugged into.** Type a whole IP or MAC address in the inventory search box. A line above the tree names the switch, the port and the VLAN, and links to that port. The host does not have to be monitored.
+  - It is off until you turn it on: Settings ▸ Monitoring settings ▸ Discovery walks ▸ "MAC address table". Finding a host by IP address needs the ARP walk too.
+  - Tables are read every 6 hours by default (5 minutes to 24 hours). A switch forgets a quiet host within minutes, so a host that was silent at the time is missed. A host that has gone stays findable for 7 days, with the time it was last seen.
+  - Reading a large table adds load to the switch. On one switch with about 600 addresses it took 9 to 14 seconds. A read stops at 45 seconds or 16,384 addresses, and a search then says that some tables were read only in part.
+  - A port that leads to another switch is not given as the answer, unless nothing better is known; then the line says "behind another switch".
+  - Cisco switches are read one VLAN at a time, which needs SNMP v2c. Cisco switches on SNMPv3, and Meraki and Mist switches, are not read.
+  - The poller must run this version or later. API: `GET /api/v1/host-location?address=…`, and `fdb_enabled` / `fdb_interval_secs` in `/api/v1/settings/neighbors`. MCP: `locate_host`.
 - **Empty date and time boxes now show the format (YYYY-MM-DD, HH, MM) instead of an example date.**
 - **The Support screen shows what you sent and what the developers answered.** Below the form, "Requests sent" lists each request with its receipt number. Open one to read the answers and to write back.
   - Yagra asks `support.yagra.dev` for answers only while somebody opens the Support screen. It never asks in the background. An answer can take up to five minutes to appear.

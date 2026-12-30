@@ -69,6 +69,8 @@ const SPEC_OWNERSHIP: &[(&str, &[&str])] = &[
             "SnmpV3WlanAp",
             "SnmpVlans",
             "SnmpV3Vlans",
+            "SnmpFdb",
+            "SnmpV3Fdb",
         ],
     ),
     // The loop, and the kinds whose *scheduling* differs — see the doc above.

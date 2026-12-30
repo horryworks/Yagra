@@ -96,7 +96,7 @@ const HW_TRUNK_MEMBER: &str = "1.3.6.1.4.1.2011.5.25.41.1.4.1.1.2";
 const QBRIDGE_STATIC_EGRESS: &str = "1.3.6.1.2.1.17.7.1.4.3.1.2";
 const QBRIDGE_STATIC_UNTAGGED: &str = "1.3.6.1.2.1.17.7.1.4.3.1.4";
 const QBRIDGE_PVID: &str = "1.3.6.1.2.1.17.7.1.4.5.1.1";
-const BRIDGE_PORT_IFINDEX: &str = "1.3.6.1.2.1.17.1.4.1.2";
+pub(crate) const BRIDGE_PORT_IFINDEX: &str = "1.3.6.1.2.1.17.1.4.1.2";
 
 /// The columns a dialect walks. An unknown dialect walks nothing.
 #[must_use]
@@ -142,7 +142,7 @@ pub fn columns(dialect: VlanDialect) -> Vec<String> {
 
 // ---- VLAN names (ADR-257) ----
 /// CISCO-VTP-MIB `vtpVlanState`, indexed `managementDomainIndex.vlanIndex`.
-const CISCO_VTP_VLAN_STATE: &str = "1.3.6.1.4.1.9.9.46.1.3.1.1.2";
+pub(crate) const CISCO_VTP_VLAN_STATE: &str = "1.3.6.1.4.1.9.9.46.1.3.1.1.2";
 /// `vtpVlanType`: 1 is ethernet; the others are the FDDI / Token Ring defaults 1002-1005.
 const CISCO_VTP_VLAN_TYPE: &str = "1.3.6.1.4.1.9.9.46.1.3.1.1.3";
 /// `vtpVlanName`.
@@ -206,7 +206,7 @@ fn name_text(b: &[u8]) -> String {
 }
 
 /// A VLAN ID from the last arc of an instance, when it is one.
-fn vlan_arc(inst: &[u32]) -> Option<u16> {
+pub(crate) fn vlan_arc(inst: &[u32]) -> Option<u16> {
     let v = u16::try_from(*inst.last()?).ok()?;
     (yagra_common::VLAN_MIN..=yagra_common::VLAN_MAX)
         .contains(&v)
@@ -270,7 +270,10 @@ pub fn assemble(dialect: VlanDialect, rows: &[SnmpInstanceRow]) -> VlanSnapshot 
 }
 
 /// Every row of one column, keyed by its full instance.
-fn column<'a>(rows: &'a [SnmpInstanceRow], base: &str) -> BTreeMap<Vec<u32>, &'a SnmpValue> {
+pub(crate) fn column<'a>(
+    rows: &'a [SnmpInstanceRow],
+    base: &str,
+) -> BTreeMap<Vec<u32>, &'a SnmpValue> {
     rows.iter()
         .filter(|r| r.oid_base == base)
         .map(|r| (r.instance.clone(), &r.value))
@@ -278,7 +281,7 @@ fn column<'a>(rows: &'a [SnmpInstanceRow], base: &str) -> BTreeMap<Vec<u32>, &'a
 }
 
 /// A single-index column as `index -> integer`.
-fn ints(rows: &[SnmpInstanceRow], base: &str) -> BTreeMap<u32, i64> {
+pub(crate) fn ints(rows: &[SnmpInstanceRow], base: &str) -> BTreeMap<u32, i64> {
     column(rows, base)
         .into_iter()
         .filter_map(|(inst, v)| match (inst.as_slice(), v) {

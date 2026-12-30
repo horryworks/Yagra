@@ -517,8 +517,8 @@ impl Transport for LiveTransport {
         timeout: Duration,
         max_rows: usize,
     ) -> Result<crate::InstanceWalk, TransportError> {
-        crate::snmp::snmp_walk_instances_v2c(target, community, column_oids, timeout, max_rows)
-            .await
+        let limits = crate::WalkLimits::per_round_trip(timeout);
+        crate::snmp::snmp_walk_instances_v2c(target, community, column_oids, limits, max_rows).await
     }
 
     async fn snmp_v3_walk_instances(
@@ -529,7 +529,30 @@ impl Transport for LiveTransport {
         timeout: Duration,
         max_rows: usize,
     ) -> Result<crate::InstanceWalk, TransportError> {
-        crate::snmp_v3::snmp_walk_instances_v3(target, params, column_oids, timeout, max_rows).await
+        let limits = crate::WalkLimits::per_round_trip(timeout);
+        crate::snmp_v3::snmp_walk_instances_v3(target, params, column_oids, limits, max_rows).await
+    }
+
+    async fn snmp_walk_instances_until(
+        &self,
+        target: IpAddr,
+        community: &str,
+        column_oids: &[String],
+        limits: crate::WalkLimits,
+        max_rows: usize,
+    ) -> Result<crate::InstanceWalk, TransportError> {
+        crate::snmp::snmp_walk_instances_v2c(target, community, column_oids, limits, max_rows).await
+    }
+
+    async fn snmp_v3_walk_instances_until(
+        &self,
+        target: IpAddr,
+        params: &crate::SnmpV3Params,
+        column_oids: &[String],
+        limits: crate::WalkLimits,
+        max_rows: usize,
+    ) -> Result<crate::InstanceWalk, TransportError> {
+        crate::snmp_v3::snmp_walk_instances_v3(target, params, column_oids, limits, max_rows).await
     }
 
     async fn probe_http(

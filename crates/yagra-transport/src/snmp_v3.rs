@@ -393,15 +393,17 @@ pub async fn snmp_walk_instances_v3(
     target: IpAddr,
     params: &SnmpV3Params,
     column_oids: &[String],
-    timeout: Duration,
+    limits: WalkLimits,
     max_rows: usize,
 ) -> Result<crate::InstanceWalk, TransportError> {
+    let timeout = limits.timeout;
     let mut session = open_session(target, params, timeout).await?;
     let mut rows = Vec::new();
-    let mut budget = WalkBudget::new(timeout);
+    let mut budget = WalkBudget::within(limits);
     // Why the walk stopped, kept rather than dropped so the caller can be told the
     // device said nothing at all (ADR-110 Increment 4).
     let mut stopped: Option<Truncation> = None;
+    let mut cut_at_deadline = false;
     for (asked, base_str) in column_oids.iter().enumerate() {
         if let Some(reason) = budget.spent() {
             note_truncation(reason, target, column_oids.len() - asked);
@@ -413,7 +415,6 @@ pub async fn snmp_walk_instances_v3(
             break;
         }
         let row_budget = max_rows - rows.len();
-        // This budget names no deadline, so no column here is ever cut part-way.
         let stop = walk_column_v3(
             &mut session,
             base_str,
@@ -430,7 +431,15 @@ pub async fn snmp_walk_instances_v3(
             &mut rows,
         )
         .await;
+        // See the v2c twin: a cut column is an answer, and the walk is still not whole.
+        let cut = matches!(stop, ColumnStop::Cut(_));
         budget.record(stop.outcome());
+        if cut {
+            cut_at_deadline = true;
+            note_truncation(Truncation::Deadline, target, column_oids.len() - asked);
+            stopped = Some(Truncation::Deadline);
+            break;
+        }
     }
     // The loop only consults the budget at the *top* of an iteration, so a walk whose last
     // two columns both failed ends by running out of columns rather than by tripping. Ask
@@ -443,7 +452,7 @@ pub async fn snmp_walk_instances_v3(
         return Err(TransportError::Silent(target));
     }
     Ok(crate::InstanceWalk {
-        every_column_answered: budget.every_column_answered(column_oids.len()),
+        every_column_answered: !cut_at_deadline && budget.every_column_answered(column_oids.len()),
         rows,
     })
 }

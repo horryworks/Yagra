@@ -10263,6 +10263,79 @@
         }
       }
     },
+    "/api/v1/host-location": {
+      "get": {
+        "tags": [
+          "discovery"
+        ],
+        "summary": "Find the switch port a host is behind, from its IP or MAC address.",
+        "description": "Reads what the ARP and MAC address table walks stored; nothing is asked of a device. Only nodes\nthe caller may see are searched, routers and switches alike.",
+        "operationId": "locate_host",
+        "parameters": [
+          {
+            "name": "address",
+            "in": "query",
+            "description": "A whole IP address (v4 or v6), or a whole MAC address in any of the usual spellings:\n`00:00:5e:00:53:25`, `00-00-5e-00-53-25`, `0000.5e00.5325`, `00005e005325`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The hosts with that address and the port each is behind",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HostLocation"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a whole IP or MAC address (`invalid_address`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role lacks View",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Inventory storage is unavailable (skeleton mode)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/ingest/webhook/{source_id}": {
       "post": {
         "tags": [
@@ -43033,6 +43106,26 @@
           }
         }
       },
+      "HostLocation": {
+        "type": "object",
+        "description": "Where a host is.",
+        "required": [
+          "hosts",
+          "coverage"
+        ],
+        "properties": {
+          "coverage": {
+            "$ref": "#/components/schemas/HostSearchCoverage"
+          },
+          "hosts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LocatedHost"
+            },
+            "description": "Empty when nothing stored has the address; `coverage` says how much that is worth."
+          }
+        }
+      },
       "HostMetricRange": {
         "type": "object",
         "description": "The scalar host trends, a per-mount filesystem trend and the network traffic, all over one\nwindow — one round trip per instance/range change.",
@@ -43143,6 +43236,98 @@
             "format": "int64",
             "description": "How many seconds each point covers. This is the step the server actually used, after\nclamping, which can differ from the one requested.",
             "minimum": 0
+          }
+        }
+      },
+      "HostPort": {
+        "type": "object",
+        "description": "One switch port a host was seen on.",
+        "required": [
+          "node_id",
+          "node_name",
+          "ifindex",
+          "vlans",
+          "current",
+          "seen_at",
+          "uplink"
+        ],
+        "properties": {
+          "current": {
+            "type": "boolean",
+            "description": "Whether the switch's latest read still had it."
+          },
+          "if_alias": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "if_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` when the interface list has no name for this port."
+          },
+          "ifindex": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "node_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "node_name": {
+            "type": "string"
+          },
+          "seen_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it was last in the switch's table, to the nearest read."
+          },
+          "uplink": {
+            "type": "boolean",
+            "description": "The port leads to another switch, so the host is beyond it rather than on it."
+          },
+          "vlans": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "description": "The VLANs the address was learned in on this port. Empty when the switch did not say."
+          }
+        }
+      },
+      "HostSearchCoverage": {
+        "type": "object",
+        "description": "How much was searched. What tells \"not there\" from \"never read\".",
+        "required": [
+          "fdb_nodes",
+          "fdb_partial",
+          "arp_nodes",
+          "arp_partial"
+        ],
+        "properties": {
+          "arp_nodes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Nodes whose ARP cache is stored. Only a search by IP address needs one."
+          },
+          "arp_partial": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Those of them whose last read was cut short."
+          },
+          "fdb_nodes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Nodes whose MAC address table is stored."
+          },
+          "fdb_partial": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Those of them whose last read was cut short."
           }
         }
       },
@@ -44992,6 +45177,51 @@
             "type": [
               "string",
               "null"
+            ]
+          }
+        }
+      },
+      "LocatedHost": {
+        "type": "object",
+        "description": "One host.",
+        "required": [
+          "mac",
+          "ips",
+          "other_ports",
+          "other_ports_total"
+        ],
+        "properties": {
+          "ips": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The IP addresses monitored routers resolved to this MAC address, latest first."
+          },
+          "mac": {
+            "type": "string"
+          },
+          "other_ports": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HostPort"
+            },
+            "description": "The other ports it was seen on, most likely first. At most 20."
+          },
+          "other_ports_total": {
+            "type": "integer",
+            "description": "How many other ports there are.",
+            "minimum": 0
+          },
+          "port": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/HostPort",
+                "description": "The port it is behind. `null` when no switch's stored table has it."
+              }
             ]
           }
         }
@@ -47268,6 +47498,22 @@
           "enabled": {
             "type": "boolean",
             "description": "Whether CDP/LLDP neighbours are collected at all — the SNMP walks and the Meraki Dashboard\nreads (a switch's, an MX's and an MR's) alike."
+          },
+          "fdb_enabled": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether MAC address table walks are issued at all. Omitted on update leaves it unchanged.\n\nOff unless an operator turns it on, like the ARP walk: the table is sized by the network. It\nis what places a host on a switch port; finding a host by its IP address needs the ARP walk\nas well. A Cisco switch monitored over SNMP v3 is not read."
+          },
+          "fdb_interval_secs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "How often each SNMP node's MAC address table is walked, in seconds. Omitted on update leaves\nit unchanged.",
+            "minimum": 0
           },
           "interval_secs": {
             "type": "integer",

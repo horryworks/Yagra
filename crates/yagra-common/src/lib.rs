@@ -24,6 +24,7 @@ pub mod device_clock;
 pub mod device_restart;
 pub mod dns_check;
 pub mod env;
+pub mod fdb;
 pub mod host;
 pub mod ids;
 pub mod l3;
@@ -89,6 +90,9 @@ pub use dns_check::{
     is_resolver_blocked, normalize_dns_name, validate_dns_name, DnsAnswer, DnsChain,
     DnsCheckConfig, DnsFailure, DnsFailureKind, DnsHop, DnsRecord, DnsRecordType,
     METRIC_DNS_ANSWER_COUNT, METRIC_DNS_CHAIN_LENGTH, METRIC_DNS_RESOLVE_MS, METRIC_DNS_UP,
+};
+pub use fdb::{
+    ArpHost, ArpHosts, FdbDialect, FdbEntry, FdbSnapshot, FDB_WALK_BUDGET_SECS, MAX_FDB_ROWS,
 };
 pub use host::{DiskUsage, HostSample};
 pub use ids::{CheckId, CredentialId, GroupId, IfIndex, NodeId, ProfileId};

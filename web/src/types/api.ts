@@ -1226,6 +1226,10 @@ export type DiscoveredEndpoint = components['schemas']['DiscoveredEndpointRow'];
 
 /** A page of discovered endpoints with its keyset cursor and the fleet coverage line. */
 export type DiscoveredEndpointPage = components['schemas']['DiscoveredEndpointPage'];
+/** Which switch port a host is behind, from its IP or MAC address (ADR-303). */
+export type HostLocation = components['schemas']['HostLocation'];
+export type LocatedHost = components['schemas']['LocatedHost'];
+export type HostPort = components['schemas']['HostPort'];
 /** Access points behind the wireless controllers Yagra monitors (ADR-064). */
 export type WirelessApPage = components['schemas']['WirelessApPage'];
 export type WirelessApRow = components['schemas']['WirelessApRow'];

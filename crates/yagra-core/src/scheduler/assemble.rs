@@ -21,7 +21,8 @@ use super::checks::*;
 use super::{SnmpAuth, SNMP_TIMEOUT_MS};
 use yagra_bus::{CheckSpec, IcmpCheck, PollJob};
 use yagra_common::{
-    CollectionItem, DnsCheckConfig, HttpAuth, Node, NodeKind, NodeRows, UrlCheckConfig, VlanDialect,
+    CollectionItem, DnsCheckConfig, FdbDialect, HttpAuth, Node, NodeKind, NodeRows, UrlCheckConfig,
+    VlanDialect,
 };
 
 /// Whether this deployment collects connectivity data, and how often — resolved once per sweep and
@@ -58,6 +59,10 @@ pub struct AdjacencyPolicy {
     /// Media cadence in seconds. Same reasoning as the neighbour cadence: a port's medium changes
     /// when someone swaps a module.
     pub media_interval_secs: u32,
+    /// Whether MAC address table jobs are issued (ADR-303). Off unless an operator turned it on.
+    pub fdb_enabled: bool,
+    /// MAC address table cadence in seconds.
+    pub fdb_interval_secs: u32,
     /// Which host addresses each node is asked to probe for, resolved once per sweep alongside the
     /// settings. Shared rather than cloned per node — it is the same fleet-wide fact for all of
     /// them, and nearly every node's entry is empty.
@@ -82,6 +87,8 @@ impl From<AdjacencySettings> for AdjacencyPolicy {
             routing_interval_secs: s.routing_interval_secs,
             media_enabled: s.media_enabled,
             media_interval_secs: s.media_interval_secs,
+            fdb_enabled: s.fdb_enabled,
+            fdb_interval_secs: s.fdb_interval_secs,
             routing_plan: Arc::new(RoutingPlan::default()),
         }
     }
@@ -235,6 +242,8 @@ trait SnmpJobSource {
     fn wlan(&self, items: &[CollectionItem], timeout_ms: u32) -> Vec<LabelledSpec>;
     /// The port VLAN walk in one vendor's dialect (ADR-201).
     fn vlans(&self, dialect: VlanDialect, timeout_ms: u32) -> LabelledSpec;
+    /// The MAC address table walk (ADR-303), where this scheme can read that maker's.
+    fn fdb(&self, dialect: FdbDialect, timeout_ms: u32) -> Option<LabelledSpec>;
 }
 
 /// SNMP v2c: the credential is a community string.
@@ -301,6 +310,12 @@ impl SnmpJobSource for V2c<'_> {
             "snmp_vlans",
         )
     }
+    fn fdb(&self, dialect: FdbDialect, timeout_ms: u32) -> Option<LabelledSpec> {
+        Some((
+            CheckSpec::SnmpFdb(build_snmp_fdb_check(self.0, dialect, timeout_ms)),
+            "snmp_fdb",
+        ))
+    }
 }
 
 impl SnmpJobSource for V3<'_> {
@@ -361,6 +376,10 @@ impl SnmpJobSource for V3<'_> {
             CheckSpec::SnmpV3Vlans(build_snmp_v3_vlan_check(self.0, dialect, timeout_ms)),
             "snmp_v3_vlans",
         )
+    }
+    fn fdb(&self, dialect: FdbDialect, timeout_ms: u32) -> Option<LabelledSpec> {
+        build_snmp_v3_fdb_check(self.0, dialect, timeout_ms)
+            .map(|c| (CheckSpec::SnmpV3Fdb(c), "snmp_v3_fdb"))
     }
 }
 
@@ -439,6 +458,12 @@ fn push_snmp_jobs<S: SnmpJobSource>(
     }
     if neighbors.arp_enabled {
         jobs.push(job(src.arp(SNMP_TIMEOUT_MS), neighbors.arp_interval_secs));
+    }
+    if neighbors.fdb_enabled {
+        let dialect = FdbDialect::for_vendor(node.vendor.as_deref());
+        if let Some(spec) = src.fdb(dialect, SNMP_TIMEOUT_MS) {
+            jobs.push(job(spec, neighbors.fdb_interval_secs));
+        }
     }
     if neighbors.routing_enabled {
         jobs.push(job(
@@ -579,13 +604,14 @@ mod tests {
             ),
             optical_item(METRIC_IF_RX_POWER_DBM, OpticalFlavor::Huawei),
         ];
-        // Everything on, so every one of the eight kinds is issued.
+        // Everything on, so every one of the nine kinds is issued.
         let policy = AdjacencyPolicy {
             neighbors_enabled: true,
             l3_enabled: true,
             arp_enabled: true,
             routing_enabled: true,
             media_enabled: true,
+            fdb_enabled: true,
             ..AdjacencyPolicy::default()
         };
         let labels = |auth: &SnmpAuth| {
@@ -607,6 +633,7 @@ mod tests {
                 "icmp",
                 "snmp",
                 "snmp_arp",
+                "snmp_fdb",
                 "snmp_l3",
                 "snmp_mau",
                 "snmp_neighbors",
@@ -621,6 +648,7 @@ mod tests {
                 "icmp",
                 "snmp_v3",
                 "snmp_v3_arp",
+                "snmp_v3_fdb",
                 "snmp_v3_l3",
                 "snmp_v3_mau",
                 "snmp_v3_neighbors",
@@ -630,7 +658,7 @@ mod tests {
             ]
         );
 
-        // The two sets are the same eight kinds under two spellings — a v3 label that lost its
+        // The two sets are the same nine kinds under two spellings — a v3 label that lost its
         // marker, or a v2c label that grew one, breaks this without breaking either list above.
         let v2c: Vec<String> = labels(&SnmpAuth::V2c("public".to_owned()))
             .into_iter()
@@ -1345,5 +1373,40 @@ mod tests {
         };
         let jobs = assemble_node_jobs(&huawei, Some(&auth), &items, None, 30, &no_l3);
         assert!(!kinds(&jobs).contains(&"snmp_vlans"));
+    }
+
+    /// Opt-in, on its own cadence, in the node's own dialect - and never a v3 job for a Cisco, whose
+    /// answer would be VLAN 1's table alone (ADR-303).
+    #[test]
+    fn the_mac_table_walk_is_opt_in_and_skips_a_cisco_over_v3() {
+        let on = AdjacencyPolicy {
+            fdb_enabled: true,
+            fdb_interval_secs: 21_600,
+            ..AdjacencyPolicy::default()
+        };
+        let items = [item(
+            "if_hc_in_octets",
+            "1.3.6.1.2.1.31.1.1.1.6",
+            CollectionKind::Table,
+        )];
+        let v2c = SnmpAuth::V2c("public".to_owned());
+        let v3 = SnmpAuth::V3(v3_secret());
+        let mut cisco = node("sw");
+        cisco.vendor = Some("Cisco".to_owned());
+
+        for auth in [&v2c, &v3] {
+            let off = AdjacencyPolicy::default();
+            let jobs = assemble_node_jobs(&node("sw"), Some(auth), &items, None, 30, &off);
+            assert!(!kinds(&jobs).iter().any(|k| k.contains("fdb")));
+        }
+        let jobs = assemble_node_jobs(&cisco, Some(&v2c), &items, None, 30, &on);
+        let (job, _) = jobs.iter().find(|(_, k)| *k == "snmp_fdb").expect("issued");
+        assert_eq!(job.interval_secs, 21_600);
+        let CheckSpec::SnmpFdb(check) = &job.check else {
+            panic!("wrong variant");
+        };
+        assert_eq!(check.dialect, FdbDialect::Cisco);
+        let jobs = assemble_node_jobs(&cisco, Some(&v3), &items, None, 30, &on);
+        assert!(!kinds(&jobs).contains(&"snmp_v3_fdb"));
     }
 }

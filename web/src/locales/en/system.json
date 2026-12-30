@@ -673,6 +673,10 @@
           "info": "Hosts each router has actually spoken to. It is the only source that can name a device nobody has added yet.",
           "warn": "This walk reads a table sized by the network, so it adds load on busy switches."
         },
+        "fdb": {
+          "name": "MAC address table",
+          "info": "Which switch port each host is behind, for finding a host by its MAC address. Finding one by IP address needs the ARP walk too."
+        },
         "routing": {
           "name": "Routing adjacency (OSPF / BGP / routes)",
           "info": "Devices peered or directly routed to each other, including links that share no subnet. The routing table is never walked."

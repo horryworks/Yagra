@@ -2,14 +2,14 @@
 //! The adjacency walks: who this device is next to, at layer 2 and layer 3 (ADR-038, ADR-043), and
 //! how its ports are configured to carry VLANs (ADR-201).
 //!
-//! Five checks — CDP/LLDP neighbours, interface addresses, ARP / IPv6 neighbours, routing
-//! adjacency and port VLANs — that share one contract: **they are observational**. Each sets
+//! Six checks — CDP/LLDP neighbours, interface addresses, ARP / IPv6 neighbours, routing
+//! adjacency, port VLANs and the MAC address table (ADR-303) — that share one contract: **they are observational**. Each sets
 //! `PollResult.observational`, so the result is persisted and never reaches the liveness state
 //! machine. That is not tidiness. An hourly neighbour walk that failed would otherwise page someone
 //! for a healthy device, and one that succeeded would cancel a real outage ICMP had already found.
 //!
 //! ⚠️ Like [`super::physical`], the interpretation lives in pure siblings — [`crate::neighbors`],
-//! [`crate::l3`], [`crate::arp`], [`crate::routing`], [`crate::vlans`] — which take walked rows and
+//! [`crate::l3`], [`crate::arp`], [`crate::routing`], [`crate::vlans`], [`crate::fdb`] — which take walked rows and
 //! return a normalized set. This file holds the sessions and nothing else.
 //!
 //! Each also reports `Some(empty)` and `None` differently on purpose: a device with no neighbours
@@ -17,6 +17,8 @@
 //! never records "every link disappeared" because a walk timed out.
 
 use super::*;
+use crate::{fdb, vlans};
+use yagra_common::{FdbDialect, FdbSnapshot};
 
 /// Execute a CDP/LLDP neighbour walk (v2c or v3, selected by `walker`) — ADR-038.
 ///
@@ -329,7 +331,7 @@ pub(super) async fn execute_arp(
             // The walk stops *at* the budget, so hitting it exactly is the signal that there was
             // more table behind it. One row short is a complete answer.
             let walk_truncated = rows.len() >= budget;
-            let summary = crate::arp::assemble(columns, &rows, walk_truncated);
+            let (summary, hosts) = crate::arp::assemble(columns, &rows, walk_truncated);
             if summary.truncated {
                 metrics::counter!("yagra_arp_rows_truncated_total").increment(1);
                 tracing::warn!(
@@ -344,6 +346,7 @@ pub(super) async fn execute_arp(
                 f64::from(summary.observed),
             ));
             r.arp = Some(summary);
+            r.arp_hosts = Some(hosts);
         }
         Err(err) => {
             // No summary, no count sample: the poll observed nothing, and saying "0 endpoints" here
@@ -353,6 +356,240 @@ pub(super) async fn execute_arp(
         }
     }
     r
+}
+
+/// Execute a MAC address table walk (v2c or v3, selected by `walker`) — ADR-303.
+///
+/// Every table of one device is read under one deadline ([`yagra_common::FDB_WALK_BUDGET_SECS`]) and
+/// one row cap. A read that hit either sends what it got marked `truncated`; one that could not
+/// vouch for anything sends nothing, so core keeps the last table it had.
+pub(super) async fn execute_fdb(
+    job: &PollJob,
+    transport: &dyn Transport,
+    at_unix_ms: i64,
+    dialect: FdbDialect,
+    timeout: Duration,
+    walker: &SnmpWalker,
+) -> PollResult {
+    let mut r = result(job, at_unix_ms, CheckOutcome::Reachable, Vec::new());
+    r.observational = true;
+    let started = std::time::Instant::now();
+    let reader = FdbReader {
+        transport,
+        target: job.target,
+        limits: yagra_transport::WalkLimits::until(
+            timeout,
+            started + Duration::from_secs(yagra_common::FDB_WALK_BUDGET_SECS),
+        ),
+    };
+    let read = match dialect {
+        FdbDialect::Cisco => reader.cisco(walker).await,
+        FdbDialect::Huawei => match reader.huawei(walker).await {
+            Ok(Some(read)) => Ok(Some(read)),
+            // It answered, and does not implement its own table.
+            Ok(None) => reader.standard(walker).await,
+            Err(e) => Err(e),
+        },
+        FdbDialect::Standard => reader.standard(walker).await,
+        FdbDialect::Unknown => Ok(None),
+    };
+    match read {
+        Ok(Some(snapshot)) => {
+            if snapshot.truncated {
+                metrics::counter!("yagra_fdb_walk_truncated_total").increment(1);
+                tracing::info!(
+                    job_id = %job.job_id,
+                    entries = snapshot.entries.len(),
+                    elapsed_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+                    "MAC address table read only in part"
+                );
+            }
+            r.fdb = Some(snapshot);
+        }
+        Ok(None) => {
+            tracing::debug!(job_id = %job.job_id, ?dialect, "MAC address table not readable; nothing sent");
+        }
+        Err(err) => {
+            tracing::debug!(job_id = %job.job_id, error = %err, "MAC address table walk failed");
+        }
+    }
+    r
+}
+
+/// The most VLANs a Catalyst is asked about one by one.
+const MAX_FDB_VLANS: usize = 4096;
+/// Row cap for the small tables beside the MAC table: bridge ports, VLAN ids.
+const MAX_FDB_SIDE_ROWS: usize = 8192;
+
+/// One device's MAC-table read: every walk shares its deadline.
+struct FdbReader<'a> {
+    transport: &'a dyn Transport,
+    target: std::net::IpAddr,
+    limits: yagra_transport::WalkLimits,
+}
+
+impl FdbReader<'_> {
+    async fn walk(
+        &self,
+        walker: &SnmpWalker,
+        column: &str,
+        max_rows: usize,
+    ) -> Result<yagra_transport::InstanceWalk, TransportError> {
+        let mut walk = walker
+            .walk_instance_columns_until(
+                self.transport,
+                self.target,
+                &[column.to_owned()],
+                self.limits,
+                max_rows,
+            )
+            .await?;
+        // The walker stops *at* the cap and calls the column answered.
+        walk.every_column_answered &= walk.rows.len() < max_rows;
+        Ok(walk)
+    }
+
+    fn out_of_time(&self) -> bool {
+        self.limits
+            .deadline
+            .is_some_and(|d| std::time::Instant::now() >= d)
+    }
+
+    /// `None` when the device answered that it has no such table, or an empty one.
+    async fn huawei(&self, walker: &SnmpWalker) -> Result<Option<FdbSnapshot>, TransportError> {
+        let walk = self
+            .walk(walker, fdb::HW_FDB_IFINDEX, yagra_common::MAX_FDB_ROWS)
+            .await?;
+        if walk.rows.is_empty() {
+            return if walk.every_column_answered {
+                Ok(None)
+            } else {
+                Err(TransportError::Silent(self.target))
+            };
+        }
+        Ok(Some(FdbSnapshot::new(
+            fdb::huawei(&walk.rows),
+            !walk.every_column_answered,
+        )))
+    }
+
+    /// Q-BRIDGE, then BRIDGE-MIB when it is empty. The port map is read first: entries without it
+    /// name no port, so a deadline must fall on the entries and never on the map.
+    async fn standard(&self, walker: &SnmpWalker) -> Result<Option<FdbSnapshot>, TransportError> {
+        let map = self
+            .walk(walker, vlans::BRIDGE_PORT_IFINDEX, MAX_FDB_SIDE_ROWS)
+            .await?;
+        if !map.every_column_answered {
+            return Ok(None);
+        }
+        if map.rows.is_empty() {
+            // Not a bridge: it has no port a MAC address could be behind.
+            return Ok(Some(FdbSnapshot::default()));
+        }
+        let ports = fdb::port_map(&map.rows);
+        let q = self
+            .walk(walker, fdb::QBRIDGE_FDB_PORT, yagra_common::MAX_FDB_ROWS)
+            .await?;
+        if !q.rows.is_empty() {
+            // Which VLAN each filtering database serves. Optional: without it the VLAN is unknown.
+            let ids = match self
+                .walk(walker, fdb::QBRIDGE_VLAN_FDB_ID, MAX_FDB_SIDE_ROWS)
+                .await
+            {
+                Ok(w) if w.every_column_answered => w.rows,
+                Ok(_) | Err(_) => Vec::new(),
+            };
+            return Ok(Some(FdbSnapshot::new(
+                fdb::qbridge(&q.rows, &ports, &ids),
+                !q.every_column_answered,
+            )));
+        }
+        if !q.every_column_answered {
+            return Ok(None);
+        }
+        let b = self
+            .walk(walker, fdb::BRIDGE_FDB_PORT, yagra_common::MAX_FDB_ROWS)
+            .await?;
+        if b.rows.is_empty() && !b.every_column_answered {
+            return Ok(None);
+        }
+        Ok(Some(FdbSnapshot::new(
+            fdb::bridge(&b.rows, &ports, None),
+            !b.every_column_answered,
+        )))
+    }
+
+    /// One BRIDGE-MIB read per VLAN. A device that lists no VLAN (NX-OS), or whose first VLAN stays
+    /// silent, is read through the standard tables instead: a silent answer is what an agent that
+    /// does not take `community@vlan` gives, and asking it about every VLAN would only log
+    /// authentication failures on it.
+    async fn cisco(&self, walker: &SnmpWalker) -> Result<Option<FdbSnapshot>, TransportError> {
+        if walker.for_vlan(1).is_none() {
+            return Ok(None);
+        }
+        let list = self
+            .walk(walker, vlans::CISCO_VTP_VLAN_STATE, MAX_FDB_VLANS)
+            .await?;
+        if !list.every_column_answered {
+            return Ok(None);
+        }
+        let ids = fdb::cisco_vlans(&list.rows);
+        let mut entries = Vec::new();
+        let mut truncated = false;
+        let mut answered = false;
+        let mut silent_in_a_row = 0;
+        for vlan in ids {
+            if self.out_of_time()
+                || entries.len() >= yagra_common::MAX_FDB_ROWS
+                || silent_in_a_row >= 2
+            {
+                truncated = true;
+                break;
+            }
+            let Some(in_vlan) = walker.for_vlan(vlan) else {
+                return Ok(None);
+            };
+            match self.one_vlan(&in_vlan, vlan).await {
+                Ok(Some((found, whole))) => {
+                    answered = true;
+                    silent_in_a_row = 0;
+                    truncated |= !whole;
+                    entries.extend(found);
+                }
+                Ok(None) | Err(_) if !answered => return self.standard(walker).await,
+                Ok(None) | Err(_) => {
+                    truncated = true;
+                    silent_in_a_row += 1;
+                }
+            }
+        }
+        if !answered {
+            return self.standard(walker).await;
+        }
+        Ok(Some(FdbSnapshot::new(entries, truncated)))
+    }
+
+    /// One VLAN's entries, and whether they are all of them. `None` when its port map did not answer.
+    async fn one_vlan(
+        &self,
+        walker: &SnmpWalker,
+        vlan: u16,
+    ) -> Result<Option<(Vec<yagra_common::FdbEntry>, bool)>, TransportError> {
+        let map = self
+            .walk(walker, vlans::BRIDGE_PORT_IFINDEX, MAX_FDB_SIDE_ROWS)
+            .await?;
+        if !map.every_column_answered {
+            return Ok(None);
+        }
+        if map.rows.is_empty() {
+            return Ok(Some((Vec::new(), true)));
+        }
+        let walk = self
+            .walk(walker, fdb::BRIDGE_FDB_PORT, yagra_common::MAX_FDB_ROWS)
+            .await?;
+        let found = fdb::bridge(&walk.rows, &fdb::port_map(&map.rows), Some(vlan));
+        Ok(Some((found, walk.every_column_answered)))
+    }
 }
 
 /// What one routing job asks for (ADR-043 Increment 4, ADR-191 Inc.10).
@@ -952,5 +1189,144 @@ mod tests {
             r.vlans.is_none(),
             "a table that filled the budget may have lost rows; no snapshot replaces the stored one"
         );
+    }
+
+    fn fdb_job(dialect: FdbDialect) -> PollJob {
+        PollJob::snmp_fdb(
+            Uuid::nil(),
+            NodeId::from(Uuid::nil()),
+            IpAddr::V4(Ipv4Addr::new(10, 0, 0, 1)),
+            yagra_bus::SnmpFdbCheck {
+                community: "public".into(),
+                dialect,
+                timeout_ms: 2000,
+            },
+            21_600,
+        )
+    }
+
+    fn row(base: &str, instance: &[u32], value: i64) -> yagra_transport::SnmpInstanceRow {
+        yagra_transport::SnmpInstanceRow {
+            oid_base: base.to_owned(),
+            instance: instance.to_vec(),
+            value: yagra_transport::SnmpValue::Int(value),
+        }
+    }
+
+    /// A documentation-range MAC ending in `last`, as OID arcs.
+    fn arcs(last: u32) -> [u32; 6] {
+        [0, 0, 0x5e, 0, 0x53, last]
+    }
+
+    fn ports_of(s: &FdbSnapshot) -> Vec<(Option<u16>, u32)> {
+        s.entries.iter().map(|e| (e.vlan, e.ifindex)).collect()
+    }
+
+    /// Each VLAN is asked under its own community, and its bridge ports are read in that VLAN too:
+    /// the same bridge port number means two different interfaces here.
+    #[tokio::test]
+    async fn a_catalyst_is_read_one_vlan_at_a_time() {
+        let mut fake = FakeTransport::reachable(1.0);
+        fake.snmp_instances = vec![
+            row(vlans::CISCO_VTP_VLAN_STATE, &[1, 10], 1),
+            row(vlans::CISCO_VTP_VLAN_STATE, &[1, 20], 1),
+        ];
+        for (vlan, ifindex, mac) in [(10, 10_101, 1), (20, 10_120, 2)] {
+            fake.instances_by_community.insert(
+                format!("public@{vlan}"),
+                vec![
+                    row(vlans::BRIDGE_PORT_IFINDEX, &[1], ifindex),
+                    row(fdb::BRIDGE_FDB_PORT, &arcs(mac), 1),
+                ],
+            );
+        }
+        let r = execute(&fdb_job(FdbDialect::Cisco), &fake, 0).await;
+        assert!(r.observational);
+        let s = r.fdb.expect("read");
+        assert_eq!(ports_of(&s), [(Some(10), 10_101), (Some(20), 10_120)]);
+        assert!(!s.truncated);
+    }
+
+    /// NX-OS lists no VLAN in VTP and answers the plain community.
+    #[tokio::test]
+    async fn a_cisco_that_lists_no_vlan_is_read_through_the_standard_tables() {
+        let mut fake = FakeTransport::reachable(1.0);
+        fake.snmp_instances = vec![
+            row(vlans::BRIDGE_PORT_IFINDEX, &[1], 77),
+            row(fdb::BRIDGE_FDB_PORT, &arcs(1), 1),
+        ];
+        let r = execute(&fdb_job(FdbDialect::Cisco), &fake, 0).await;
+        assert_eq!(ports_of(&r.fdb.expect("read")), [(None, 77)]);
+    }
+
+    #[tokio::test]
+    async fn a_huawei_reads_its_own_table_and_falls_back_only_when_it_has_none() {
+        let mut fake = FakeTransport::reachable(1.0);
+        let standard = vec![
+            row(vlans::BRIDGE_PORT_IFINDEX, &[1], 77),
+            row(fdb::BRIDGE_FDB_PORT, &arcs(1), 1),
+        ];
+        fake.snmp_instances = standard.clone();
+        let r = execute(&fdb_job(FdbDialect::Huawei), &fake, 0).await;
+        assert_eq!(ports_of(&r.fdb.expect("fallback")), [(None, 77)]);
+
+        let mut own = arcs(1).to_vec();
+        own.extend([30, 1, 48]);
+        fake.snmp_instances.push(row(fdb::HW_FDB_IFINDEX, &own, 5));
+        let r = execute(&fdb_job(FdbDialect::Huawei), &fake, 0).await;
+        assert_eq!(ports_of(&r.fdb.expect("own table")), [(Some(30), 5)]);
+
+        // Its own table did not answer: that is not "it has none", so nothing is claimed.
+        let mut silent =
+            FakeTransport::reachable(1.0).with_unanswered_instance_column(fdb::HW_FDB_IFINDEX);
+        silent.snmp_instances = standard;
+        let r = execute(&fdb_job(FdbDialect::Huawei), &silent, 0).await;
+        assert!(r.fdb.is_none());
+    }
+
+    /// A partial table is sent and says so; a port map that did not answer sends nothing, because
+    /// every entry it fails to place would silently disappear.
+    #[tokio::test]
+    async fn a_partial_table_is_marked_and_a_missing_port_map_sends_nothing() {
+        let rows = vec![
+            row(vlans::BRIDGE_PORT_IFINDEX, &[1], 77),
+            row(fdb::BRIDGE_FDB_PORT, &arcs(1), 1),
+        ];
+        let mut fake =
+            FakeTransport::reachable(1.0).with_unanswered_instance_column(fdb::BRIDGE_FDB_PORT);
+        fake.snmp_instances = rows.clone();
+        let s = execute(&fdb_job(FdbDialect::Standard), &fake, 0)
+            .await
+            .fdb
+            .expect("what was read");
+        assert!(s.truncated && s.entries.len() == 1);
+
+        let mut fake = FakeTransport::reachable(1.0)
+            .with_unanswered_instance_column(vlans::BRIDGE_PORT_IFINDEX);
+        fake.snmp_instances = rows;
+        assert!(execute(&fdb_job(FdbDialect::Standard), &fake, 0)
+            .await
+            .fdb
+            .is_none());
+    }
+
+    #[tokio::test]
+    async fn a_device_that_is_no_bridge_is_an_empty_answer_and_a_silent_one_is_none() {
+        let fake = FakeTransport::reachable(1.0);
+        let r = execute(&fdb_job(FdbDialect::Standard), &fake, 0).await;
+        assert_eq!(r.fdb, Some(FdbSnapshot::default()));
+        let mut silent = FakeTransport::reachable(1.0);
+        silent.snmp_instances_silent = true;
+        for d in [
+            FdbDialect::Standard,
+            FdbDialect::Huawei,
+            FdbDialect::Cisco,
+            FdbDialect::Unknown,
+        ] {
+            assert!(
+                execute(&fdb_job(d), &silent, 0).await.fdb.is_none(),
+                "{d:?}"
+            );
+        }
     }
 }

@@ -26,6 +26,9 @@ pub const MAX_NEIGHBOR_INTERVAL_SECS: u32 = 86_400;
 /// number.
 pub const DEFAULT_ARP_INTERVAL_SECS: u32 = 21_600;
 
+/// Default cadence for the MAC address table walk: the ARP walk's, whose table it is read beside.
+pub const DEFAULT_FDB_INTERVAL_SECS: u32 = DEFAULT_ARP_INTERVAL_SECS;
+
 /// Whether a cadence is inside the configurable band. Shared by the API edge and the tests so the
 /// bound lives in one place (the shape `config::interval_in_bounds` established); the `CHECK`
 /// constraint is the backstop, not the primary guard.
@@ -85,6 +88,13 @@ pub struct AdjacencySettings {
     pub media_enabled: bool,
     /// How often each SNMP node's `ifMauTable` (and the ENTITY-MIB fallback) is walked.
     pub media_interval_secs: u32,
+    /// Whether MAC address table walks are issued at all (ADR-303).
+    ///
+    /// **Defaults off**, with the ARP walk and for its reason: the table is sized by the network,
+    /// and on real switches one read was measured to take seconds and to raise the CPU.
+    pub fdb_enabled: bool,
+    /// How often each SNMP node's MAC address table is walked.
+    pub fdb_interval_secs: u32,
 }
 
 impl Default for AdjacencySettings {
@@ -100,6 +110,8 @@ impl Default for AdjacencySettings {
             routing_interval_secs: DEFAULT_NEIGHBOR_INTERVAL_SECS,
             media_enabled: true,
             media_interval_secs: DEFAULT_NEIGHBOR_INTERVAL_SECS,
+            fdb_enabled: false,
+            fdb_interval_secs: DEFAULT_FDB_INTERVAL_SECS,
         }
     }
 }
@@ -113,6 +125,7 @@ impl AdjacencySettings {
             && interval_in_bounds(self.arp_interval_secs)
             && interval_in_bounds(self.routing_interval_secs)
             && interval_in_bounds(self.media_interval_secs)
+            && interval_in_bounds(self.fdb_interval_secs)
     }
 }
 
@@ -145,6 +158,19 @@ mod tests {
         assert!(d.arp_interval_secs > d.l3_interval_secs);
         assert!(interval_in_bounds(d.arp_interval_secs));
         const { assert!(DEFAULT_ARP_INTERVAL_SECS > DEFAULT_NEIGHBOR_INTERVAL_SECS) };
+    }
+
+    /// The MAC-table walk sides with ARP: opt-in, and a bad cadence is refused like any other.
+    #[test]
+    fn the_mac_table_walk_ships_off_and_its_cadence_is_bounded() {
+        let d = AdjacencySettings::default();
+        assert!(!d.fdb_enabled, "an upgrade must not start walking it");
+        assert_eq!(d.fdb_interval_secs, 21_600);
+        assert!(!AdjacencySettings {
+            fdb_interval_secs: 30,
+            ..d
+        }
+        .in_bounds());
     }
 
     /// The routing walk sides with the two cheap walks, not with ARP — and the reason is the table

@@ -41,7 +41,7 @@ function retention(): Json {
   return body as unknown as Json;
 }
 
-/** Every walk on except ARP, at an hour. */
+/** Every walk on except ARP and the MAC address table, at an hour. */
 function neighbors(): Json {
   const body = defaultBodyFor('/api/v1/settings/neighbors') as Record<string, unknown>;
   return {
@@ -52,6 +52,8 @@ function neighbors(): Json {
     l3_interval_secs: 3600,
     arp_enabled: false,
     arp_interval_secs: 3600,
+    fdb_enabled: false,
+    fdb_interval_secs: 3600,
     routing_enabled: true,
     routing_interval_secs: 3600,
     media_enabled: true,

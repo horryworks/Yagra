@@ -652,6 +652,42 @@ impl PollJob {
         )
     }
 
+    /// Build an SNMP v2c MAC address table walk job (ADR-303).
+    #[must_use]
+    pub fn snmp_fdb(
+        job_id: Uuid,
+        node_id: NodeId,
+        target: IpAddr,
+        check: SnmpFdbCheck,
+        interval_secs: u32,
+    ) -> Self {
+        Self::for_spec(
+            job_id,
+            node_id,
+            target,
+            CheckSpec::SnmpFdb(check),
+            interval_secs,
+        )
+    }
+
+    /// Build an SNMP v3 (USM) MAC address table walk job (ADR-303).
+    #[must_use]
+    pub fn snmp_v3_fdb(
+        job_id: Uuid,
+        node_id: NodeId,
+        target: IpAddr,
+        check: SnmpV3FdbCheck,
+        interval_secs: u32,
+    ) -> Self {
+        Self::for_spec(
+            job_id,
+            node_id,
+            target,
+            CheckSpec::SnmpV3Fdb(check),
+            interval_secs,
+        )
+    }
+
     /// Build an SNMP v2c ARP / IPv6-neighbour walk job (ADR-043 Increment 3).
     #[must_use]
     pub fn snmp_arp(
@@ -1622,6 +1658,14 @@ pub enum CheckSpec {
     SnmpVlans(SnmpVlanCheck),
     /// SNMP v3 (USM) analogue of [`CheckSpec::SnmpVlans`].
     SnmpV3Vlans(SnmpV3VlanCheck),
+    /// SNMP v2c walk of a switch's MAC address table (ADR-303), off unless an operator turns it on.
+    ///
+    /// Names a dialect rather than columns, for [`CheckSpec::SnmpVlans`]'s reason, and one more: a
+    /// Cisco read is not one walk but one per VLAN. The result is **observational**
+    /// ([`PollResult::observational`]), and a read cut short sends what it got marked `truncated`.
+    SnmpFdb(SnmpFdbCheck),
+    /// SNMP v3 (USM) analogue of [`CheckSpec::SnmpFdb`].
+    SnmpV3Fdb(SnmpV3FdbCheck),
 }
 
 impl CheckSpec {
@@ -1670,6 +1714,8 @@ impl CheckSpec {
             Self::SnmpV3WlanAp(_) => "snmp_v3_wlan_ap",
             Self::SnmpVlans(_) => "snmp_vlans",
             Self::SnmpV3Vlans(_) => "snmp_v3_vlans",
+            Self::SnmpFdb(_) => "snmp_fdb",
+            Self::SnmpV3Fdb(_) => "snmp_v3_fdb",
         }
     }
 
@@ -1708,6 +1754,7 @@ impl CheckSpec {
             Self::SnmpRouting(c) => vec![c.community.as_str()],
             Self::SnmpWlanAp(c) => vec![c.community.as_str()],
             Self::SnmpVlans(c) => vec![c.community.as_str()],
+            Self::SnmpFdb(c) => vec![c.community.as_str()],
             Self::SnmpV3(c) => c.auth.secret_literals(),
             Self::SnmpV3Table(c) => c.auth.secret_literals(),
             Self::SnmpV3Optical(c) => c.auth.secret_literals(),
@@ -1718,6 +1765,7 @@ impl CheckSpec {
             Self::SnmpV3Routing(c) => c.auth.secret_literals(),
             Self::SnmpV3WlanAp(c) => c.auth.secret_literals(),
             Self::SnmpV3Vlans(c) => c.auth.secret_literals(),
+            Self::SnmpV3Fdb(c) => c.auth.secret_literals(),
             Self::Http(c) => c
                 .auth
                 .as_ref()
@@ -1748,6 +1796,7 @@ impl CheckSpec {
             Self::SnmpRouting(c) => c.community.clone(),
             Self::SnmpWlanAp(c) => c.community.clone(),
             Self::SnmpVlans(c) => c.community.clone(),
+            Self::SnmpFdb(c) => c.community.clone(),
             Self::SnmpV3(c) => return Some(SnmpCredential::V3(c.auth.clone())),
             Self::SnmpV3Table(c) => return Some(SnmpCredential::V3(c.auth.clone())),
             Self::SnmpV3Optical(c) => return Some(SnmpCredential::V3(c.auth.clone())),
@@ -1758,6 +1807,7 @@ impl CheckSpec {
             Self::SnmpV3Routing(c) => return Some(SnmpCredential::V3(c.auth.clone())),
             Self::SnmpV3WlanAp(c) => return Some(SnmpCredential::V3(c.auth.clone())),
             Self::SnmpV3Vlans(c) => return Some(SnmpCredential::V3(c.auth.clone())),
+            Self::SnmpV3Fdb(c) => return Some(SnmpCredential::V3(c.auth.clone())),
         };
         Some(SnmpCredential::V2c(community))
     }
@@ -2194,6 +2244,32 @@ pub struct SnmpV3VlanCheck {
     pub auth: SnmpV3Auth,
     /// Which vendor's tables to walk.
     pub dialect: yagra_common::VlanDialect,
+    /// Per-request timeout, in milliseconds.
+    #[serde(default = "default_snmp_timeout_ms")]
+    pub timeout_ms: u32,
+}
+
+/// SNMP v2c MAC address table walk parameters (ADR-303). Carries a dialect, not a column list (see
+/// [`CheckSpec::SnmpFdb`]); a dialect this poller does not know is read as `Unknown` and not walked.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SnmpFdbCheck {
+    /// SNMP v2c community string (resolved/decrypted by core).
+    pub community: String,
+    /// Which tables to walk.
+    pub dialect: yagra_common::FdbDialect,
+    /// Per-request timeout, in milliseconds.
+    #[serde(default = "default_snmp_timeout_ms")]
+    pub timeout_ms: u32,
+}
+
+/// SNMP v3 (USM) MAC address table walk parameters - the v3 analogue of [`SnmpFdbCheck`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SnmpV3FdbCheck {
+    /// USM credentials, resolved and decrypted by core (ADR-018/020), flattened like every v3 check's.
+    #[serde(flatten)]
+    pub auth: SnmpV3Auth,
+    /// Which tables to walk.
+    pub dialect: yagra_common::FdbDialect,
     /// Per-request timeout, in milliseconds.
     #[serde(default = "default_snmp_timeout_ms")]
     pub timeout_ms: u32,
@@ -2742,6 +2818,19 @@ pub struct PollResult {
     /// `None` and `Some(empty summary)` mean different things, exactly as for `neighbors` and `l3`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub arp: Option<ArpSummary>,
+    /// Every address the same ARP walk resolved, for finding a host by its IP (ADR-303). `arp` is a
+    /// bounded sample and stays what it was; this is what the walk read, up to its row budget.
+    ///
+    /// `None` = nothing was read and nothing is written, exactly as for `arp`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arp_hosts: Option<yagra_common::ArpHosts>,
+    /// The MAC address table observed on this poll (MAC-table walks only, ADR-303). Relational
+    /// metadata, **never** a TSDB label.
+    ///
+    /// `None` = nothing was read and nothing is written; `Some(empty)` = the device has learned no
+    /// address. A partial read is `Some` with `truncated` set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fdb: Option<yagra_common::FdbSnapshot>,
     /// The routing adjacencies observed on this poll (routing walks only, ADR-043 Increment 4).
     /// Same tier as `arp` again — relational metadata, **never** a TSDB label.
     ///
@@ -2876,6 +2965,8 @@ impl PollResult {
             l3: None,
             vlans: None,
             arp: None,
+            arp_hosts: None,
+            fdb: None,
             routing: None,
             wlan: None,
             row_names: Vec::new(),
@@ -4936,6 +5027,40 @@ mod tests {
         assert!(wire.contains(r#""kind":"snmp_vlans""#), "{wire}");
         let wire3 = serde_json::to_string(&CheckSpec::SnmpV3Vlans(v3)).unwrap();
         assert!(wire3.contains(r#""kind":"snmp_v3_vlans""#), "{wire3}");
+    }
+
+    /// ADR-303's checks and result fields: the same N-1 contract as the VLAN walk's.
+    #[test]
+    fn a_mac_table_check_and_its_results_tolerate_missing_and_unknown_fields() {
+        let v2c: SnmpFdbCheck =
+            serde_json::from_str(r#"{"community":"public","dialect":"cisco","future":1}"#).unwrap();
+        assert_eq!(v2c.dialect, yagra_common::FdbDialect::Cisco);
+        assert_eq!(v2c.timeout_ms, default_snmp_timeout_ms());
+        let v3: SnmpV3FdbCheck = serde_json::from_str(
+            r#"{"user":"monitor","security_level":"authpriv","dialect":"newer"}"#,
+        )
+        .unwrap();
+        assert_eq!(v3.dialect, yagra_common::FdbDialect::Unknown);
+        let wire = serde_json::to_string(&CheckSpec::SnmpFdb(v2c)).unwrap();
+        assert!(wire.contains(r#""kind":"snmp_fdb""#), "{wire}");
+        let wire3 = serde_json::to_string(&CheckSpec::SnmpV3Fdb(v3)).unwrap();
+        assert!(wire3.contains(r#""kind":"snmp_v3_fdb""#), "{wire3}");
+
+        let mut r = PollResult::new(
+            Uuid::nil(),
+            NodeId::from(Uuid::nil()),
+            0,
+            CheckOutcome::Reachable,
+        );
+        let quiet = serde_json::to_string(&r).unwrap();
+        assert!(
+            !quiet.contains("fdb") && !quiet.contains("arp_hosts"),
+            "{quiet}"
+        );
+        r.fdb = Some(yagra_common::FdbSnapshot::default());
+        r.arp_hosts = Some(yagra_common::ArpHosts::default());
+        let back: PollResult = serde_json::from_str(&serde_json::to_string(&r).unwrap()).unwrap();
+        assert_eq!((back.fdb, back.arp_hosts), (r.fdb, r.arp_hosts));
     }
 
     /// ADR-062's optical check, N-1 sensitive in the same way every other check spec is.

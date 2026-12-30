@@ -50,6 +50,13 @@ pub(super) struct DiscoveredEndpointsParams {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub(super) struct LocateHostParams {
+    /// The host's IP address (v4 or v6) or MAC address, whole. A MAC may be written
+    /// `00:00:5e:00:53:25`, `00-00-5e-00-53-25`, `0000.5e00.5325` or `00005e005325`.
+    address: String,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub(crate) struct TopologyParams {
     /// Which view: "links" (default), "map" or "overrides".
     kind: Option<String>,
@@ -264,6 +271,50 @@ impl YagraMcp {
         .await
         {
             Ok(page) => ok_json(TOOL, &page),
+            Err(e) => tool_api_error(TOOL, &e),
+        }
+    }
+
+    #[tool(
+        description = "Which switch port a host is plugged into, from its IP or MAC address: a PC, a \
+                       printer, a phone - anything, monitored by Yagra or not. An IP address is \
+                       first turned into a MAC address through the monitored routers' ARP caches, \
+                       then the MAC is looked up in the monitored switches' MAC address tables. \
+                       Each entry of `hosts` has the `mac`, the `ips` known for it, `port` (the \
+                       best answer) and `other_ports` (the switches it was also seen through). \
+                       `uplink: true` on `port` means every sighting was on a port that leads to \
+                       another switch, so the host is somewhere beyond it, not on it. `current` \
+                       false means the latest read no longer had it, and `seen_at` is when it was \
+                       last there; kept seven days. ⚠️ An empty `hosts` is not proof of absence: \
+                       check `coverage` first. `fdb_nodes` 0 means no MAC address table has been \
+                       read (the walk is off by default), `arp_nodes` 0 means an IP address cannot \
+                       be resolved at all, and a `_partial` count above zero means some tables were \
+                       cut short. Tables are read every few hours, and a switch forgets a quiet \
+                       host within minutes, so a host that was silent then is missing."
+    )]
+    async fn locate_host(
+        &self,
+        Parameters(p): Parameters<LocateHostParams>,
+        ctx: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, McpError> {
+        const TOOL: &str = "locate_host";
+        match self.scope_for(identity_of(&ctx)).await {
+            Ok(scope) => self.locate_host_in(p, &scope).await,
+            Err(e) => tool_api_error(TOOL, &e),
+        }
+    }
+
+    pub(super) async fn locate_host_in(
+        &self,
+        p: LocateHostParams,
+        scope: &NodeScope,
+    ) -> Result<CallToolResult, McpError> {
+        const TOOL: &str = "locate_host";
+        let Some(admin) = self.state.admin.as_ref() else {
+            return tool_unavailable(TOOL, "finding a host requires live mode");
+        };
+        match crate::api::host_location::locate(admin, scope, &p.address).await {
+            Ok(found) => ok_json(TOOL, &found),
             Err(e) => tool_api_error(TOOL, &e),
         }
     }

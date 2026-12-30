@@ -766,6 +766,38 @@ impl SnmpWalker {
         }
     }
 
+    /// As [`Self::walk_instance_columns`], under a deadline (ADR-303).
+    pub(super) async fn walk_instance_columns_until(
+        &self,
+        transport: &dyn Transport,
+        target: IpAddr,
+        columns: &[String],
+        limits: yagra_transport::WalkLimits,
+        max_rows: usize,
+    ) -> Result<yagra_transport::InstanceWalk, TransportError> {
+        match self {
+            SnmpWalker::V2c(community) => {
+                transport
+                    .snmp_walk_instances_until(target, community, columns, limits, max_rows)
+                    .await
+            }
+            SnmpWalker::V3(params) => {
+                transport
+                    .snmp_v3_walk_instances_until(target, params, columns, limits, max_rows)
+                    .await
+            }
+        }
+    }
+
+    /// The same device asked about one VLAN, the way a Catalyst takes it: `community@vlan`
+    /// (ADR-303). `None` for SNMP v3, where it takes a context name Yagra does not send.
+    pub(super) fn for_vlan(&self, vlan: u16) -> Option<Self> {
+        match self {
+            SnmpWalker::V2c(community) => Some(SnmpWalker::V2c(format!("{community}@{vlan}"))),
+            SnmpWalker::V3(_) => None,
+        }
+    }
+
     /// The device's clock against this poller's, as [`device_clock::METRIC`] (ADR-280). `clocks`
     /// are the job's columns naming a clock source; each is read with a raw walk of its parent,
     /// because the value is an octet string. The first source that answers a time wins, and is

@@ -26,7 +26,7 @@ export const MAX_NEIGHBOR_INTERVAL_SECS = 86400;
  *
  *  `as const` because the UI iterates it at runtime to build `t()` keys (extensibility §4) —
  *  `i18nEnumKeys.test.ts` is what proves every member has strings in both locales. */
-export const DISCOVERY_WALKS = ['neighbors', 'l3', 'arp', 'routing', 'media'] as const;
+export const DISCOVERY_WALKS = ['neighbors', 'l3', 'arp', 'fdb', 'routing', 'media'] as const;
 export type DiscoveryWalk = (typeof DISCOVERY_WALKS)[number];
 
 /** What each walk collects, opened by pressing its name (ADR-200). Keyed so a new walk cannot ship
@@ -36,6 +36,7 @@ export const WALK_INFO: Record<DiscoveryWalk, string> = {
   neighbors: 'system:settings.neighbors.walk.neighbors.info',
   l3: 'system:settings.neighbors.walk.l3.info',
   arp: 'system:settings.neighbors.walk.arp.info',
+  fdb: 'system:settings.neighbors.walk.fdb.info',
   routing: 'system:settings.neighbors.walk.routing.info',
   media: 'system:settings.neighbors.walk.media.info',
 };
@@ -50,6 +51,7 @@ const FIELDS: Record<DiscoveryWalk, { enabled: keyof NeighborConfig; interval: k
     neighbors: { enabled: 'enabled', interval: 'interval_secs' },
     l3: { enabled: 'l3_enabled', interval: 'l3_interval_secs' },
     arp: { enabled: 'arp_enabled', interval: 'arp_interval_secs' },
+    fdb: { enabled: 'fdb_enabled', interval: 'fdb_interval_secs' },
     routing: { enabled: 'routing_enabled', interval: 'routing_interval_secs' },
     media: { enabled: 'media_enabled', interval: 'media_interval_secs' },
   };
@@ -72,6 +74,8 @@ export interface WalkSettingsBody {
   l3_interval_secs: number;
   arp_enabled: boolean;
   arp_interval_secs: number;
+  fdb_enabled: boolean;
+  fdb_interval_secs: number;
   routing_enabled: boolean;
   routing_interval_secs: number;
   media_enabled: boolean;
@@ -106,6 +110,7 @@ export function discoveryFormFrom(cfg: NeighborConfig): DiscoveryForm {
     neighbors: savedWalk(cfg, 'neighbors'),
     l3: savedWalk(cfg, 'l3'),
     arp: savedWalk(cfg, 'arp'),
+    fdb: savedWalk(cfg, 'fdb'),
     routing: savedWalk(cfg, 'routing'),
     media: savedWalk(cfg, 'media'),
   };
@@ -141,6 +146,8 @@ export function parseDiscoveryForm(
       l3_interval_secs: secs.l3 as number,
       arp_enabled: form.arp.enabled,
       arp_interval_secs: secs.arp as number,
+      fdb_enabled: form.fdb.enabled,
+      fdb_interval_secs: secs.fdb as number,
       routing_enabled: form.routing.enabled,
       routing_interval_secs: secs.routing as number,
       media_enabled: form.media.enabled,

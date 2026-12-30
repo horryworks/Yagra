@@ -69,6 +69,8 @@ describe('parseDiscoveryForm', () => {
         l3_interval_secs: 3600,
         arp_enabled: false,
         arp_interval_secs: 21600,
+        fdb_enabled: false,
+        fdb_interval_secs: 300,
         routing_enabled: true,
         routing_interval_secs: 3600,
         media_enabled: false,
@@ -118,6 +120,7 @@ describe('parseDiscoveryForm', () => {
       neighbors: { enabled: true, intervalSecs: secs },
       l3: { enabled: true, intervalSecs: secs },
       arp: { enabled: false, intervalSecs: secs },
+      fdb: { enabled: false, intervalSecs: secs },
       routing: { enabled: true, intervalSecs: secs },
       media: { enabled: true, intervalSecs: secs },
     };

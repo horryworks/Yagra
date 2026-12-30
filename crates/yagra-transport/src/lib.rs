@@ -665,6 +665,38 @@ pub trait Transport: Send + Sync {
         max_rows: usize,
     ) -> Result<InstanceWalk, TransportError>;
 
+    /// [`Transport::snmp_walk_instances`] under a deadline the caller names, consulted before every
+    /// page (ADR-303). A table sized by the network, read from an agent that gives twenty rows in a
+    /// third of a second, would otherwise hold its device for minutes: the row cap bounds memory,
+    /// not time. A walk the deadline cut comes back with the rows it had and
+    /// `every_column_answered = false`.
+    ///
+    /// The default ignores the deadline, for the stand-ins in tests; the real transport overrides it.
+    async fn snmp_walk_instances_until(
+        &self,
+        target: IpAddr,
+        community: &str,
+        column_oids: &[String],
+        limits: WalkLimits,
+        max_rows: usize,
+    ) -> Result<InstanceWalk, TransportError> {
+        self.snmp_walk_instances(target, community, column_oids, limits.timeout, max_rows)
+            .await
+    }
+
+    /// The SNMP v3 (USM) analogue of [`Transport::snmp_walk_instances_until`].
+    async fn snmp_v3_walk_instances_until(
+        &self,
+        target: IpAddr,
+        params: &SnmpV3Params,
+        column_oids: &[String],
+        limits: WalkLimits,
+        max_rows: usize,
+    ) -> Result<InstanceWalk, TransportError> {
+        self.snmp_v3_walk_instances(target, params, column_oids, limits.timeout, max_rows)
+            .await
+    }
+
     /// Probe an HTTP/HTTPS URL endpoint: reachability + status code + response time, and (for
     /// HTTPS) the server certificate's days-to-expiry. A network failure is reported as
     /// `reachable = false` (an outage), not an `Err`; `Err` is for un-runnable configs only
@@ -825,6 +857,10 @@ pub struct FakeTransport {
     /// regression test stayed green with the optional columns moved back into the required walk
     /// (`failure-injection-must-break-only-the-read-under-test`).
     pub unanswered_instance_columns: Vec<String>,
+    /// Instance rows a v2c walk answers for **one community only**, in place of
+    /// [`Self::snmp_instances`] — how a Catalyst answers `community@vlan` with that VLAN's own MAC
+    /// table (ADR-303). A community not named here gets the ordinary canned rows.
+    pub instances_by_community: std::collections::BTreeMap<String, Vec<SnmpInstanceRow>>,
     /// The per-round-trip timeout every instance walk (v2c and v3) was called with, oldest first —
     /// so a test can see that a caller which stretches one walk's patience really passed it on
     /// (ADR-138 Increment 4). [`Self::asked`] records what was asked, never how long to wait.
@@ -951,10 +987,14 @@ impl FakeTransport {
     /// tests, and the real walk only proves itself against a device with a hundred-thousand-row
     /// table. Truncated after filtering and in declaration order, so which rows survive is
     /// deterministic.
-    fn canned_instances(&self, column_oids: &[String], max_rows: usize) -> InstanceWalk {
+    fn canned_instances(
+        &self,
+        source: &[SnmpInstanceRow],
+        column_oids: &[String],
+        max_rows: usize,
+    ) -> InstanceWalk {
         InstanceWalk {
-            rows: self
-                .snmp_instances
+            rows: source
                 .iter()
                 .filter(|r| column_oids.iter().any(|c| c == &r.oid_base))
                 .take(max_rows)
@@ -1089,6 +1129,7 @@ impl FakeTransport {
             snmp_instances_silent: false,
             snmp_instances_unanswered: false,
             unanswered_instance_columns: Vec::new(),
+            instances_by_community: std::collections::BTreeMap::new(),
             instance_walk_timeouts: Arc::new(Mutex::new(Vec::new())),
             walk_limits: Arc::new(Mutex::new(Vec::new())),
             snmp_walk_truncated: None,
@@ -1133,6 +1174,7 @@ impl FakeTransport {
             snmp_instances_silent: false,
             snmp_instances_unanswered: false,
             unanswered_instance_columns: Vec::new(),
+            instances_by_community: std::collections::BTreeMap::new(),
             instance_walk_timeouts: Arc::new(Mutex::new(Vec::new())),
             walk_limits: Arc::new(Mutex::new(Vec::new())),
             snmp_walk_truncated: None,
@@ -1427,7 +1469,7 @@ impl Transport for FakeTransport {
     async fn snmp_walk_instances(
         &self,
         _target: IpAddr,
-        _community: &str,
+        community: &str,
         column_oids: &[String],
         _timeout: Duration,
         max_rows: usize,
@@ -1439,7 +1481,11 @@ impl Transport for FakeTransport {
         if self.snmp_instances_silent {
             return Err(TransportError::Silent(_target));
         }
-        Ok(self.canned_instances(column_oids, max_rows))
+        let source = self
+            .instances_by_community
+            .get(community)
+            .unwrap_or(&self.snmp_instances);
+        Ok(self.canned_instances(source, column_oids, max_rows))
     }
 
     async fn snmp_v3_walk_instances(
@@ -1458,7 +1504,7 @@ impl Transport for FakeTransport {
             return Err(TransportError::Silent(_target));
         }
         // Same canned rows as the v2c walk — the fake is protocol-agnostic.
-        Ok(self.canned_instances(column_oids, max_rows))
+        Ok(self.canned_instances(&self.snmp_instances, column_oids, max_rows))
     }
 
     async fn probe_http(

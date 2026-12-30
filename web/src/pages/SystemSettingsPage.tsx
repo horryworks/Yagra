@@ -489,13 +489,14 @@ function NeighborCard({ canConfig }: { canConfig: boolean }) {
             label={
               <InfoPress infoKey={WALK_INFO[walk]}>{t(`settings.neighbors.walk.${walk}.name`)}</InfoPress>
             }
-            // The one walk whose cost scales with the network rather than the device: say so only
-            // once it is switched on, beside where its results land.
+            // The two walks whose cost scales with the network rather than the device: say so only
+            // once one is switched on, beside where its results land.
             warn={
-              walk === 'arp' &&
-              form?.arp.enabled && (
+              (walk === 'arp' || walk === 'fdb') &&
+              form?.[walk].enabled && (
                 <>
-                  {t('settings.neighbors.walk.arp.warn')} <ScreenLink to="/nodes/discovery" />
+                  {t('settings.neighbors.walk.arp.warn')}{' '}
+                  <ScreenLink to={walk === 'arp' ? '/nodes/discovery' : '/nodes'} />
                 </>
               )
             }

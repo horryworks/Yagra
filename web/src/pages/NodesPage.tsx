@@ -121,6 +121,7 @@ import {
 } from '../components/MoveByPrefixModal/MoveByPrefixModal';
 import { ConfigBackupSwitchOnModal } from './ConfigBackupSwitchOnModal';
 import type { SwitchOnTarget } from './configBackupPlan';
+import { HostLocationLine } from '../components/NodeTree/HostLocationLine';
 import { BulkTagModal } from '../components/NodeTree/BulkTagModal';
 import { DeleteNodesModal } from '../components/NodeTree/DeleteNodesModal';
 import { RediscoverModal } from '../components/NodeTree/RediscoverModal';
@@ -1407,6 +1408,10 @@ export function NodesPage() {
               38px flex row whose tools wrap only when the pane is too narrow for them; a row placed
               inside it shipped squeezed to nothing once already. */}
           <InventoryFilterChips {...filterProps} />
+          <HostLocationLine
+            term={settledTerm}
+            treeHasMatches={answersBox ? search.nodes.length > 0 : search.failed ? false : null}
+          />
           <NodeTree
             groups={groups}
             nodes={liveTreeNodes}

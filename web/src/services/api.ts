@@ -223,6 +223,7 @@ import type {
   DnsChainHistoryPage,
   NeighborConfig,
   NeighborHistoryPage,
+  HostLocation,
   DiscoveredEndpointPage,
   WirelessApPage,
   WirelessControllerSummary,
@@ -1111,6 +1112,10 @@ export const api = {
       },
     });
   },
+
+  /** Which switch port a host is behind (ADR-303). `address` is a whole IP or MAC address. */
+  locateHost: (address: string): Promise<HostLocation> =>
+    apiGet('/api/v1/host-location', { query: { address } }),
 
   /**
    * Access points reported by the wireless controllers Yagra monitors, ordered by name (ADR-064).

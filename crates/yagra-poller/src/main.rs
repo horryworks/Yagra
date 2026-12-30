@@ -32,6 +32,7 @@ mod arp;
 mod assignment;
 mod device_read;
 mod discovery;
+mod fdb;
 mod flow;
 /// What ADR-103 bought, written as checks. Test-only, like `module_source`.
 #[cfg(test)]

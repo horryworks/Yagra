@@ -10,17 +10,17 @@ use uuid::Uuid;
 use yagra_base::secrets::SnmpV3Secret;
 use yagra_bus::{
     DnsCheck, HttpCheck, IcmpCheck, OpticalProbe, PollJob, SnmpArpCheck, SnmpArpColumn, SnmpCheck,
-    SnmpColumn, SnmpL3Check, SnmpL3Column, SnmpMauCheck, SnmpMetaColumn, SnmpNeighborCheck,
-    SnmpNeighborColumn, SnmpOpticalCheck, SnmpRouteProbe, SnmpRoutingCheck, SnmpRoutingColumn,
-    SnmpTableCheck, SnmpV3ArpCheck, SnmpV3Check, SnmpV3L3Check, SnmpV3MauCheck,
-    SnmpV3NeighborCheck, SnmpV3OpticalCheck, SnmpV3RoutingCheck, SnmpV3TableCheck, SnmpV3VlanCheck,
-    SnmpV3WlanApCheck, SnmpVlanCheck, SnmpWlanApCheck,
+    SnmpColumn, SnmpFdbCheck, SnmpL3Check, SnmpL3Column, SnmpMauCheck, SnmpMetaColumn,
+    SnmpNeighborCheck, SnmpNeighborColumn, SnmpOpticalCheck, SnmpRouteProbe, SnmpRoutingCheck,
+    SnmpRoutingColumn, SnmpTableCheck, SnmpV3ArpCheck, SnmpV3Check, SnmpV3FdbCheck, SnmpV3L3Check,
+    SnmpV3MauCheck, SnmpV3NeighborCheck, SnmpV3OpticalCheck, SnmpV3RoutingCheck, SnmpV3TableCheck,
+    SnmpV3VlanCheck, SnmpV3WlanApCheck, SnmpVlanCheck, SnmpWlanApCheck,
 };
 use yagra_common::{
     builtin_arp_columns, builtin_interface_meta_columns, builtin_l3_columns,
     builtin_neighbor_columns, builtin_routing_columns, route_probe_columns, route_probe_oid,
-    CollectionItem, CollectionKind, DnsCheckConfig, HttpAuth, Node, OpticalFlavor, UrlCheckConfig,
-    VlanDialect, WlanFlavor, MAX_APS_PER_CONTROLLER_DEFAULT, METRIC_CISCO_TEMP_C,
+    CollectionItem, CollectionKind, DnsCheckConfig, FdbDialect, HttpAuth, Node, OpticalFlavor,
+    UrlCheckConfig, VlanDialect, WlanFlavor, MAX_APS_PER_CONTROLLER_DEFAULT, METRIC_CISCO_TEMP_C,
     METRIC_IF_RX_POWER_DBM, METRIC_IF_TX_POWER_DBM,
 };
 
@@ -453,6 +453,32 @@ pub fn build_snmp_v3_vlan_check(
         dialect,
         timeout_ms,
     }
+}
+
+/// Build the SNMP v2c MAC address table check (ADR-303).
+#[must_use]
+pub fn build_snmp_fdb_check(community: &str, dialect: FdbDialect, timeout_ms: u32) -> SnmpFdbCheck {
+    SnmpFdbCheck {
+        community: community.to_owned(),
+        dialect,
+        timeout_ms,
+    }
+}
+
+/// Build the SNMP v3 (USM) MAC address table check, or `None` for a Cisco: it keeps one table per
+/// VLAN and answers for each only under a context name, which Yagra does not send. Asked without
+/// one it would answer for VLAN 1 alone, and that partial table would read as the whole one.
+#[must_use]
+pub fn build_snmp_v3_fdb_check(
+    secret: &SnmpV3Secret,
+    dialect: FdbDialect,
+    timeout_ms: u32,
+) -> Option<SnmpV3FdbCheck> {
+    (dialect != FdbDialect::Cisco).then(|| SnmpV3FdbCheck {
+        auth: secret.auth(),
+        dialect,
+        timeout_ms,
+    })
 }
 
 /// Build the SNMP v2c ARP / IPv6-neighbour check for a node (ADR-043 Increment 3).

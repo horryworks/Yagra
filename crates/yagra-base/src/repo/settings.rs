@@ -181,7 +181,8 @@ impl NodeRepo {
                     l3_discovery_enabled, l3_interval_secs, \
                     arp_discovery_enabled, arp_interval_secs, \
                     routing_discovery_enabled, routing_interval_secs, \
-                    media_discovery_enabled, media_interval_secs \
+                    media_discovery_enabled, media_interval_secs, \
+                    fdb_discovery_enabled, fdb_interval_secs \
              FROM app_settings WHERE id = TRUE",
         )
         .fetch_optional(&self.pool)
@@ -237,6 +238,15 @@ impl NodeRepo {
                 .ok()
                 .and_then(|v| u32::try_from(v).ok())
                 .unwrap_or(fallback.media_interval_secs),
+            // "Do not start" mid-upgrade, like the ARP walk (migration 0217).
+            fdb_enabled: row
+                .try_get::<bool, _>("fdb_discovery_enabled")
+                .unwrap_or(fallback.fdb_enabled),
+            fdb_interval_secs: row
+                .try_get::<i32, _>("fdb_interval_secs")
+                .ok()
+                .and_then(|v| u32::try_from(v).ok())
+                .unwrap_or(fallback.fdb_interval_secs),
         }
     }
 
@@ -273,14 +283,16 @@ impl NodeRepo {
                   l3_discovery_enabled, l3_interval_secs, \
                   arp_discovery_enabled, arp_interval_secs, \
                   routing_discovery_enabled, routing_interval_secs, \
-                  media_discovery_enabled, media_interval_secs, updated_at) \
-             VALUES (TRUE, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, now()) \
+                  media_discovery_enabled, media_interval_secs, \
+                  fdb_discovery_enabled, fdb_interval_secs, updated_at) \
+             VALUES (TRUE, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, now()) \
              ON CONFLICT (id) DO UPDATE SET neighbor_discovery_enabled = $1, \
                  neighbor_interval_secs = $2, l3_discovery_enabled = $3, \
                  l3_interval_secs = $4, arp_discovery_enabled = $5, \
                  arp_interval_secs = $6, routing_discovery_enabled = $7, \
                  routing_interval_secs = $8, media_discovery_enabled = $9, \
-                 media_interval_secs = $10, updated_at = now()",
+                 media_interval_secs = $10, fdb_discovery_enabled = $11, \
+                 fdb_interval_secs = $12, updated_at = now()",
         )
         .bind(s.neighbors_enabled)
         .bind(i32::try_from(s.neighbors_interval_secs).unwrap_or(i32::MAX))
@@ -292,6 +304,8 @@ impl NodeRepo {
         .bind(i32::try_from(s.routing_interval_secs).unwrap_or(i32::MAX))
         .bind(s.media_enabled)
         .bind(i32::try_from(s.media_interval_secs).unwrap_or(i32::MAX))
+        .bind(s.fdb_enabled)
+        .bind(i32::try_from(s.fdb_interval_secs).unwrap_or(i32::MAX))
         .execute(db)
         .await?;
         Ok(())
@@ -613,9 +627,9 @@ mod tests {
         assert_eq!(repo.get_retention_settings().await, want);
     }
 
-    /// Every adjacency switch and interval round-trips — all ten of them.
+    /// Every adjacency switch and interval round-trips — all twelve of them.
     ///
-    /// Ten fields written by one statement: a bind in the wrong position is not a compile error and
+    /// Twelve fields written by one statement: a bind in the wrong position is not a compile error and
     /// would silently swap two switches, which is how an opt-in walk turns itself on.
     #[sqlx::test(migrator = "crate::repo::MIGRATIONS")]
     #[ignore = "needs DATABASE_URL"]
@@ -635,6 +649,8 @@ mod tests {
             routing_interval_secs: 1500,
             media_enabled: true,
             media_interval_secs: 1800,
+            fdb_enabled: false,
+            fdb_interval_secs: 2100,
         };
         repo.set_adjacency_settings(&want).await.expect("write");
         assert_eq!(repo.get_adjacency_settings().await, want);

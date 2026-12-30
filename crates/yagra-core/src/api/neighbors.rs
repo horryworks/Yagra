@@ -1172,6 +1172,17 @@ pub(crate) struct NeighborConfig {
     /// unchanged.
     #[serde(default)]
     pub media_interval_secs: Option<u32>,
+    /// Whether MAC address table walks are issued at all. Omitted on update leaves it unchanged.
+    ///
+    /// Off unless an operator turns it on, like the ARP walk: the table is sized by the network. It
+    /// is what places a host on a switch port; finding a host by its IP address needs the ARP walk
+    /// as well. A Cisco switch monitored over SNMP v3 is not read.
+    #[serde(default)]
+    pub fdb_enabled: Option<bool>,
+    /// How often each SNMP node's MAC address table is walked, in seconds. Omitted on update leaves
+    /// it unchanged.
+    #[serde(default)]
+    pub fdb_interval_secs: Option<u32>,
     /// Smallest cadence this deployment accepts, in seconds.
     #[serde(default)]
     pub min_interval_secs: u32,
@@ -1224,6 +1235,8 @@ pub(crate) async fn adjacency_config(admin: &super::AdminState) -> NeighborConfi
         routing_interval_secs: Some(s.routing_interval_secs),
         media_enabled: Some(s.media_enabled),
         media_interval_secs: Some(s.media_interval_secs),
+        fdb_enabled: Some(s.fdb_enabled),
+        fdb_interval_secs: Some(s.fdb_interval_secs),
         min_interval_secs: adjacency_settings::MIN_NEIGHBOR_INTERVAL_SECS,
         max_interval_secs: adjacency_settings::MAX_NEIGHBOR_INTERVAL_SECS,
         scan_max_targets: Some(admin.repo.get_discovery_max_targets().await),
@@ -1273,6 +1286,8 @@ async fn update_neighbor_settings(
         media_interval_secs: body
             .media_interval_secs
             .unwrap_or(current.media_interval_secs),
+        fdb_enabled: body.fdb_enabled.unwrap_or(current.fdb_enabled),
+        fdb_interval_secs: body.fdb_interval_secs.unwrap_or(current.fdb_interval_secs),
     };
     if !next.in_bounds() {
         return Err(ApiError::bad_request(
@@ -1474,6 +1489,8 @@ mod tests {
             routing_interval_secs: Some(3600),
             media_enabled: Some(true),
             media_interval_secs: Some(3600),
+            fdb_enabled: Some(false),
+            fdb_interval_secs: Some(21_600),
             min_interval_secs: adjacency_settings::MIN_NEIGHBOR_INTERVAL_SECS,
             max_interval_secs: adjacency_settings::MAX_NEIGHBOR_INTERVAL_SECS,
             scan_max_targets: Some(repo::DEFAULT_DISCOVERY_MAX_TARGETS),

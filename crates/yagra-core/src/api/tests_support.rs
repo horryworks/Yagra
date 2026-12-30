@@ -581,6 +581,9 @@ async fn live_state_with(
         vlans: Arc::new(crate::topology::vlans::VlanRepo::new(pool.clone())),
         routing: Arc::new(crate::topology::l3_routing::RoutingRepo::new(pool.clone())),
         arp: Arc::new(crate::discover::arp::ArpRepo::new(pool.clone())),
+        locations: Arc::new(crate::discover::fdb::EndpointLocationRepo::new(
+            pool.clone(),
+        )),
         discovered: Arc::new(crate::discover::arp::DiscoveredRepo::new(pool.clone())),
         wireless: Arc::new(crate::topology::wireless::WirelessRepo::new(pool.clone())),
         topology_links: topo_link_repo,

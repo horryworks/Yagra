@@ -539,6 +539,10 @@ pub(crate) struct MetaRecord {
     /// The ARP/ND cache observed on this poll (ARP walks only, ADR-043 Increment 3). Same tier
     /// again. `None` means no summary was observed and nothing is written — never "no endpoints".
     arp: Option<yagra_common::ArpSummary>,
+    /// Every address the same walk resolved, and a switch's MAC address table (ADR-303). `None`
+    /// means nothing was read and nothing is written.
+    arp_hosts: Option<yagra_common::ArpHosts>,
+    fdb: Option<yagra_common::FdbSnapshot>,
     /// The routing adjacency observed on this poll (routing walks only, ADR-043 Increment 4). Same
     /// tier again. `None` means nothing was observed and nothing is written — never "no peers".
     routing: Option<yagra_common::RoutingSnapshot>,
@@ -799,6 +803,10 @@ fn persist_metrics_and_meta(
     // And the ARP summary, for the fourth time: an endpoint dropped here is re-observed on the next
     // walk, and the endpoint table's `last_seen` simply does not advance in the meantime.
     let arp = result.arp.clone();
+    // And what places a host on a port (ADR-303): dropped here, the last tables stand until the next
+    // walk, and their read time says how old they are.
+    let arp_hosts = result.arp_hosts.clone();
+    let fdb = result.fdb.clone();
     // And the routing adjacency, for the fifth time: a snapshot dropped here is re-observed on the
     // next collection, and the stored one simply does not advance in the meantime.
     let routing = result.routing.clone();
@@ -827,6 +835,8 @@ fn persist_metrics_and_meta(
         || l3.is_some()
         || vlans.is_some()
         || arp.is_some()
+        || arp_hosts.is_some()
+        || fdb.is_some()
         || routing.is_some()
         || wlan.is_some()
     {
@@ -846,6 +856,8 @@ fn persist_metrics_and_meta(
             l3,
             vlans,
             arp,
+            arp_hosts,
+            fdb,
             routing,
             wlan,
             row_names,
@@ -1192,6 +1204,7 @@ pub(crate) struct MetaStores {
     pub(crate) l3: Arc<l3::L3Repo>,
     pub(crate) vlans: Arc<crate::topology::vlans::VlanRepo>,
     pub(crate) arp: Arc<arp::ArpRepo>,
+    pub(crate) locations: Arc<crate::discover::fdb::EndpointLocationRepo>,
     pub(crate) routing: Arc<l3_routing::RoutingRepo>,
     pub(crate) wireless: Arc<crate::topology::wireless::WirelessRepo>,
     /// The classification rules, for the maker and model a node's identity probe fills (ADR-184).
@@ -1409,6 +1422,7 @@ async fn flush_meta(stores: &MetaStores, buf: &mut Vec<MetaRecord>) {
         l3,
         vlans,
         arp,
+        locations,
         routing,
         wireless,
         classifier,
@@ -1433,6 +1447,8 @@ async fn flush_meta(stores: &MetaStores, buf: &mut Vec<MetaRecord>) {
     let mut l3_rows: Vec<(Uuid, yagra_common::L3Snapshot)> = Vec::new();
     let mut vlan_rows: Vec<(Uuid, yagra_common::VlanSnapshot)> = Vec::new();
     let mut arp_rows: Vec<(Uuid, yagra_common::ArpSummary)> = Vec::new();
+    let mut arp_host_rows: Vec<(Uuid, yagra_common::ArpHosts)> = Vec::new();
+    let mut fdb_rows: Vec<(Uuid, yagra_common::FdbSnapshot)> = Vec::new();
     let mut routing_rows: Vec<(Uuid, yagra_common::RoutingSnapshot)> = Vec::new();
     let mut wlan_rows: Vec<(Uuid, yagra_common::WlanInventory)> = Vec::new();
     let mut row_name_rows: Vec<repo::RowNameRow> = Vec::new();
@@ -1480,6 +1496,12 @@ async fn flush_meta(stores: &MetaStores, buf: &mut Vec<MetaRecord>) {
         }
         if let Some(summary) = rec.arp {
             arp_rows.push((rec.node_id, summary));
+        }
+        if let Some(hosts) = rec.arp_hosts {
+            arp_host_rows.push((rec.node_id, hosts));
+        }
+        if let Some(snapshot) = rec.fdb {
+            fdb_rows.push((rec.node_id, snapshot));
         }
         if let Some(snapshot) = rec.routing {
             routing_rows.push((rec.node_id, snapshot));
@@ -1629,6 +1651,19 @@ async fn flush_meta(stores: &MetaStores, buf: &mut Vec<MetaRecord>) {
     }
     if !vlan_rows.is_empty() {
         metrics::counter!("yagra_vlans_persisted_total").increment(vlan_rows.len() as u64);
+    }
+    for (node_id, hosts) in &arp_host_rows {
+        if let Err(e) = locations.record_arp(*node_id, hosts).await {
+            tracing::warn!(node = %node_id, error = %e, "ARP host list not stored");
+        }
+    }
+    for (node_id, snapshot) in &fdb_rows {
+        if let Err(e) = locations.record_fdb(*node_id, snapshot).await {
+            tracing::warn!(node = %node_id, error = %e, "MAC address table not stored");
+        }
+    }
+    if !fdb_rows.is_empty() {
+        metrics::counter!("yagra_fdb_persisted_total").increment(fdb_rows.len() as u64);
     }
     // ARP is the one member of this tier whose observations are *not* a sequence — an ARP cache is
     // current state and the previous read is worthless — but it is still written one statement per
@@ -3516,6 +3551,9 @@ mod tests {
             l3: Arc::new(l3::L3Repo::new(pool.clone())),
             vlans: Arc::new(crate::topology::vlans::VlanRepo::new(pool.clone())),
             arp: Arc::new(arp::ArpRepo::new(pool.clone())),
+            locations: Arc::new(crate::discover::fdb::EndpointLocationRepo::new(
+                pool.clone(),
+            )),
             routing: Arc::new(l3_routing::RoutingRepo::new(pool.clone())),
             wireless: Arc::new(crate::topology::wireless::WirelessRepo::new(pool.clone())),
             classifier: Arc::new(crate::discover::classification::Classifier::empty()),

@@ -161,6 +161,7 @@ impl YagraMcp {
                     .await
             }
             "get_neighbors" => self.neighbors_in(p!(NeighborsParams), scope).await,
+            "locate_host" => self.locate_host_in(p!(LocateHostParams), scope).await,
             "list_discovered_endpoints" => {
                 self.discovered_endpoints_in(p!(DiscoveredEndpointsParams), scope)
                     .await

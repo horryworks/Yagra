@@ -690,6 +690,7 @@ async fn run_live(cfg: Config, metrics: PrometheusHandle) -> anyhow::Result<()> 
     let l3_repo = Arc::new(topology::l3::L3Repo::new(repo.pool()));
     let vlan_repo = Arc::new(topology::vlans::VlanRepo::new(repo.pool()));
     let arp_repo = Arc::new(discover::arp::ArpRepo::new(repo.pool()));
+    let location_repo = Arc::new(discover::fdb::EndpointLocationRepo::new(repo.pool()));
     let routing_repo = Arc::new(topology::l3_routing::RoutingRepo::new(repo.pool()));
     let discovered_repo = Arc::new(discover::arp::DiscoveredRepo::new(repo.pool()));
     let topo_link_repo = Arc::new(topology::topology_links::TopoLinkRepo::new(repo.pool()));
@@ -947,6 +948,7 @@ async fn run_live(cfg: Config, metrics: PrometheusHandle) -> anyhow::Result<()> 
         l3: l3_repo.clone(),
         vlans: vlan_repo.clone(),
         arp: arp_repo.clone(),
+        locations: location_repo.clone(),
         routing: routing_repo.clone(),
         discovered: discovered_repo.clone(),
         wireless: wireless_repo.clone(),
@@ -1018,6 +1020,7 @@ async fn run_live(cfg: Config, metrics: PrometheusHandle) -> anyhow::Result<()> 
         // ledger gains no line and the MCP gap does not move (ADR-042).
         routing: routing_repo.clone(),
         arp: arp_repo.clone(),
+        locations: location_repo.clone(),
         discovered: discovered_repo.clone(),
         wireless: wireless_repo.clone(),
         topology_links: topo_link_repo.clone(),
@@ -1307,6 +1310,7 @@ struct LeaderTasks {
     l3: Arc<topology::l3::L3Repo>,
     vlans: Arc<topology::vlans::VlanRepo>,
     arp: Arc<discover::arp::ArpRepo>,
+    locations: Arc<discover::fdb::EndpointLocationRepo>,
     routing: Arc<topology::l3_routing::RoutingRepo>,
     discovered: Arc<discover::arp::DiscoveredRepo>,
     /// Wireless controllers' AP inventories (ADR-064), written by the result-ingest metadata tier.
@@ -1556,6 +1560,7 @@ impl LeaderTasks {
                 l3: self.l3.clone(),
                 vlans: self.vlans.clone(),
                 arp: self.arp.clone(),
+                locations: self.locations.clone(),
                 routing: self.routing.clone(),
                 wireless: self.wireless.clone(),
                 classifier: self.classifier.clone(),
@@ -1826,6 +1831,7 @@ impl LeaderTasks {
             &self.shutdown,
             run_endpoint_discovery(EndpointSweepStores {
                 arp: self.arp.clone(),
+                locations: self.locations.clone(),
                 neighbors: self.neighbors.clone(),
                 routing: self.routing.clone(),
                 events: self.events.clone(),
@@ -2370,6 +2376,7 @@ async fn derive_cycle(stores: &TopologyStores) -> DeriveCycle {
 /// The stores one endpoint sweep reads and writes (ADR-179).
 struct EndpointSweepStores {
     arp: Arc<discover::arp::ArpRepo>,
+    locations: Arc<discover::fdb::EndpointLocationRepo>,
     neighbors: Arc<neighbors::NeighborRepo>,
     routing: Arc<topology::l3_routing::RoutingRepo>,
     events: Arc<events::EventRepo>,
@@ -2401,6 +2408,14 @@ async fn run_endpoint_discovery(stores: EndpointSweepStores) {
             discover::arp::ENDPOINT_SWEEP_INTERVAL_SECS,
         ))
         .await;
+
+        // Before the watermarks, which an unchanged fleet stops at: ages pass whether or not
+        // anything new was observed (ADR-303).
+        match stores.locations.prune().await {
+            Ok(0) => {}
+            Ok(n) => tracing::info!(removed = n, "removed host locations unseen for seven days"),
+            Err(e) => tracing::warn!(error = %e, "pruning host locations failed"),
+        }
 
         let signal = (
             stores.arp.observation_watermark().await.unwrap_or(None),

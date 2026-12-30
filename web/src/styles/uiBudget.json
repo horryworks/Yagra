@@ -123,6 +123,10 @@
       "lines": 53,
       "why": "before ADR-246"
     },
+    "components/NodeTree/HostLocationLine.css": {
+      "lines": 23,
+      "why": "the one-line answer above the inventory tree, which must give way before the tree does (ADR-303)"
+    },
     "components/NodeTree/NodeTree.css": {
       "lines": 886,
       "why": "before ADR-246"

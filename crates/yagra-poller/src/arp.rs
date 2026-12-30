@@ -20,10 +20,13 @@
 
 use std::net::{IpAddr, Ipv4Addr};
 use yagra_bus::SnmpArpColumn;
-use yagra_common::{inet_address_from_index, render_mac, ArpColumn, ArpEntry, ArpSummary};
+use yagra_common::{
+    inet_address_from_index, render_mac, ArpColumn, ArpEntry, ArpHosts, ArpSummary,
+};
 use yagra_transport::{SnmpInstanceRow, SnmpValue};
 
-/// Build the node's endpoint summary from every walked row.
+/// Build the node's endpoint summary, and the full host list a search reads (ADR-303), from every
+/// walked row.
 ///
 /// `columns` is the job's declared column list; a row whose base is not in it is ignored, so a
 /// poller that receives a column it has no handling for degrades to "that table is absent" rather
@@ -37,7 +40,7 @@ pub fn assemble(
     columns: &[SnmpArpColumn],
     rows: &[SnmpInstanceRow],
     walk_truncated: bool,
-) -> ArpSummary {
+) -> (ArpSummary, ArpHosts) {
     let mut entries = Vec::new();
     for row in rows {
         let Some(field) = columns
@@ -63,7 +66,9 @@ pub fn assemble(
             entries.push(entry);
         }
     }
-    ArpSummary::new(entries, walk_truncated)
+    // The host list first: the summary consumes the entries and keeps only a sample of them.
+    let hosts = ArpHosts::from_entries(&entries, walk_truncated);
+    (ArpSummary::new(entries, walk_truncated), hosts)
 }
 
 /// One `ipNetToPhysicalTable` (`.4.35`) row index → `(ifIndex, address)`.
@@ -102,6 +107,29 @@ fn media_entry(instance: &[u32]) -> Option<(u32, IpAddr)> {
 mod tests {
     use super::*;
     use yagra_common::builtin_arp_columns;
+
+    fn summarize(cols: &[SnmpArpColumn], rows: &[SnmpInstanceRow], cut: bool) -> ArpSummary {
+        assemble(cols, rows, cut).0
+    }
+
+    /// The host list is every resolved address, not the summary's sample (ADR-303).
+    #[test]
+    fn the_host_list_carries_what_the_sample_drops() {
+        let n = u32::try_from(yagra_common::MAX_ARP_ENTRIES_PER_NODE).unwrap() + 10;
+        let rows: Vec<SnmpInstanceRow> = (0..n)
+            .map(|i| {
+                row(
+                    ArpColumn::IpNetToMediaPhysAddress,
+                    &[8, 10, 0, i / 250, i % 250 + 1],
+                    mac([0, 0, 0x5e, 0, 0x53, 1]),
+                )
+            })
+            .collect();
+        let (summary, hosts) = assemble(&columns(), &rows, false);
+        assert_eq!(summary.len(), yagra_common::MAX_ARP_ENTRIES_PER_NODE);
+        assert_eq!(hosts.hosts.len(), usize::try_from(n).unwrap());
+        assert!(summary.truncated && !hosts.truncated);
+    }
 
     /// The job's column list, exactly as core sends it.
     fn columns() -> Vec<SnmpArpColumn> {
@@ -142,7 +170,7 @@ mod tests {
             &[8, 1, 4, 192, 168, 1, 20],
             mac([0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff]),
         )];
-        let summary = assemble(&columns(), &rows, false);
+        let summary = summarize(&columns(), &rows, false);
         assert_eq!(summary.len(), 1);
         assert_eq!(summary.entries[0].ifindex, 8);
         assert_eq!(summary.entries[0].ip.to_string(), "192.168.1.20");
@@ -163,7 +191,7 @@ mod tests {
             &[3, 10, 0, 0, 7],
             mac([0x00, 0x11, 0x22, 0x33, 0x44, 0x55]),
         )];
-        let summary = assemble(&columns(), &rows, false);
+        let summary = summarize(&columns(), &rows, false);
         assert_eq!(summary.len(), 1);
         assert_eq!(summary.entries[0].ifindex, 3);
         assert_eq!(summary.entries[0].ip.to_string(), "10.0.0.7");
@@ -187,7 +215,7 @@ mod tests {
                 mac([0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff]),
             ),
         ];
-        let summary = assemble(&columns(), &rows, false);
+        let summary = summarize(&columns(), &rows, false);
         assert_eq!(summary.len(), 1);
         assert_eq!(summary.observed, 1);
         assert_eq!(summary.per_interface[0].count, 1);
@@ -213,7 +241,7 @@ mod tests {
                 mac([1, 2, 3, 4, 5, 7]),
             ),
         ];
-        let summary = assemble(&columns(), &rows, false);
+        let summary = summarize(&columns(), &rows, false);
         assert_eq!(summary.len(), 1);
         assert_eq!(summary.entries[0].ip.to_string(), "2001:db8::9");
     }
@@ -227,7 +255,7 @@ mod tests {
             &[8, 1, 4, 192, 168, 1, 21],
             SnmpValue::Bytes(Vec::new()),
         )];
-        let summary = assemble(&columns(), &rows, false);
+        let summary = summarize(&columns(), &rows, false);
         assert_eq!(summary.len(), 1);
         assert_eq!(summary.entries[0].mac, None);
     }
@@ -250,7 +278,7 @@ mod tests {
                 mac([1, 2, 3, 4, 5, 6]),
             )];
             assert!(
-                assemble(&columns(), &rows, false).is_empty(),
+                summarize(&columns(), &rows, false).is_empty(),
                 "{instance:?} must not decode"
             );
         }
@@ -260,7 +288,7 @@ mod tests {
             &[3, 10, 0, 7],
             mac([1, 2, 3, 4, 5, 6]),
         )];
-        assert!(assemble(&columns(), &rows, false).is_empty());
+        assert!(summarize(&columns(), &rows, false).is_empty());
     }
 
     #[test]
@@ -277,7 +305,7 @@ mod tests {
                 value: SnmpValue::Int(3),
             },
         ];
-        let summary = assemble(&columns(), &rows, false);
+        let summary = summarize(&columns(), &rows, false);
         assert_eq!(summary.len(), 1, "the undeclared column changed nothing");
     }
 
@@ -290,15 +318,15 @@ mod tests {
             &[8, 1, 4, 192, 168, 1, 20],
             mac([1, 2, 3, 4, 5, 6]),
         )];
-        assert!(!assemble(&columns(), &rows, false).truncated);
-        assert!(assemble(&columns(), &rows, true).truncated);
+        assert!(!summarize(&columns(), &rows, false).truncated);
+        assert!(summarize(&columns(), &rows, true).truncated);
     }
 
     #[test]
     fn a_device_with_an_empty_cache_yields_an_empty_summary() {
         // Distinct from a *failed* walk, which never reaches this function: the worker sends
         // `arp = None` for that and core writes nothing.
-        let summary = assemble(&columns(), &[], false);
+        let summary = summarize(&columns(), &[], false);
         assert!(summary.is_empty());
         assert!(!summary.truncated);
         assert_eq!(summary.observed, 0);
@@ -323,9 +351,9 @@ mod tests {
                 mac([3, 2, 3, 4, 5, 6]),
             ),
         ];
-        let forward = assemble(&columns(), &rows, false);
+        let forward = summarize(&columns(), &rows, false);
         rows.reverse();
-        let reversed = assemble(&columns(), &rows, false);
+        let reversed = summarize(&columns(), &rows, false);
         assert_eq!(forward, reversed);
         assert_eq!(forward.content_key(), reversed.content_key());
     }

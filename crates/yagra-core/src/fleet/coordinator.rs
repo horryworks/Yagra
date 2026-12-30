@@ -1241,6 +1241,10 @@ fn spec_required_caps(spec: &JobSpec) -> Vec<&'static str> {
         // last snapshot; a newer one sends a complete snapshot or none.
         | CheckSpec::SnmpVlans(_)
         | CheckSpec::SnmpV3Vlans(_)
+        // The MAC-table walk likewise (ADR-303): an older poller skips the spec and the node is
+        // simply never read; a newer one says when its table is partial.
+        | CheckSpec::SnmpFdb(_)
+        | CheckSpec::SnmpV3Fdb(_)
         | CheckSpec::Dns(_)
         | CheckSpec::MerakiCollect(_)
         | CheckSpec::CloudCollect(_) => Vec::new(),

@@ -251,16 +251,17 @@ pub async fn snmp_walk_instances_v2c(
     target: IpAddr,
     community: &str,
     column_oids: &[String],
-    timeout: Duration,
+    limits: WalkLimits,
     max_rows: usize,
 ) -> Result<crate::InstanceWalk, TransportError> {
-    let client = connect(target, community, timeout).await?;
+    let client = connect(target, community, limits.timeout).await?;
     let mut rows = Vec::new();
-    let mut budget = WalkBudget::new(timeout);
+    let mut budget = WalkBudget::within(limits);
     let mut retries = RetryAllowance::new();
     // Why the walk stopped, kept rather than dropped so the caller can be told the
     // device said nothing at all (ADR-110 Increment 4).
     let mut stopped: Option<Truncation> = None;
+    let mut cut_at_deadline = false;
     for (asked, base_str) in column_oids.iter().enumerate() {
         if let Some(reason) = budget.spent() {
             note_truncation(reason, target, column_oids.len() - asked);
@@ -299,8 +300,16 @@ pub async fn snmp_walk_instances_v2c(
             });
         })
         .await;
-        // This budget names no deadline, so no column here is ever cut part-way.
+        // A cut column answered every page it was sent, so it counts as heard from — but the walk is
+        // not whole, and nothing after the deadline is asked.
+        let cut = matches!(stop, ColumnStop::Cut(_));
         budget.record(stop.outcome());
+        if cut {
+            cut_at_deadline = true;
+            note_truncation(Truncation::Deadline, target, column_oids.len() - asked);
+            stopped = Some(Truncation::Deadline);
+            break;
+        }
     }
     // The loop only consults the budget at the *top* of an iteration, so a walk whose last
     // two columns both failed ends by running out of columns rather than by tripping. Ask
@@ -313,7 +322,7 @@ pub async fn snmp_walk_instances_v2c(
         return Err(TransportError::Silent(target));
     }
     Ok(crate::InstanceWalk {
-        every_column_answered: budget.every_column_answered(column_oids.len()),
+        every_column_answered: !cut_at_deadline && budget.every_column_answered(column_oids.len()),
         rows,
     })
 }

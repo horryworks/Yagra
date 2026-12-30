@@ -1,0 +1,23 @@
+/* Where a searched address is plugged in (ADR-303). Above the tree, and it gives way before the tree
+   does, for the filter row's reason: a long list of ports scrolls in half the pane at most. */
+.host-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-2);
+  flex: none;
+  max-height: 50%;
+  overflow-y: auto;
+  padding: var(--space-2) var(--space-3);
+  border-bottom: var(--border-width) solid var(--border-color);
+  overflow-wrap: anywhere;
+}
+
+.host-line-id,
+.host-line-port {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-2);
+  flex: 1 0 100%;
+}

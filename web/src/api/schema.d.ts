@@ -2054,6 +2054,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/host-location": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Find the switch port a host is behind, from its IP or MAC address.
+         * @description Reads what the ARP and MAC address table walks stored; nothing is asked of a device. Only nodes
+         *     the caller may see are searched, routers and switches alike.
+         */
+        get: operations["locate_host"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/ingest/webhook/{source_id}": {
         parameters: {
             query?: never;
@@ -11624,6 +11645,12 @@ export interface components {
             /** @description `"core"` or `"poller"`. */
             role: string;
         };
+        /** @description Where a host is. */
+        HostLocation: {
+            coverage: components["schemas"]["HostSearchCoverage"];
+            /** @description Empty when nothing stored has the address; `coverage` says how much that is worth. */
+            hosts: components["schemas"]["LocatedHost"][];
+        };
         /**
          * @description The scalar host trends, a per-mount filesystem trend and the network traffic, all over one
          *     window — one round trip per instance/range change.
@@ -11671,6 +11698,51 @@ export interface components {
              *     clamping, which can differ from the one requested.
              */
             step_secs: number;
+        };
+        /** @description One switch port a host was seen on. */
+        HostPort: {
+            /** @description Whether the switch's latest read still had it. */
+            current: boolean;
+            if_alias?: string | null;
+            /** @description `null` when the interface list has no name for this port. */
+            if_name?: string | null;
+            /** Format: int64 */
+            ifindex: number;
+            /** Format: uuid */
+            node_id: string;
+            node_name: string;
+            /**
+             * Format: date-time
+             * @description When it was last in the switch's table, to the nearest read.
+             */
+            seen_at: string;
+            /** @description The port leads to another switch, so the host is beyond it rather than on it. */
+            uplink: boolean;
+            /** @description The VLANs the address was learned in on this port. Empty when the switch did not say. */
+            vlans: number[];
+        };
+        /** @description How much was searched. What tells "not there" from "never read". */
+        HostSearchCoverage: {
+            /**
+             * Format: int64
+             * @description Nodes whose ARP cache is stored. Only a search by IP address needs one.
+             */
+            arp_nodes: number;
+            /**
+             * Format: int64
+             * @description Those of them whose last read was cut short.
+             */
+            arp_partial: number;
+            /**
+             * Format: int64
+             * @description Nodes whose MAC address table is stored.
+             */
+            fdb_nodes: number;
+            /**
+             * Format: int64
+             * @description Those of them whose last read was cut short.
+             */
+            fdb_partial: number;
         };
         /**
          * @description HTTP request method for a URL check. Stored as an UPPERCASE token (the `method` column).
@@ -12521,6 +12593,17 @@ export interface components {
             latency_ms?: number | null;
             ok: boolean;
             reply?: string | null;
+        };
+        /** @description One host. */
+        LocatedHost: {
+            /** @description The IP addresses monitored routers resolved to this MAC address, latest first. */
+            ips: string[];
+            mac: string;
+            /** @description The other ports it was seen on, most likely first. At most 20. */
+            other_ports: components["schemas"]["HostPort"][];
+            /** @description How many other ports there are. */
+            other_ports_total: number;
+            port?: null | components["schemas"]["HostPort"];
         };
         /** @description Login request body. Never logged, never echoed. */
         LoginBody: {
@@ -13711,6 +13794,20 @@ export interface components {
              *     reads (a switch's, an MX's and an MR's) alike.
              */
             enabled: boolean;
+            /**
+             * @description Whether MAC address table walks are issued at all. Omitted on update leaves it unchanged.
+             *
+             *     Off unless an operator turns it on, like the ARP walk: the table is sized by the network. It
+             *     is what places a host on a switch port; finding a host by its IP address needs the ARP walk
+             *     as well. A Cisco switch monitored over SNMP v3 is not read.
+             */
+            fdb_enabled?: boolean | null;
+            /**
+             * Format: int32
+             * @description How often each SNMP node's MAC address table is walked, in seconds. Omitted on update leaves
+             *     it unchanged.
+             */
+            fdb_interval_secs?: number | null;
             /**
              * Format: int32
              * @description How often each SNMP node's neighbour tables are walked, and each Meraki switch's, MX's and
@@ -27648,6 +27745,68 @@ export interface operations {
                 };
             };
             /** @description This core has no write side (skeleton mode) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    locate_host: {
+        parameters: {
+            query?: {
+                /**
+                 * @description A whole IP address (v4 or v6), or a whole MAC address in any of the usual spellings:
+                 *     `00:00:5e:00:53:25`, `00-00-5e-00-53-25`, `0000.5e00.5325`, `00005e005325`.
+                 */
+                address?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The hosts with that address and the port each is behind */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostLocation"];
+                };
+            };
+            /** @description Not a whole IP or MAC address (`invalid_address`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description No valid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Role lacks View */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Inventory storage is unavailable (skeleton mode) */
             503: {
                 headers: {
                     [name: string]: unknown;

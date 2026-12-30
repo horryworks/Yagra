@@ -187,6 +187,24 @@ impl NeighborRepo {
             .collect()
     }
 
+    /// The current neighbour sets of `nodes`, for those that have one. A node never walked is absent.
+    pub async fn current_for(
+        &self,
+        nodes: &[Uuid],
+    ) -> anyhow::Result<std::collections::HashMap<Uuid, NeighborSet>> {
+        let rows =
+            sqlx::query("SELECT node_id, neighbors FROM node_neighbors WHERE node_id = ANY($1)")
+                .bind(nodes)
+                .fetch_all(&self.pool)
+                .await?;
+        rows.into_iter()
+            .map(|row| {
+                let set: Json<NeighborSet> = row.try_get("neighbors")?;
+                Ok((row.try_get("node_id")?, set.0))
+            })
+            .collect()
+    }
+
     /// What neighbours report about the devices at the addresses asked about — the duplicate check's
     /// `lldp_chassis` and `cdp_device_id` evidence (ADR-148): each distinct management address,
     /// chassis or device id, and protocol.
