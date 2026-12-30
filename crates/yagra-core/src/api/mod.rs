@@ -965,7 +965,9 @@ fn changes_monitoring_config(path: &str) -> bool {
         || path == "/api/v1/system/relocation/archive"
         // Making and discarding a support file (ADR-297): it reads the deployment and keeps the
         // archive in memory, so there is nothing for a rebuild to pick up.
-        || path.starts_with("/api/v1/system/support-files"))
+        || path.starts_with("/api/v1/system/support-files")
+        // Writing to the developers about one (ADR-300): the words go out and nothing is kept here.
+        || path.starts_with("/api/v1/system/support-requests/"))
 }
 
 /// Whether a path writes how a node's configuration is backed up (ADR-210 stage 13).
