@@ -7,7 +7,7 @@
 
 use super::error::{ApiError, ApiResult};
 use super::extract::{Admin, Caller};
-use super::support::{no_such_file, SupportAccess};
+use super::support::{no_such_file, SupportAccess, MAX_TITLE_CHARS};
 use super::{AdminState, ApiState};
 use axum::{
     extract::Path,
@@ -20,7 +20,7 @@ use std::sync::Arc;
 use yagra_ops::support_bundle::env_scan;
 use yagra_ops::support_files::{NoSend, SupportFile};
 use yagra_ops::support_requests::{Parcel, SupportRequest, SupportSender};
-use yagra_ops::support_send::{AskFailure, Choices, SupportConversation};
+use yagra_ops::support_send::{AskFailure, Choices, SupportConversation, SupportText};
 
 /// This domain's slice of the OpenAPI document (ADR-035), merged by [`super::openapi::document`].
 #[derive(utoipa::OpenApi)]
@@ -55,20 +55,51 @@ pub(super) fn routes() -> Router<ApiState> {
 
 /// The longest address the intake takes, in characters.
 const MAX_CONTACT_CHARS: usize = 254;
+/// The longest body the intake takes, in characters.
+const MAX_BODY_CHARS: usize = 8000;
+
+/// What the sender lets everyone read, in their own words.
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub(crate) struct SupportPublicText {
+    /// 1 to 200 characters.
+    title: String,
+    /// At most 8000 characters.
+    body: String,
+}
+
+impl SupportPublicText {
+    fn check(self) -> ApiResult<Self> {
+        let (title, body) = (self.title.trim().to_owned(), self.body.trim().to_owned());
+        if title.is_empty() || title.chars().count() > MAX_TITLE_CHARS || title.contains('\n') {
+            return Err(ApiError::bad_request(
+                "invalid_title",
+                format!("title must be one line of 1 to {MAX_TITLE_CHARS} characters"),
+            ));
+        }
+        if body.chars().count() > MAX_BODY_CHARS {
+            return Err(ApiError::bad_request(
+                "invalid_body",
+                format!("body must be at most {MAX_BODY_CHARS} characters"),
+            ));
+        }
+        Ok(Self { title, body })
+    }
+}
 
 /// What the sender chooses beside the file.
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
 pub(crate) struct SupportSendRequest {
-    /// Whether the file's `text` may be published. The file and the address never are.
-    public: bool,
+    /// The title and the body that may be published, with the facts in the file's `text`. Absent
+    /// to keep the request private. The file and the address are never published.
+    public: Option<SupportPublicText>,
     /// An email address to answer to. The answer also comes back to the Support screen.
     contact: Option<String>,
 }
 
 impl SupportSendRequest {
-    /// The choices, tidied. The address gets the check the intake makes, so that a wrong one is
-    /// said at the form.
-    fn choices(self) -> ApiResult<Choices> {
+    /// The words to publish and the address, tidied. They get the checks the intake makes, so that
+    /// a wrong one is said at the form.
+    fn check(self) -> ApiResult<(Option<SupportPublicText>, Option<String>)> {
         let contact = self
             .contact
             .map(|c| c.trim().to_owned())
@@ -79,10 +110,8 @@ impl SupportSendRequest {
                 "contact must be an email address",
             ));
         }
-        Ok(Choices {
-            public: self.public,
-            contact,
-        })
+        let public = self.public.map(SupportPublicText::check).transpose()?;
+        Ok((public, contact))
     }
 }
 
@@ -104,9 +133,28 @@ fn sender_of(admin: &AdminState) -> ApiResult<Arc<SupportSender>> {
     Ok(admin.support_sender.clone())
 }
 
+/// Refuse words that hold a secret, or that cannot be checked for one.
+async fn refuse_secrets(admin: &AdminState, words: &[&str]) -> ApiResult<()> {
+    let stored = admin.creds.secret_literals().await.map_err(|e| {
+        ApiError::from_internal(
+            e.as_ref(),
+            "read stored credentials",
+            "the text could not be checked for stored credentials",
+        )
+    })?;
+    let scan = env_scan().with_literals("a stored credential", stored);
+    if words.iter().any(|w| scan.check(w.as_bytes()).is_some()) {
+        return Err(ApiError::bad_request(
+            "text_holds_secret",
+            "text holds a password, a token or a key",
+        ));
+    }
+    Ok(())
+}
+
 /// Send a finished support file to the developers.
 ///
-/// It is sealed for them first, so nothing on the way can read it. Poll the file for `send`: whether
+/// The file must have been downloaded: whoever sends it is to have looked at it. It is sealed for them first, so nothing on the way can read it. Poll the file for `send`: whether
 /// it has arrived. One that did not can be sent again, and is still one request.
 #[utoipa::path(
     post, path = "/api/v1/system/support-files/{id}/send", tag = "system",
@@ -114,11 +162,11 @@ fn sender_of(admin: &AdminState) -> ApiResult<Arc<SupportSender>> {
     request_body = SupportSendRequest,
     responses(
         (status = 202, description = "On its way", body = SupportFile),
-        (status = 400, description = "`contact` is not an email address", body = super::error::ErrorBody),
+        (status = 400, description = "`contact` is not an email address, or what is to be published is empty, too long or holds a secret", body = super::error::ErrorBody),
         (status = 401, description = "No valid bearer token", body = super::error::ErrorBody),
         (status = 403, description = "Role lacks any of ManageSystem, ManageCredentials or ViewAudit, or the caller is an API token", body = super::error::ErrorBody),
         (status = 404, description = "There is no finished file with this id", body = super::error::ErrorBody),
-        (status = 409, description = "It is being sent or has been, or `YAGRA_ENABLE_SUPPORT_SEND` is off", body = super::error::ErrorBody),
+        (status = 409, description = "It has not been downloaded (`support_not_downloaded`), is being sent or has been, or `YAGRA_ENABLE_SUPPORT_SEND` is off", body = super::error::ErrorBody),
         (status = 503, description = "Inventory storage is unavailable (skeleton mode), or this core is not the leader", body = super::error::ErrorBody),
     ),
 )]
@@ -130,10 +178,21 @@ async fn send_support_file(
     Json(req): Json<SupportSendRequest>,
 ) -> ApiResult<(StatusCode, Json<SupportFile>)> {
     let sender = sender_of(&admin)?;
-    let choices = req.choices()?;
+    let (public, contact) = req.check()?;
+    if let Some(p) = &public {
+        refuse_secrets(&admin, &[&p.title, &p.body]).await?;
+    }
     admin
         .support_files
         .send(id, |o| async move {
+            let choices = Choices {
+                public: public.map(|p| SupportText {
+                    title: p.title,
+                    body: p.body,
+                    facts: o.ready.outline.text.facts.clone(),
+                }),
+                contact,
+            };
             sender
                 .deliver(Parcel {
                     id,
@@ -149,6 +208,10 @@ async fn send_support_file(
         .map(|f| (StatusCode::ACCEPTED, Json(f)))
         .map_err(|e| match e {
             NoSend::Gone => no_such_file(),
+            NoSend::NotDownloaded => ApiError::conflict(
+                "support_not_downloaded",
+                "download the file and look at it before sending it",
+            ),
             NoSend::Already => ApiError::conflict(
                 "support_already_sent",
                 "this file is being sent or has been sent",
@@ -285,20 +348,7 @@ async fn add_support_message(
             format!("text must be 1 to {MAX_MESSAGE_CHARS} characters"),
         ));
     }
-    let stored = admin.creds.secret_literals().await.map_err(|e| {
-        ApiError::from_internal(
-            e.as_ref(),
-            "read stored credentials",
-            "the text could not be checked for stored credentials",
-        )
-    })?;
-    let scan = env_scan().with_literals("a stored credential", stored);
-    if scan.check(text.as_bytes()).is_some() {
-        return Err(ApiError::bad_request(
-            "text_holds_secret",
-            "text holds a password, a token or a key",
-        ));
-    }
+    refuse_secrets(&admin, &[text]).await?;
     sender
         .converse(id, Some(text))
         .await
@@ -323,11 +373,11 @@ mod tests {
     fn an_address_is_checked_and_an_empty_one_is_none() {
         let contact = |c: &str| {
             SupportSendRequest {
-                public: false,
+                public: None,
                 contact: Some(c.to_owned()),
             }
-            .choices()
-            .map(|c| c.contact)
+            .check()
+            .map(|(_, contact)| contact)
         };
         assert_eq!(contact("  ").unwrap(), None);
         assert_eq!(
@@ -390,6 +440,7 @@ mod tests {
     async fn made(st: &ApiState, token: &str) -> String {
         let body = serde_json::json!({
             "kind": "problem",
+            "area": "upgrade",
             "what": "the graphs went blank\nafter the upgrade",
             "since": chrono::Utc::now(),
         });
@@ -434,7 +485,36 @@ mod tests {
         assert!(file["send"].is_null());
 
         let send = format!("{one}/send");
-        let ask = serde_json::json!({ "public": true, "contact": "user@example.com" });
+        let words = |title: &str| {
+            serde_json::json!({
+                "public": { "title": title, "body": "" }, "contact": "user@example.com",
+            })
+        };
+        // Not before somebody has it to look at, and never with a secret or without a title.
+        let (status, v) =
+            tests_support::send(&st, "POST", &send, &token, Some(words("blank graphs"))).await;
+        assert_eq!(
+            (status, &v["error"]["code"]),
+            (StatusCode::CONFLICT, &"support_not_downloaded".into())
+        );
+        let get = format!("{one}/archive");
+        let status = tests_support::status_of(st.clone(), "GET", &get, Some(&token)).await;
+        assert_eq!(status, StatusCode::OK);
+        for (title, code) in [
+            (" ", "invalid_title"),
+            ("two\nlines", "invalid_title"),
+            ("-----BEGIN PRIVATE KEY-----", "text_holds_secret"),
+        ] {
+            let ask = Some(words(title));
+            let (status, v) = tests_support::send(&st, "POST", &send, &token, ask).await;
+            assert_eq!(
+                (status, &v["error"]["code"]),
+                (StatusCode::BAD_REQUEST, &code.into())
+            );
+        }
+        assert!(seen.lock().unwrap().is_empty());
+
+        let ask = words(" blank graphs ");
         let (status, v) = tests_support::send(&st, "POST", &send, &token, Some(ask.clone())).await;
         assert_eq!(status, StatusCode::ACCEPTED, "{v}");
         until(&st, &token, &one, |v| v["send"]["state"] == "sent").await;
@@ -445,7 +525,10 @@ mod tests {
         );
 
         let given: serde_json::Value = serde_json::from_str(&seen.lock().unwrap()[0].body).unwrap();
-        assert_eq!(given["public"], file["text"]);
+        assert_eq!(given["title"], "the graphs went blank");
+        assert_eq!(given["public"]["title"], "blank graphs");
+        assert_eq!(given["public"]["facts"], file["text"]["facts"]);
+        assert_eq!(given["public"]["facts"][0]["value"], "Upgrade");
         assert_eq!(given["contact"], "user@example.com");
 
         let (status, v) = tests_support::send(&st, "GET", SENT, &token, None).await;
@@ -511,10 +594,7 @@ mod tests {
         let token = v["token"].as_str().unwrap();
         let id = uuid::Uuid::new_v4();
         for (path, body) in [
-            (
-                format!("{FILES}/{id}/send"),
-                serde_json::json!({ "public": false }),
-            ),
+            (format!("{FILES}/{id}/send"), serde_json::json!({})),
             (
                 format!("{SENT}/{id}/messages"),
                 serde_json::json!({ "text": "hello" }),
@@ -572,7 +652,7 @@ mod tests {
         let token = tests_support::token(&st, Role::Admin);
         let one = made(&st, &token).await;
         until(&st, &token, &one, |v| v["state"] == "ready").await;
-        let ask = serde_json::json!({ "public": false });
+        let ask = serde_json::json!({});
         let (status, v) =
             tests_support::send(&st, "POST", &format!("{one}/send"), &token, Some(ask)).await;
         assert_eq!(

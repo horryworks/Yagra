@@ -65,7 +65,7 @@ impl SupportRequestRepo {
         .bind(p.id)
         .bind(p.kind.as_str())
         .bind(&p.ready.outline.text.title)
-        .bind(p.choices.public)
+        .bind(p.choices.public.is_some())
         .bind(&p.by)
         .bind_sealed(&sealed)
         .execute(&self.pool)
@@ -305,7 +305,7 @@ mod tests {
         assert_eq!((one.len(), one[0].file_sent), (1, false));
 
         let mut again = parcel(id, &token);
-        again.choices.public = true;
+        again.choices.public = Some(again.ready.outline.text.clone());
         s.deliver(again).await.unwrap();
         let one = s.requests.list().await.unwrap();
         assert_eq!((one.len(), one[0].file_sent), (1, true));

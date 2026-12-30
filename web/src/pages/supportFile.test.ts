@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import { readFileSync } from 'node:fs';
 import { ApiError } from '../services/api';
 import { describe, expect, it } from 'vitest';
 import { unixToLocalInput } from '../lib/format';
@@ -9,10 +10,17 @@ import {
   deviceErrors,
   deviceRequest,
   EMPTY_DEVICE,
+  EMPTY_GITHUB,
+  GITHUB_FIELDS,
+  githubForm,
+  githubFormFits,
+  githubList,
+  logsCapped,
   logsStartLate,
   logsWantedFrom,
   problemErrors,
   problemRequest,
+  problemRouted,
   sectionRows,
   supportHref,
   WHAT_MAX,
@@ -25,6 +33,7 @@ import {
 // On a whole minute, so a value that went through the inputs comes back unchanged.
 const NOW = 1_760_000_040 - (1_760_000_040 % 60);
 const ok: ProblemDraft = {
+  area: 'values',
   what: 'the graphs went blank',
   since: unixToLocalInput(NOW - 7200),
   where: 'all',
@@ -37,22 +46,27 @@ describe('problemErrors', () => {
   });
 
   it('names every field still empty', () => {
-    expect(problemErrors({ what: ' ', since: '', where: null, node: null }, NOW)).toEqual({
+    expect(problemErrors({ ...ok, what: ' ', since: '' }, NOW)).toEqual({
       what: 'whatMissing',
       since: 'sinceMissing',
-      where: 'whereMissing',
     });
   });
 
-  it('asks for the node only when one node was chosen', () => {
-    expect(problemErrors({ ...ok, where: 'node' }, NOW)).toEqual({ node: 'nodeMissing' });
-    expect(problemErrors({ ...ok, where: 'node', node: { id: 'n', name: 'sw-01' } }, NOW)).toEqual({});
-  });
 
   it('refuses a start in the future and a description core would refuse', () => {
     expect(problemErrors({ ...ok, since: unixToLocalInput(NOW + 3600) }, NOW).since).toBe('sinceFuture');
     expect(problemErrors({ ...ok, what: 'x'.repeat(WHAT_MAX) }, NOW).what).toBeUndefined();
     expect(problemErrors({ ...ok, what: 'x'.repeat(WHAT_MAX + 1) }, NOW).what).toBe('whatLong');
+  });
+});
+
+describe('problemRouted', () => {
+  it('asks where only about what can be wrong with one node, and which node when it is one', () => {
+    expect(problemRouted({ ...ok, area: '' })).toBe(false);
+    expect(problemRouted({ ...ok, area: 'upgrade', where: '' })).toBe(true);
+    expect(problemRouted({ ...ok, area: 'alerts', where: '' })).toBe(false);
+    expect(problemRouted({ ...ok, area: 'alerts', where: 'node' })).toBe(false);
+    expect(problemRouted({ ...ok, area: 'alerts', where: 'node', node: { id: 'n', name: 'sw-01' } })).toBe(true);
   });
 });
 
@@ -62,6 +76,12 @@ describe('logsWantedFrom', () => {
     expect(logsWantedFrom(unixToLocalInput(NOW - 30 * 86_400), NOW)).toBe(NOW - 7 * 86_400);
     expect(logsWantedFrom('', NOW)).toBeNull();
   });
+
+  it('says when a week was not enough', () => {
+    expect(logsCapped(ok.since, NOW)).toBe(false);
+    expect(logsCapped(unixToLocalInput(NOW - 7 * 86_400), NOW)).toBe(true);
+    expect(logsCapped('', NOW)).toBe(false);
+  });
 });
 
 describe('problemRequest', () => {
@@ -70,6 +90,7 @@ describe('problemRequest', () => {
   it('sends the start as an instant and the words trimmed', () => {
     expect(problemRequest({ ...ok, what: ' x ' }, client)).toEqual({
       kind: 'problem',
+      area: 'values',
       what: 'x',
       since: new Date((NOW - 7200) * 1000).toISOString(),
       node_id: null,
@@ -81,6 +102,7 @@ describe('problemRequest', () => {
     const node = { id: 'n', name: 'sw-01' };
     expect(problemRequest({ ...ok, where: 'node', node }, client)).toMatchObject({ node_id: 'n' });
     expect(problemRequest({ ...ok, where: 'all', node }, client)).toMatchObject({ node_id: null });
+    expect(problemRequest({ ...ok, area: 'upgrade', where: 'node', node }, client)).toMatchObject({ node_id: null });
   });
 });
 
@@ -89,6 +111,7 @@ describe('a device request', () => {
   const node = { id: 'n', name: 'sw-01' };
   const draft: DeviceDraft = {
     node,
+    known: false,
     deviceClass: 'switch',
     vendor: ' Example ',
     model: ' ',
@@ -96,9 +119,8 @@ describe('a device request', () => {
     other: ' ',
   };
 
-  it('needs a node, what kind of device it is and its maker, and nothing more', () => {
+  it('needs what kind of device it is and its maker, and nothing more', () => {
     expect(deviceErrors(EMPTY_DEVICE)).toEqual({
-      node: 'nodeMissing',
       class: 'classMissing',
       vendor: 'vendorMissing',
     });
@@ -126,8 +148,45 @@ describe('a device request', () => {
     expect(picked).toMatchObject({ node, deviceClass: '', vendor: '', model: '', wanted: draft.wanted });
     expect(withKnown(picked, known)).toMatchObject({ deviceClass: 'router', vendor: 'Example', model: '' });
     expect(withKnown({ ...picked, vendor: 'Other' }, known).vendor).toBe('Other');
+    // Asked about only while Yagra does not know both.
+    expect(withKnown(picked, known).known).toBe(true);
+    expect(withKnown(picked, { ...known, vendor: null }).known).toBe(false);
+    expect(withKnown({ ...picked, vendor: 'Other' }, known).known).toBe(false);
     // The answer for a node that is no longer the chosen one.
     expect(withKnown(picked, { ...known, id: 'm' })).toBe(picked);
+  });
+});
+
+describe('what is posted on GitHub', () => {
+  const read = (url: string) => new URL(url).searchParams;
+
+  it('opens the form with the words in the fields the template declares', () => {
+    const d = { ...EMPTY_GITHUB, problem: ' a & b\nmore ', proposal: '# c' };
+    const p = read(githubForm('feature', d, '1.0.0'));
+    expect(Object.fromEntries(p)).toEqual({
+      template: 'feature_request.yml',
+      title: '[Feature]: a & b',
+      problem: 'a & b\nmore',
+      proposal: '# c',
+    });
+    expect(read(githubForm('question', { ...d, question: 'why' }, '1.0.0')).get('version')).toBe('1.0.0');
+    for (const topic of ['feature', 'question'] as const) {
+      const form = readFileSync(`../.github/ISSUE_TEMPLATE/${read(githubForm(topic, d, '')).get('template')}`, 'utf8');
+      const ids = [...form.matchAll(/^ {4}id: (\w+)/gm)].map((m) => m[1]);
+      expect(ids).toEqual(expect.arrayContaining([...GITHUB_FIELDS[topic]]));
+      // GitHub reads these names as its own.
+      expect(ids).not.toEqual(expect.arrayContaining(['body']));
+      expect(ids).not.toEqual(expect.arrayContaining(['title']));
+      expect(form).toContain(read(githubList(topic)).get('q')!.match(/label:(\w+)/)![1]);
+    }
+  });
+
+  it('knows when the words are too many for an address', () => {
+    const of = (question: string) => githubFormFits(githubForm('question', { ...EMPTY_GITHUB, question }, '1.0.0'));
+    expect(of('x'.repeat(5000))).toBe(true);
+    expect(of('x'.repeat(6000))).toBe(false);
+    expect(of('\u3042'.repeat(300))).toBe(true);
+    expect(of('\u3042'.repeat(450))).toBe(false);
   });
 });
 

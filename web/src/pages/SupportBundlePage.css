@@ -40,10 +40,53 @@
   overflow-wrap: anywhere;
 }
 
-.sup-published p,
 .sup-said {
   margin: 0;
   white-space: pre-wrap;
+}
+
+/* A sentence of the form that is not under a field. */
+.sup-about {
+  margin: 0;
+  color: var(--text-secondary);
+  line-height: 20px;
+}
+
+.sup-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-color);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sup-link:hover {
+  color: var(--accent-hover);
+}
+
+.sup-send {
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--border-color);
+}
+
+.sup-done {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: var(--font-lg);
+  line-height: 24px;
+}
+
+.sup-done svg {
+  position: relative;
+  top: -0.5px;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  color: var(--status-ok);
 }
 
 .sup-list {
@@ -81,7 +124,7 @@
   width: 16px;
   height: 16px;
   position: relative;
-  top: -0.5px;
+  top: -0.25px;
   color: var(--text-tertiary);
   transform: rotate(-90deg);
 }

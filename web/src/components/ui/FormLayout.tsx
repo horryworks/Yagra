@@ -14,6 +14,7 @@
 // or by one of nine page-local copies at 4, 5 or 6px.
 
 import { useId, type ReactNode } from 'react';
+import { RequiredMark } from './Field';
 import { InfoTip } from './InfoTip';
 import { cx, isShown } from './space';
 import './FormLayout.css';
@@ -101,6 +102,8 @@ export function CheckField({
   disabled,
   name,
   id,
+  required,
+  error,
 }: {
   checked: boolean;
   onChange: (next: boolean) => void;
@@ -111,9 +114,19 @@ export function CheckField({
   name?: string;
   /** The checkbox's own id, for a screen that points at it from elsewhere. */
   id?: string;
+  /** It must be ticked. Its label is then a statement, of more than one line as often as not. */
+  required?: boolean;
+  /** Why leaving it like this is refused. */
+  error?: string | null;
 }) {
-  return (
-    <label className={cx('ui-check', isShown(detail) && 'has-detail', disabled && 'is-disabled')}>
+  const box = (
+    <label
+      className={cx(
+        'ui-check',
+        (required || isShown(detail)) && 'has-detail',
+        disabled && 'is-disabled',
+      )}
+    >
       <input
         type="checkbox"
         id={id}
@@ -123,10 +136,22 @@ export function CheckField({
         onChange={(e) => onChange(e.target.checked)}
       />
       <span className="ui-check-text">
-        <span>{label}</span>
+        <span>
+          {label}
+          {required && <RequiredMark />}
+        </span>
         {isShown(detail) && <span className="ui-check-detail">{detail}</span>}
       </span>
     </label>
+  );
+  if (!error) return box;
+  return (
+    <div>
+      {box}
+      <p className="field-error" role="alert">
+        {error}
+      </p>
+    </div>
   );
 }
 

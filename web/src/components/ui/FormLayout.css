@@ -84,6 +84,12 @@ html[data-viewport='mobile'] .ui-field-row {
   align-items: flex-start;
 }
 
+/* Beside the first line, not at its top. */
+.ui-check.has-detail > input {
+  position: relative;
+  top: 1.5px;
+}
+
 /* A finger needs the row, not the 13px box, to land on (ADR-027). */
 html[data-viewport='mobile'] .ui-check {
   min-height: var(--touch-target);

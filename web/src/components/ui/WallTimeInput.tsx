@@ -30,6 +30,7 @@ import { displayTimeZone } from '../../lib/timeZone';
 import {
   clockValue,
   dateText,
+  instantToWall,
   joinDateTime,
   keyStep,
   nextWholeHour,
@@ -172,7 +173,7 @@ export function DateInput({ id, value, onChange, invalid, onStep, onPick, ...ari
             if (d && d !== 'invalid') onChange(dateText(d));
           }}
           onKeyDown={(e) => stepByKey(e, step)}
-          placeholder="2026-11-20"
+          placeholder={t('wallTime.datePlaceholder')}
           inputMode="numeric"
           autoComplete="off"
           aria-invalid={invalid || undefined}
@@ -278,7 +279,7 @@ export function TimeInput({
             if (tm && tm !== 'invalid' && timeText(tm) !== value) onChange(timeText(tm));
           }}
           onKeyDown={(e) => stepByKey(e, (dir) => step(unit, dir))}
-          placeholder={part === 0 ? '22' : '00'}
+          placeholder={t(part === 0 ? 'wallTime.hourPlaceholder' : 'wallTime.minutePlaceholder')}
           inputMode="numeric"
           autoComplete="off"
           aria-invalid={invalid || undefined}
@@ -403,11 +404,14 @@ interface DateTimeProps {
   onChange: (value: string) => void;
   /** The name the date box is read out by; the time boxes add "time" to it. */
   label: string;
+  /** The moment asked for has already happened, so ▲ and ▼ on an empty box start from now rather
+   *  than from the next whole hour. */
+  past?: boolean;
 }
 
 /** A year-first date and a 24-hour time, in place of `<input type="datetime-local">`. A time
  *  stepped past midnight carries the date with it (ADR-261 decision 36). */
-export function DateTimeInput({ id, value, onChange, label }: DateTimeProps) {
+export function DateTimeInput({ id, value, onChange, label, past }: DateTimeProps) {
   const { t } = useTranslation('common');
   const [draft, setDraft] = useState(() => splitDateTime(value));
   const [seen, setSeen] = useState(value);
@@ -420,6 +424,8 @@ export function DateTimeInput({ id, value, onChange, label }: DateTimeProps) {
     const v = joinDateTime(next.date, next.time);
     if (v !== value) onChange(v);
   };
+  const base = () =>
+    past ? instantToWall(Date.now(), displayTimeZone()) : nextWholeHour(Date.now(), displayTimeZone());
   const dateBad = draft.date.trim() !== '' && parseDateText(draft.date) === 'invalid';
   const timeBad = draft.time.trim() !== '' && parseTimeText(draft.time) === 'invalid';
   return (
@@ -428,14 +434,14 @@ export function DateTimeInput({ id, value, onChange, label }: DateTimeProps) {
         id={id}
         value={draft.date}
         onChange={(date) => emit({ ...draft, date })}
-        onStep={(dir) => emit(stepWallText(draft, 'day', dir, nextWholeHour(Date.now(), displayTimeZone())))}
+        onStep={(dir) => emit(stepWallText(draft, 'day', dir, base()))}
         invalid={dateBad}
         aria-label={label}
       />
       <TimeInput
         value={draft.time}
         onChange={(time) => emit({ ...draft, time })}
-        onStep={(unit, dir) => emit(stepWallText(draft, unit, dir, nextWholeHour(Date.now(), displayTimeZone())))}
+        onStep={(unit, dir) => emit(stepWallText(draft, unit, dir, base()))}
         invalid={timeBad}
         aria-label={t('wallTime.time', { label })}
       />

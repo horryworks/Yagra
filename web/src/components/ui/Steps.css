@@ -37,3 +37,59 @@
   flex-direction: column;
   gap: var(--space-3);
 }
+
+/* Steps that take turns on the screen: one line that says where the person is. */
+.ui-stepbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ui-stepbar > li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-tertiary);
+  line-height: 20px;
+}
+
+.ui-stepbar > .is-now {
+  color: var(--text-primary);
+  font-weight: var(--weight-medium);
+}
+
+.ui-stepbar > .is-done {
+  color: var(--text-secondary);
+}
+
+.ui-stepbar .ui-step-n {
+  position: relative;
+  top: -0.5px;
+  color: var(--text-tertiary);
+  background: var(--bg-tertiary);
+  line-height: 16px;
+}
+
+.ui-stepbar > .is-now .ui-step-n {
+  color: var(--accent-color);
+  background: color-mix(in srgb, var(--accent-color) 14%, transparent);
+}
+
+.ui-stepbar > .is-done .ui-step-n {
+  color: var(--status-ok);
+  background: color-mix(in srgb, var(--status-ok) 14%, transparent);
+}
+
+.ui-stepbar svg {
+  position: relative;
+  top: -0.5px;
+  width: 14px;
+  height: 14px;
+}
+
+html[data-viewport='mobile'] .ui-stepbar {
+  gap: var(--space-3);
+}

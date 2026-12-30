@@ -105,7 +105,7 @@
     "settingsApiTokens": "Long-lived tokens for AI/MCP and API clients",
     "settingsAi": "The language model that writes incident explanations",
     "settingsConfigBundle": "Copy the monitoring settings to another Yagra as a file",
-    "settingsSupportBundle": "Make a file for the developers to investigate with",
+    "settingsSupportBundle": "Send problems and device requests to the developers, and read their answers",
     "settingsRelocation": "Copy this whole deployment, keys included, to a fresh Linux server over SSH",
     "settingsUpgrade": "Which build is running, and how far back this deployment can be taken",
     "dashboardShared": "The board every user sees — an admin decides what is on it",

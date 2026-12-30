@@ -23,7 +23,7 @@ body:
       required: true
 
   - type: textarea
-    id: body
+    id: question
     attributes:
       label: Your question / 質問の内容
     validations:

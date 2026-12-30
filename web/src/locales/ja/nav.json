@@ -105,7 +105,7 @@
     "settingsApiTokens": "AI/MCP・API クライアント向けの長寿命トークン",
     "settingsAi": "障害の説明文を書かせる言語モデルの設定",
     "settingsConfigBundle": "監視の設定をファイルにして、別の Yagra に写す",
-    "settingsSupportBundle": "開発者に送る調査用のファイルを作る",
+    "settingsSupportBundle": "開発者に不具合と機器の対応依頼を送り、返事を読む",
     "settingsRelocation": "鍵を含むこの環境まるごとを、SSH で新しい Linux サーバーへ複製する",
     "settingsUpgrade": "動いているビルドと、どこまで戻せるか",
     "dashboardShared": "全ユーザーが見るボード。何を載せるかは管理者が決めます",

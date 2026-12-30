@@ -193,7 +193,10 @@
     "hourLater": "1 時間後",
     "hourEarlier": "1 時間前",
     "minutesLater": "15 分後",
-    "minutesEarlier": "15 分前"
+    "minutesEarlier": "15 分前",
+    "datePlaceholder": "年-月-日",
+    "hourPlaceholder": "時",
+    "minutePlaceholder": "分"
   },
   "zonePicker": {
     "label": "タイムゾーン",

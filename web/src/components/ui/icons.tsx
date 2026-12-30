@@ -196,6 +196,43 @@ export function ChevronDownIcon(props: IconProps) {
   );
 }
 
+/** On to the next step. */
+export function ChevronRightIcon(props: IconProps) {
+  return (
+    <svg {...base(props)} strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M9 6l6 6-6 6" />
+    </svg>
+  );
+}
+
+/** Done. */
+export function CheckIcon(props: IconProps) {
+  return (
+    <svg {...base(props)} strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M5 12.5l4.5 4.5L19 7.5" />
+    </svg>
+  );
+}
+
+/** A paper plane — send. */
+export function SendIcon(props: IconProps) {
+  return (
+    <svg {...base(props)} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M21 3L3 10.5l7 3.5 3.5 7z" />
+      <path d="M21 3L10 14" />
+    </svg>
+  );
+}
+
+/** Opens another site in a new tab. */
+export function OpenOutsideIcon(props: IconProps) {
+  return (
+    <svg {...base(props)} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />
+    </svg>
+  );
+}
+
 /** A screen with a graph on it — the way to the public dashboard editor. */
 export function PublicBoardIcon(props: IconProps) {
   return (

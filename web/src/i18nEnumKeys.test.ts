@@ -187,12 +187,15 @@ import {
   DEVICE_READ_ENDS,
   DEVICE_VALUES,
   FILE_KEYS,
+  GITHUB_FIELDS,
+  PROBLEM_AREAS,
   SECTION_HOLDS,
   SUPPORT_FAILURES,
   SUPPORT_KINDS,
   SUPPORT_NOTICES,
   SUPPORT_SECTIONS,
   SUPPORT_STEPS,
+  SUPPORT_TOPICS,
   SEND_FAILURES,
   TALK_FAILURES,
 } from './pages/supportFile';
@@ -1107,7 +1110,14 @@ describe('i18n coverage for enum-driven dynamic keys', () => {
     expectKeys('support send failure', locales, 'support.send.failure.', SEND_FAILURES);
     expectKeys('support talk failure', locales, 'support.requests.failure.', [...Object.values(TALK_FAILURES), 'internal']);
     expectKeys('support message sender', locales, 'support.requests.from.', ['developer', 'user']);
-    expectKeys('support kind', locales, 'support.kind.', SUPPORT_KINDS);
+    expectKeys('support topic', locales, 'support.topic.', SUPPORT_TOPICS);
+    expectKeys('problem area', locales, 'support.problem.areas.', PROBLEM_AREAS);
+    expectKeys('support wizard step', locales, 'support.steps.', ['input', 'check', 'send', 'download']);
+    for (const prefix of ['support.kind.', 'support.about.', 'support.send.warn.', 'support.send.publicWhy.']) {
+      expectKeys('support kind', locales, prefix, SUPPORT_KINDS);
+    }
+    const github = Object.values(GITHUB_FIELDS).flat();
+    expectKeys('GitHub field', locales, 'support.github.', github.flatMap((f) => [f, `${f}Example`]));
     expectKeys('device value', locales, 'support.device.value.', DEVICE_VALUES);
     expectKeys('device read end', locales, 'support.device.stopped.', DEVICE_READ_ENDS);
   });

@@ -2291,6 +2291,7 @@ export type SupportStep = components['schemas']['SupportStep'];
 export type SupportFailure = components['schemas']['SupportFailure'];
 export type SupportSendFailure = components['schemas']['SupportSendFailure'];
 export type SupportSendRequest = components['schemas']['SupportSendRequest'];
+export type ProblemArea = components['schemas']['ProblemArea'];
 export type SupportText = components['schemas']['SupportText'];
 export type SupportRequests = components['schemas']['SupportRequests'];
 export type SupportRequestRow = components['schemas']['SupportRequest'];

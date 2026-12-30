@@ -12,7 +12,10 @@
 
 ### New Features
 
-- **Settings ▸ Support makes a file for a problem report.** It replaces the "Support bundle" screen. You enter what happened, since when, and whether it is about one node or all of Yagra. The file carries those answers and the logs from one hour before the problem until now.
+- **Settings ▸ Support asks what you need, one question at a time.** Choose from "Something is wrong", "I want a device or a value monitored", "I want a feature" and "I have a question"; the next question depends on the answer.
+  - The first two make a support bundle for the developers, described below.
+  - A feature or a question is posted on GitHub under your own account. The button opens GitHub's form with your words already in it. Yagra itself sends nothing.
+- **Settings ▸ Support makes a support bundle for a problem report.** It replaces the "Support bundle" screen. You choose what is wrong and enter what happened, when it began and, where it matters, whether it is about one node or all of Yagra. The file carries those answers and the logs from one hour before the problem until now.
   - The screen shows what the file holds before you download it, and says what was left out and why. A file is kept for 30 minutes.
   - Each file has a receipt number, also in its name. `public.json` inside holds only the receipt number, the kind of file, the time and the Yagra version, so it can be posted publicly. The rest holds names and IP addresses.
   - "Report a problem…" in a node's menu opens the screen with that node chosen.
@@ -23,13 +26,15 @@
   - A read stops at 50,000 values or 10 minutes, and the file and the screen say so. It can be stopped at any time.
   - Here `public.json` also holds the maker, the model, its SNMP model number and the OS version.
   - The node's poller must run this version or later; with an older one the screen says to upgrade it. The message bus gains two subjects, so an upgrade restarts the NATS container once.
-- **The Support screen can send the file to the developers.** Press "Send to the developers" when the file is ready. Yagra sends it to `support.yagra.dev` over HTTPS; "Download" stays beside it.
+- **The Support screen can send the support bundle to the developers.** Download it, check that nothing confidential is in it, tick the two agreements, and press "Agree and send". Yagra sends it to `support.yagra.dev` over HTTPS.
+  - It cannot be sent before it has been downloaded. The API answers `409 support_not_downloaded`.
   - Yagra encrypts the file before it leaves. Only the developers can open it. What you wrote, a few facts (such as the version, or a device's maker and model) and the email address are not encrypted; only the developers can read them there. A line of them that holds a stored credential, a token or a private key is taken out. When Yagra cannot read one of its stored credentials, it cannot check these words, so it sends none of them outside the encrypted file.
-  - You choose who can read the request: the developers only (the default), or everyone. With "Everyone" the screen shows the text to be published before you send it. The file and the email address are never published.
-  - The email address is optional.
+  - Tick "Publish a summary on GitHub" to have the developers publish it. The screen shows the text and lets you rewrite it first. A text that holds a stored credential, a token or a private key is refused. The support bundle and the email address are never published.
+  - The email address is optional. Answers arrive on the Support screen; the address is used only when the developers need to reach you directly.
   - If it does not arrive, the screen says why, and you can try again or download the file.
   - Nothing is sent until someone presses the button. `YAGRA_ENABLE_SUPPORT_SEND=false` removes the button and refuses the API call.
   - It needs the same privileges as making the file, and is written to the audit log. API: `POST /api/v1/system/support-files/{id}/send`, `GET /api/v1/system/support-requests`.
+- **Empty date and time boxes now show the format (YYYY-MM-DD, HH, MM) instead of an example date.**
 - **The Support screen shows what you sent and what the developers answered.** Below the form, "Requests sent" lists each request with its receipt number. Open one to read the answers and to write back.
   - Yagra asks `support.yagra.dev` for answers only while somebody opens the Support screen. It never asks in the background. An answer can take up to five minutes to appear.
   - A message that holds a stored credential, a token or a private key is refused.

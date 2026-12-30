@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Settings ▸ Support, from the form to the download (ADR-297).
+// Settings ▸ Support, from the first question to the request that was sent (ADR-297, ADR-300).
 //
 // Why a browser: what the page does between pressing the button and the file being there - the
 // poll, the stop, the way back with the form still filled in - is state across requests in a
@@ -19,6 +19,7 @@ const making = {
   receipt: '7K3F-9Q2M',
   kind: 'problem',
   state: 'making',
+  downloaded: false,
   step: 'poller_logs',
   contents: [],
   notices: [],
@@ -39,25 +40,74 @@ const ready = {
   notices: [{ kind: 'poller_silent', subject: 'poller-site-a' }],
 };
 
+const topic = (page: Page, name: string) =>
+  page.getByLabel(/^What can we help with/).selectOption({ label: name });
+const make = (page: Page) => page.getByRole('button', { name: 'Create the support bundle and continue' });
+const next = (page: Page) => page.getByRole('button', { name: 'Download the support bundle and continue' });
+
 async function send(page: Page) {
   await page.goto(PATH);
+  await topic(page, 'Something is wrong');
+  await page.getByLabel(/^What is wrong/).selectOption({ label: 'Alerts and notifications' });
+  await page.getByLabel(/^Where/).selectOption({ label: 'All of Yagra' });
   await page.getByLabel(/What happened/).fill('sw-01 came back, but its alert stays open');
-  await page.getByRole('button', { name: 'All of Yagra' }).click();
-  await page.getByRole('button', { name: 'Make file' }).click();
+  // An empty box steps to now, which is never in the future.
+  await page.getByLabel('When the problem began', { exact: true }).press('ArrowUp');
+  await page.getByLabel('When the problem began time, hour').press('ArrowUp');
+  await make(page).click();
 }
+
+test('each answer brings the next question, and only where it is asked', async ({ page }) => {
+  await page.goto(PATH);
+  await expect(make(page)).toHaveCount(0);
+  await topic(page, 'Something is wrong');
+  await page.getByLabel(/^What is wrong/).selectOption({ label: 'Upgrade' });
+  await expect(page.getByLabel(/^Where/)).toHaveCount(0);
+  await expect(make(page)).toBeVisible();
+  await page.getByLabel(/^What is wrong/).selectOption({ label: 'Values and graphs' });
+  await expect(make(page)).toHaveCount(0);
+  await page.getByLabel(/^Where/).selectOption({ label: 'One node' });
+  await expect(page.locator('.nodepick-trigger')).toBeVisible();
+  await expect(make(page)).toHaveCount(0);
+});
+
+test('a question goes to GitHub, filled in, and nothing goes to core', async ({ page, mock, context }) => {
+  await context.route('https://github.com/**', (r) => r.fulfill({ body: 'github' }));
+  await page.goto(PATH);
+  await topic(page, 'I have a question');
+  await expect(page.getByRole('link', { name: /See everyone's questions/ })).toHaveAttribute('href', /label%3Aquestion/);
+  const post = page.getByRole('button', { name: 'Post on GitHub (account required)' });
+  await post.click();
+  await expect(page.getByText('Fill this in')).toBeVisible();
+  await page.getByLabel(/^Your question/).fill('x'.repeat(9000));
+  await post.click();
+  await expect(page.getByText(/too long to hand to GitHub/)).toBeVisible();
+  await page.getByLabel(/^Your question/).fill('Does a node in maintenance count?');
+  const opened = context.waitForEvent('page');
+  await post.click();
+  const at = new URL((await opened).url());
+  expect(at.pathname).toBe('/horryworks/Yagra/issues/new');
+  expect(at.searchParams.get('question')).toBe('Does a node in maintenance count?');
+  expect(mock.served.filter((r) => r.startsWith(`POST ${FILES}`))).toEqual([]);
+});
 
 test('an empty form names what is missing and asks core for nothing', async ({ page, mock }) => {
   await page.goto(PATH);
-  await page.getByRole('button', { name: 'Make file' }).click();
+  await topic(page, 'Something is wrong');
+  await page.getByLabel(/^What is wrong/).selectOption({ label: 'Upgrade' });
+  await make(page).click();
   await expect(page.getByText('Say what happened')).toBeVisible();
-  await expect(page.getByText('Choose one')).toBeVisible();
+  await expect(page.getByText('Enter a date and a time')).toBeVisible();
   expect(mock.served).not.toContain(`POST ${FILES}`);
 });
 
 test('a node opened from its own page is already chosen', async ({ page }) => {
   await page.goto(`${PATH}?node=00000000-0000-4000-8000-000000000001`);
-  await expect(page.getByRole('button', { name: 'One node' })).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.locator('.sup-fields .field-label, .sup-fields label').filter({ hasText: /^Node/ })).toBeVisible();
+  await topic(page, 'Something is wrong');
+  await page.getByLabel(/^What is wrong/).selectOption({ label: 'Alerts and notifications' });
+  await expect(page.getByLabel(/^Where/)).toHaveValue('node');
+  await expect(page.locator('.nodepick-clear')).toBeVisible();
+  await expect(make(page)).toBeVisible();
 });
 
 test.describe('while the file is being made', () => {
@@ -70,9 +120,7 @@ test.describe('while the file is being made', () => {
     await expect(page.getByText("Waiting for the pollers' logs…")).toBeVisible();
     await expect(page.getByLabel(/What happened/)).toBeDisabled();
     // Every control looks switched off, the ones drawn as a frame round a box included.
-    for (const part of ['.sup-fields .wt-box', '.sup-fields .ts-seg']) {
-      await expect(page.locator(part).first()).toHaveCSS('opacity', '0.5');
-    }
+    await expect(page.locator('.sup-fields .wt-box').first()).toHaveCSS('opacity', '0.5');
     await page.getByRole('button', { name: 'Stop' }).click();
     await expect(page.getByLabel(/What happened/)).toHaveValue(/sw-01/);
     await expect(page.getByLabel(/What happened/)).toBeEnabled();
@@ -113,8 +161,8 @@ test.describe('sending the file', () => {
     text,
     send: send && { state: send.state, failure: send.failure ?? null },
   });
-  const failed = state({ state: 'failed', failure: 'unreachable' });
-  const config = (one: ReturnType<typeof state>, start: ReturnType<typeof state>, can = true) => ({
+  const failed = { ...state({ state: 'failed', failure: 'unreachable' }), downloaded: true };
+  const config = (one: object, start: object, can = true) => ({
     mockConfig: {
       overrides: {
         ...BOOTSTRAP_OVERRIDES,
@@ -125,36 +173,76 @@ test.describe('sending the file', () => {
       },
     },
   });
-  const press = (page: Page) => page.getByRole('button', { name: 'Send to the developers' });
+  const press = (page: Page) => page.getByRole('button', { name: 'Agree and send' });
+  const agree = async (page: Page) => {
+    await page.getByLabel(/^I have checked the contents/).check();
+    await page.getByLabel(/^The developers accept no liability/).check();
+  };
 
   test.describe('that does not arrive', () => {
-    test.use(config(failed, failed));
+    test.use(config(state(null), failed));
 
-    test('shows what would be public, checks the address, and can be tried again', async ({ page }) => {
+    test('waits for the download and both agreements, publishes what was rewritten, and can be tried again', async ({
+      page,
+    }) => {
       await send(page);
-      await expect(page.getByText(/could not be reached/)).toBeVisible();
-      await expect(page.locator('.sup-published')).toHaveCount(0);
-      await page.getByRole('button', { name: 'Everyone' }).click();
-      await expect(page.locator('.sup-published')).toContainText('but its alert stays open');
-      await page.getByLabel('Email for the answer').fill('nobody');
+      const step = page.locator('.ui-stepbar [aria-current=step]');
+      await expect(step).toContainText('Check the contents');
+      await expect(press(page)).toHaveCount(0);
+      const saved = page.waitForEvent('download');
+      await next(page).click();
+      await saved;
+      await expect(next(page)).toHaveCount(0);
+      await expect(step).toContainText('Send');
+
+      await page.getByLabel('Contact email (optional)').fill('nobody');
       await press(page).click();
       await expect(page.getByText('Enter an email address')).toBeVisible();
-      await page.getByLabel('Email for the answer').fill('user@example.com');
+      await expect(page.getByText('It cannot be sent unchecked')).toBeVisible();
+      await expect(page.getByText('It cannot be sent without agreeing')).toBeVisible();
+      await page.getByLabel('Contact email (optional)').fill('user@example.com');
+      await agree(page);
+
+      await expect(page.locator('.sup-published')).toHaveCount(0);
+      await page.getByLabel(/^Publish a summary on GitHub/).check();
+      const shown = page.locator('.sup-published');
+      await expect(shown).toContainText('1.0.0');
+      await expect(shown.getByLabel('Body')).toHaveValue(text.body);
+      await shown.getByLabel(/^Title/).fill('');
+      await press(page).click();
+      await expect(page.getByText('Fill this in')).toBeVisible();
+      await shown.getByLabel(/^Title/).fill('An alert stays open');
+      await shown.getByLabel('Body').fill('It came back.');
+
       const asked = page.waitForRequest((r) => r.url().endsWith('/send'));
       await press(page).click();
-      expect((await asked).postDataJSON()).toEqual({ public: true, contact: 'user@example.com' });
-      await expect(page.getByRole('button', { name: 'Download' })).toBeEnabled();
+      expect((await asked).postDataJSON()).toEqual({
+        public: { title: 'An alert stays open', body: 'It came back.' },
+        contact: 'user@example.com',
+      });
+      await expect(page.getByText(/could not be reached/)).toBeVisible();
+      await expect(press(page)).toBeEnabled();
+      await expect(shown.getByLabel(/^Title/)).toHaveValue('An alert stays open');
     });
   });
 
   test.describe('that arrives', () => {
-    test.use(config(state({ state: 'sent' }), state({ state: 'sending' })));
+    test.use(config(state(null), { ...state({ state: 'sent' }), downloaded: true }));
 
-    test('says so and offers nothing to send again', async ({ page }) => {
+    test('says so, and a new request starts from nothing', async ({ page, mock }) => {
       await send(page);
+      await next(page).click();
+      await agree(page);
+      const asked = page.waitForRequest((r) => r.url().endsWith('/send'));
+      await press(page).click();
+      expect((await asked).postDataJSON()).toEqual({ public: null, contact: null });
       await expect(page.getByText('Sent', { exact: true })).toBeVisible();
+      await expect(page.getByText('Not published')).toBeVisible();
       await expect(press(page)).toHaveCount(0);
-      await expect(page.getByRole('button', { name: 'Download' })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Download the support bundle' })).toBeVisible();
+      await page.getByRole('button', { name: 'New request' }).click();
+      await expect(page.getByLabel(/^What can we help with/)).toHaveValue('');
+      await expect.poll(() => mock.served).toContain(`DELETE ${FILES}/${ready.id}`);
     });
   });
 
@@ -163,9 +251,13 @@ test.describe('sending the file', () => {
 
     test('offers the download only', async ({ page }) => {
       await send(page);
-      await expect(page.getByRole('button', { name: 'Download' })).toBeVisible();
+      const download = page.getByRole('button', { name: 'Download the support bundle', exact: true });
+      const saved = page.waitForEvent('download');
+      await download.click();
+      await saved;
+      await expect(download).toBeVisible();
       await expect(press(page)).toHaveCount(0);
-      await expect(page.getByLabel('Email for the answer')).toHaveCount(0);
+      await expect(page.getByLabel('Contact email (optional)')).toHaveCount(0);
     });
   });
 });
@@ -298,12 +390,12 @@ test.describe('a device support request', () => {
 
   test('fills in what the device is, says what is missing, and reads more when asked', async ({ page, mock }) => {
     await page.goto(`${PATH}?node=${NODE}`);
-    await page.getByRole('button', { name: 'Request device support' }).click();
-    await expect(page.getByLabel(/^Device class/)).toHaveValue('switch');
-    await expect(page.getByLabel(/^Maker/)).toHaveValue('Example');
-    await expect(page.getByLabel('Model', { exact: true })).toHaveValue('100');
+    await topic(page, 'I want a device or a value monitored');
+    // Known, so shown and not asked.
+    await expect(page.locator('.sup-fields .ui-facts')).toContainText('Example');
+    await expect(page.getByLabel(/^Maker/)).toHaveCount(0);
     const sent = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith(FILES));
-    await page.getByRole('button', { name: 'Make file' }).click();
+    await make(page).click();
     expect((await sent).postDataJSON()).toMatchObject({
       device_class: 'switch',
       vendor: 'Example',
@@ -322,22 +414,23 @@ test.describe('a device support request', () => {
 
   test('another device takes the place of the one that was filled in', async ({ page }) => {
     await page.goto(`${PATH}?node=${NODE}`);
-    await page.getByRole('button', { name: 'Request device support' }).click();
+    await topic(page, 'I want a device or a value monitored');
     const maker = page.getByLabel(/^Maker/);
+    await page.getByRole('button', { name: 'Change' }).click();
+    await expect(page.getByLabel(/^Device class/)).toHaveValue('switch');
     await expect(maker).toHaveValue('Example');
     await maker.fill('something else');
     await page.locator('.nodepick-clear').click();
-    await expect(maker).toHaveValue('');
-    await page.getByRole('button', { name: 'Make file' }).click();
-    await expect(page.getByText('Enter the maker')).toBeVisible();
+    await expect(maker).toHaveCount(0);
+    await expect(make(page)).toHaveCount(0);
     await page.locator('.nodepick-trigger').click();
-    await page.getByRole('option').first().click();
-    await expect(maker).toHaveValue('Example');
+    await page.locator('.nodepick-pop').getByRole('option').first().click();
+    await expect(page.locator('.sup-fields .ui-facts')).toContainText('Example');
   });
 
   test('only devices are offered', async ({ page }) => {
     await page.goto(PATH);
-    await page.getByRole('button', { name: 'Request device support' }).click();
+    await topic(page, 'I want a device or a value monitored');
     const asked = page.waitForRequest((r) => new URL(r.url()).searchParams.get('kind') === 'device');
     await page.locator('.nodepick-trigger').click();
     expect(new URL((await asked).url()).pathname).toBe('/api/v1/nodes');
@@ -350,15 +443,17 @@ test.describe('a device support request', () => {
       const read = page.waitForResponse((r) => r.url().endsWith(`/api/v1/nodes/${NODE}`));
       await page.goto(`${PATH}?node=${NODE}`);
       await read;
+      await topic(page, 'Something is wrong');
+      await page.getByLabel(/^What is wrong/).selectOption({ label: 'Alerts and notifications' });
       await expect(page.locator('.nodepick-clear')).toBeVisible();
-      await page.getByRole('button', { name: 'Request device support' }).click();
+      await topic(page, 'I want a device or a value monitored');
       await expect(page.locator('.nodepick-trigger')).toHaveText('Choose a node');
     });
   });
 
   test('a node that is not there yet can be added from the picker', async ({ page }) => {
     await page.goto(PATH);
-    await page.getByRole('button', { name: 'Request device support' }).click();
+    await topic(page, 'I want a device or a value monitored');
     await page.locator('.nodepick-trigger').click();
     await page.getByRole('button', { name: 'Add node' }).click();
     await expect(page.getByRole('dialog')).toBeVisible();

@@ -94,6 +94,7 @@ function Request({ request }: { request: SupportRequestRow }) {
           layout="inline"
           items={[
             { label: t('support.receipt'), value: request.receipt },
+            { label: t('support.kind.label'), value: t(`support.kind.${request.kind}`) },
             { label: t('support.requests.at'), value: formatScheduleTime(request.created_at) },
             { label: t('support.requests.by'), value: request.created_by },
             ...(request.file_sent

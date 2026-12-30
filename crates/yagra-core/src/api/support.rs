@@ -186,9 +186,41 @@ pub(crate) enum SupportFileRequest {
     Device(DeviceRequest),
 }
 
+/// What part of Yagra a report is about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum ProblemArea {
+    /// Alerts and their notifications.
+    Alerts,
+    /// Values and graphs.
+    Values,
+    /// Finding and adding nodes.
+    Discovery,
+    /// How a screen looks or behaves.
+    Display,
+    Upgrade,
+    Other,
+}
+
+impl ProblemArea {
+    /// What the developers read.
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Alerts => "Alerts and notifications",
+            Self::Values => "Values and graphs",
+            Self::Discovery => "Finding and adding nodes",
+            Self::Display => "Display",
+            Self::Upgrade => "Upgrade",
+            Self::Other => "Other",
+        }
+    }
+}
+
 /// What went wrong, as the person who saw it says it.
 #[derive(Debug, Serialize, Deserialize, utoipa::ToSchema)]
 pub(crate) struct ProblemReport {
+    /// What part of Yagra it is about.
+    area: ProblemArea,
     /// What happened, in the person's own words. At most 4000 characters.
     what: String,
     /// When it started. Logs are carried from an hour before this.
@@ -260,7 +292,7 @@ pub(super) struct PublicDevice<'a> {
 }
 
 /// The longest title and the longest value the developers' intake takes, in characters.
-const MAX_TITLE_CHARS: usize = 200;
+pub(super) const MAX_TITLE_CHARS: usize = 200;
 const MAX_FACT_CHARS: usize = 500;
 
 /// The facts a request carries: those with a value, cut to what the intake takes.
@@ -310,7 +342,10 @@ impl ProblemReport {
         outline(
             first,
             self.what.clone(),
-            facts([("Yagra", Some(env!("CARGO_PKG_VERSION")))]),
+            facts([
+                ("Area", Some(self.area.name())),
+                ("Yagra", Some(env!("CARGO_PKG_VERSION"))),
+            ]),
             facts([("Since", Some(&*self.since.to_rfc3339()))]),
             self.client.as_ref(),
         )
@@ -506,7 +541,7 @@ async fn download_support_file(
     admin: Admin,
     Path(id): Path<uuid::Uuid>,
 ) -> ApiResult<Response> {
-    let (name, ready) = admin.support_files.archive(id).ok_or_else(no_such_file)?;
+    let (name, ready) = admin.support_files.download(id).ok_or_else(no_such_file)?;
     Ok(archive_response(&name, ready.archive.clone()))
 }
 
@@ -674,6 +709,7 @@ mod tests {
 
     fn report(what: &str, since: DateTime<Utc>) -> ProblemReport {
         ProblemReport {
+            area: ProblemArea::Values,
             what: what.to_owned(),
             since,
             node_id: None,
@@ -723,7 +759,7 @@ mod tests {
         assert_eq!(o.text.title, "it broke");
         assert_eq!(o.text.body, "it broke\nand then again");
         let names = |f: &[SupportFact]| f.iter().map(|f| f.name.clone()).collect::<Vec<_>>();
-        assert_eq!(names(&o.text.facts), ["Yagra"]);
+        assert_eq!(names(&o.text.facts), ["Area", "Yagra"]);
         assert_eq!(names(&o.private_facts), ["Since", "Browser"]);
         assert_eq!(o.language.as_deref(), Some("ja"));
         assert_eq!(o.group_key, None);
@@ -842,6 +878,7 @@ mod tests {
         let token = tests_support::token(&st, Role::Admin);
         let body = serde_json::json!({
             "kind": "problem",
+            "area": "values",
             "what": "the graphs went blank",
             "since": Utc::now() - chrono::Duration::hours(1),
         });

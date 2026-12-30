@@ -159,7 +159,7 @@ impl SupportFact {
     }
 }
 
-/// A request in words. When the sender makes it public, exactly this is what is published.
+/// A request in words.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
 pub struct SupportText {
     pub title: String,
@@ -272,8 +272,9 @@ pub struct Envelope<'a> {
 /// What the sender chose beside the file.
 #[derive(Debug, Clone, Default)]
 pub struct Choices {
-    /// May the text be published, once a developer lets it through?
-    pub public: bool,
+    /// What may be published, once a developer lets it through. The words are its sender's own
+    /// and may differ from what the developers are told. `None` keeps the request private.
+    pub public: Option<SupportText>,
     /// Where to write to, for somebody who does not come back to the screen.
     pub contact: Option<String>,
 }
@@ -303,7 +304,7 @@ impl<'a> Envelope<'a> {
             body: &text.body,
             facts: text.facts.iter().chain(&outline.private_facts).collect(),
             group_key: outline.group_key.as_deref(),
-            public: choices.public.then_some(text),
+            public: choices.public.as_ref(),
             contact: choices.contact.as_deref(),
             language: outline.language.as_deref(),
             lab,
@@ -737,10 +738,18 @@ mod tests {
         assert!(private["public"].is_null());
         assert_eq!(private["facts"].as_array().unwrap().len(), 2);
         let public = as_json(&Choices {
-            public: true,
+            public: Some(SupportText {
+                title: "in other words".into(),
+                ..outline.text.clone()
+            }),
             contact: Some("user@example.com".into()),
         });
         assert_eq!(public["contact"], "user@example.com");
+        assert_eq!(
+            public["title"], "t",
+            "the developers are told what was entered"
+        );
+        assert_eq!(public["public"]["title"], "in other words");
         let shown = public["public"].to_string();
         assert!(shown.contains("EX-2400"));
         assert!(!shown.contains("Firefox") && !shown.contains("example.com"));

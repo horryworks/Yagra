@@ -7,6 +7,7 @@ import type {
   DeviceReadEnd,
   DeviceValue,
   NodeDetail,
+  ProblemArea,
   SupportConversation,
   SupportFailure,
   SupportFile,
@@ -19,6 +20,7 @@ import type {
 } from '../types/api';
 import { localInputToUnix } from '../lib/format';
 import { ApiError } from '../services/api';
+import { REPOSITORY } from './aboutLinks';
 
 /** Longest description core takes, in characters. */
 export const WHAT_MAX = 4000;
@@ -34,16 +36,41 @@ const SKEW_S = 5 * 60;
 export const nowS = (): number => Math.floor(Date.now() / 1000);
 export const isoOf = (s: number): string => new Date(s * 1000).toISOString();
 
+/** What can be asked for. The first two make a file; the others are posted on GitHub by the person
+ *  who asks. */
+export const SUPPORT_TOPICS = ['problem', 'device', 'feature', 'question'] as const;
+export type SupportTopic = (typeof SUPPORT_TOPICS)[number];
+export type GithubTopic = Exclude<SupportTopic, SupportKind>;
+export const makesFile = (t: SupportTopic | ''): t is SupportKind => t === 'problem' || t === 'device';
+
+/** What can be wrong, and whether it can be wrong with one node only. */
+const AREA_ASKS_WHERE: Record<ProblemArea, boolean> = {
+  alerts: true,
+  values: true,
+  discovery: false,
+  display: false,
+  upgrade: false,
+  other: true,
+};
+export const PROBLEM_AREAS = Object.keys(AREA_ASKS_WHERE) as ProblemArea[];
+export const asksWhere = (area: ProblemArea | ''): boolean => area !== '' && AREA_ASKS_WHERE[area];
+
 export interface ProblemDraft {
+  area: ProblemArea | '';
   what: string;
   /** `YYYY-MM-DDTHH:MM` in the display zone. */
   since: string;
   /** Unselected until the person chooses. */
-  where: 'node' | 'all' | null;
+  where: 'node' | 'all' | '';
   node: { id: string; name: string } | null;
 }
 
-export type ProblemField = 'what' | 'since' | 'where' | 'node';
+/** Whether every question that decides what is asked next has its answer. */
+export const problemRouted = (d: ProblemDraft): boolean =>
+  d.area !== '' &&
+  (!asksWhere(d.area) || d.where === 'all' || (d.where === 'node' && d.node !== null));
+
+export type ProblemField = 'what' | 'since';
 
 /** The fields still wrong, each with the last part of its `support.problem.error.*` key. */
 export function problemErrors(d: ProblemDraft, nowS: number): Partial<Record<ProblemField, string>> {
@@ -54,8 +81,6 @@ export function problemErrors(d: ProblemDraft, nowS: number): Partial<Record<Pro
   const since = localInputToUnix(d.since);
   if (since === null) out.since = 'sinceMissing';
   else if (since > nowS + SKEW_S) out.since = 'sinceFuture';
-  if (d.where === null) out.where = 'whereMissing';
-  else if (d.where === 'node' && d.node === null) out.node = 'nodeMissing';
   return out;
 }
 
@@ -64,6 +89,12 @@ export function logsWantedFrom(since: string, nowS: number): number | null {
   const s = localInputToUnix(since);
   if (s === null || s > nowS + SKEW_S) return null;
   return Math.max(Math.min(s, nowS) - HOUR_S, nowS - LOG_MAX_S);
+}
+
+/** Whether an hour before it started is further back than logs are kept. */
+export function logsCapped(since: string, nowS: number): boolean {
+  const s = localInputToUnix(since);
+  return s !== null && s - HOUR_S < nowS - LOG_MAX_S;
 }
 
 /** What the browser says about itself. */
@@ -88,12 +119,13 @@ export function problemRequest(
   client: Client,
 ): SupportFileRequest | null {
   const since = localInputToUnix(d.since);
-  if (since === null) return null;
+  if (since === null || d.area === '') return null;
   return {
     kind: 'problem',
+    area: d.area,
     what: d.what.trim(),
     since: new Date(since * 1000).toISOString(),
-    node_id: d.where === 'node' ? (d.node?.id ?? null) : null,
+    node_id: asksWhere(d.area) && d.where === 'node' ? (d.node?.id ?? null) : null,
     client: clientBody(client),
   };
 }
@@ -116,6 +148,8 @@ export const OTHER_MAX = 1000;
 
 export interface DeviceDraft {
   node: { id: string; name: string } | null;
+  /** Yagra knows what the device is, so there is nothing to ask about it. */
+  known: boolean;
   deviceClass: DeviceClass | '';
   vendor: string;
   model: string;
@@ -125,6 +159,7 @@ export interface DeviceDraft {
 
 export const EMPTY_DEVICE: DeviceDraft = {
   node: null,
+  known: false,
   deviceClass: '',
   vendor: '',
   model: '',
@@ -132,12 +167,11 @@ export const EMPTY_DEVICE: DeviceDraft = {
   other: '',
 };
 
-export type DeviceField = 'node' | 'class' | 'vendor';
+export type DeviceField = 'class' | 'vendor';
 
 /** The fields still wrong, each with the last part of its `support.device.error.*` key. */
 export function deviceErrors(d: DeviceDraft): Partial<Record<DeviceField, string>> {
   const out: Partial<Record<DeviceField, string>> = {};
-  if (d.node === null) out.node = 'nodeMissing';
   if (d.deviceClass === '') out.class = 'classMissing';
   if (d.vendor.trim() === '') out.vendor = 'vendorMissing';
   return out;
@@ -147,6 +181,7 @@ export function deviceErrors(d: DeviceDraft): Partial<Record<DeviceField, string
 export const withNode = (d: DeviceDraft, node: DeviceDraft['node']): DeviceDraft => ({
   ...d,
   node,
+  known: false,
   deviceClass: '',
   vendor: '',
   model: '',
@@ -161,6 +196,7 @@ export function withKnown(
   return {
     ...d,
     node: { id: n.id, name: n.name },
+    known: d.deviceClass === '' && d.vendor === '' && !!n.device_class && !!n.vendor,
     deviceClass: d.deviceClass || (n.device_class ?? ''),
     vendor: d.vendor || (n.vendor ?? ''),
     model: d.model || (n.model ?? ''),
@@ -357,3 +393,49 @@ export function logsStartLate(file: Pick<SupportFile, 'logs_from'>, wantedS: num
 export function supportHref(nodeId: string): string {
   return `/settings/support-bundle?node=${encodeURIComponent(nodeId)}`;
 }
+
+/** Longest title and body core publishes, in characters. */
+export const TITLE_MAX = 200;
+export const BODY_MAX = 8000;
+
+export interface GithubDraft {
+  problem: string;
+  proposal: string;
+  question: string;
+}
+export type GithubField = keyof GithubDraft;
+export const EMPTY_GITHUB: GithubDraft = { problem: '', proposal: '', question: '' };
+
+/** Which fields each topic asks for. Their names are the ids in `.github/ISSUE_TEMPLATE/`. */
+export const GITHUB_FIELDS: Record<GithubTopic, readonly GithubField[]> = {
+  feature: ['problem', 'proposal'],
+  question: ['question'],
+};
+const GITHUB_FORM: Record<GithubTopic, { template: string; title: string; label: string }> = {
+  feature: { template: 'feature_request.yml', title: '[Feature]: ', label: 'enhancement' },
+  question: { template: 'question.yml', title: '[Question]: ', label: 'question' },
+};
+
+/** What others asked for or about, the most wanted first. */
+export const githubList = (topic: GithubTopic): string =>
+  `${REPOSITORY}/issues?${new URLSearchParams({
+    q: `is:issue label:${GITHUB_FORM[topic].label} sort:reactions-+1-desc`,
+  })}`;
+
+/** GitHub's own form, opened with what was typed already in it. */
+export function githubForm(topic: GithubTopic, d: GithubDraft, version: string): string {
+  const { template, title } = GITHUB_FORM[topic];
+  const fields = Object.fromEntries(GITHUB_FIELDS[topic].map((f) => [f, d[f].trim()]));
+  const first = [...Object.values(fields)[0].split('\n')[0]].slice(0, 80).join('');
+  return `${REPOSITORY}/issues/new?${new URLSearchParams({
+    template,
+    title: title + first,
+    ...fields,
+    ...(topic === 'question' ? { version } : {}),
+  })}`;
+}
+
+/** Whether GitHub takes the address. Someone who is not signed in is sent through a sign-in address
+ *  that carries it encoded once more; measured, that one fails between 6,100 and 7,600 characters
+ *  and the text is lost, so it is the tighter limit. */
+export const githubFormFits = (url: string): boolean => encodeURIComponent(url).length <= 6000;

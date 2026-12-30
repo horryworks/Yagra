@@ -29794,7 +29794,7 @@
           "system"
         ],
         "summary": "Send a finished support file to the developers.",
-        "description": "It is sealed for them first, so nothing on the way can read it. Poll the file for `send`: whether\nit has arrived. One that did not can be sent again, and is still one request.",
+        "description": "The file must have been downloaded: whoever sends it is to have looked at it. It is sealed for them first, so nothing on the way can read it. Poll the file for `send`: whether\nit has arrived. One that did not can be sent again, and is still one request.",
         "operationId": "send_support_file",
         "parameters": [
           {
@@ -29830,7 +29830,7 @@
             }
           },
           "400": {
-            "description": "`contact` is not an email address",
+            "description": "`contact` is not an email address, or what is to be published is empty, too long or holds a secret",
             "content": {
               "application/json": {
                 "schema": {
@@ -29870,7 +29870,7 @@
             }
           },
           "409": {
-            "description": "It is being sent or has been, or `YAGRA_ENABLE_SUPPORT_SEND` is off",
+            "description": "It has not been downloaded (`support_not_downloaded`), is being sent or has been, or `YAGRA_ENABLE_SUPPORT_SEND` is off",
             "content": {
               "application/json": {
                 "schema": {
@@ -50849,14 +50849,31 @@
           }
         }
       },
+      "ProblemArea": {
+        "type": "string",
+        "description": "What part of Yagra a report is about.",
+        "enum": [
+          "alerts",
+          "values",
+          "discovery",
+          "display",
+          "upgrade",
+          "other"
+        ]
+      },
       "ProblemReport": {
         "type": "object",
         "description": "What went wrong, as the person who saw it says it.",
         "required": [
+          "area",
           "what",
           "since"
         ],
         "properties": {
+          "area": {
+            "$ref": "#/components/schemas/ProblemArea",
+            "description": "What part of Yagra it is about."
+          },
           "client": {
             "oneOf": [
               {
@@ -55795,7 +55812,8 @@
           "kind",
           "state",
           "contents",
-          "notices"
+          "notices",
+          "downloaded"
         ],
         "properties": {
           "bytes": {
@@ -55824,6 +55842,10 @@
                 "description": "How reading the device went. Present when `state` is `ready` and `kind` is `device`."
               }
             ]
+          },
+          "downloaded": {
+            "type": "boolean",
+            "description": "Whether it has been downloaded. It cannot be sent before: whoever sends it looks at it first."
           },
           "expires_at": {
             "type": [
@@ -55918,7 +55940,7 @@
               },
               {
                 "$ref": "#/components/schemas/SupportText",
-                "description": "What is published when its sender makes the request public. Present when `state` is `ready`."
+                "description": "What its sender may publish: the title and the body as they were entered, to be changed or\nnot, and the facts as they are. Present when `state` is `ready`."
               }
             ]
           }
@@ -56072,6 +56094,24 @@
           "published"
         ]
       },
+      "SupportPublicText": {
+        "type": "object",
+        "description": "What the sender lets everyone read, in their own words.",
+        "required": [
+          "title",
+          "body"
+        ],
+        "properties": {
+          "body": {
+            "type": "string",
+            "description": "At most 8000 characters."
+          },
+          "title": {
+            "type": "string",
+            "description": "1 to 200 characters."
+          }
+        }
+      },
       "SupportRequest": {
         "type": "object",
         "description": "One request that was sent.",
@@ -56192,9 +56232,6 @@
       "SupportSendRequest": {
         "type": "object",
         "description": "What the sender chooses beside the file.",
-        "required": [
-          "public"
-        ],
         "properties": {
           "contact": {
             "type": [
@@ -56204,8 +56241,15 @@
             "description": "An email address to answer to. The answer also comes back to the Support screen."
           },
           "public": {
-            "type": "boolean",
-            "description": "Whether the file's `text` may be published. The file and the address never are."
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SupportPublicText",
+                "description": "The title and the body that may be published, with the facts in the file's `text`. Absent\nto keep the request private. The file and the address are never published."
+              }
+            ]
           }
         }
       },
@@ -56230,7 +56274,7 @@
       },
       "SupportText": {
         "type": "object",
-        "description": "A request in words. When the sender makes it public, exactly this is what is published.",
+        "description": "A request in words.",
         "required": [
           "title",
           "body",

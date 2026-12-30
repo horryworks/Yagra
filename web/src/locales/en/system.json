@@ -329,14 +329,14 @@
     }
   },
   "support": {
-    "make": "Make file",
-    "making": "Making the file",
+    "make": "Create the support bundle and continue",
+    "making": "Creating the support bundle",
     "stop": "Stop",
     "back": "Back to the form",
-    "download": "Download",
-    "contents": "What is in the file",
+    "download": "Download the support bundle",
+    "contents": "What is in the support bundle",
     "receipt": "Receipt number",
-    "filename": "File",
+    "filename": "File name",
     "size": "Compressed size",
     "node": "Node",
     "nodePick": "Choose a node",
@@ -345,15 +345,15 @@
     "leftOutDevice": "Passwords and keys, routes, ARP, MAC tables, neighbors. Names, addresses and serial numbers are replaced",
     "logsLate": "Logs start at {{from}}. Nothing older is kept.",
     "kind": {
-      "label": "What the file is for",
-      "problem": "Report a problem",
-      "device": "Request device support"
+      "label": "Kind",
+      "problem": "Problem",
+      "device": "Device support"
     },
     "problem": {
       "what": "What happened",
       "whatExample": "Example: sw-01 came back, but its alert stays open",
-      "since": "Since when",
-      "logs": "Logs from {{from}}",
+      "since": "When the problem began",
+      "logs": "Logs included: {{from}} until now",
       "where": "Where",
       "oneNode": "One node",
       "all": "All of Yagra",
@@ -361,15 +361,23 @@
         "whatMissing": "Say what happened",
         "whatLong": "Keep it to 4,000 characters",
         "sinceMissing": "Enter a date and a time",
-        "sinceFuture": "This time has not come yet",
-        "whereMissing": "Choose one",
-        "nodeMissing": "Choose a node"
-      }
+        "sinceFuture": "This time has not come yet"
+      },
+      "area": "What is wrong",
+      "areas": {
+        "alerts": "Alerts and notifications",
+        "values": "Values and graphs",
+        "discovery": "Finding and adding nodes",
+        "display": "How a screen looks",
+        "upgrade": "Upgrade",
+        "other": "Something else"
+      },
+      "logsWhy": "Logs from one hour earlier are included, to show what led up to it.",
+      "logsWeek": "Logs go back one week at most."
     },
     "device": {
       "addNode": "Add node",
       "wanted": "Values to monitor",
-      "classPick": "Choose one",
       "other": "Anything else",
       "otherExample": "Example: number of VPN sessions",
       "rows": "{{n}} values",
@@ -389,10 +397,11 @@
       },
       "leftOutRows": "{{n}} values are left out: a secret was found in them.",
       "error": {
-        "nodeMissing": "Choose a node",
         "classMissing": "Choose what kind of device it is",
         "vendorMissing": "Enter the maker"
-      }
+      },
+      "known": "Device",
+      "change": "Change"
     },
     "step": {
       "collecting": "Reading the state of Yagra…",
@@ -401,9 +410,9 @@
       "reading_device": "Reading the device…"
     },
     "failure": {
-      "internal": "The file could not be made. The cause is in the log of core.",
-      "gone": "Core no longer has this file. Make it again.",
-      "download": "The file could not be downloaded.",
+      "internal": "The support bundle could not be created. The cause is in the log of core.",
+      "gone": "Core no longer has this support bundle. Create it again.",
+      "download": "The support bundle could not be downloaded.",
       "no_snmp": "This node is not monitored over SNMP.",
       "no_poller": "No running poller has this node. A node just added needs a minute.",
       "poller_too_old": "Upgrade this node's poller first.",
@@ -483,7 +492,7 @@
       "unknown": "Could not check",
       "at": "Sent",
       "by": "Sent by",
-      "file": "File",
+      "file": "Support bundle",
       "fileLost": "Did not arrive",
       "public": "Public issue",
       "publicOpen": "Open on GitHub",
@@ -502,26 +511,85 @@
         "refused": "The message was not accepted. The reason is in the log of core.",
         "secret": "Take the password, token or key out of the message.",
         "internal": "Something went wrong. The cause is in the log of core."
-      }
+      },
+      "publicNo": "Not published"
     },
     "send": {
-      "action": "Send to the developers",
-      "sending": "Sending the file…",
+      "action": "Agree and send",
+      "sending": "Sending the support bundle…",
       "sent": "Sent",
-      "readers": "Who can read it",
-      "developers": "Developers only",
-      "public": "Everyone",
-      "published": "What is published",
-      "contact": "Email for the answer",
+      "public": "Publish a summary on GitHub",
+      "published": "What GitHub will show",
+      "contact": "Contact email (optional)",
       "contactBad": "Enter an email address",
       "failure": {
-        "unreachable": "support.yagra.dev could not be reached. Download the file, or try again.",
+        "unreachable": "support.yagra.dev could not be reached. Try again.",
         "daily_limit": "No more requests are taken today. Try again tomorrow.",
-        "full": "There is no room for files right now. Try again later.",
-        "too_large": "The file is over 50 MB, which is too large to send.",
+        "full": "There is no room for support bundles right now. Try again later.",
+        "too_large": "The support bundle is over 50 MB, which is too large to send.",
         "refused": "The request was not accepted. The reason is in the log of core.",
-        "internal": "The file could not be sent. The cause is in the log of core."
+        "internal": "The support bundle could not be sent. The cause is in the log of core."
+      },
+      "again": "New request",
+      "publicWhy": {
+        "problem": "Someone with the same problem may answer with a workaround. It can be read without a GitHub account.",
+        "device": "The more people agree, the clearer the need is to the developers."
+      },
+      "publicNever": "The support bundle and your email are not published.",
+      "publicHow": "horryworks, the developer of Yagra, checks it and publishes it for you. You need no GitHub account.",
+      "title": "Title",
+      "body": "Body",
+      "secret": "Take the password, token or key out of the title and the body.",
+      "contactSent": "Contact email",
+      "contactHow": "Answers arrive under \"Requests sent\" on this screen. The email is used only when horryworks needs to reach you directly.",
+      "looked": "I have checked the contents of the support bundle I downloaded, and I am authorized to send it",
+      "lookedMissing": "It cannot be sent unchecked",
+      "agreed": "The developers accept no liability for how the data is handled or for what comes of it, and promise neither an answer nor a fix. I agree to this",
+      "agreedMissing": "It cannot be sent without agreeing",
+      "warnTitle": "You are about to send a support bundle with information about your environment to horryworks, the developer of Yagra.",
+      "warn": {
+        "problem": "horryworks and the contributors horryworks has invited can read it. It holds device names, IP addresses and logs. Secrets may remain in it. Once sent, it cannot be taken back.",
+        "device": "horryworks and the contributors horryworks has invited can read it. It holds what the device answered. Names and secrets may remain in it. Once sent, it cannot be taken back."
       }
+    },
+    "downloadNext": "Download the support bundle and continue",
+    "choose": "Choose one",
+    "enter": "Fill this in",
+    "steps": {
+      "label": "Steps",
+      "input": "Fill in",
+      "check": "Check the contents",
+      "send": "Send",
+      "download": "Download"
+    },
+    "topic": {
+      "label": "What can we help with",
+      "problem": "Something is wrong",
+      "device": "I want a device or a value monitored",
+      "feature": "I want a feature",
+      "question": "I have a question"
+    },
+    "about": {
+      "problem": "<b>A support bundle</b> is a file with the settings, state and logs of Yagra that an investigation needs. Creating it sends nothing.",
+      "device": "<b>A support bundle</b> is a file with what the device answers over SNMP and the state of Yagra. Creating it sends nothing."
+    },
+    "github": {
+      "seeFeature": "See everyone's feature requests on GitHub",
+      "seeQuestion": "See everyone's questions on GitHub",
+      "problem": "The problem to solve",
+      "problemExample": "Example: night-time notifications cannot be stopped per site",
+      "proposal": "Proposed solution",
+      "proposalExample": "Example: set notification hours per site",
+      "question": "Your question",
+      "questionExample": "Example: does a node in maintenance count toward availability?",
+      "where": "Posted to",
+      "whereValue": "A GitHub issue (anyone can read it)",
+      "post": "Post on GitHub (account required)",
+      "tooLong": "This is too long to hand to GitHub. Shorten it, and add the rest there."
+    },
+    "look": {
+      "title": "Download it, and make sure nothing confidential is in it.",
+      "why": "The automatic check cannot find everything. If you find something, do not send it."
     }
   },
   "settings": {

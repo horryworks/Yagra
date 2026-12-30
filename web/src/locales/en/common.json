@@ -202,7 +202,10 @@
     "hourLater": "1 hour later",
     "hourEarlier": "1 hour earlier",
     "minutesLater": "15 minutes later",
-    "minutesEarlier": "15 minutes earlier"
+    "minutesEarlier": "15 minutes earlier",
+    "datePlaceholder": "YYYY-MM-DD",
+    "hourPlaceholder": "HH",
+    "minutePlaceholder": "MM"
   },
   "zonePicker": {
     "label": "Time zone",

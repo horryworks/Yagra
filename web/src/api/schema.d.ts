@@ -6139,7 +6139,7 @@ export interface paths {
         put?: never;
         /**
          * Send a finished support file to the developers.
-         * @description It is sealed for them first, so nothing on the way can read it. Poll the file for `send`: whether
+         * @description The file must have been downloaded: whoever sends it is to have looked at it. It is sealed for them first, so nothing on the way can read it. Poll the file for `send`: whether
          *     it has arrived. One that did not can be sent again, and is still one request.
          */
         post: operations["send_support_file"];
@@ -15648,8 +15648,15 @@ export interface components {
              */
             credential_ids?: string[];
         };
+        /**
+         * @description What part of Yagra a report is about.
+         * @enum {string}
+         */
+        ProblemArea: "alerts" | "values" | "discovery" | "display" | "upgrade" | "other";
         /** @description What went wrong, as the person who saw it says it. */
         ProblemReport: {
+            /** @description What part of Yagra it is about. */
+            area: components["schemas"]["ProblemArea"];
             client?: null | components["schemas"]["ClientInfo"];
             /**
              * Format: uuid
@@ -17916,6 +17923,8 @@ export interface components {
             /** @description What is in it. Empty until it is ready. */
             contents: components["schemas"]["SupportFileEntry"][];
             device?: null | components["schemas"]["DeviceOutcome"];
+            /** @description Whether it has been downloaded. It cannot be sent before: whoever sends it looks at it first. */
+            downloaded: boolean;
             /**
              * Format: date-time
              * @description When core discards it.
@@ -17999,6 +18008,13 @@ export interface components {
          * @enum {string}
          */
         SupportPublic: "no" | "waiting" | "published";
+        /** @description What the sender lets everyone read, in their own words. */
+        SupportPublicText: {
+            /** @description At most 8000 characters. */
+            body: string;
+            /** @description 1 to 200 characters. */
+            title: string;
+        };
         /** @description One request that was sent. */
         SupportRequest: {
             /** Format: date-time */
@@ -18042,8 +18058,7 @@ export interface components {
         SupportSendRequest: {
             /** @description An email address to answer to. The answer also comes back to the Support screen. */
             contact?: string | null;
-            /** @description Whether the file's `text` may be published. The file and the address never are. */
-            public: boolean;
+            public?: null | components["schemas"]["SupportPublicText"];
         };
         /**
          * @description Whether the file has arrived.
@@ -18055,7 +18070,7 @@ export interface components {
          * @enum {string}
          */
         SupportStep: "collecting" | "reading_device" | "poller_logs" | "checking";
-        /** @description A request in words. When the sender makes it public, exactly this is what is published. */
+        /** @description A request in words. */
         SupportText: {
             body: string;
             facts: components["schemas"]["SupportFact"][];
@@ -43345,7 +43360,7 @@ export interface operations {
                     "application/json": components["schemas"]["SupportFile"];
                 };
             };
-            /** @description `contact` is not an email address */
+            /** @description `contact` is not an email address, or what is to be published is empty, too long or holds a secret */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -43381,7 +43396,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
-            /** @description It is being sent or has been, or `YAGRA_ENABLE_SUPPORT_SEND` is off */
+            /** @description It has not been downloaded (`support_not_downloaded`), is being sent or has been, or `YAGRA_ENABLE_SUPPORT_SEND` is off */
             409: {
                 headers: {
                     [name: string]: unknown;

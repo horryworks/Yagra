@@ -227,8 +227,11 @@ pub struct SupportFile {
     pub logs_from: Option<DateTime<Utc>>,
     /// How reading the device went. Present when `state` is `ready` and `kind` is `device`.
     pub device: Option<DeviceOutcome>,
-    /// What is published when its sender makes the request public. Present when `state` is `ready`.
+    /// What its sender may publish: the title and the body as they were entered, to be changed or
+    /// not, and the facts as they are. Present when `state` is `ready`.
     pub text: Option<SupportText>,
+    /// Whether it has been downloaded. It cannot be sent before: whoever sends it looks at it first.
+    pub downloaded: bool,
     /// How sending it to the developers goes. Absent until it is sent.
     pub send: Option<SupportSend>,
     /// When core discards it.
@@ -297,6 +300,8 @@ struct Slot {
     /// The day it was asked for, where the person who asked is.
     asked_on: NaiveDate,
     phase: Phase,
+    /// The finished archive was handed out.
+    downloaded: bool,
     task: Option<tokio::task::AbortHandle>,
     sending: Option<Sending>,
 }
@@ -327,6 +332,8 @@ pub struct Busy;
 pub enum NoSend {
     /// There is no finished file with this id.
     Gone,
+    /// Nobody has downloaded it, so nobody can have looked at it.
+    NotDownloaded,
     /// It is being sent, or has been.
     Already,
     /// The system gave no random bytes.
@@ -369,6 +376,7 @@ impl SupportFiles {
                 by: by.to_owned(),
                 asked_on,
                 phase: Phase::Making(SupportStep::Collecting, None),
+                downloaded: false,
                 task: None,
                 sending: None,
             });
@@ -418,6 +426,7 @@ impl SupportFiles {
                 v.device.clone_from(&ready.device);
                 v.expires_at = Some(*expires_at);
                 v.text = Some(ready.outline.text.clone());
+                v.downloaded = s.downloaded;
                 v.send = s.sending.as_ref().map(|s| s.now);
             }
         }
@@ -446,6 +455,9 @@ impl SupportFiles {
             let Phase::Ready { ready, .. } = &s.phase else {
                 return Err(NoSend::Gone);
             };
+            if !s.downloaded {
+                return Err(NoSend::NotDownloaded);
+            }
             let token = match &s.sending {
                 Some(old) if old.now.state != SupportSendState::Failed => {
                     return Err(NoSend::Already)
@@ -490,15 +502,18 @@ impl SupportFiles {
         }
     }
 
-    /// The finished archive and its name. `None` when there is none to download.
+    /// The finished archive and its name, to hand out: from then on it can be sent. `None` when
+    /// there is none to download.
     #[must_use]
-    pub fn archive(&self, id: Uuid) -> Option<(String, Arc<Ready>)> {
-        let slot = self.slot();
-        let s = slot.as_ref().filter(|s| s.id == id)?;
-        match &s.phase {
-            Phase::Ready { ready, .. } => Some((s.filename(), ready.clone())),
-            Phase::Making(..) | Phase::Failed(_) => None,
-        }
+    pub fn download(&self, id: Uuid) -> Option<(String, Arc<Ready>)> {
+        let mut slot = self.slot();
+        let s = slot.as_mut().filter(|s| s.id == id)?;
+        let ready = match &s.phase {
+            Phase::Ready { ready, .. } => ready.clone(),
+            Phase::Making(..) | Phase::Failed(_) => return None,
+        };
+        s.downloaded = true;
+        Some((s.filename(), ready))
     }
 
     /// Stop making it, or throw it away. Whether there was one.
@@ -576,6 +591,7 @@ impl SupportFile {
             logs_from: None,
             device: None,
             text: None,
+            downloaded: false,
             send: None,
             expires_at: None,
         }
@@ -699,6 +715,7 @@ mod tests {
             })
             .unwrap();
         settled(&files, v.id).await;
+        files.download(v.id).unwrap();
         let state = || files.view(v.id).unwrap().send;
         let until = |want: SupportSendState| {
             let state = &state;
@@ -762,6 +779,7 @@ mod tests {
             })
             .unwrap();
         settled(&files, v.id).await;
+        files.download(v.id).unwrap();
         files.send(v.id, |_| async { panic!("broken") }).unwrap();
         for _ in 0..200 {
             if let Some(why) = files.view(v.id).unwrap().send.unwrap().failure {
@@ -794,12 +812,18 @@ mod tests {
             })
             .unwrap();
         assert_eq!(v.state, SupportFileState::Making);
-        assert!(files.archive(v.id).is_none(), "nothing to download yet");
+        assert!(files.download(v.id).is_none(), "nothing to download yet");
         let done = settled(&files, v.id).await;
         assert_eq!(done.state, SupportFileState::Ready);
         let name = done.filename.expect("it has a name");
         assert!(name.contains(&done.receipt), "{name}");
-        assert_eq!(files.archive(v.id).unwrap().1.archive, b"gz");
+        assert!(!done.downloaded);
+        assert_eq!(
+            files.send(v.id, |_| async { Ok(()) }),
+            Err(NoSend::NotDownloaded)
+        );
+        assert_eq!(files.download(v.id).unwrap().1.archive, b"gz");
+        assert!(files.view(v.id).unwrap().downloaded);
         assert!(files.discard(v.id));
         assert!(!files.discard(v.id), "it is gone");
         assert!(files.view(v.id).is_none());

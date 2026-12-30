@@ -44,6 +44,28 @@
   border-color: var(--accent-hover);
 }
 
+/* A step that is not the last: the brand's colour as a line, never as a fill. */
+.btn-next {
+  color: var(--accent-color);
+  border-color: var(--accent-color);
+}
+
+.btn-next:hover {
+  border-color: var(--accent-hover);
+  background: color-mix(in srgb, var(--accent-color) 10%, transparent);
+}
+
+.btn > svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+.btn-next > svg {
+  position: relative;
+  top: -0.125px;
+}
+
 .btn-danger {
   color: var(--status-critical);
   border-color: var(--status-critical);
