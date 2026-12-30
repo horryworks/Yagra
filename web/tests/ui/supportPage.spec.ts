@@ -8,6 +8,7 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from '../support/app';
 import { BOOTSTRAP_OVERRIDES } from '../support/bootstrap';
+import type { Override } from '../support/mockApi';
 import { defaultBodyFor } from '../support/openapi';
 
 const PATH = '/settings/support-bundle';
@@ -162,7 +163,7 @@ test.describe('sending the file', () => {
     send: send && { state: send.state, failure: send.failure ?? null },
   });
   const failed = { ...state({ state: 'failed', failure: 'unreachable' }), downloaded: true };
-  const config = (one: object, start: object, can = true) => ({
+  const config = (one: Override, start: Override, can = true) => ({
     mockConfig: {
       overrides: {
         ...BOOTSTRAP_OVERRIDES,
