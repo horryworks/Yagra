@@ -24,15 +24,15 @@ pub fn usable_address(text: &str) -> Option<IpAddr> {
 // The published name is the one API clients already have; the wire is what they read.
 #[schema(as = MerakiDeviceState)]
 pub enum DeviceState {
-    /// It has a node, and Meraki still lists it.
+    /// It has a node, and the service still lists it.
     Monitored,
-    /// Meraki lists it, it has been online, and it has never been a node here.
+    /// The service lists it, it has been online, and it has never been a node here.
     New,
-    /// Meraki lists it and has never reported it online — registered, not yet connected.
+    /// The service lists it and has never reported it online — registered, not yet connected.
     NeverOnline,
     /// It was a node here and an operator deleted that node. Automatic import leaves it alone.
     Deleted,
-    /// It has a node, and Meraki no longer lists it. The node and its alerts are left as they are:
+    /// It has a node, and the service no longer lists it. The node and its alerts are left as they are:
     /// a device missing from a listing is not evidence that it recovered (ADR-156 decision 3).
     Missing,
 }

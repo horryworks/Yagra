@@ -41,6 +41,7 @@ pub(crate) mod census;
 mod changes;
 pub(crate) mod checks;
 mod classification;
+pub(crate) mod cloud;
 pub(crate) mod collection;
 pub(crate) mod config_backup;
 mod config_bundle;
@@ -277,6 +278,12 @@ pub struct AdminState {
     /// Configured Yagra Census deployments and the folder tree pulled from them (ADR-286). The
     /// same shape as `netbox`: read-only, outbound from core, the token sealed in `creds`.
     pub census: Arc<yagra_census::CensusRepo>,
+    /// Organizations of a cloud service (ADR-299): Juniper Mist.
+    pub cloud_orgs: Arc<yagra_cloud::CloudOrgRepo>,
+    /// The sites and devices each one holds, kept between syncs.
+    pub cloud_inventory: Arc<yagra_cloud::inventory::CloudInventoryRepo>,
+    /// Their sync, and this process's one way to ask a service anything.
+    pub cloud_sync: Arc<yagra_cloud::sync::CloudSync>,
     /// Per-node Cisco Meraki device bindings.
     pub meraki_devices: Arc<yagra_meraki::MerakiDeviceRepo>,
     /// Nodes a cloud organization collector polls, so no pool poller does.
@@ -570,6 +577,7 @@ pub fn router(state: ApiState) -> Router {
         .merge(meraki::routes())
         .merge(netbox::routes())
         .merge(census::routes())
+        .merge(cloud::routes())
         // Wireless controllers and their access points (ADR-064).
         .merge(wireless::routes())
         // Passive events: sources/rules CRUD + manual alert close, in `api/events.rs`.
@@ -899,6 +907,7 @@ fn changes_monitoring_config(path: &str) -> bool {
         // It needs ManageSystem, so the read-shape check cannot see it either.
         || path == "/api/v1/config-backup-remote/test"
         || path == "/api/v1/meraki/orgs/discover"
+        || path == "/api/v1/cloud/orgs/discover"
         || path == "/api/v1/netbox/test"
         || path == "/api/v1/census/test"
         // "Sync now" (ADR-164 decision 32) writes one column, `full_sync_requested_at`, which none of the
@@ -912,6 +921,8 @@ fn changes_monitoring_config(path: &str) -> bool {
         // Yagra Census's "Sync now" (ADR-286) is the same shape: one column, and the loop bumps
         // the generation itself when a folder changes.
         || (path.starts_with("/api/v1/census/servers/") && path.ends_with("/sync"))
+        // A cloud-managed organization's (ADR-299), the same.
+        || (path.starts_with("/api/v1/cloud/orgs/") && path.ends_with("/sync"))
         // Detect on one unregistered device (ADR-179 Inc.2): a one-address scan held in memory,
         // like a range sweep's. It writes nothing a rebuild reads — the import that may follow is
         // `POST /discovered-endpoints/{id}/import`, which is **not** listed here and does bump.
@@ -2294,6 +2305,9 @@ mod tests {
         assert!(!changes_monitoring_config(
             "/api/v1/census/servers/abc/sync"
         ));
+        assert!(!changes_monitoring_config("/api/v1/cloud/orgs/abc/sync"));
+        assert!(!changes_monitoring_config("/api/v1/cloud/orgs/discover"));
+        assert!(changes_monitoring_config("/api/v1/cloud/orgs/abc"));
         assert!(changes_monitoring_config("/api/v1/census/servers/abc"));
         assert!(changes_monitoring_config("/api/v1/census/servers"));
         // "Test connection" writes nothing. Neither handler's permission says so, so nothing else

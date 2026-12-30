@@ -1,0 +1,254 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+use super::*;
+use std::sync::Mutex;
+
+use sqlx::PgPool;
+use uuid::Uuid;
+use yagra_base::device_import::state::DeviceState;
+use yagra_base::secrets::KIND_MIST_API;
+use yagra_common::cloud::CloudDeviceKind;
+use yagra_transport::{CloudListedDevice, CloudSiteInfo};
+
+use crate::inventory::CloudDeviceCounts;
+use crate::NewCloudOrg;
+
+/// The transport cannot see `SyncFailure`, so the two spellings are held together here.
+#[test]
+fn a_fetch_failure_is_spelled_as_the_failure_the_sync_stores() {
+    for e in CloudFetchError::ALL {
+        assert_eq!(failure_of(e).as_str(), e.token(), "{e:?}");
+    }
+}
+
+struct Fake(Mutex<Result<CloudInventory, CloudFetchError>>);
+
+#[async_trait]
+impl CloudDirectory for Fake {
+    async fn organizations(
+        &self,
+        _: CloudProvider,
+        _: &str,
+        _: &str,
+    ) -> Result<Vec<CloudOrgInfo>, CloudFetchError> {
+        Ok(Vec::new())
+    }
+    async fn organization(
+        &self,
+        _: CloudProvider,
+        _: &str,
+        _: &str,
+        _: &str,
+    ) -> Result<CloudOrgInfo, CloudFetchError> {
+        Err(CloudFetchError::Status(404))
+    }
+    async fn inventory(
+        &self,
+        _: &CloudOrg,
+        token: &str,
+    ) -> Result<CloudInventory, CloudFetchError> {
+        assert_eq!(token, "a-token");
+        self.0.lock().unwrap().clone()
+    }
+    async fn usage(&self, _: &CloudOrg, _: &str) -> Result<CloudUsage, CloudFetchError> {
+        Ok(CloudUsage {
+            requests: 7,
+            limit: 5000,
+        })
+    }
+}
+
+fn device(id: &str, connected: bool) -> CloudListedDevice {
+    CloudListedDevice {
+        id: id.to_owned(),
+        name: format!("ap-{id}"),
+        serial: Some(format!("SN-{id}")),
+        mac: Some("02:00:00:00:00:01".to_owned()),
+        model: Some("AP43".to_owned()),
+        kind: Some(CloudDeviceKind::AccessPoint),
+        raw_kind: "ap".to_owned(),
+        site_id: Some("site-a".to_owned()),
+        address: Some("192.0.2.1".to_owned()),
+        connected,
+    }
+}
+
+fn listing(devices: &[CloudListedDevice], sites: &[(&str, &str)]) -> CloudInventory {
+    CloudInventory {
+        sites: sites
+            .iter()
+            .map(|(id, name)| CloudSiteInfo {
+                id: (*id).to_owned(),
+                name: (*name).to_owned(),
+            })
+            .collect(),
+        devices: devices.to_vec(),
+    }
+}
+
+/// An organization, its token, and a service that answers with an empty listing.
+async fn rig(pool: &PgPool) -> (CloudSync, Arc<Fake>, Uuid) {
+    let creds = Arc::new(CredentialStore::new(
+        pool.clone(),
+        yagra_base::pgtest::kek(),
+    ));
+    let credential = creds
+        .create("token", KIND_MIST_API, br#"{"token":"a-token"}"#)
+        .await
+        .expect("seal the token");
+    let orgs = Arc::new(CloudOrgRepo::new(pool.clone()));
+    let org = orgs
+        .create(
+            &NewCloudOrg {
+                provider: CloudProvider::Mist,
+                org_id: "org-1".to_owned(),
+                name: "Example".to_owned(),
+                api_host: "api.mist.com".to_owned(),
+            },
+            credential,
+        )
+        .await
+        .expect("create")
+        .expect("a new organization");
+    let fake = Arc::new(Fake(Mutex::new(Ok(CloudInventory::default()))));
+    let sync = CloudSync::new(
+        orgs,
+        Arc::new(CloudInventoryRepo::new(pool.clone())),
+        creds,
+        fake.clone(),
+    );
+    (sync, fake, org)
+}
+
+impl CloudSync {
+    async fn run(&self, id: Uuid) -> Result<CloudSyncReport, SyncError> {
+        let org = self.orgs.get(id).await.expect("get").expect("org");
+        self.sync_org(&org).await
+    }
+}
+
+#[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
+#[ignore = "needs a real PostgreSQL (ADR-114)"]
+async fn a_listing_is_kept_and_a_second_one_like_it_writes_nothing(pool: PgPool) {
+    let (sync, fake, org) = rig(&pool).await;
+    let answer = |l| *fake.0.lock().unwrap() = l;
+    answer(Ok(listing(
+        &[device("1", true), device("2", false)],
+        &[("site-a", "Site A"), ("site-b", "Site B")],
+    )));
+    let first = sync.run(org).await.expect("first sync");
+    assert_eq!((first.sites, first.devices, first.written), (2, 2, 4));
+    assert_eq!(sync.run(org).await.expect("second sync").written, 0);
+
+    let devices = sync.inventory.devices(org).await.expect("devices");
+    let states: Vec<_> = devices.iter().map(|d| d.state).collect();
+    assert_eq!(states, [DeviceState::New, DeviceState::NeverOnline]);
+    assert_eq!(devices[0].site_name.as_deref(), Some("Site A"));
+    assert_eq!(devices[0].kind(), Some(CloudDeviceKind::AccessPoint));
+    assert_eq!(sync.inventory.site_counts().await.expect("sites")[&org], 2);
+    assert_eq!(
+        sync.inventory.counts().await.expect("counts")[&org],
+        CloudDeviceCounts {
+            seen: 2,
+            monitored: 0,
+            missing: 0
+        }
+    );
+
+    // One device and one site gone, one site renamed.
+    answer(Ok(listing(&[device("1", true)], &[("site-a", "Lobby")])));
+    let third = sync.run(org).await.expect("third sync");
+    assert_eq!((third.newly_missing, third.written), (1, 3));
+    let devices = sync.inventory.devices(org).await.expect("devices");
+    assert_eq!(
+        devices.len(),
+        1,
+        "a device that was never a node is not shown once it is gone"
+    );
+    assert_eq!(devices[0].site_name.as_deref(), Some("Lobby"));
+}
+
+/// 🚨 A failure keeps every row, and says why without the service's own words.
+#[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
+#[ignore = "needs a real PostgreSQL (ADR-114)"]
+async fn a_failed_listing_changes_no_device(pool: PgPool) {
+    let (sync, fake, org) = rig(&pool).await;
+    *fake.0.lock().unwrap() = Ok(listing(&[device("1", true)], &[("site-a", "Site A")]));
+    sync.run(org).await.expect("a good sync");
+    let good = sync.orgs.get(org).await.expect("get").expect("org");
+    assert_eq!(good.last_sync_ok, Some(true));
+    assert_eq!(good.usage.map(|u| (u.requests, u.limit)), Some((7, 5000)));
+
+    *fake.0.lock().unwrap() = Err(CloudFetchError::Truncated);
+    assert_eq!(
+        sync.run(org).await,
+        Err(SyncError::Failed(SyncFailure::Truncated))
+    );
+    let after = sync.orgs.get(org).await.expect("get").expect("org");
+    assert_eq!(after.last_sync_at, good.last_sync_at);
+    assert_eq!(after.last_sync_error, Some(SyncFailure::Truncated));
+    assert_eq!(sync.inventory.devices(org).await.expect("devices").len(), 1);
+}
+
+#[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
+#[ignore = "needs a real PostgreSQL (ADR-114)"]
+async fn a_request_is_answered_by_the_sync_started_for_it_and_by_no_other(pool: PgPool) {
+    let (sync, _, org) = rig(&pool).await;
+    let before = sync.orgs.get(org).await.expect("get").expect("org");
+    assert!(sync.orgs.request_sync(org).await.expect("request"));
+    // Started before the request was made: the request stands.
+    sync.sync_org(&before).await.expect("sync");
+    let row = sync.orgs.get(org).await.expect("get").expect("org");
+    assert!(row.sync_requested_at.is_some());
+    sync.sync_org(&row).await.expect("sync");
+    let row = sync.orgs.get(org).await.expect("get").expect("org");
+    assert!(row.sync_requested_at.is_none());
+}
+
+#[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
+#[ignore = "needs a real PostgreSQL (ADR-114)"]
+async fn an_organization_is_stored_once_and_goes_with_what_it_held(pool: PgPool) {
+    let (sync, fake, org) = rig(&pool).await;
+    *fake.0.lock().unwrap() = Ok(listing(&[device("1", true)], &[("site-a", "Site A")]));
+    sync.run(org).await.expect("sync");
+    let row = sync.orgs.get(org).await.expect("get").expect("org");
+    let again = NewCloudOrg {
+        provider: row.provider,
+        org_id: row.org_id.clone(),
+        name: "Again".to_owned(),
+        api_host: row.api_host.clone(),
+    };
+    assert_eq!(
+        sync.orgs
+            .create(&again, row.credential_id)
+            .await
+            .expect("create"),
+        None
+    );
+    assert!(sync.orgs.update(org, false, 60).await.expect("update"));
+    let row = sync.orgs.get(org).await.expect("get").expect("org");
+    assert_eq!((row.enabled, row.interval_secs), (false, 60));
+    assert!(sync.orgs.update(org, true, 59).await.is_err(), "the CHECK");
+    assert!(sync.orgs.delete(org).await.expect("delete"));
+    for table in ["cloud_orgs", "cloud_sites", "cloud_inventory"] {
+        assert_eq!(yagra_base::pgtest::rows(&pool, table).await, 0, "{table}");
+    }
+}
+
+/// The caller sends what comes back to the service, so only that service's token may come back.
+#[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
+#[ignore = "needs a real PostgreSQL (ADR-114)"]
+async fn only_a_cloud_token_is_ever_handed_back(pool: PgPool) {
+    let creds = CredentialStore::new(pool.clone(), yagra_base::pgtest::kek());
+    let other = creds
+        .create("community", "snmp_v2c", b"community-1")
+        .await
+        .expect("seal");
+    assert!(matches!(
+        open_saved_token(&creds, other, CloudProvider::Mist).await,
+        Err(SavedTokenError::WrongKind)
+    ));
+    assert!(matches!(
+        open_saved_token(&creds, Uuid::from_u128(9), CloudProvider::Mist).await,
+        Err(SavedTokenError::NotFound)
+    ));
+}

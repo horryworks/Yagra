@@ -61,7 +61,7 @@ use uuid::Uuid;
 use yagra_common::MerakiHaRole;
 use yagra_transport::{
     MerakiDeviceNeighbors, MerakiFetchError, MerakiInventory, MerakiNetworkLan, MerakiOrgInfo,
-    MerakiWireOrigin, TransportError,
+    TransportError, WireOrigin,
 };
 
 use crate::import::{pick_automatic, ImportResolver};
@@ -203,11 +203,11 @@ pub trait MerakiDirectory: Send + Sync {
 /// build can set it (ADR-166); `run_live` passes `None` everywhere else. This one value is what
 /// onboarding, "Sync now" and the periodic sync all read through.
 pub struct DashboardApi {
-    wire: Option<MerakiWireOrigin>,
+    wire: Option<WireOrigin>,
 }
 
 impl DashboardApi {
-    pub fn new(wire: Option<MerakiWireOrigin>) -> Self {
+    pub fn new(wire: Option<WireOrigin>) -> Self {
         Self { wire }
     }
 }

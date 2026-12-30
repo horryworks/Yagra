@@ -81,6 +81,7 @@ export const TABLE_IDS = [
   'settings.audit',
   'settings.credentials',
   'settings.credentialsCli',
+  'settings.cloudDevices',
   'settings.credentialsHttp',
   'settings.credentialsIntegration',
   'settings.credentialsOther',

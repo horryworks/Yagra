@@ -6,7 +6,7 @@
 //! pure functions, core faked `MerakiDirectory`, the poller faked `Transport`. The round trip itself
 //! — the `Link` walk, the 429 retry, the status mapping, the allow-list on a next link — had never
 //! been executed by anything but a deployment. It could not be: the allow-list admits only https
-//! Meraki hosts, so no test could point a session at a socket it controls. A [`MerakiWireOrigin`]
+//! Meraki hosts, so no test could point a session at a socket it controls. A [`WireOrigin`]
 //! changes where requests are physically sent without changing what the allow-list sees, and that
 //! is what lets these run.
 //!
@@ -28,7 +28,7 @@ use crate::meraki::collect;
 use crate::{
     fetch_device_neighbors, fetch_inventory, fetch_network_lans, list_organizations,
     MerakiAvailability, MerakiCollectSpec, MerakiFetchError, MerakiLanAddress, MerakiTier,
-    MerakiWireOrigin,
+    WireOrigin,
 };
 use yagra_common::MerakiListing;
 
@@ -76,7 +76,7 @@ type Seen = Arc<Mutex<Vec<String>>>;
 
 /// Start a fake Dashboard answering from `replies` in order. A request beyond the script is
 /// answered 500, so a test that sends one more request than it expected sees it in its assertions.
-async fn serve(replies: Vec<Reply>) -> (MerakiWireOrigin, SocketAddr, Seen) {
+async fn serve(replies: Vec<Reply>) -> (WireOrigin, SocketAddr, Seen) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let seen: Seen = Arc::new(Mutex::new(Vec::new()));
@@ -127,7 +127,7 @@ async fn serve(replies: Vec<Reply>) -> (MerakiWireOrigin, SocketAddr, Seen) {
             });
         }
     });
-    let origin = MerakiWireOrigin::parse(&format!("http://{addr}")).unwrap();
+    let origin = WireOrigin::parse(&format!("http://{addr}")).unwrap();
     (origin, addr, seen)
 }
 

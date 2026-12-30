@@ -210,6 +210,13 @@ const MERAKI_WRITE: Scoping = Refused(
      wherever they belong and deleting purges all of them — so a scoped caller is refused",
 );
 
+/// A **cloud-managed organization write** (ADR-299). Refused to a group-scoped caller — see
+/// `api/cloud.rs::cloud_is_deployment_wide`.
+const CLOUD_WRITE: Scoping = Refused(
+    "a cloud-managed organization is monitored as a whole, across every folder, so a scoped caller \
+     is refused",
+);
+
 /// A **NetBox or Yagra Census write** (and the Census depth preview, which counts nodes at every
 /// site). Refused to a group-scoped caller — see `api/scope.rs::tree_sync_is_deployment_wide`.
 const TREE_SYNC_WRITE: Scoping = Refused(
@@ -1176,6 +1183,48 @@ pub(crate) const ROUTES: &[(&str, &str, Scoping, Mcp)] = &[
         ),
     ),
     ("POST", "/api/v1/census/test", TREE_SYNC_WRITE, NO_MCP_WRITE),
+    (
+        "GET",
+        "/api/v1/cloud/providers",
+        Global("the services this version can read and their public API hosts; it names nothing here"),
+        Exempt(
+            "the choices of the form that adds an organization, constants of the build; which \
+             service and host each organization uses is in get_config(kind=cloud_orgs)",
+        ),
+    ),
+    (
+        "GET",
+        "/api/v1/cloud/orgs",
+        Global(
+            "organization configuration and org-wide counts, identical for every caller; the \
+             device list, which names equipment, is refused to a scoped caller",
+        ),
+        Tool("get_config"),
+    ),
+    ("POST", "/api/v1/cloud/orgs", CLOUD_WRITE, NO_MCP_WRITE),
+    (
+        "POST",
+        "/api/v1/cloud/orgs/discover",
+        CLOUD_WRITE,
+        NO_MCP_WRITE,
+    ),
+    ("PUT", "/api/v1/cloud/orgs/:id", CLOUD_WRITE, NO_MCP_WRITE),
+    ("DELETE", "/api/v1/cloud/orgs/:id", CLOUD_WRITE, NO_MCP_WRITE),
+    (
+        "POST",
+        "/api/v1/cloud/orgs/:id/sync",
+        CLOUD_WRITE,
+        NO_MCP_WRITE,
+    ),
+    (
+        "GET",
+        "/api/v1/cloud/orgs/:id/devices",
+        Refused(
+            "the list names every device in an organization with its address, and one that is not \
+             a node here is in no folder to be inside or outside of",
+        ),
+        Tool("get_config"),
+    ),
     (
         "GET",
         "/api/v1/node-groups",

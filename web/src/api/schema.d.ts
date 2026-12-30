@@ -697,6 +697,113 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/cloud/orgs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The cloud-managed organizations read here. */
+        get: operations["list_cloud_orgs"];
+        put?: never;
+        /** Start reading organizations. The first sync of each runs within seconds. */
+        post: operations["create_cloud_orgs"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cloud/orgs/discover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** List the organizations a token can read. Read-only toward the service, and stores nothing. */
+        post: operations["discover_cloud_orgs"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cloud/orgs/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change how an organization is read. */
+        put: operations["update_cloud_org"];
+        post?: never;
+        /** Stop reading an organization, and forget the sites and devices recorded for it. */
+        delete: operations["delete_cloud_org"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cloud/orgs/{id}/devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** An organization's devices, monitored here or not. */
+        get: operations["list_cloud_devices"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cloud/orgs/{id}/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask for a sync now. It runs in the background; `sync_requested` on the organization clears when
+         *     it has.
+         */
+        post: operations["sync_cloud_org"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cloud/providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The cloud services this version can read, and where each one's API is. */
+        get: operations["list_cloud_providers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/collection-templates": {
         parameters: {
             query?: never;
@@ -8001,6 +8108,152 @@ export interface components {
             /** @description The version of the WebUI that is loaded. */
             web_version: string;
         };
+        /** @description How many of an organization's devices are in each state. */
+        CloudDeviceCountsView: {
+            /**
+             * Format: int32
+             * @description Nodes whose device the service no longer lists.
+             */
+            missing: number;
+            /**
+             * Format: int32
+             * @description Of those, the ones that are nodes here.
+             */
+            monitored: number;
+            /**
+             * Format: int32
+             * @description Devices the service lists.
+             */
+            seen: number;
+        };
+        /**
+         * @description What a cloud-managed device is. The service's own word is kept beside it, because one this build
+         *     does not know is still a device in the listing.
+         * @enum {string}
+         */
+        CloudDeviceKind: "access_point" | "switch" | "gateway";
+        /** @description One device of an organization, as the last successful sync recorded it. */
+        CloudDeviceView: {
+            address?: string | null;
+            /** @description The service's own id for it. */
+            device_id: string;
+            /** Format: date-time */
+            first_seen_at: string;
+            kind?: null | components["schemas"]["CloudDeviceKind"];
+            mac?: string | null;
+            model?: string | null;
+            /** @description Empty when the service gives it none. */
+            name: string;
+            /**
+             * Format: uuid
+             * @description The node it is monitored as; `null` unless `state` is `monitored` or `missing`.
+             */
+            node_id?: string | null;
+            /** @description Present only when `kind` is `null`. */
+            reported_kind?: string | null;
+            serial?: string | null;
+            /** @description `null` for a device assigned to no site. */
+            site_id?: string | null;
+            site_name?: string | null;
+            state: components["schemas"]["MerakiDeviceState"];
+        };
+        CloudDiscoverReq: {
+            /** @description One of the provider's API hosts (`GET /cloud/providers`). */
+            api_host: string;
+            /**
+             * Format: uuid
+             * @description A stored credential of the provider's own kind.
+             */
+            credential_id?: string | null;
+            /** @description Ask for this organization instead of for the ones the token lists. Some tokens list none. */
+            org_id?: string | null;
+            provider: components["schemas"]["CloudProvider"];
+            /** @description A token typed by the operator. Send this **or** `credential_id`, never both. */
+            token?: string | null;
+        };
+        CloudOrgOption: {
+            /** @description It is monitored here already; adding it again changes nothing. */
+            already_added: boolean;
+            /** @description The service's own id. */
+            id: string;
+            name: string;
+        };
+        CloudOrgView: {
+            api_host: string;
+            /**
+             * Format: uuid
+             * @description Which stored credential holds its token. An id, never the token.
+             */
+            credential_id: string;
+            devices: components["schemas"]["CloudDeviceCountsView"];
+            enabled: boolean;
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: int32
+             * @description How often it is read, in seconds.
+             */
+            interval_secs: number;
+            /**
+             * Format: date-time
+             * @description When the last **successful** sync ran. A failed one does not move it.
+             */
+            last_sync_at?: string | null;
+            last_sync_error?: null | components["schemas"]["MerakiSyncFailure"];
+            /** @description `null` until a sync has run. */
+            last_sync_ok?: boolean | null;
+            name: string;
+            /** @description The service's own id for it. */
+            org_id: string;
+            provider: components["schemas"]["CloudProvider"];
+            /**
+             * Format: int32
+             * @description How many sites it has.
+             */
+            sites: number;
+            /** @description A sync was asked for and has not been answered yet. */
+            sync_requested: boolean;
+            usage?: null | components["schemas"]["CloudUsageView"];
+        };
+        CloudOrgsCreated: {
+            /**
+             * Format: int32
+             * @description Asked for, and here already.
+             */
+            already_added: number;
+            /** Format: int32 */
+            created: number;
+        };
+        /**
+         * @description A cloud service Yagra reads devices from. Stored in `cloud_orgs.provider` as the
+         *     snake_case token.
+         * @enum {string}
+         */
+        CloudProvider: "mist";
+        /** @description A cloud service Yagra can read devices from. */
+        CloudProviderView: {
+            /** @description The credential kind that holds its API token. */
+            credential_kind: string;
+            provider: components["schemas"]["CloudProvider"];
+            /** @description Its API hosts. A token works only on the one its organization lives in. */
+            regions: components["schemas"]["CloudRegionView"][];
+        };
+        /** @description One API host of a service. */
+        CloudRegionView: {
+            host: string;
+            /** @description The service's own name for the region. */
+            name: string;
+        };
+        /** @description The token's request allowance, as the service last gave it. */
+        CloudUsageView: {
+            /** Format: int32 */
+            limit: number;
+            /**
+             * Format: int32
+             * @description Requests the token has made in the service's current period, by every program using it.
+             */
+            requests: number;
+        };
         /**
          * @description Why a node's `state` is not a current reading (ADR-164 decision 18, ADR-064 Inc.G).
          *
@@ -8742,6 +8995,23 @@ export interface components {
             config: components["schemas"]["ChannelConfig"];
             name: string;
         };
+        CreateCloudOrgsReq: {
+            /** @description One of the provider's API hosts (`GET /cloud/providers`). */
+            api_host: string;
+            /**
+             * Format: uuid
+             * @description A stored credential of the provider's own kind, which the new organizations share.
+             */
+            credential_id?: string | null;
+            /** @description The service's own ids, at most 50. */
+            org_ids: string[];
+            provider: components["schemas"]["CloudProvider"];
+            /**
+             * @description A token typed by the operator, sealed as a new credential. Send this **or**
+             *     `credential_id`.
+             */
+            token?: string | null;
+        };
         /** @description Create body for a collection item — the same shape whether it lands on a node or a template. */
         CreateCollectionItem: {
             collection: string;
@@ -9031,6 +9301,12 @@ export interface components {
              *     (`census_servers.credential_id`, the same constraint).
              */
             used_by_census_servers: number;
+            /**
+             * Format: int64
+             * @description How many cloud-managed organizations are read with it (ADR-299). Refuses the delete the same
+             *     way (`cloud_orgs.credential_id`, the same constraint).
+             */
+            used_by_cloud_orgs: number;
             /**
              * Format: int64
              * @description How many nodes switched on for config backup try this login (ADR-205 Inc.6): those naming
@@ -18341,6 +18617,15 @@ export interface components {
             /** @description A replacement token. Omitted or empty keeps the stored one. */
             token?: string | null;
         };
+        UpdateCloudOrgReq: {
+            /** @description Off sends the service nothing, and keeps what was read. */
+            enabled: boolean;
+            /**
+             * Format: int32
+             * @description How often it is read, in seconds: 60 to 3600.
+             */
+            interval_secs: number;
+        };
         /**
          * @description Update body. `name` is required; `secret` is optional — see the module doc for why omitting it
          *     is a rename and supplying it requires `kind`.
@@ -21559,6 +21844,481 @@ export interface operations {
             };
             /** @description Skeleton mode has no write side */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    list_cloud_orgs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every organization with its last sync and what it holds */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CloudOrgView"][];
+                };
+            };
+            /** @description No valid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Role lacks View */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Inventory storage is unavailable (skeleton mode) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    create_cloud_orgs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateCloudOrgsReq"];
+            };
+        };
+        responses: {
+            /** @description Added; one that was here already is counted and left as it is */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CloudOrgsCreated"];
+                };
+            };
+            /** @description `invalid_api_host`, `invalid_token` (none sent), `invalid_request` (both sent, or no or too many organizations), `invalid_credential`, or `unknown_org`. Nothing is stored */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description No valid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Role lacks ManageConfig, or the account is restricted to folders (`scope_unsupported`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description The service refused the token (`cloud_token_refused`), or the call failed (`cloud_upstream_error`) */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Inventory storage is unavailable (skeleton mode) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    discover_cloud_orgs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CloudDiscoverReq"];
+            };
+        };
+        responses: {
+            /** @description The organizations the token can read. Empty when the token names none: send `org_id` then */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CloudOrgOption"][];
+                };
+            };
+            /** @description `invalid_api_host`, `invalid_token` (none sent), `invalid_request` (both sent), `invalid_credential`, or `unknown_org` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description No valid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Role lacks ManageConfig, or the account is restricted to folders (`scope_unsupported`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description The service refused the token (`cloud_token_refused`), or the call failed (`cloud_upstream_error`) */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Inventory storage is unavailable (skeleton mode) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    update_cloud_org: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Organization row id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateCloudOrgReq"];
+            };
+        };
+        responses: {
+            /** @description Stored */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `invalid_interval` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description No valid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Role lacks ManageConfig, or the account is restricted to folders (`scope_unsupported`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description No such organization */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Inventory storage is unavailable (skeleton mode) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    delete_cloud_org: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Organization row id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed. Its credential is kept */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No valid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Role lacks ManageConfig, or the account is restricted to folders (`scope_unsupported`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description No such organization */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Inventory storage is unavailable (skeleton mode) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    list_cloud_devices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Organization row id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Its devices as the last successful sync recorded them */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CloudDeviceView"][];
+                };
+            };
+            /** @description No valid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Role lacks View, or the account is restricted to folders (`scope_unsupported`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description No such organization */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Inventory storage is unavailable (skeleton mode) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    sync_cloud_org: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Organization row id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Asked for, or already was */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No valid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Role lacks ManageConfig, or the account is restricted to folders (`scope_unsupported`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description No such organization */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description The organization is paused (`cloud_org_paused`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Inventory storage is unavailable (skeleton mode) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    list_cloud_providers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The services and their API hosts; the same on every deployment of this version */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CloudProviderView"][];
+                };
+            };
+            /** @description No valid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Role lacks View */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

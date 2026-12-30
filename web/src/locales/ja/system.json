@@ -1085,5 +1085,85 @@
       "blocked": "Yagra からはつながないアドレスです。",
       "unexpected": "Git のサーバーの答えではありませんでした。"
     }
+  },
+  "cloud": {
+    "provider": {
+      "mist": "Juniper Mist"
+    },
+    "tokenHint": {
+      "mist": "組織トークン（Observer 権限）"
+    },
+    "note": "Yagra がデバイスを読み取る組織",
+    "orgs": {
+      "empty": "{{service}} 組織はまだありません。",
+      "token": "API トークン: {{name}}"
+    },
+    "add": {
+      "title": "組織を追加",
+      "token": "API トークン",
+      "typed": "新しいトークンを入力",
+      "saved": "保存済みのトークンを使う",
+      "savedToken": "保存済みのトークン",
+      "orgId": "組織 ID",
+      "noneListed": "このトークンでは組織が一覧に出ません。",
+      "allAdded": "このトークンで見える組織はすべて追加済みです。"
+    },
+    "interval": {
+      "button": "取得間隔",
+      "title": "取得間隔 — {{name}}",
+      "label": "読み取る間隔",
+      "unit": "秒",
+      "invalid": "{{min}}〜{{max}} で入力してください"
+    },
+    "sync": {
+      "sites_other": "サイト {{count}} か所",
+      "missing_other": "{{service}} 側に見つからない {{count}} 台",
+      "usage": "API 回数: {{requests}} / {{limit}}"
+    },
+    "reason": {
+      "credential": "保存した API トークンを読めません",
+      "config": "保存したリージョンか組織 ID が使えません",
+      "auth": "{{service}} が API トークンを拒否しました",
+      "rate_limited": "{{service}} が回数を制限しました",
+      "upstream": "{{service}} API がエラーを返しました",
+      "unreachable": "{{service}} API に接続できません",
+      "malformed": "{{service}} API の応答を読めません",
+      "truncated": "デバイスの一覧を最後まで取得できませんでした",
+      "timeout": "同期が時間内に終わりませんでした",
+      "internal": "Yagra が自分のデータベースを読み書きできません",
+      "no_answer": "ポーラーから応答がありません"
+    },
+    "devices": {
+      "cols": {
+        "name": "名前",
+        "model": "モデル",
+        "site": "サイト",
+        "address": "アドレス",
+        "state": "状態"
+      },
+      "note": "前回の同期で見つかったデバイス",
+      "kind": {
+        "access_point": "アクセスポイント",
+        "switch": "スイッチ",
+        "gateway": "ゲートウェイ"
+      },
+      "state": {
+        "monitored": "監視中",
+        "new": "新規",
+        "never_online": "オンライン未確認",
+        "deleted": "以前に削除",
+        "missing": "{{service}} 側に見つからない"
+      },
+      "allStates": "すべての状態"
+    },
+    "delete": {
+      "body": "<b>{{name}}</b> を削除しますか？ここに記録したサイトとデバイスが消えます。この操作は取り消せません。"
+    },
+    "err": {
+      "discover": "{{service}} API への接続に失敗しました",
+      "add": "組織の追加に失敗しました",
+      "update": "組織の保存に失敗しました",
+      "sync": "組織の同期に失敗しました"
+    }
   }
 }

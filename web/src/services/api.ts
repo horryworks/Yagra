@@ -101,6 +101,11 @@ import type {
   MaintenanceScopeLevel,
   MaintenanceWindow,
   MatchingThreshold,
+  CloudDevice,
+  CloudOrg,
+  CloudOrgOption,
+  CloudProvider,
+  CloudProviderInfo,
   MerakiCreated,
   MerakiDevice,
   MerakiFullSync,
@@ -1135,6 +1140,40 @@ export const api = {
    *  through the observing node's pool. Read the answer with `getDiscoveryScan(scan_id)`. */
   probeDiscoveredEndpoint: (id: string, credentialIds: string[]) =>
     apiPost('/api/v1/discovered-endpoints/{id}/probe', { path: { id }, body: { credential_ids: credentialIds } }),
+
+  // ── Cloud-managed devices (ADR-299) ────────────────────────────────────────────────
+  listCloudProviders: (): Promise<CloudProviderInfo[]> => apiGet('/api/v1/cloud/providers'),
+  listCloudOrgs: (): Promise<CloudOrg[]> => apiGet('/api/v1/cloud/orgs'),
+
+  /** The organizations a token can read, or the one `org_id` names. Stores nothing. */
+  discoverCloudOrgs: (body: {
+    provider: CloudProvider;
+    api_host: string;
+    token?: string;
+    credential_id?: string;
+    org_id?: string;
+  }): Promise<CloudOrgOption[]> => apiPost('/api/v1/cloud/orgs/discover', { body }),
+
+  createCloudOrgs: (body: {
+    provider: CloudProvider;
+    api_host: string;
+    token?: string;
+    credential_id?: string;
+    org_ids: string[];
+  }) => apiPost('/api/v1/cloud/orgs', { body }),
+
+  updateCloudOrg: (id: string, body: { enabled: boolean; interval_secs: number }): Promise<void> =>
+    apiPut('/api/v1/cloud/orgs/{id}', { path: { id }, body }),
+
+  deleteCloudOrg: (id: string): Promise<void> =>
+    apiDelete('/api/v1/cloud/orgs/{id}', { path: { id } }),
+
+  /** Ask for a sync now. Rejects with 409 while the organization is paused. */
+  syncCloudOrg: (id: string): Promise<unknown> =>
+    apiPost('/api/v1/cloud/orgs/{id}/sync', { path: { id } }),
+
+  listCloudDevices: (id: string): Promise<CloudDevice[]> =>
+    apiGet('/api/v1/cloud/orgs/{id}/devices', { path: { id } }),
 
   // ── Cisco Meraki (read-only Dashboard API monitoring) ──────────────────────────────
   /** List the orgs an API key can access (nothing is persisted). Read-only.

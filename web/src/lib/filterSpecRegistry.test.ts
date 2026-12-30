@@ -50,6 +50,7 @@ import { candidateFilters, endpointFilters } from '../pages/discoveryFilters';
 import { eventRuleFilters, eventSourceFilters } from '../pages/eventConfigFilters';
 import { forwardingFilters } from '../pages/forwardingListFilters';
 import { historyFilters, nodeHistoryFilters } from '../pages/historyQuery';
+import { cloudDeviceFilters } from '../pages/integrations/cloudOrgs';
 import { merakiDeviceFilters } from '../pages/integrations/merakiDevices';
 import { inventoryFilterSpecs } from '../pages/inventoryFilters';
 import {
@@ -201,6 +202,11 @@ const REGISTRY: readonly Entry[] = [
     module: 'pages/historyQuery.ts',
     name: 'nodeHistoryFilters',
     build: () => specColumns(nodeHistoryFilters(t)),
+  },
+  {
+    module: 'pages/integrations/cloudOrgs.ts',
+    name: 'cloudDeviceFilters',
+    build: () => specColumns(cloudDeviceFilters(t, 'Service')),
   },
   {
     module: 'pages/integrations/merakiDevices.ts',
@@ -508,6 +514,11 @@ const ROUTES: readonly Route[] = [
         wiredIn: { file: 'pages/MissingPrefixesPage.tsx', spelling: 'SUBNET_FILTER_PREFIX' },
       },
     ],
+  },
+  {
+    path: '/settings/integrations/cloud/:provider/:orgId',
+    own: [],
+    tables: [{ entries: ['cloudDeviceFilters'], prefix: '' }],
   },
   {
     path: '/settings/integrations/meraki/:orgId',

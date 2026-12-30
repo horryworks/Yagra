@@ -48,6 +48,9 @@ pub struct CredentialSummary {
     /// How many Yagra Census servers are read with it (ADR-286). Refuses the delete the same way
     /// (`census_servers.credential_id`, the same constraint).
     pub used_by_census_servers: i64,
+    /// How many cloud-managed organizations are read with it (ADR-299). Refuses the delete the same
+    /// way (`cloud_orgs.credential_id`, the same constraint).
+    pub used_by_cloud_orgs: i64,
     /// How many nodes switched on for config backup try this login (ADR-205 Inc.6): those naming
     /// it in their own order, and, for a CLI login, those with no order of their own, which try
     /// every CLI login. A node switched off tries nothing and is not counted.
@@ -193,6 +196,19 @@ pub const KIND_NETBOX_TOKEN: &str = "netbox_token";
 /// is never offered where a NetBox one is asked for, and the scheme it is sent with (`Bearer`, not
 /// NetBox's `Token`) follows from the kind rather than from the row that happens to hold it.
 pub const KIND_CENSUS_TOKEN: &str = "census_token";
+
+/// Credential kind for a Juniper Mist API token (ADR-299). Same sealed shape as a NetBox token,
+/// read through [`NetboxTokenSecret::parse`]. One kind per cloud service, so a token saved for one
+/// can never be opened to be sent to another ([`cloud_token_kind`]).
+pub const KIND_MIST_API: &str = "mist_api";
+
+/// The credential kind that holds a cloud service's token.
+#[must_use]
+pub const fn cloud_token_kind(provider: yagra_common::cloud::CloudProvider) -> &'static str {
+    match provider {
+        yagra_common::cloud::CloudProvider::Mist => KIND_MIST_API,
+    }
+}
 
 /// The sealed JSON shape of a `netbox_token` credential: just the token. Validated at the API edge
 /// on create and parsed again at sync time; `Err` carries a static description only — never the
@@ -343,6 +359,7 @@ pub fn is_never_snmp(kind: &str) -> bool {
         KIND_MERAKI_API,
         KIND_NETBOX_TOKEN,
         KIND_CENSUS_TOKEN,
+        KIND_MIST_API,
         KIND_HTTP_AUTH,
         KIND_API_TOKEN,
     ]
@@ -631,6 +648,8 @@ impl CredentialStore {
                  AS used_by_netbox_servers, \
                (SELECT count(*) FROM census_servers s WHERE s.credential_id = c.id) \
                  AS used_by_census_servers, \
+               (SELECT count(*) FROM cloud_orgs o WHERE o.credential_id = c.id) \
+                 AS used_by_cloud_orgs, \
                (SELECT count(*) FROM node_config_backup b WHERE b.enabled \
                   AND (c.id = ANY(b.login_order) \
                        OR (b.login_order IS NULL AND c.kind = $1))) \
@@ -653,6 +672,7 @@ impl CredentialStore {
                     used_by_meraki_orgs: row.try_get("used_by_meraki_orgs")?,
                     used_by_netbox_servers: row.try_get("used_by_netbox_servers")?,
                     used_by_census_servers: row.try_get("used_by_census_servers")?,
+                    used_by_cloud_orgs: row.try_get("used_by_cloud_orgs")?,
                     used_by_config_backups: row.try_get("used_by_config_backups")?,
                 })
             })
@@ -856,9 +876,11 @@ fn literals_in(kind: &str, plaintext: &[u8]) -> Vec<String> {
         KIND_MERAKI_API => MerakiApiSecret::parse(plaintext)
             .ok()
             .map(|s| vec![s.api_key]),
-        KIND_NETBOX_TOKEN | KIND_CENSUS_TOKEN => NetboxTokenSecret::parse(plaintext)
-            .ok()
-            .map(|s| vec![s.token]),
+        KIND_NETBOX_TOKEN | KIND_CENSUS_TOKEN | KIND_MIST_API => {
+            NetboxTokenSecret::parse(plaintext)
+                .ok()
+                .map(|s| vec![s.token])
+        }
         KIND_HTTP_AUTH | KIND_API_TOKEN => parse_http_auth(kind, plaintext)
             .ok()
             .map(|a| vec![a.secret_literal().to_owned()]),
@@ -985,6 +1007,7 @@ mod tests {
             KIND_MERAKI_API,
             KIND_NETBOX_TOKEN,
             KIND_CENSUS_TOKEN,
+            KIND_MIST_API,
             KIND_HTTP_AUTH,
             KIND_API_TOKEN,
         ] {
@@ -1239,6 +1262,7 @@ mod tests {
             (KIND_MERAKI_API, r#"{"api_key":"a-key"}"#, &["a-key"]),
             (KIND_NETBOX_TOKEN, r#"{"token":"a-token"}"#, &["a-token"]),
             (KIND_CENSUS_TOKEN, r#"{"token":"a-token"}"#, &["a-token"]),
+            (KIND_MIST_API, r#"{"token":"a-token"}"#, &["a-token"]),
             (
                 KIND_HTTP_AUTH,
                 r#"{"scheme":"basic","username":"ops","password":"web-pass"}"#,

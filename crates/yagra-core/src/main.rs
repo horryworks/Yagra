@@ -484,6 +484,8 @@ async fn run_live(cfg: Config, metrics: PrometheusHandle) -> anyhow::Result<()> 
     let meraki_orgs = Arc::new(yagra_meraki::MerakiOrgRepo::new(repo.pool()));
     let netbox = Arc::new(yagra_netbox::NetboxRepo::new(repo.pool()));
     let census = Arc::new(yagra_census::CensusRepo::new(repo.pool()));
+    let cloud_orgs = Arc::new(yagra_cloud::CloudOrgRepo::new(repo.pool()));
+    let cloud_inventory = Arc::new(yagra_cloud::inventory::CloudInventoryRepo::new(repo.pool()));
     let meraki_devices = Arc::new(yagra_meraki::MerakiDeviceRepo::new(repo.pool()));
     let org_collected = inventory::org_collected::OrgCollected::new(meraki_devices.clone());
     let meraki_inflight = Arc::new(yagra_meraki::MerakiInflight::new());
@@ -641,7 +643,7 @@ async fn run_live(cfg: Config, metrics: PrometheusHandle) -> anyhow::Result<()> 
     // Where Dashboard API requests physically go. Only a lab build has a reader for anything but
     // "the host each URL names" (ADR-166), and it refuses to start on a malformed value.
     #[cfg(feature = "lab-meraki-mock")]
-    let meraki_wire = yagra_transport::MerakiWireOrigin::from_env()?;
+    let meraki_wire = yagra_transport::WireOrigin::meraki_from_env()?;
     #[cfg(not(feature = "lab-meraki-mock"))]
     let meraki_wire = None;
     let meraki_sync = Arc::new(yagra_meraki::sync::MerakiSync::new(
@@ -652,6 +654,17 @@ async fn run_live(cfg: Config, metrics: PrometheusHandle) -> anyhow::Result<()> 
         meraki_inflight.clone(),
         meraki_import.clone(),
         Arc::new(neighbors::NeighborRepo::new(repo.pool())),
+    ));
+    // The same for the cloud services (ADR-299).
+    #[cfg(feature = "lab-mist-mock")]
+    let mist_wire = yagra_transport::WireOrigin::mist_from_env()?;
+    #[cfg(not(feature = "lab-mist-mock"))]
+    let mist_wire = None;
+    let cloud_sync = Arc::new(yagra_cloud::sync::CloudSync::new(
+        cloud_orgs.clone(),
+        cloud_inventory.clone(),
+        creds.clone(),
+        Arc::new(yagra_cloud::sync::ServiceApi::new(mist_wire)),
     ));
 
     // SNMP v2c (ADR-021): community is resolved per node from its bound credential; an env
@@ -889,6 +902,7 @@ async fn run_live(cfg: Config, metrics: PrometheusHandle) -> anyhow::Result<()> 
         meraki_sync: meraki_sync.clone(),
         netbox: netbox.clone(),
         census: census.clone(),
+        cloud_sync: cloud_sync.clone(),
         meraki_pool,
         flow_system_log_days: cfg.flow_system_log_days,
         creds: creds.clone(),
@@ -999,6 +1013,9 @@ async fn run_live(cfg: Config, metrics: PrometheusHandle) -> anyhow::Result<()> 
         meraki_sync,
         netbox: netbox.clone(),
         census: census.clone(),
+        cloud_orgs,
+        cloud_inventory,
+        cloud_sync,
         meraki_devices,
         org_collected,
         fleet_watch_inputs: Default::default(),
@@ -1223,6 +1240,8 @@ struct LeaderTasks {
     netbox: Arc<yagra_netbox::NetboxRepo>,
     /// Configured Yagra Census deployments (ADR-286). Leader-only for NetBox's reason.
     census: Arc<yagra_census::CensusRepo>,
+    /// The cloud-managed organizations and their sync (ADR-299).
+    cloud_sync: Arc<yagra_cloud::sync::CloudSync>,
     /// Which poller pool Meraki collection jobs are published to (moved: read once at startup).
     meraki_pool: String,
     /// Retention for ClickHouse's own system logs (ADR-031 Inc.4); `0` leaves `system.*` alone.
@@ -1717,6 +1736,11 @@ impl LeaderTasks {
         spawn_cancellable(
             &self.shutdown,
             yagra_census::run_sync_loop(self.census.clone(), self.creds.clone()),
+        );
+        // The cloud-managed organizations' inventory sync (ADR-299). Leader-only for the same reason.
+        spawn_cancellable(
+            &self.shutdown,
+            yagra_cloud::sync::run_sync_loop(self.cloud_sync.clone()),
         );
     }
 

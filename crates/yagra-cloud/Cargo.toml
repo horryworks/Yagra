@@ -1,0 +1,28 @@
+[package]
+name = "yagra-cloud"
+description = "Yagra-cloud — devices managed by a cloud service (Juniper Mist): the organizations, their sites and devices, and the inventory sync, read-only (ADR-299)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+yagra-common = { path = "../yagra-common" }
+# The rules an import shares with Meraki's, and the sealed token.
+yagra-base = { path = "../yagra-base" }
+yagra-transport = { path = "../yagra-transport" }
+sqlx = { workspace = true }
+anyhow = { workspace = true }
+async-trait = { workspace = true }
+tracing = { workspace = true }
+metrics = { workspace = true }
+serde_json = { workspace = true }
+uuid = { workspace = true }
+chrono = { workspace = true }
+tokio = { workspace = true }
+
+[dev-dependencies]
+yagra-common = { path = "../yagra-common", features = ["test-util"] }
+yagra-base = { path = "../yagra-base", features = ["test-util"] }

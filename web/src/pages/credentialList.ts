@@ -39,6 +39,7 @@ type CredentialUsage = Pick<
   | 'used_by_meraki_orgs'
   | 'used_by_netbox_servers'
   | 'used_by_census_servers'
+  | 'used_by_cloud_orgs'
   | 'used_by_config_backups'
 >;
 
@@ -178,6 +179,7 @@ export const CREDENTIAL_KIND_LABEL_KEYS: Record<string, string> = {
   meraki_api: 'cred.kind.meraki_api',
   netbox_token: 'cred.kind.netbox_token',
   census_token: 'cred.kind.census_token',
+  mist_api: 'cred.kind.mist_api',
   git_remote: 'cred.kind.git_remote',
 };
 
@@ -205,7 +207,8 @@ export function totalUsage(c: CredentialUsage): number {
     countOf(c.used_by_config_backups) +
     countOf(c.used_by_meraki_orgs) +
     countOf(c.used_by_netbox_servers) +
-    countOf(c.used_by_census_servers)
+    countOf(c.used_by_census_servers) +
+    countOf(c.used_by_cloud_orgs)
   );
 }
 
@@ -231,7 +234,8 @@ export function isHeldByIntegration(c: CredentialUsage): boolean {
   return (
     countOf(c.used_by_meraki_orgs) +
       countOf(c.used_by_netbox_servers) +
-      countOf(c.used_by_census_servers) >
+      countOf(c.used_by_census_servers) +
+      countOf(c.used_by_cloud_orgs) >
     0
   );
 }
@@ -245,6 +249,8 @@ function integrationUsageParts(c: CredentialUsage, t: TFunction): string[] {
   if (servers > 0) parts.push(t('cred.usage.netboxServers', { count: servers }));
   const census = countOf(c.used_by_census_servers);
   if (census > 0) parts.push(t('cred.usage.censusServers', { count: census }));
+  const cloud = countOf(c.used_by_cloud_orgs);
+  if (cloud > 0) parts.push(t('cred.usage.cloudOrgs', { count: cloud }));
   return parts;
 }
 

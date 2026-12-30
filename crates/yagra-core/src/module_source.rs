@@ -51,6 +51,7 @@ const SPLIT_OUT: &[(&str, &str)] = &[
     ("yagra-base", "../yagra-base/src"),
     ("yagra-netbox", "../yagra-netbox/src"),
     ("yagra-census", "../yagra-census/src"),
+    ("yagra-cloud", "../yagra-cloud/src"),
     ("yagra-auth", "../yagra-auth/src"),
     ("yagra-meraki", "../yagra-meraki/src"),
     ("yagra-ops", "../yagra-ops/src"),

@@ -302,7 +302,7 @@ pub struct LiveTransport {
     seq: AtomicU16,
     /// Where Meraki collects physically go, when a lab build says so (ADR-166). `None` from
     /// [`Self::new`], and nothing but [`Self::with_meraki_wire_origin`] changes it.
-    meraki_wire: Option<crate::MerakiWireOrigin>,
+    meraki_wire: Option<crate::WireOrigin>,
 }
 
 impl LiveTransport {
@@ -333,7 +333,7 @@ impl LiveTransport {
     /// Send this transport's Meraki collects to `origin` instead of the host each URL names — a lab
     /// build's recorded Dashboard (ADR-166). `None` leaves them where they were.
     #[must_use]
-    pub fn with_meraki_wire_origin(mut self, origin: Option<crate::MerakiWireOrigin>) -> Self {
+    pub fn with_meraki_wire_origin(mut self, origin: Option<crate::WireOrigin>) -> Self {
         self.meraki_wire = origin;
         self
     }

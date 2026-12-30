@@ -18,17 +18,17 @@ use uuid::Uuid;
 // The published name is the one API clients already have; the wire is what they read.
 #[schema(as = MerakiSyncFailure)]
 pub enum SyncFailure {
-    /// The organization's stored API key could not be opened (deleted, wrong kind, unreadable).
+    /// The organization's stored API key or token could not be opened (deleted, wrong kind, unreadable).
     Credential,
-    /// The stored base URL or key cannot be used to build a request.
+    /// The stored address or key cannot be used to build a request.
     Config,
     /// 401/403 — the key was refused, or has no access to this organization.
     Auth,
-    /// The Dashboard API kept answering 429.
+    /// The service's API answered 429.
     RateLimited,
-    /// The Dashboard API answered an error status.
+    /// The service's API answered an error status.
     Upstream,
-    /// The Dashboard API could not be reached.
+    /// The service's API could not be reached.
     Unreachable,
     /// The answer could not be read.
     Malformed,

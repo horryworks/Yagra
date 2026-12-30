@@ -152,6 +152,8 @@ import { UNSWEEPABLE_REASONS } from './pages/siteTargets';
 import { DESTINATION_KINDS } from './pages/importFiling';
 import {
   CENSUS_FOLDER_DEPTHS,
+  CLOUD_DEVICE_KINDS,
+  CLOUD_PROVIDERS,
   GROUP_ORIGINS,
   MERAKI_DEVICE_STATES,
   MERAKI_FILING_REASONS,
@@ -305,6 +307,15 @@ describe('i18n coverage for enum-driven dynamic keys', () => {
   });
   it('every Yagra Census folder depth has a label (system:census.depth.*)', () => {
     expectKeys('census depth', { en: enSystem, ja: jaSystem }, 'census.depth.', CENSUS_FOLDER_DEPTHS);
+  });
+
+  it('every cloud service, device kind, device state and sync failure has its words (system:cloud.*)', () => {
+    const both = { en: enSystem, ja: jaSystem };
+    expectKeys('cloud service', both, 'cloud.provider.', CLOUD_PROVIDERS);
+    expectKeys('cloud token hint', both, 'cloud.tokenHint.', CLOUD_PROVIDERS);
+    expectKeys('cloud device kind', both, 'cloud.devices.kind.', CLOUD_DEVICE_KINDS);
+    expectKeys('cloud device state', both, 'cloud.devices.state.', MERAKI_DEVICE_STATES);
+    expectKeys('cloud sync failure', both, 'cloud.reason.', MERAKI_SYNC_FAILURES);
   });
 
   it('every node state has a label (format:state.*)', () => {

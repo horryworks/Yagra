@@ -19,6 +19,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use thiserror::Error;
 
+mod cloud;
 mod dns;
 mod http;
 mod icmp;
@@ -26,6 +27,9 @@ mod meraki;
 #[cfg(test)]
 mod meraki_http_tests;
 mod meraki_neighbors;
+mod mist;
+#[cfg(test)]
+mod mist_http_tests;
 #[cfg(test)]
 mod module_source;
 mod raw_read;
@@ -33,12 +37,17 @@ mod snmp;
 mod snmp_v2c;
 mod snmp_v3;
 mod walk_budget;
+mod wire_origin;
+pub use cloud::{
+    CloudApi, CloudFetchError, CloudInventory, CloudListedDevice, CloudOrgInfo, CloudSiteInfo,
+    CloudUsage,
+};
 pub use icmp::LiveTransport;
 pub use meraki::{
     fetch_device_neighbors, fetch_ha_roles, fetch_inventory, fetch_network_lans,
     list_organizations, MerakiAvailability, MerakiDeviceInfo, MerakiDeviceNeighbors,
     MerakiFetchError, MerakiInventory, MerakiInventoryDevice, MerakiLanAddress, MerakiNetworkInfo,
-    MerakiNetworkLan, MerakiOrgInfo, MerakiWireOrigin, MERAKI_MIN_RPS,
+    MerakiNetworkLan, MerakiOrgInfo, MERAKI_MIN_RPS,
 };
 pub use meraki_neighbors::MERAKI_NEIGHBOR_FORMAT;
 /// Why a multi-column walk stopped early, how long one may run, and how each of its columns ended.
@@ -56,6 +65,7 @@ pub use raw_read::{RawPage, RawReadError, RawRow, RawSnmpSession, RawValue};
 pub use walk_budget::{
     ColumnEnd, ColumnReport, TableWalk, Truncation, WalkLimits, WALK_BUDGET_TIMEOUTS,
 };
+pub use wire_origin::WireOrigin;
 
 pub use yagra_common::{DnsChain, DnsRecordType, HttpAuth, HttpMethod, MerakiTier};
 
@@ -278,7 +288,7 @@ impl std::fmt::Debug for BodyCapture {
 /// API key). Strictly **read-only**: the collector issues GET only, and every request host is
 /// checked against [`yagra_common::is_meraki_api_host`] so no host a server names can receive the
 /// `api_key`. Where the requests physically go differs only in a lab build, and not through this
-/// spec — see [`MerakiWireOrigin`] (ADR-166).
+/// spec — see [`WireOrigin`] (ADR-166).
 #[derive(Debug, Clone, PartialEq)]
 pub struct MerakiCollectSpec {
     /// The Meraki organizationId (the API path segment).

@@ -24,6 +24,8 @@ import { MerakiIntegrationPage } from '../pages/integrations/MerakiIntegrationPa
 import { MerakiOrgPage } from '../pages/integrations/MerakiOrgPage';
 import { NetboxIntegrationPage } from '../pages/integrations/NetboxIntegrationPage';
 import { CensusIntegrationPage } from '../pages/integrations/CensusIntegrationPage';
+import { CloudIntegrationPage } from '../pages/integrations/CloudIntegrationPage';
+import { CloudOrgPage } from '../pages/integrations/CloudOrgPage';
 import { GitRemotePage } from '../pages/integrations/GitRemotePage';
 import { AiSettingsPage } from '../pages/AiSettingsPage';
 import { UsersPage } from '../pages/UsersPage';
@@ -54,6 +56,9 @@ export default function SettingsRoutes() {
       <Route path="integrations/meraki/:orgId" element={<MerakiOrgPage />} />
       <Route path="integrations/netbox" element={<NetboxIntegrationPage />} />
       <Route path="integrations/census" element={<CensusIntegrationPage />} />
+      {/* Cloud-managed devices (ADR-299); `cloudOrgs.ts` spells both paths for a link. */}
+      <Route path="integrations/cloud/:provider" element={<CloudIntegrationPage />} />
+      <Route path="integrations/cloud/:provider/:orgId" element={<CloudOrgPage />} />
       <Route path="integrations/git" element={<GitRemotePage />} />
       <Route path="ai" element={<AiSettingsPage />} />
       <Route path="users" element={<UsersPage />} />

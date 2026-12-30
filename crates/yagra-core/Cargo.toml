@@ -24,6 +24,7 @@ yagra-base = { path = "../yagra-base" }
 # The NetBox integration (ADR-100), its own crate since ADR-202 Inc.5.
 yagra-netbox = { path = "../yagra-netbox" }
 yagra-census = { path = "../yagra-census" }
+yagra-cloud = { path = "../yagra-cloud" }
 # Accounts, sessions, sign-in and the audit log, its own crate since ADR-202 Inc.6.
 yagra-auth = { path = "../yagra-auth" }
 # The Cisco Meraki integration (ADR-164/169), its own crate since ADR-202 Inc.6.
@@ -111,6 +112,8 @@ mimalloc = ["dep:mimalloc"]
 # `scripts/flash-build.sh` enables it; CI, `/release` and the Dockerfile's `build` stage do not, so
 # a published image cannot be pointed anywhere but the host each URL names.
 lab-meraki-mock = ["yagra-transport/lab-meraki-mock"]
+# The same for Mist (ADR-299).
+lab-mist-mock = ["yagra-transport/lab-mist-mock"]
 
 [dev-dependencies]
 # `srcread` for the checks that read a module's own text (ADR-091/099). A dev-dependency on purpose:

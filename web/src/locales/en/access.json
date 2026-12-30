@@ -24,6 +24,7 @@
       "meraki_api": "Cisco Meraki API key",
       "netbox_token": "NetBox API token",
       "census_token": "Yagra Census API token",
+      "mist_api": "Juniper Mist API token",
       "cli_login": "CLI login (SSH / telnet)",
       "git_remote": "Git destination (config backup)"
     },
@@ -70,7 +71,9 @@
       "netboxServers_one": "{{count}} NetBox server",
       "netboxServers_other": "{{count}} NetBox servers",
       "censusServers_one": "{{count}} Yagra Census server",
-      "censusServers_other": "{{count}} Yagra Census servers"
+      "censusServers_other": "{{count}} Yagra Census servers",
+      "cloudOrgs_one": "{{count}} cloud organization",
+      "cloudOrgs_other": "{{count}} cloud organizations"
     },
     "empty": {
       "none": "No credentials yet",

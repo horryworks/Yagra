@@ -185,7 +185,7 @@ async fn main() -> anyhow::Result<()> {
     // Where Meraki collects physically go. Only a lab build has a reader for anything but "the host
     // each URL names" (ADR-166), and it refuses to start on a malformed value.
     #[cfg(feature = "lab-meraki-mock")]
-    let meraki_wire = yagra_transport::MerakiWireOrigin::from_env()?;
+    let meraki_wire = yagra_transport::WireOrigin::meraki_from_env()?;
     #[cfg(not(feature = "lab-meraki-mock"))]
     let meraki_wire = None;
     // Raw-socket ICMP transport — needs CAP_NET_RAW (granted to this container only).

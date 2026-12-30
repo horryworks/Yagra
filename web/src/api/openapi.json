@@ -3327,6 +3327,569 @@
         }
       }
     },
+    "/api/v1/cloud/orgs": {
+      "get": {
+        "tags": [
+          "cloud"
+        ],
+        "summary": "The cloud-managed organizations read here.",
+        "operationId": "list_cloud_orgs",
+        "responses": {
+          "200": {
+            "description": "Every organization with its last sync and what it holds",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CloudOrgView"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role lacks View",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Inventory storage is unavailable (skeleton mode)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "cloud"
+        ],
+        "summary": "Start reading organizations. The first sync of each runs within seconds.",
+        "operationId": "create_cloud_orgs",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCloudOrgsReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Added; one that was here already is counted and left as it is",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloudOrgsCreated"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_api_host`, `invalid_token` (none sent), `invalid_request` (both sent, or no or too many organizations), `invalid_credential`, or `unknown_org`. Nothing is stored",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role lacks ManageConfig, or the account is restricted to folders (`scope_unsupported`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The service refused the token (`cloud_token_refused`), or the call failed (`cloud_upstream_error`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Inventory storage is unavailable (skeleton mode)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/cloud/orgs/discover": {
+      "post": {
+        "tags": [
+          "cloud"
+        ],
+        "summary": "List the organizations a token can read. Read-only toward the service, and stores nothing.",
+        "operationId": "discover_cloud_orgs",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloudDiscoverReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The organizations the token can read. Empty when the token names none: send `org_id` then",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CloudOrgOption"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_api_host`, `invalid_token` (none sent), `invalid_request` (both sent), `invalid_credential`, or `unknown_org`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role lacks ManageConfig, or the account is restricted to folders (`scope_unsupported`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The service refused the token (`cloud_token_refused`), or the call failed (`cloud_upstream_error`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Inventory storage is unavailable (skeleton mode)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/cloud/orgs/{id}": {
+      "put": {
+        "tags": [
+          "cloud"
+        ],
+        "summary": "Change how an organization is read.",
+        "operationId": "update_cloud_org",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Organization row id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateCloudOrgReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Stored"
+          },
+          "400": {
+            "description": "`invalid_interval`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role lacks ManageConfig, or the account is restricted to folders (`scope_unsupported`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such organization",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Inventory storage is unavailable (skeleton mode)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "cloud"
+        ],
+        "summary": "Stop reading an organization, and forget the sites and devices recorded for it.",
+        "operationId": "delete_cloud_org",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Organization row id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed. Its credential is kept"
+          },
+          "401": {
+            "description": "No valid bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role lacks ManageConfig, or the account is restricted to folders (`scope_unsupported`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such organization",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Inventory storage is unavailable (skeleton mode)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/cloud/orgs/{id}/devices": {
+      "get": {
+        "tags": [
+          "cloud"
+        ],
+        "summary": "An organization's devices, monitored here or not.",
+        "operationId": "list_cloud_devices",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Organization row id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Its devices as the last successful sync recorded them",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CloudDeviceView"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role lacks View, or the account is restricted to folders (`scope_unsupported`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such organization",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Inventory storage is unavailable (skeleton mode)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/cloud/orgs/{id}/sync": {
+      "post": {
+        "tags": [
+          "cloud"
+        ],
+        "summary": "Ask for a sync now. It runs in the background; `sync_requested` on the organization clears when\nit has.",
+        "operationId": "sync_cloud_org",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Organization row id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Asked for, or already was"
+          },
+          "401": {
+            "description": "No valid bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role lacks ManageConfig, or the account is restricted to folders (`scope_unsupported`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such organization",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The organization is paused (`cloud_org_paused`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Inventory storage is unavailable (skeleton mode)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/cloud/providers": {
+      "get": {
+        "tags": [
+          "cloud"
+        ],
+        "summary": "The cloud services this version can read, and where each one's API is.",
+        "operationId": "list_cloud_providers",
+        "responses": {
+          "200": {
+            "description": "The services and their API hosts; the same on every deployment of this version",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CloudProviderView"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role lacks View",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/collection-templates": {
       "get": {
         "tags": [
@@ -34687,6 +35250,382 @@
           }
         }
       },
+      "CloudDeviceCountsView": {
+        "type": "object",
+        "description": "How many of an organization's devices are in each state.",
+        "required": [
+          "seen",
+          "monitored",
+          "missing"
+        ],
+        "properties": {
+          "missing": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Nodes whose device the service no longer lists.",
+            "minimum": 0
+          },
+          "monitored": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Of those, the ones that are nodes here.",
+            "minimum": 0
+          },
+          "seen": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Devices the service lists.",
+            "minimum": 0
+          }
+        }
+      },
+      "CloudDeviceKind": {
+        "type": "string",
+        "description": "What a cloud-managed device is. The service's own word is kept beside it, because one this build\ndoes not know is still a device in the listing.",
+        "enum": [
+          "access_point",
+          "switch",
+          "gateway"
+        ]
+      },
+      "CloudDeviceView": {
+        "type": "object",
+        "description": "One device of an organization, as the last successful sync recorded it.",
+        "required": [
+          "device_id",
+          "name",
+          "state",
+          "first_seen_at"
+        ],
+        "properties": {
+          "address": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "device_id": {
+            "type": "string",
+            "description": "The service's own id for it."
+          },
+          "first_seen_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "kind": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CloudDeviceKind",
+                "description": "`null` for a kind of device this version does not know; `reported_kind` has the service's\nword."
+              }
+            ]
+          },
+          "mac": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string",
+            "description": "Empty when the service gives it none."
+          },
+          "node_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The node it is monitored as; `null` unless `state` is `monitored` or `missing`."
+          },
+          "reported_kind": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Present only when `kind` is `null`."
+          },
+          "serial": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "site_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` for a device assigned to no site."
+          },
+          "site_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "$ref": "#/components/schemas/MerakiDeviceState"
+          }
+        }
+      },
+      "CloudDiscoverReq": {
+        "type": "object",
+        "required": [
+          "provider",
+          "api_host"
+        ],
+        "properties": {
+          "api_host": {
+            "type": "string",
+            "description": "One of the provider's API hosts (`GET /cloud/providers`)."
+          },
+          "credential_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "A stored credential of the provider's own kind."
+          },
+          "org_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Ask for this organization instead of for the ones the token lists. Some tokens list none."
+          },
+          "provider": {
+            "$ref": "#/components/schemas/CloudProvider"
+          },
+          "token": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A token typed by the operator. Send this **or** `credential_id`, never both."
+          }
+        }
+      },
+      "CloudOrgOption": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "already_added"
+        ],
+        "properties": {
+          "already_added": {
+            "type": "boolean",
+            "description": "It is monitored here already; adding it again changes nothing."
+          },
+          "id": {
+            "type": "string",
+            "description": "The service's own id."
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "CloudOrgView": {
+        "type": "object",
+        "required": [
+          "id",
+          "provider",
+          "org_id",
+          "name",
+          "api_host",
+          "enabled",
+          "interval_secs",
+          "credential_id",
+          "sync_requested",
+          "sites",
+          "devices"
+        ],
+        "properties": {
+          "api_host": {
+            "type": "string"
+          },
+          "credential_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Which stored credential holds its token. An id, never the token."
+          },
+          "devices": {
+            "$ref": "#/components/schemas/CloudDeviceCountsView"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "interval_secs": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How often it is read, in seconds.",
+            "minimum": 0
+          },
+          "last_sync_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the last **successful** sync ran. A failed one does not move it."
+          },
+          "last_sync_error": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/MerakiSyncFailure",
+                "description": "Why the last sync failed; `null` after a success. A closed vocabulary, never upstream text."
+              }
+            ]
+          },
+          "last_sync_ok": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "`null` until a sync has run."
+          },
+          "name": {
+            "type": "string"
+          },
+          "org_id": {
+            "type": "string",
+            "description": "The service's own id for it."
+          },
+          "provider": {
+            "$ref": "#/components/schemas/CloudProvider"
+          },
+          "sites": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many sites it has.",
+            "minimum": 0
+          },
+          "sync_requested": {
+            "type": "boolean",
+            "description": "A sync was asked for and has not been answered yet."
+          },
+          "usage": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CloudUsageView",
+                "description": "`null` until the service has said."
+              }
+            ]
+          }
+        }
+      },
+      "CloudOrgsCreated": {
+        "type": "object",
+        "required": [
+          "created",
+          "already_added"
+        ],
+        "properties": {
+          "already_added": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Asked for, and here already.",
+            "minimum": 0
+          },
+          "created": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
+      "CloudProvider": {
+        "type": "string",
+        "description": "A cloud service Yagra reads devices from. Stored in `cloud_orgs.provider` as the\nsnake_case token.",
+        "enum": [
+          "mist"
+        ]
+      },
+      "CloudProviderView": {
+        "type": "object",
+        "description": "A cloud service Yagra can read devices from.",
+        "required": [
+          "provider",
+          "credential_kind",
+          "regions"
+        ],
+        "properties": {
+          "credential_kind": {
+            "type": "string",
+            "description": "The credential kind that holds its API token."
+          },
+          "provider": {
+            "$ref": "#/components/schemas/CloudProvider"
+          },
+          "regions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CloudRegionView"
+            },
+            "description": "Its API hosts. A token works only on the one its organization lives in."
+          }
+        }
+      },
+      "CloudRegionView": {
+        "type": "object",
+        "description": "One API host of a service.",
+        "required": [
+          "host",
+          "name"
+        ],
+        "properties": {
+          "host": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "description": "The service's own name for the region."
+          }
+        }
+      },
+      "CloudUsageView": {
+        "type": "object",
+        "description": "The token's request allowance, as the service last gave it.",
+        "required": [
+          "requests",
+          "limit"
+        ],
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "requests": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Requests the token has made in the service's current period, by every program using it.",
+            "minimum": 0
+          }
+        }
+      },
       "CollectionFault": {
         "type": "object",
         "description": "Why a node's `state` is not a current reading (ADR-164 decision 18, ADR-064 Inc.G).\n\nTwo kinds of node are never polled themselves, and this is what each says when the thing that\ntells it about them stops:\n\n* **A Meraki device**: what the Dashboard API says about it is all Yagra knows. When the API\n  stops answering for the whole organization, **one** alert is raised about the organization and\n  the devices keep their last state — they did not fail. This is what stops that stale `ok` from\n  being read as a current one.\n* **A wireless access point**: its controller's AP walk is what reports it. When the controller\n  stops reporting it, the AP reads `unknown` rather than its last `ok`, and nothing is raised\n  about the AP itself — the controller's own alert is the one alert. This says since when.",
@@ -36225,6 +37164,45 @@
           }
         }
       },
+      "CreateCloudOrgsReq": {
+        "type": "object",
+        "required": [
+          "provider",
+          "api_host",
+          "org_ids"
+        ],
+        "properties": {
+          "api_host": {
+            "type": "string",
+            "description": "One of the provider's API hosts (`GET /cloud/providers`)."
+          },
+          "credential_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "A stored credential of the provider's own kind, which the new organizations share."
+          },
+          "org_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The service's own ids, at most 50."
+          },
+          "provider": {
+            "$ref": "#/components/schemas/CloudProvider"
+          },
+          "token": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A token typed by the operator, sealed as a new credential. Send this **or**\n`credential_id`."
+          }
+        }
+      },
       "CreateCollectionItem": {
         "type": "object",
         "description": "Create body for a collection item — the same shape whether it lands on a node or a template.",
@@ -36915,6 +37893,7 @@
           "used_by_meraki_orgs",
           "used_by_netbox_servers",
           "used_by_census_servers",
+          "used_by_cloud_orgs",
           "used_by_config_backups"
         ],
         "properties": {
@@ -36944,6 +37923,11 @@
             "type": "integer",
             "format": "int64",
             "description": "How many Yagra Census servers are read with it (ADR-286). Refuses the delete the same way\n(`census_servers.credential_id`, the same constraint)."
+          },
+          "used_by_cloud_orgs": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many cloud-managed organizations are read with it (ADR-299). Refuses the delete the same\nway (`cloud_orgs.credential_id`, the same constraint)."
           },
           "used_by_config_backups": {
             "type": "integer",
@@ -55915,6 +56899,25 @@
               "null"
             ],
             "description": "A replacement token. Omitted or empty keeps the stored one."
+          }
+        }
+      },
+      "UpdateCloudOrgReq": {
+        "type": "object",
+        "required": [
+          "enabled",
+          "interval_secs"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "Off sends the service nothing, and keeps what was read."
+          },
+          "interval_secs": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How often it is read, in seconds: 60 to 3600.",
+            "minimum": 0
           }
         }
       },

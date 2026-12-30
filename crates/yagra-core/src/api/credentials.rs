@@ -184,6 +184,15 @@ fn check_secret_shape(kind: &str, secret: &[u8]) -> Result<(), ApiError> {
             ));
         }
     }
+    // …and so has a Mist one (ADR-299).
+    if kind == yagra_base::secrets::KIND_MIST_API {
+        if let Err(reason) = yagra_base::secrets::NetboxTokenSecret::parse(secret) {
+            return Err(ApiError::bad_request(
+                "invalid_credential",
+                format!("invalid Mist API token credential: {reason}"),
+            ));
+        }
+    }
     if kind == yagra_base::secrets::KIND_SNMP_V3 {
         if let Err(reason) = yagra_base::secrets::SnmpV3Secret::parse(secret) {
             return Err(ApiError::bad_request(
@@ -872,7 +881,7 @@ mod tests {
             .collect();
         assert_eq!(
             fields,
-            ["api_key", "token", "token"],
+            ["api_key", "token", "token", "token"],
             "the documents {path} builds are not the ones this API parses — or its shape changed \
              and this reader stopped finding them"
         );
@@ -880,6 +889,7 @@ mod tests {
             (yagra_base::secrets::KIND_MERAKI_API, fields[0]),
             (yagra_base::secrets::KIND_NETBOX_TOKEN, fields[1]),
             (yagra_base::secrets::KIND_CENSUS_TOKEN, fields[2]),
+            (yagra_base::secrets::KIND_MIST_API, fields[3]),
         ] {
             let document = serde_json::json!({ field: "k" }).to_string();
             assert!(
@@ -1421,6 +1431,7 @@ mod tests {
             yagra_base::secrets::KIND_MERAKI_API,
             yagra_base::secrets::KIND_NETBOX_TOKEN,
             yagra_base::secrets::KIND_CENSUS_TOKEN,
+            yagra_base::secrets::KIND_MIST_API,
             "ssh_login_from_a_newer_core",
         ] {
             assert!(
@@ -1469,6 +1480,7 @@ mod tests {
             yagra_base::secrets::KIND_MERAKI_API,
             yagra_base::secrets::KIND_NETBOX_TOKEN,
             yagra_base::secrets::KIND_CENSUS_TOKEN,
+            yagra_base::secrets::KIND_MIST_API,
         ] {
             assert!(!offered.contains(&kind), "{kind} must not be offered");
         }

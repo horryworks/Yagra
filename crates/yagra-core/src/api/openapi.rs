@@ -152,6 +152,7 @@ fn fragments() -> Vec<(&'static str, utoipa::openapi::OpenApi)> {
         ("meraki", super::meraki::Doc::openapi()),
         ("netbox", super::netbox::Doc::openapi()),
         ("census", super::census::Doc::openapi()),
+        ("cloud", super::cloud::Doc::openapi()),
         ("events", super::events::Doc::openapi()),
         ("wireless", super::wireless::Doc::openapi()),
     ]

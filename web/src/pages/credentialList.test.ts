@@ -49,6 +49,7 @@ const cred = (
   used_by_netbox_servers = 0,
   used_by_config_backups = 0,
   used_by_census_servers = 0,
+  used_by_cloud_orgs = 0,
 ): CredentialSummary => ({
   id,
   name,
@@ -57,6 +58,7 @@ const cred = (
   used_by_meraki_orgs,
   used_by_netbox_servers,
   used_by_census_servers,
+  used_by_cloud_orgs,
   server_auth: null,
   used_by_config_backups,
 });
@@ -213,6 +215,11 @@ describe('credential kind and usage labels', () => {
     expect(usageLabel(census, t)).toBe('cred.usage.censusServers=2');
     expect(isHeldByIntegration(census)).toBe(true);
     expect(totalUsage(census)).toBe(2);
+    // And a cloud-managed organization its token (ADR-299).
+    const cloud = cred('x', 'x', 'mist_api', 0, 0, 0, 0, 0, 3);
+    expect(usageLabel(cloud, t)).toBe('cred.usage.cloudOrgs=3');
+    expect(isHeldByIntegration(cloud)).toBe(true);
+    expect(totalUsage(cloud)).toBe(3);
   });
 
   it('names every non-zero count, nodes first, and leaves the zero ones out', () => {

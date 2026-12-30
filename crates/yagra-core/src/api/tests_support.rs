@@ -158,7 +158,7 @@ pub(crate) fn public_board_state(types: &[&str]) -> ApiState {
 /// sweeps — are still asynchronous: assert the accepted `202` and the row that records it, not the
 /// outcome.
 pub(crate) async fn live_state(pool: sqlx::PgPool) -> ApiState {
-    live_state_with(pool, None, None, None, Vec::new(), None).await
+    live_state_with(pool, None, None, None, Vec::new(), None, None).await
 }
 
 /// [`live_state`], talking to a Meraki Dashboard the test supplies instead of [`EmptyDashboard`].
@@ -170,7 +170,54 @@ pub(crate) async fn live_state_with_dashboard(
     pool: sqlx::PgPool,
     dashboard: Arc<dyn yagra_meraki::sync::MerakiDirectory>,
 ) -> ApiState {
-    live_state_with(pool, None, None, Some(dashboard), Vec::new(), None).await
+    live_state_with(pool, None, None, Some(dashboard), Vec::new(), None, None).await
+}
+
+/// [`live_state`], talking to a cloud service the test supplies (ADR-299).
+pub(crate) async fn live_state_with_cloud(
+    pool: sqlx::PgPool,
+    service: Arc<dyn yagra_cloud::sync::CloudDirectory>,
+) -> ApiState {
+    live_state_with(pool, None, None, None, Vec::new(), None, Some(service)).await
+}
+
+/// The cloud service every other live fixture talks to: it cannot be reached. Never the real one,
+/// for [`EmptyDashboard`]'s reason.
+struct NoCloud;
+
+#[async_trait::async_trait]
+impl yagra_cloud::sync::CloudDirectory for NoCloud {
+    async fn organizations(
+        &self,
+        _: yagra_common::cloud::CloudProvider,
+        _: &str,
+        _: &str,
+    ) -> Result<Vec<yagra_transport::CloudOrgInfo>, yagra_transport::CloudFetchError> {
+        Err(yagra_transport::CloudFetchError::Network)
+    }
+    async fn organization(
+        &self,
+        _: yagra_common::cloud::CloudProvider,
+        _: &str,
+        _: &str,
+        _: &str,
+    ) -> Result<yagra_transport::CloudOrgInfo, yagra_transport::CloudFetchError> {
+        Err(yagra_transport::CloudFetchError::Network)
+    }
+    async fn inventory(
+        &self,
+        _: &yagra_cloud::CloudOrg,
+        _: &str,
+    ) -> Result<yagra_transport::CloudInventory, yagra_transport::CloudFetchError> {
+        Err(yagra_transport::CloudFetchError::Network)
+    }
+    async fn usage(
+        &self,
+        _: &yagra_cloud::CloudOrg,
+        _: &str,
+    ) -> Result<yagra_transport::CloudUsage, yagra_transport::CloudFetchError> {
+        Err(yagra_transport::CloudFetchError::Network)
+    }
 }
 
 /// The Meraki Dashboard the live fixture talks to: reachable, and empty.
@@ -249,7 +296,7 @@ pub(crate) async fn live_state_with_upgrade_dir(
     pool: sqlx::PgPool,
     dir: std::path::PathBuf,
 ) -> ApiState {
-    live_state_with(pool, None, Some(dir), None, Vec::new(), None).await
+    live_state_with(pool, None, Some(dir), None, Vec::new(), None, None).await
 }
 
 /// [`live_state`], with the deployment-wide SNMP community the scheduler falls back to.
@@ -265,7 +312,7 @@ pub(crate) async fn live_state_with_env_community(
     pool: sqlx::PgPool,
     env_community: Option<String>,
 ) -> ApiState {
-    live_state_with(pool, env_community, None, None, Vec::new(), None).await
+    live_state_with(pool, env_community, None, None, Vec::new(), None, None).await
 }
 
 /// [`live_state`], reporting an env default notification route made of `kinds` (ADR-200 Inc.28).
@@ -277,7 +324,7 @@ pub(crate) async fn live_state_with_default_route(
     pool: sqlx::PgPool,
     kinds: Vec<crate::alerts::notify::DefaultRouteKind>,
 ) -> ApiState {
-    live_state_with(pool, None, None, None, kinds, None).await
+    live_state_with(pool, None, None, None, kinds, None, None).await
 }
 
 /// The relay route a live test state answers for every node: through one poller that carries it.
@@ -298,7 +345,7 @@ pub(crate) async fn live_state_with_oxidized(
     pool: sqlx::PgPool,
     oxidized: Arc<super::config_backup::OxidizedHandle>,
 ) -> ApiState {
-    live_state_with(pool, None, None, None, Vec::new(), Some(oxidized)).await
+    live_state_with(pool, None, None, None, Vec::new(), Some(oxidized), None).await
 }
 
 /// The one live-mode builder the entry points above are shells over.
@@ -313,6 +360,7 @@ async fn live_state_with(
     dashboard: Option<Arc<dyn yagra_meraki::sync::MerakiDirectory>>,
     notify_default_route: Vec<crate::alerts::notify::DefaultRouteKind>,
     oxidized: Option<Arc<super::config_backup::OxidizedHandle>>,
+    cloud: Option<Arc<dyn yagra_cloud::sync::CloudDirectory>>,
 ) -> ApiState {
     use crate::alerts::Notifier;
     use crate::fleet::volatile::VolatileStore;
@@ -375,6 +423,16 @@ async fn live_state_with(
         Arc::new(yagra_meraki::MerakiInflight::new()),
         meraki_import.clone(),
         Arc::new(yagra_base::neighbors::NeighborRepo::new(pool.clone())),
+    ));
+    let cloud_orgs = Arc::new(yagra_cloud::CloudOrgRepo::new(pool.clone()));
+    let cloud_inventory = Arc::new(yagra_cloud::inventory::CloudInventoryRepo::new(
+        pool.clone(),
+    ));
+    let cloud_sync = Arc::new(yagra_cloud::sync::CloudSync::new(
+        cloud_orgs.clone(),
+        cloud_inventory.clone(),
+        creds.clone(),
+        cloud.unwrap_or_else(|| Arc::new(NoCloud)),
     ));
     let reports_repo = Arc::new(crate::reports::ReportsRepo::new(pool.clone()));
     let audit_repo = Arc::new(yagra_auth::audit::AuditRepo::new(pool.clone()));
@@ -517,6 +575,9 @@ async fn live_state_with(
         meraki_inventory,
         meraki_import,
         meraki_sync,
+        cloud_orgs,
+        cloud_inventory,
+        cloud_sync,
         netbox: Arc::new(yagra_netbox::NetboxRepo::new(pool.clone())),
         census: Arc::new(yagra_census::CensusRepo::new(pool.clone())),
         meraki_devices,

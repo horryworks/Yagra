@@ -1,0 +1,74 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Adding a cloud-managed organization (ADR-299), against the mock API.
+//
+// Why Tier1: which step the dialog is on and which token field a request carries are unit-tested
+// (`cloudOrgs.ts`). What Vitest cannot run is a token that names no organization: the dialog has to
+// turn into a box for an id, ask again with it, and only then create.
+
+import type { components } from '../../src/api/schema';
+import { expect, test } from '../support/app';
+import { BOOTSTRAP_OVERRIDES } from '../support/bootstrap';
+import { defaultBodyFor, type Json } from '../support/openapi';
+
+type Schemas = components['schemas'];
+const ORG = '00000000-0000-4000-8000-0000000000a1';
+
+const orgs = (() => {
+  const [first] = defaultBodyFor('/api/v1/cloud/orgs') as unknown as Schemas['CloudOrgView'][];
+  return [
+    { ...first, name: 'ymock-cloud-org', enabled: true, last_sync_ok: false, last_sync_error: 'auth' },
+  ] as unknown as Json;
+})();
+
+const asked: Record<string, unknown>[] = [];
+const created: Record<string, unknown>[] = [];
+
+test.use({
+  mockConfig: {
+    overrides: {
+      ...BOOTSTRAP_OVERRIDES,
+      '/api/v1/cloud/orgs': (_url, request) => {
+        if (request.method() === 'POST') {
+          created.push(request.postDataJSON() as Record<string, unknown>);
+          return { created: [], already_added: 0 } as unknown as Json;
+        }
+        return orgs;
+      },
+      '/api/v1/cloud/orgs/discover': (_url, request) => {
+        const body = request.postDataJSON() as Record<string, unknown>;
+        asked.push(body);
+        return (body.org_id
+          ? [{ id: ORG, name: 'ymock-found-org', already_added: false }]
+          : []) as unknown as Json;
+      },
+    },
+  },
+});
+
+test('a token that names no organization asks for its id, and then adds it', async ({ page }) => {
+  asked.length = 0;
+  created.length = 0;
+  await page.goto('/settings/integrations/cloud/mist');
+  await expect(
+    page.getByText('Sync failed: Juniper Mist refused the API token', { exact: true }),
+  ).toBeVisible();
+
+  await page.getByRole('button', { name: '+ Add organization' }).click();
+  const dialog = page.getByRole('dialog');
+  const find = dialog.getByRole('button', { name: 'Find organizations' });
+  await expect(find).toBeDisabled();
+  await expect(dialog.getByLabel('Organization ID')).toHaveCount(0);
+  await dialog.locator('input[type="password"]').fill('ymock-token');
+  await find.click();
+
+  await dialog.getByLabel('Organization ID').fill(` ${ORG} `);
+  await find.click();
+  await expect(dialog.getByText('ymock-found-org')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Add 1 organization' }).click();
+  await expect(dialog).toHaveCount(0);
+
+  const host = asked[0]?.api_host;
+  const base = { provider: 'mist', api_host: host, token: 'ymock-token' };
+  expect(asked).toEqual([base, { ...base, org_id: ORG }]);
+  expect(created).toEqual([{ ...base, org_ids: [ORG] }]);
+});

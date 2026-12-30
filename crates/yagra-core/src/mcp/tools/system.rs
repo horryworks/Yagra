@@ -183,6 +183,8 @@ pub(super) enum ConfigKind {
     MerakiPolling,
     NetboxServers,
     CensusServers,
+    CloudOrgs,
+    CloudDevices,
     ForwardDestinations,
     ReportDefinitions,
     ReportSchedules,
@@ -231,6 +233,8 @@ yagra_base::stored_enum::token_enum!(ConfigKind, [
     MerakiPolling => "meraki_polling",
     NetboxServers => "netbox_servers",
     CensusServers => "census_servers",
+    CloudOrgs => "cloud_orgs",
+    CloudDevices => "cloud_devices",
     ForwardDestinations => "forward_destinations",
     ReportDefinitions => "report_definitions",
     ReportSchedules => "report_schedules",
@@ -265,7 +269,7 @@ impl ConfigKind {
             Self::NodeCollection | Self::UrlCheck | Self::DnsCheck => Some(ConfigId::Node),
             Self::TemplateItems => Some(ConfigId::Template),
             Self::ProfileTemplates => Some(ConfigId::Profile),
-            Self::MerakiNetworks | Self::MerakiDevices => Some(ConfigId::Org),
+            Self::MerakiNetworks | Self::MerakiDevices | Self::CloudDevices => Some(ConfigId::Org),
             Self::DiscoveryScan => Some(ConfigId::Scan),
             Self::Thresholds
             | Self::EventRules
@@ -292,6 +296,7 @@ impl ConfigKind {
             | Self::MerakiPolling
             | Self::NetboxServers
             | Self::CensusServers
+            | Self::CloudOrgs
             | Self::ForwardDestinations
             | Self::ReportDefinitions
             | Self::ReportSchedules
@@ -343,6 +348,8 @@ impl ConfigKind {
             Self::MerakiPolling => "meraki_polling",
             Self::NetboxServers => "netbox_servers",
             Self::CensusServers => "census_servers",
+            Self::CloudOrgs => "cloud_orgs",
+            Self::CloudDevices => "cloud_devices",
             Self::ForwardDestinations => "forward_destinations",
             Self::ReportDefinitions => "report_definitions",
             Self::ReportSchedules => "report_schedules",
@@ -375,7 +382,7 @@ pub(super) fn bad_config_kind(kind: &str) -> Result<CallToolResult, McpError> {
 
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 pub(super) struct ConfigParams {
-    /// Which configuration to read. Required; see the tool description for the 45 values.
+    /// Which configuration to read. Required; see the tool description for the 47 values.
     pub(super) kind: String,
     /// The node (kind=node_collection | url_check | dns_check).
     node_id: Option<Uuid>,
@@ -1030,7 +1037,11 @@ impl YagraMcp {
                        is never included); **Yagra Census** — census_servers (the configured Yagra \
                        Census deployments the folder tree is pulled from, with each one's folder \
                        depth, last sync result, missing folders, and whether NetBox folders block \
-                       it; the API token is never included); **forwarding** — forward_destinations; **reports** — \
+                       it; the API token is never included); **cloud-managed devices** (Juniper Mist) — cloud_orgs \
+                       (each organization with its last sync result and what it holds), \
+                       cloud_devices (needs `org_id`; the devices the last successful sync \
+                       recorded, monitored or not; refused for a token restricted to folders); \
+                       **forwarding** — forward_destinations; **reports** — \
                        report_definitions, report_schedules; **deployment settings** — retention, \
                        adjacency_settings, webui_url (the address notifications link to; null \
                        when not set), sflow and netflow (whether sFlow / NetFlow reception is \
@@ -1402,6 +1413,15 @@ impl YagraMcp {
             // ── Yagra Census ─────────────────────────────────────────────────
             // NetBox's shape: the route's own `server_views`, a view with no token field.
             ConfigKind::CensusServers => match crate::api::census::server_views(&a.census).await {
+                Ok(list) => ok_json(TOOL, &list),
+                Err(e) => tool_api_error(TOOL, &e),
+            },
+            // ── cloud-managed devices ────────────────────────────────────────
+            ConfigKind::CloudOrgs => match crate::api::cloud::org_views(a).await {
+                Ok(list) => ok_json(TOOL, &list),
+                Err(e) => tool_api_error(TOOL, &e),
+            },
+            ConfigKind::CloudDevices => match crate::api::cloud::device_views(a, scope, id).await {
                 Ok(list) => ok_json(TOOL, &list),
                 Err(e) => tool_api_error(TOOL, &e),
             },
@@ -1893,7 +1913,7 @@ mod tests {
         }
         assert_eq!(
             ConfigKind::NAMES.len(),
-            45,
+            47,
             "the advertised kind list changed; check the description and folded.rs together"
         );
     }
@@ -1946,6 +1966,7 @@ mod tests {
             ConfigKind::ProfileTemplates,
             ConfigKind::MerakiNetworks,
             ConfigKind::MerakiDevices,
+            ConfigKind::CloudDevices,
             ConfigKind::DiscoveryScan,
         ] {
             let r = m

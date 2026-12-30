@@ -1,0 +1,159 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! Cloud-managed devices (ADR-299): the answers every service is read into, and the one place that
+//! picks a service's reader. The readers are read-only; each lives in its own module.
+
+use std::time::Duration;
+
+use yagra_common::cloud::{CloudDeviceKind, CloudProvider};
+
+use crate::{mist, WireOrigin};
+
+/// Why a read of a service's API failed. Closed, so the reason can be stored and shown: a string
+/// would carry whatever the service wrote in its answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum CloudFetchError {
+    /// The session could not be built: the host is not the service's, or the token holds characters
+    /// a header cannot carry. Nothing was sent.
+    #[error("the organization's region or token cannot be used")]
+    Config,
+    /// 401/403.
+    #[error("the service refused the token ({0})")]
+    Auth(u16),
+    /// 429. Never retried here: the allowance is by the hour, so the next round is soon enough.
+    #[error("the service's request limit is used up")]
+    RateLimited,
+    /// Any other non-success status, a redirect included.
+    #[error("the service answered {0}")]
+    Status(u16),
+    /// The request did not complete.
+    #[error("the service could not be reached")]
+    Network,
+    /// The answer was not the documented shape, or was larger than any real one.
+    #[error("the service answered something that could not be read")]
+    Malformed,
+    /// The listing did not run to its end, or did not add up to the count the service gave.
+    #[error("the listing did not run to its end")]
+    Truncated,
+}
+
+impl CloudFetchError {
+    /// The closed token this failure travels as. Spelled as `yagra-base`'s `SyncFailure` spells the
+    /// same failure; `yagra-cloud` holds the two together with a test, since this crate cannot see
+    /// that enum.
+    #[must_use]
+    pub const fn token(self) -> &'static str {
+        match self {
+            Self::Config => "config",
+            Self::Auth(_) => "auth",
+            Self::RateLimited => "rate_limited",
+            Self::Status(_) => "upstream",
+            Self::Network => "unreachable",
+            Self::Malformed => "malformed",
+            Self::Truncated => "truncated",
+        }
+    }
+
+    /// Every variant, for that test.
+    pub const ALL: [Self; 7] = [
+        Self::Config,
+        Self::Auth(401),
+        Self::RateLimited,
+        Self::Status(500),
+        Self::Network,
+        Self::Malformed,
+        Self::Truncated,
+    ];
+}
+
+/// An organization a token can read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CloudOrgInfo {
+    pub id: String,
+    pub name: String,
+}
+
+/// How much of its request allowance a token has used in the current window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CloudUsage {
+    pub requests: u32,
+    pub limit: u32,
+}
+
+/// One site of an organization.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CloudSiteInfo {
+    pub id: String,
+    pub name: String,
+}
+
+/// One device an organization owns.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CloudListedDevice {
+    /// The service's own id for it — the key, since a serial can move between the members of a
+    /// stack.
+    pub id: String,
+    pub name: String,
+    pub serial: Option<String>,
+    /// Canonical (`yagra_common::mac`).
+    pub mac: Option<String>,
+    pub model: Option<String>,
+    /// `None` for a type this build does not know; [`Self::raw_kind`] says which.
+    pub kind: Option<CloudDeviceKind>,
+    pub raw_kind: String,
+    /// `None` for a device that is not assigned to a site.
+    pub site_id: Option<String>,
+    /// As reported, unparsed.
+    pub address: Option<String>,
+    pub connected: bool,
+}
+
+/// An organization's sites and devices — a **complete** listing. A read that stopped short is an
+/// error, never a shorter one of these, because a device absent from it is recorded as missing.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct CloudInventory {
+    pub sites: Vec<CloudSiteInfo>,
+    pub devices: Vec<CloudListedDevice>,
+}
+
+/// One service's API, as one token sees it.
+#[derive(Clone, Copy)]
+pub struct CloudApi<'a> {
+    pub provider: CloudProvider,
+    /// Checked against the provider's hosts before anything is sent.
+    pub host: &'a str,
+    pub token: &'a str,
+    /// Per request.
+    pub timeout: Duration,
+    /// Where the requests physically go in a lab build.
+    pub wire: Option<&'a WireOrigin>,
+}
+
+impl CloudApi<'_> {
+    /// The organizations the token names. Empty is an answer: some tokens do not say.
+    pub async fn organizations(&self) -> Result<Vec<CloudOrgInfo>, CloudFetchError> {
+        match self.provider {
+            CloudProvider::Mist => mist::Session::new(self)?.organizations().await,
+        }
+    }
+
+    /// One organization by its id. `Status(404)` when the token cannot see it.
+    pub async fn organization(&self, org_id: &str) -> Result<CloudOrgInfo, CloudFetchError> {
+        match self.provider {
+            CloudProvider::Mist => mist::Session::new(self)?.organization(org_id).await,
+        }
+    }
+
+    /// The token's request allowance.
+    pub async fn usage(&self) -> Result<CloudUsage, CloudFetchError> {
+        match self.provider {
+            CloudProvider::Mist => mist::Session::new(self)?.usage().await,
+        }
+    }
+
+    /// Every site and device of an organization, read to the end.
+    pub async fn inventory(&self, org_id: &str) -> Result<CloudInventory, CloudFetchError> {
+        match self.provider {
+            CloudProvider::Mist => mist::Session::new(self)?.inventory(org_id).await,
+        }
+    }
+}

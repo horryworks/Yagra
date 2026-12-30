@@ -134,6 +134,8 @@ const KIND_ICONS: Record<string, ComponentType> = {
   netbox_token: KeyIcon,
   // And Yagra Census tokens (ADR-286).
   census_token: KeyIcon,
+  // And a cloud service's (ADR-299).
+  mist_api: KeyIcon,
   // The config-backup Git destination's token or key (ADR-210 stage 4) - set on its integration
   // page, never here.
   git_remote: KeyIcon,

@@ -43,6 +43,11 @@ export const MERAKI_ORG_SCREEN = `/settings/integrations/meraki/${
   (defaultBodyFor('/api/v1/meraki/orgs') as { id: string }[])[0].id
 }`;
 
+/** The same for a cloud-managed organization's page (ADR-299). */
+export const CLOUD_ORG_SCREEN = `/settings/integrations/cloud/mist/${
+  (defaultBodyFor('/api/v1/cloud/orgs') as { id: string }[])[0].id
+}`;
+
 /** Routes with no nav entry, because they are parameterized or outside the shell. These ARE a
  *  hand-written list, and that is the honest cost of a route the IA does not name — `routes.tsx`
  *  and the three `routeGroups/` files are where to check it against. */
@@ -53,6 +58,8 @@ export const EXTRA_SCREENS: Screen[] = [
   { path: MERAKI_ORG_SCREEN, label: 'settings.integrations.meraki.org' },
   { path: '/settings/integrations/netbox', label: 'settings.integrations.netbox' },
   { path: '/settings/integrations/census', label: 'settings.integrations.census' },
+  { path: '/settings/integrations/cloud/mist', label: 'settings.integrations.mist' },
+  { path: CLOUD_ORG_SCREEN, label: 'settings.integrations.mist.org' },
   // A report screen with no `?job=` is a scope form, not a report. The id is arbitrary — the mock
   // answers `/analysis/jobs/{id}` for any of them.
   {
@@ -130,6 +137,9 @@ export const PROSE_CEILING: Record<string, number> = {
   // + the Yagra Census tile's one line, the same shape as the Meraki and NetBox ones (ADR-286).
   '/settings/integrations': 211,
   '/settings/integrations/meraki': 130,
+  // Why the last sync failed and when one last worked: the state lines the Meraki row has (ADR-299).
+  '/settings/integrations/cloud/mist': 92,
+  [CLOUD_ORG_SCREEN]: 92,
   [MERAKI_ORG_SCREEN]: 378,
   '/settings/integrations/netbox': 58,
   '/settings/pollers': 113,
@@ -248,6 +258,8 @@ export const SCREEN_EXPECT: Record<string, Expect> = {
   [MERAKI_ORG_SCREEN]: MARKER,
   '/settings/integrations/netbox': MARKER,
   '/settings/integrations/census': MARKER,
+  '/settings/integrations/cloud/mist': MARKER,
+  [CLOUD_ORG_SCREEN]: MARKER,
   [`/troubleshoot/report/${REPORT_TOOL}`]: MARKER,
   '/login': {
     kind: 'none',

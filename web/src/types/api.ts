@@ -52,6 +52,8 @@ type AssertEqual<A, B> = [A] extends [B] ? ([B] extends [A] ? true : never) : ne
  *  guard exists and there is no guard. If you write that sentence, add the property in the same
  *  commit. */
 const schemaEnumPins: {
+  CloudProvider: AssertEqual<CloudProvider, components['schemas']['CloudProvider']>;
+  CloudDeviceKind: AssertEqual<CloudDeviceKind, components['schemas']['CloudDeviceKind']>;
   Severity: AssertEqual<Severity, components['schemas']['Severity']>;
   Role: AssertEqual<Role, components['schemas']['Role']>;
   ScopeLevel: AssertEqual<ScopeLevel, components['schemas']['ScopeLevel']>;
@@ -142,6 +144,8 @@ const schemaEnumPins: {
   DeviceClass: AssertEqual<DeviceClass, components['schemas']['DeviceClass']>;
   DeviceClassSource: AssertEqual<DeviceClassSource, components['schemas']['DeviceClassSource']>;
 } = {
+  CloudProvider: true,
+  CloudDeviceKind: true,
   Severity: true,
   Role: true,
   ScopeLevel: true,
@@ -1461,6 +1465,21 @@ export type MerakiOrgOption = components['schemas']['MerakiOrgOption'];
 /** What adding organizations did (`POST /api/v1/meraki/orgs`): how many were added, and how many
  *  of the ones named were monitored already and left as they are (ADR-164 Inc.6). */
 export type MerakiCreated = components['schemas']['MerakiCreated'];
+
+/** A cloud service Yagra reads devices from (ADR-299). `as const` for the i18n key test, pinned to
+ *  the schema by `schemaEnumPins`. */
+export const CLOUD_PROVIDERS = ['mist'] as const;
+export type CloudProvider = (typeof CLOUD_PROVIDERS)[number];
+export const CLOUD_DEVICE_KINDS = ['access_point', 'switch', 'gateway'] as const;
+export type CloudDeviceKind = (typeof CLOUD_DEVICE_KINDS)[number];
+/** A service's API hosts and credential kind. */
+export type CloudProviderInfo = components['schemas']['CloudProviderView'];
+/** An organization a token can read. */
+export type CloudOrgOption = components['schemas']['CloudOrgOption'];
+/** A cloud-managed organization read here. */
+export type CloudOrg = components['schemas']['CloudOrgView'];
+/** One of its devices as the last sync recorded it. */
+export type CloudDevice = components['schemas']['CloudDeviceView'];
 
 /** A configured NetBox deployment (`GET /api/v1/netbox/servers`), ADR-100.
  *

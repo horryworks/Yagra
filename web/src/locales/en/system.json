@@ -1115,5 +1115,87 @@
       "blocked": "This address is one Yagra does not reach.",
       "unexpected": "The answer was not from a Git server."
     }
+  },
+  "cloud": {
+    "provider": {
+      "mist": "Juniper Mist"
+    },
+    "tokenHint": {
+      "mist": "Organization token, Observer role"
+    },
+    "note": "The organizations Yagra reads devices from",
+    "orgs": {
+      "empty": "No {{service}} organizations yet.",
+      "token": "API token: {{name}}"
+    },
+    "add": {
+      "title": "Add organization",
+      "token": "API token",
+      "typed": "Enter a new token",
+      "saved": "Use a saved token",
+      "savedToken": "Saved token",
+      "orgId": "Organization ID",
+      "noneListed": "This token lists no organizations.",
+      "allAdded": "Every organization this token can see is already added."
+    },
+    "interval": {
+      "button": "Interval",
+      "title": "Interval — {{name}}",
+      "label": "Read every",
+      "unit": "seconds",
+      "invalid": "Enter {{min}} to {{max}}"
+    },
+    "sync": {
+      "sites_one": "{{count}} site",
+      "sites_other": "{{count}} sites",
+      "missing_one": "{{count}} not found in {{service}}",
+      "missing_other": "{{count}} not found in {{service}}",
+      "usage": "API requests: {{requests}} / {{limit}}"
+    },
+    "reason": {
+      "credential": "the stored API token could not be read",
+      "config": "the stored region or organization ID cannot be used",
+      "auth": "{{service}} refused the API token",
+      "rate_limited": "{{service}} limited the requests",
+      "upstream": "the {{service}} API answered an error",
+      "unreachable": "the {{service}} API could not be reached",
+      "malformed": "the {{service}} API answered something unreadable",
+      "truncated": "the device list did not arrive complete",
+      "timeout": "the sync did not finish in time",
+      "internal": "Yagra could not read or write its own database",
+      "no_answer": "the poller did not answer"
+    },
+    "devices": {
+      "cols": {
+        "name": "Name",
+        "model": "Model",
+        "site": "Site",
+        "address": "Address",
+        "state": "State"
+      },
+      "note": "The devices the last sync found",
+      "kind": {
+        "access_point": "Access point",
+        "switch": "Switch",
+        "gateway": "Gateway"
+      },
+      "state": {
+        "monitored": "Monitored",
+        "new": "New",
+        "never_online": "Never online",
+        "deleted": "Deleted here",
+        "missing": "Not found in {{service}}"
+      },
+      "allStates": "All states"
+    },
+    "delete": {
+      "body": "Delete <b>{{name}}</b>? Its sites and devices recorded here are removed. This cannot be undone."
+    },
+    "err": {
+      "discover": "failed to reach the {{service}} API",
+      "add": "failed to add organizations",
+      "update": "failed to save the organization",
+      "sync": "failed to sync the organization"
+    }
   }
 }

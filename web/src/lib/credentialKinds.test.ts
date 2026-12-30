@@ -93,6 +93,7 @@ describe('replacing a stored secret', () => {
     expect(JSON.parse(integrationSecret('meraki_api', 'abc123'))).toEqual({ api_key: 'abc123' });
     expect(JSON.parse(integrationSecret('netbox_token', 'tok'))).toEqual({ token: 'tok' });
     expect(JSON.parse(integrationSecret('census_token', 'tok'))).toEqual({ token: 'tok' });
+    expect(JSON.parse(integrationSecret('mist_api', 'tok'))).toEqual({ token: 'tok' });
     // Pasted with the line break the Dashboard's copy button leaves behind.
     expect(JSON.parse(integrationSecret('meraki_api', '  abc123\n'))).toEqual({ api_key: 'abc123' });
     // A key is quoted, never spliced: one holding a quote is still one JSON string.

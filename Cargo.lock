@@ -4877,6 +4877,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "yagra-cloud"
+version = "0.3.116"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "chrono",
+ "metrics",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "tracing",
+ "uuid",
+ "yagra-base",
+ "yagra-common",
+ "yagra-transport",
+]
+
+[[package]]
 name = "yagra-common"
 version = "0.3.116"
 dependencies = [
@@ -4933,6 +4951,7 @@ dependencies = [
  "yagra-base",
  "yagra-bus",
  "yagra-census",
+ "yagra-cloud",
  "yagra-common",
  "yagra-discovery",
  "yagra-forward",
@@ -5138,12 +5157,14 @@ dependencies = [
  "metrics",
  "rand 0.8.6",
  "reqwest",
+ "serde",
  "serde_json",
  "snmp2",
  "socket2 0.5.10",
  "thiserror 2.0.18",
  "tokio",
  "tracing",
+ "uuid",
  "x509-parser 0.16.0",
  "yagra-common",
 ]

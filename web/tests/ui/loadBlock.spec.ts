@@ -45,6 +45,7 @@ const SUBJECTS: Subject[] = [
   { path: '/alerts/rules/events', read: '/api/v1/event-rules', toolbar: true },
   { path: '/settings/integrations/netbox', read: '/api/v1/netbox/servers', toolbar: false },
   { path: '/settings/integrations/census', read: '/api/v1/census/servers', toolbar: false },
+  { path: '/settings/integrations/cloud/mist', read: '/api/v1/cloud/orgs', toolbar: false },
   { path: '/alerts/maintenance', read: '/api/v1/maintenance-windows', toolbar: true },
   { path: '/nodes/collection', read: '/api/v1/profiles', toolbar: true },
   { path: '/alerts/routing', read: '/api/v1/routing-rules', toolbar: true },

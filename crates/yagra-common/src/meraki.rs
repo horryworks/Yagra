@@ -14,7 +14,7 @@
 //! is checked against [`is_meraki_api_host`] (the analog of [`crate::is_ssrf_blocked`]) — on the
 //! initial URL and on every pagination `Link: rel=next` — so an authenticated request, which
 //! carries the org API key, can never be redirected off-host and leak the key. The only way a
-//! request goes anywhere else is a lab build's wire origin (`yagra_transport::MerakiWireOrigin`,
+//! request goes anywhere else is a lab build's wire origin (`yagra_transport::WireOrigin`,
 //! ADR-166), which whoever runs that box sets and a release build cannot.
 //!
 //! Secrets never live in these types: the org's API key is referenced by the `meraki_orgs` row's

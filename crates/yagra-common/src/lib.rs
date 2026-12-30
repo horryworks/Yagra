@@ -12,6 +12,7 @@
 pub mod arp;
 pub mod classification;
 pub mod clock;
+pub mod cloud;
 pub mod collection;
 #[cfg(test)]
 mod comment_language;

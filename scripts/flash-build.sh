@@ -33,12 +33,13 @@
 # for `YAGRA_MERAKI_MOCK_URL`, which sends a lab box's Meraki requests to a recorded Dashboard. It is
 # enabled here and nowhere else — not in CI, not in /release, not in the Dockerfile's `build` stage —
 # so a published image has no way to be pointed anywhere but the host each URL names. With the
-# variable unset the two builds behave the same. It goes on BOTH lines: clippy is the only thing
+# variable unset the two builds behave the same. `lab-mist-mock` is the same for
+# `YAGRA_MIST_MOCK_URL` (ADR-299). It goes on BOTH lines: clippy is the only thing
 # that lints the code behind the feature, and a build with a different feature set than its clippy
 # would compile the workspace crates a third time.
 set -euo pipefail
 
-LAB_FEATURES="yagra-core/lab-meraki-mock,yagra-poller/lab-meraki-mock"
+LAB_FEATURES="yagra-core/lab-meraki-mock,yagra-poller/lab-meraki-mock,yagra-core/lab-mist-mock"
 PROFILE=${PROFILE:-ci-fast}
 BUILDER=${BUILDER:-yagra-builder:1.90}
 SRC=${SRC:-/var/tmp/yagra-flash-src}        # ext4 inside WSL — never /mnt/c
