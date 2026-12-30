@@ -20,7 +20,7 @@ function PortText({ port }: { port: HostPort }) {
   const { t } = useTranslation('nodes');
   return (
     <span className="host-line-port">
-      <Link to={interfaceDrill(port.node_id, port.ifindex)}>
+      <Link className="screen-link" to={interfaceDrill(port.node_id, port.ifindex)}>
         {port.node_name} {port.if_name ?? t('host.ifindex', { n: port.ifindex })}
       </Link>
       {port.vlans.length > 0 && <span>VLAN {port.vlans.join(', ')}</span>}

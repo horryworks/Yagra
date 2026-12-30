@@ -74,6 +74,8 @@ test.describe('an address a switch has', () => {
       'href',
       `/nodes/${SWITCH}?tab=interfaces&interfaces.port=12`,
     );
+    // Anchors are reset to the text around them, so a bare one does not look pressable.
+    await expect(link).toHaveCSS('text-decoration-line', 'underline');
     await expect(line(page).getByRole('link')).toHaveCount(1);
     await line(page).getByRole('button', { name: '1 more port' }).click();
     await expect(line(page)).toContainText('behind another switch');
