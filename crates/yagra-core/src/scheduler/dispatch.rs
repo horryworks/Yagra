@@ -30,7 +30,7 @@ use super::seams::{
 };
 use super::SnmpAuth;
 use yagra_bus::{JobSpec, PollJob};
-use yagra_common::{CollectionItem, HttpAuth, Node, NodeId, NodeKind, NodeRows};
+use yagra_common::{CollectionItem, HttpAuth, Node, NodeId};
 
 /// How long a [`RoutingPlan`] is reused before it is rebuilt.
 ///
@@ -86,7 +86,7 @@ pub struct PollDispatcher {
 /// lie — `AnalysisSeams` told the same one and ADR-098 renamed it *while* cutting the traits,
 /// because renaming alone is not the repair.
 ///
-/// A struct rather than more parameters: there is one repository per [`NodeKind`] that has a side
+/// A struct rather than more parameters: there is one repository per [`yagra_common::NodeKind`] that has a side
 /// table, so the argument list grew with every kind added — eight positional `Arc`s, three of them
 /// the same shape, behind an `#[allow(clippy::too_many_arguments)]`. Positional arguments of the
 /// same type are exactly where two get swapped without a type error, so adding a kind should add a
@@ -97,7 +97,8 @@ pub struct PollDispatcherStores {
     pub collection: Arc<crate::discover::collection::CollectionRepo>,
     pub url_checks: Arc<crate::monitors::url_check::UrlCheckRepo>,
     pub dns_checks: Arc<crate::monitors::dns_check::DnsCheckRepo>,
-    pub meraki_devices: Arc<yagra_meraki::MerakiDeviceRepo>,
+    /// Nodes a cloud organization collector polls.
+    pub org_collected: crate::inventory::org_collected::OrgCollected,
     /// Imported wireless access points (ADR-064), which are answered for by their controller.
     pub wireless: Arc<crate::topology::wireless::WirelessRepo>,
     /// Deployment-wide settings — half of the adjacency seam.
@@ -120,7 +121,7 @@ impl PollDispatcher {
             collection,
             url_checks,
             dns_checks,
-            meraki_devices,
+            org_collected,
             wireless,
             settings,
             l3,
@@ -132,7 +133,7 @@ impl PollDispatcher {
             creds,
             collection,
             Arc::new(RepoBindings::new(
-                meraki_devices,
+                org_collected,
                 wireless,
                 url_checks,
                 dns_checks,
@@ -312,19 +313,19 @@ impl PollDispatcher {
         node: &Node,
         interval_secs: u32,
     ) -> Vec<(PollJob, &'static str)> {
-        // Meraki and wireless-AP short-circuit: a node with a Meraki binding is polled by the org
+        // Cloud and wireless-AP short-circuit: a cloud-managed node is polled by its organization's
         // collector, and an imported AP is answered for by its controller's AP walk (ADR-064), so
         // neither emits a per-node ICMP/SNMP/HTTP job. This guards the on-demand "poll now" path;
         // the periodic scheduler already excludes these nodes (it preloads their ids) and calls
         // `build_scheduled_jobs`, which skips these per-node lookups.
-        let bound = match self.bindings.meraki_bound(node.id.as_uuid()).await {
+        let org_collected = match self.bindings.org_collected(node.id.as_uuid()).await {
             Ok(bound) => bound,
             Err(e) => {
-                tracing::warn!(node = %node.id, error = %e, "meraki-device load failed; treating as non-Meraki node");
+                tracing::warn!(node = %node.id, error = %e, "organization-binding load failed; treating the node as polled per node");
                 false
             }
         };
-        // ⚠️ A failed read here is treated as "an AP", unlike Meraki's: an AP node's address is
+        // ⚠️ A failed read here is treated as "an AP", unlike an organization's: an AP node's address is
         // usually `0.0.0.0`, so pinging one by mistake is a guaranteed false outage, while skipping
         // one poll-now of a real device costs nothing that the next sweep does not repay.
         let wireless_ap = match self.bindings.wireless_ap_bound(node.id.as_uuid()).await {
@@ -334,14 +335,9 @@ impl PollDispatcher {
                 true
             }
         };
-        // Asked as "is this kind scheduled per node" rather than "is it Meraki", so a future kind
-        // that is also collected elsewhere does not have to remember to add itself here.
-        let kind = NodeKind::resolve(NodeRows {
-            wireless_ap,
-            meraki: bound,
-            ..NodeRows::default()
-        });
-        if !kind.is_polled_per_node() {
+        // Which kinds `org_collected` answers for is held to `NodeKind::is_polled_per_node` by a test
+        // in `inventory/org_collected.rs`.
+        if org_collected || wireless_ap {
             return Vec::new();
         }
         // One node, one settings read — this path is an operator action, not the sweep.
@@ -816,7 +812,7 @@ mod tests {
             )
             .await;
         assert_eq!(
-            h.bindings.calls.meraki_bound.load(Ordering::Relaxed),
+            h.bindings.calls.org_collected.load(Ordering::Relaxed),
             0,
             "the sweep excludes Meraki nodes by id set; re-querying is the cost this split removed"
         );
@@ -828,7 +824,7 @@ mod tests {
 
         h.dispatcher.build_node_jobs(&n, 60).await;
         assert_eq!(
-            h.bindings.calls.meraki_bound.load(Ordering::Relaxed),
+            h.bindings.calls.org_collected.load(Ordering::Relaxed),
             1,
             "the on-demand path has no preloaded set, so it must still ask"
         );

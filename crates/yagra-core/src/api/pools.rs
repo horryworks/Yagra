@@ -572,7 +572,7 @@ async fn take_over_pool(
     // covering `default` would pin nodes that belong to other pools.
     let resolver = super::util::pool_resolver_or_error(&admin).await?;
     let inventory =
-        crate::fleet::pool_coverage::pool_dependent_nodes(&admin.repo, &admin.meraki_devices)
+        crate::fleet::pool_coverage::pool_dependent_nodes(&admin.repo, &admin.org_collected)
             .await
             .map_err(|e| {
                 ApiError::from_internal(

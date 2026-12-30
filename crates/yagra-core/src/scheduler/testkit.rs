@@ -92,7 +92,7 @@ pub(super) fn dns_cfg(name: &str) -> DnsCheckConfig {
 /// assertion says which lookup it is talking about without a second vocabulary to learn.
 #[derive(Default)]
 pub(super) struct BindingCalls {
-    pub(super) meraki_bound: AtomicUsize,
+    pub(super) org_collected: AtomicUsize,
     pub(super) wireless_ap_bound: AtomicUsize,
     pub(super) url_config: AtomicUsize,
     pub(super) dns_config: AtomicUsize,
@@ -172,8 +172,8 @@ impl FakeBindings {
 
 #[async_trait]
 impl MonitorBindings for FakeBindings {
-    async fn meraki_bound(&self, node: Uuid) -> anyhow::Result<bool> {
-        BindingCalls::bump(&self.calls.meraki_bound);
+    async fn org_collected(&self, node: Uuid) -> anyhow::Result<bool> {
+        BindingCalls::bump(&self.calls.org_collected);
         if self.fail_meraki {
             anyhow::bail!("meraki read failed");
         }

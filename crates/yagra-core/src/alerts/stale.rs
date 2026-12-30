@@ -24,6 +24,7 @@ use uuid::Uuid;
 use yagra_common::{CheckId, NodeKind};
 
 use super::AlertManager;
+use crate::inventory::org_collected::OrgCollected;
 use crate::tsdb::store::MetricStore;
 use yagra_alert::action::AlertSink;
 use yagra_alert::engine::FreshnessCandidate;
@@ -42,7 +43,7 @@ const TICK: Duration = Duration::from_secs(300);
 /// How long a candidate's own series may be silent before the alert is considered unevaluated.
 ///
 /// **Six times the slowest interval an operator can configure.** With Meraki excluded (see
-/// [`MerakiNodeSet`]) the slowest cadence an *alertable* series can have is the node's own poll
+/// [`OrgNodeSet`]) the slowest cadence an *alertable* series can have is the node's own poll
 /// interval, which `app_settings_default_poll_interval_secs_check` and the identical CHECK on
 /// `profiles.poll_interval_secs` cap at 3600 seconds. Every slower cadence in the tree — neighbours,
 /// media, l3, arp (21600 default, 86400 max), routing — rides a check whose result is
@@ -71,9 +72,9 @@ const STALE_WINDOW_SECS: u64 = 21_600;
 /// Pinned by a test.
 const LIVE_WINDOW_SECS: u64 = 7_200;
 
-/// Which of these nodes are Meraki devices.
+/// Which of these nodes a cloud organization collector polls.
 ///
-/// A seam, for one reason: the concrete [`yagra_meraki::MerakiDeviceRepo`] needs a live PostgreSQL,
+/// A seam, for one reason: the concrete [`OrgCollected`] needs a live PostgreSQL,
 /// and the fail-closed behaviour below is the part most worth testing.
 ///
 /// # 🚨 Why Meraki is excluded at all
@@ -94,14 +95,14 @@ const LIVE_WINDOW_SECS: u64 = 7_200;
 /// Excluded **structurally, never by a `meraki_` name prefix** — a string rule silently misses rows
 /// where a set membership cannot.
 #[async_trait]
-pub(crate) trait MerakiNodeSet: Send + Sync {
-    async fn meraki_subset(&self, node_ids: &[Uuid]) -> anyhow::Result<HashSet<Uuid>>;
+pub(crate) trait OrgNodeSet: Send + Sync {
+    async fn org_subset(&self, node_ids: &[Uuid]) -> anyhow::Result<HashSet<Uuid>>;
 }
 
 #[async_trait]
-impl MerakiNodeSet for yagra_meraki::MerakiDeviceRepo {
-    async fn meraki_subset(&self, node_ids: &[Uuid]) -> anyhow::Result<HashSet<Uuid>> {
-        self.filter_meraki(node_ids).await
+impl OrgNodeSet for OrgCollected {
+    async fn org_subset(&self, node_ids: &[Uuid]) -> anyhow::Result<HashSet<Uuid>> {
+        self.subset(node_ids).await
     }
 }
 
@@ -187,7 +188,7 @@ fn stranded(
 async fn sweep_once(
     alerts: &AlertManager,
     store: &dyn MetricStore,
-    meraki: &dyn MerakiNodeSet,
+    orgs: &dyn OrgNodeSet,
 ) -> Vec<super::NotifyAction> {
     // The rule half first, and before any `.await`: a deleted rule is exactly the case where the
     // rest of this tick has nothing left to ask about, and it must not cost two store queries.
@@ -202,19 +203,19 @@ async fn sweep_once(
     scope.sort_unstable();
     scope.dedup();
 
-    let meraki_nodes = match meraki.meraki_subset(&scope).await {
+    let org_nodes = match orgs.org_subset(&scope).await {
         Ok(set) => set,
         Err(e) => {
             tracing::warn!(
                 error = %e,
-                "could not identify Meraki nodes; skipping the freshness sweep this tick"
+                "could not identify organization-collected nodes; skipping the freshness sweep this tick"
             );
             return actions;
         }
     };
     let candidates: Vec<FreshnessCandidate> = candidates
         .into_iter()
-        .filter(|c| !meraki_nodes.contains(&c.node.as_uuid()))
+        .filter(|c| !org_nodes.contains(&c.node.as_uuid()))
         .collect();
     if candidates.is_empty() {
         return actions;
@@ -304,7 +305,7 @@ async fn sweep_once(
 pub(crate) async fn run_stale_check_watch(
     alerts: Arc<AlertManager>,
     store: Arc<dyn MetricStore>,
-    meraki: Arc<dyn MerakiNodeSet>,
+    orgs: Arc<dyn OrgNodeSet>,
     sink: Arc<dyn AlertSink>,
 ) {
     loop {
@@ -312,7 +313,7 @@ pub(crate) async fn run_stale_check_watch(
         // Resolutions are dispatched one at a time and in order, the same as every other alert
         // source: `Dispatcher` serialises per channel anyway, so concurrency here would only move
         // the queue.
-        for action in sweep_once(&alerts, store.as_ref(), meraki.as_ref()).await {
+        for action in sweep_once(&alerts, store.as_ref(), orgs.as_ref()).await {
             sink.dispatch(action).await;
         }
     }
@@ -465,7 +466,7 @@ mod tests {
         ScriptedStore::holding(series)
     }
 
-    /// A `MerakiNodeSet` that answers from a fixed set, or fails.
+    /// An `OrgNodeSet` that answers from a fixed set, or fails.
     struct FakeMeraki {
         members: HashSet<Uuid>,
         fails: bool,
@@ -493,8 +494,8 @@ mod tests {
     }
 
     #[async_trait]
-    impl MerakiNodeSet for FakeMeraki {
-        async fn meraki_subset(&self, node_ids: &[Uuid]) -> anyhow::Result<HashSet<Uuid>> {
+    impl OrgNodeSet for FakeMeraki {
+        async fn org_subset(&self, node_ids: &[Uuid]) -> anyhow::Result<HashSet<Uuid>> {
             if self.fails {
                 anyhow::bail!("no database");
             }
@@ -804,8 +805,8 @@ mod tests {
             "the liveness canary is the safety property, not a convenience"
         );
         assert!(
-            body.contains("meraki_subset("),
-            "Meraki cadences reach seven days; they must be excluded"
+            body.contains("org_subset("),
+            "cloud cadences reach seven days; those nodes must be excluded"
         );
         assert!(
             rule_at < fresh_at,

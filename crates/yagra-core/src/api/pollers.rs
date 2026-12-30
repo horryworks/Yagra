@@ -372,7 +372,7 @@ pub(crate) async fn poller_inventory(admin: &AdminState) -> PollersResponse {
     // does not (ADR-158 B4).
     let node_pools = crate::fleet::pool_coverage::node_counts_by_pool(
         &admin.repo,
-        &admin.meraki_devices,
+        &admin.org_collected,
         &admin.groups,
     )
     .await
@@ -1201,7 +1201,7 @@ async fn set_poller_pool(
             let resolver = super::util::pool_resolver_or_error(&admin).await?;
             let inventory = crate::fleet::pool_coverage::pool_dependent_nodes(
                 &admin.repo,
-                &admin.meraki_devices,
+                &admin.org_collected,
             )
             .await
             .map_err(|e| {

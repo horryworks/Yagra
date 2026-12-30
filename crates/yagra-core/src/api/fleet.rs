@@ -434,7 +434,7 @@ pub(crate) struct FleetWatch {
 /// ones, and the ones with a fresh liveness sample.
 pub(crate) struct WatchInputs {
     nodes: Vec<yagra_common::Node>,
-    meraki: HashSet<Uuid>,
+    org_ids: HashSet<Uuid>,
     fresh: HashSet<Uuid>,
 }
 
@@ -479,7 +479,7 @@ async fn watch_inputs(
         return Ok(inputs);
     }
     let nodes = admin.repo.list_nodes().await?;
-    let meraki = admin.meraki_devices.node_ids().await?;
+    let org_ids = admin.org_collected.node_ids().await?;
     let fresh = st
         .store
         .fresh_node_ids(&NodeKind::LIVENESS_METRICS, COVERAGE_FRESH_SECS)
@@ -488,7 +488,7 @@ async fn watch_inputs(
         .collect();
     let inputs = std::sync::Arc::new(WatchInputs {
         nodes,
-        meraki,
+        org_ids,
         fresh,
     });
     admin
@@ -513,7 +513,7 @@ pub(crate) async fn watch(
         ApiError::from_internal(e.as_ref(), "fleet watch", "failed to count unwatched nodes")
     };
     let inputs = watch_inputs(st, admin).await.map_err(internal)?;
-    let (all, meraki) = (&inputs.nodes, &inputs.meraki);
+    let (all, org_ids) = (&inputs.nodes, &inputs.org_ids);
     let resolver = super::util::pool_resolver(admin).await;
     let pollers_known = st.is_leader.load(std::sync::atomic::Ordering::Acquire);
     // Coverage is a fact about the whole pool, so it is judged over the whole inventory; only the
@@ -521,7 +521,7 @@ pub(crate) async fn watch(
     let uncovered = pollers_known.then(|| {
         let polled: Vec<_> = all
             .iter()
-            .filter(|n| pc::is_pool_polled(n, meraki))
+            .filter(|n| pc::is_pool_polled(n, org_ids))
             .cloned()
             .collect();
         pc::uncovered_pools(
@@ -538,7 +538,7 @@ pub(crate) async fn watch(
     let in_window = st.alerts.operator_window_nodes();
     let n = pc::not_watched(
         &visible,
-        meraki,
+        org_ids,
         &resolver,
         uncovered.as_ref(),
         &inputs.fresh,

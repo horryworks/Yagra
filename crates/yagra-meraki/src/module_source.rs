@@ -15,13 +15,13 @@ mod tests {
     const BASE: &str = env!("CARGO_MANIFEST_DIR");
 
     /// This crate holds itself to the mechanism's invariants, nobody here writes the rule down for
-    /// themselves, and nobody binds their own raw text. Nine files, so the floor is 9: it proves
+    /// themselves, and nobody binds their own raw text. Eight files, so the floor is 8: it proves
     /// the walk found them.
     #[test]
     fn this_crate_is_readable_and_writes_the_rule_down_nowhere() {
         let src = Path::new(BASE).join("src");
-        yagra_common::srcread::assert_crate_is_readable(&src, 9);
-        yagra_common::srcread::assert_no_file_spells_the_attribute(&src, 9, &[]);
-        yagra_common::srcread::assert_no_file_reads_its_own_raw_text(&src, 9, &[]);
+        yagra_common::srcread::assert_crate_is_readable(&src, 8);
+        yagra_common::srcread::assert_no_file_spells_the_attribute(&src, 8, &[]);
+        yagra_common::srcread::assert_no_file_reads_its_own_raw_text(&src, 8, &[]);
     }
 }

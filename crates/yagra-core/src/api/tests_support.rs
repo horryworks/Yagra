@@ -358,6 +358,7 @@ async fn live_state_with(
     let url_checks = Arc::new(crate::monitors::url_check::UrlCheckRepo::new(pool.clone()));
     let dns_checks = Arc::new(crate::monitors::dns_check::DnsCheckRepo::new(pool.clone()));
     let meraki_devices = Arc::new(yagra_meraki::MerakiDeviceRepo::new(pool.clone()));
+    let org_collected = crate::inventory::org_collected::OrgCollected::new(meraki_devices.clone());
     let meraki_orgs = Arc::new(yagra_meraki::MerakiOrgRepo::new(pool.clone()));
     let meraki_inventory = Arc::new(yagra_meraki::inventory::MerakiInventoryRepo::new(
         pool.clone(),
@@ -475,7 +476,7 @@ async fn live_state_with(
                 collection,
                 url_checks: url_checks.clone(),
                 dns_checks: dns_checks.clone(),
-                meraki_devices: meraki_devices.clone(),
+                org_collected: org_collected.clone(),
                 wireless: Arc::new(crate::topology::wireless::WirelessRepo::new(pool.clone())),
                 settings: repo.clone(),
                 l3: l3_repo.clone(),
@@ -519,6 +520,7 @@ async fn live_state_with(
         netbox: Arc::new(yagra_netbox::NetboxRepo::new(pool.clone())),
         census: Arc::new(yagra_census::CensusRepo::new(pool.clone())),
         meraki_devices,
+        org_collected,
         fleet_watch_inputs: Default::default(),
         events: events_repo,
         coordinator: Arc::new(crate::fleet::coordinator::Coordinator::new(

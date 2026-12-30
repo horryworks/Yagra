@@ -29,6 +29,8 @@ pub mod config_backup;
 pub mod config_gen;
 pub mod config_remote;
 pub mod config_save;
+/// What every integration that imports devices from a cloud service decides the same way (ADR-299).
+pub mod device_import;
 pub mod groups;
 /// The outbound HTTP client core and its integrations build (ADR-184). Apart from
 /// `yagra-transport`, whose clients talk to monitored devices under the operator's TLS policy.

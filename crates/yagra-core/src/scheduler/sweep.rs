@@ -7,6 +7,7 @@
 
 use crate::fleet::coordinator::Coordinator;
 use crate::fleet::poolres;
+use crate::inventory::org_collected::OrgCollected;
 use crate::scheduler;
 use crate::topology::wireless;
 use futures::stream::StreamExt;
@@ -102,14 +103,14 @@ fn group_by_pool(
     groups
 }
 
-/// The side tables naming nodes no pool poller polls — a Meraki device is owned by core's org
-/// collector, an imported wireless AP by its controller's AP walk (ADR-064). Both are read once per
+/// The side tables naming nodes no pool poller polls — a cloud-managed device is owned by its
+/// organization's collector, an imported wireless AP by its controller's AP walk (ADR-064). Both are read once per
 /// rebuilt round and their nodes dropped from every pool's desired set.
 ///
 /// A struct because the second one made [`run_scheduler`]'s argument list eight long, and two
 /// `Arc<…Repo>` parameters next to each other are where a swap compiles (`extensibility.md` §3).
 pub(crate) struct CollectedElsewhere {
-    pub(crate) meraki: Arc<yagra_meraki::MerakiDeviceRepo>,
+    pub(crate) orgs: OrgCollected,
     pub(crate) wireless: Arc<wireless::WirelessRepo>,
 }
 
@@ -159,7 +160,7 @@ pub(crate) async fn run_scheduler(
     let mut ap_node_ids: std::collections::HashSet<Uuid> = std::collections::HashSet::new();
     // The same, for nodes the Meraki organization collector polls (ADR-164 Inc.4). A Meraki node's
     // address is `0.0.0.0` whenever the Dashboard reports none, and it is never pinged on purpose.
-    let mut meraki_node_ids: std::collections::HashSet<Uuid> = std::collections::HashSet::new();
+    let mut org_node_ids: std::collections::HashSet<Uuid> = std::collections::HashSet::new();
     // ADR-009 Increment 1. Three facts the three-way mode decision needs, and none of them can come
     // from the coordinator's live registry — which is exactly the point, because that registry is
     // in-memory and therefore empty for the first beat-interval of every core process.
@@ -270,12 +271,12 @@ pub(crate) async fn run_scheduler(
                 // not ask (`the_scheduler_path_never_asks_whether_a_node_is_meraki`), so one failed
                 // query sent ICMP and SNMP jobs to every Meraki node for a round.
                 keep_on_failure(
-                    &mut meraki_node_ids,
-                    elsewhere.meraki.node_ids().await,
-                    "Meraki device",
+                    &mut org_node_ids,
+                    elsewhere.orgs.node_ids().await,
+                    "organization-collected",
                 );
                 let collected_elsewhere: HashSet<Uuid> =
-                    meraki_node_ids.union(&ap_node_ids).copied().collect();
+                    org_node_ids.union(&ap_node_ids).copied().collect();
                 // Pair each node with its resolved interval, and find the round's smallest so the
                 // jitter window matches the sleep period (a node is never double-scheduled per round).
                 let resolved: Vec<_> = nodes

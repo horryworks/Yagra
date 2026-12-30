@@ -485,6 +485,7 @@ async fn run_live(cfg: Config, metrics: PrometheusHandle) -> anyhow::Result<()> 
     let netbox = Arc::new(yagra_netbox::NetboxRepo::new(repo.pool()));
     let census = Arc::new(yagra_census::CensusRepo::new(repo.pool()));
     let meraki_devices = Arc::new(yagra_meraki::MerakiDeviceRepo::new(repo.pool()));
+    let org_collected = inventory::org_collected::OrgCollected::new(meraki_devices.clone());
     let meraki_inflight = Arc::new(yagra_meraki::MerakiInflight::new());
 
     // Distributed poller pool (ADR-009/020): the coordinator is core's live poller registry +
@@ -687,7 +688,7 @@ async fn run_live(cfg: Config, metrics: PrometheusHandle) -> anyhow::Result<()> 
             collection: collection.clone(),
             url_checks: url_checks.clone(),
             dns_checks: dns_checks.clone(),
-            meraki_devices: meraki_devices.clone(),
+            org_collected: org_collected.clone(),
             wireless: wireless_repo.clone(),
             settings: repo.clone(),
             l3: l3_repo.clone(),
@@ -882,6 +883,7 @@ async fn run_live(cfg: Config, metrics: PrometheusHandle) -> anyhow::Result<()> 
         no_reading: no_reading.clone(),
         meraki_inflight: meraki_inflight.clone(),
         meraki_devices: meraki_devices.clone(),
+        org_collected: org_collected.clone(),
         meraki_orgs: meraki_orgs.clone(),
         meraki_inventory: meraki_inventory.clone(),
         meraki_sync: meraki_sync.clone(),
@@ -998,6 +1000,7 @@ async fn run_live(cfg: Config, metrics: PrometheusHandle) -> anyhow::Result<()> 
         netbox: netbox.clone(),
         census: census.clone(),
         meraki_devices,
+        org_collected,
         fleet_watch_inputs: Default::default(),
         events: events_repo,
         coordinator: coordinator.clone(),
@@ -1205,6 +1208,8 @@ struct LeaderTasks {
     no_reading: yagra_alert::no_reading::NoReadingHandle,
     meraki_inflight: Arc<yagra_meraki::MerakiInflight>,
     meraki_devices: Arc<yagra_meraki::MerakiDeviceRepo>,
+    /// Nodes a cloud organization collector polls, so no pool poller does.
+    org_collected: inventory::org_collected::OrgCollected,
     meraki_orgs: Arc<yagra_meraki::MerakiOrgRepo>,
     /// The organizations' device listings: the topology derivation reads each bound device's MAC
     /// from it (ADR-191 Inc.7).
@@ -1676,7 +1681,7 @@ impl LeaderTasks {
                 self.dispatcher.clone(),
                 self.scheduler_stats.clone(),
                 scheduler::CollectedElsewhere {
-                    meraki: self.meraki_devices.clone(),
+                    orgs: self.org_collected.clone(),
                     wireless: self.wireless.clone(),
                 },
                 self.coordinator.clone(),
@@ -1862,7 +1867,7 @@ impl LeaderTasks {
             alerts::stale::run_stale_check_watch(
                 self.alerts.clone(),
                 self.store.clone(),
-                self.meraki_devices.clone(),
+                Arc::new(self.org_collected.clone()),
                 self.alert_sink(delivery, "a stale-check resolution"),
             ),
         );
@@ -1871,7 +1876,7 @@ impl LeaderTasks {
             fleet::pool_coverage::run_pool_coverage_watch(
                 self.coordinator.clone(),
                 self.repo.clone(),
-                self.meraki_devices.clone(),
+                self.org_collected.clone(),
                 self.groups.clone(),
                 self.alerts.clone(),
                 self.alert_sink(delivery, "a pool-coverage transition"),

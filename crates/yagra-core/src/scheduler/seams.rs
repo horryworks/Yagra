@@ -39,6 +39,7 @@ use uuid::Uuid;
 use yagra_common::{DnsCheckConfig, NodeId, ScopedCollectionItem, UrlCheckConfig};
 
 use crate::discover::collection::CollectionRepo;
+use crate::inventory::org_collected::OrgCollected;
 use crate::monitors::dns_check::DnsCheckRepo;
 use crate::monitors::url_check::UrlCheckRepo;
 use crate::topology::l3::L3Repo;
@@ -46,7 +47,6 @@ use crate::topology::wireless::WirelessRepo;
 use yagra_base::repo::adjacency_settings::AdjacencySettings;
 use yagra_base::repo::NodeRepo;
 use yagra_base::secrets::CredentialStore;
-use yagra_meraki::MerakiDeviceRepo;
 
 // ── Single-purpose monitor bindings ──────────────────────────────────────────────────────────
 
@@ -58,11 +58,11 @@ use yagra_meraki::MerakiDeviceRepo;
 /// would put the two halves of one decision behind two seams.
 #[async_trait]
 pub(super) trait MonitorBindings: Send + Sync {
-    /// Whether the node is polled by the Meraki org collector. `bool` on purpose — see the module
+    /// Whether a cloud organization collector polls the node ([`OrgCollected`]). `bool` on purpose — see the module
     /// doc; the caller has never needed the configuration itself.
-    async fn meraki_bound(&self, node: Uuid) -> anyhow::Result<bool>;
+    async fn org_collected(&self, node: Uuid) -> anyhow::Result<bool>;
     /// Whether the node is an imported wireless access point, answered for by its controller's AP
-    /// walk (ADR-064). `bool` for the same reason as [`Self::meraki_bound`].
+    /// walk (ADR-064). `bool` for the same reason as [`Self::org_collected`].
     async fn wireless_ap_bound(&self, node: Uuid) -> anyhow::Result<bool>;
     async fn url_config(&self, node: Uuid) -> anyhow::Result<Option<UrlCheckConfig>>;
     async fn dns_config(&self, node: Uuid) -> anyhow::Result<Option<DnsCheckConfig>>;
@@ -75,7 +75,7 @@ pub(super) trait MonitorBindings: Send + Sync {
 
 /// The production implementation: the four side-table repositories.
 pub(super) struct RepoBindings {
-    meraki: Arc<MerakiDeviceRepo>,
+    orgs: OrgCollected,
     wireless: Arc<WirelessRepo>,
     url: Arc<UrlCheckRepo>,
     dns: Arc<DnsCheckRepo>,
@@ -83,13 +83,13 @@ pub(super) struct RepoBindings {
 
 impl RepoBindings {
     pub(super) const fn new(
-        meraki: Arc<MerakiDeviceRepo>,
+        orgs: OrgCollected,
         wireless: Arc<WirelessRepo>,
         url: Arc<UrlCheckRepo>,
         dns: Arc<DnsCheckRepo>,
     ) -> Self {
         Self {
-            meraki,
+            orgs,
             wireless,
             url,
             dns,
@@ -99,8 +99,8 @@ impl RepoBindings {
 
 #[async_trait]
 impl MonitorBindings for RepoBindings {
-    async fn meraki_bound(&self, node: Uuid) -> anyhow::Result<bool> {
-        Ok(self.meraki.get(node).await?.is_some())
+    async fn org_collected(&self, node: Uuid) -> anyhow::Result<bool> {
+        self.orgs.contains(node).await
     }
 
     async fn wireless_ap_bound(&self, node: Uuid) -> anyhow::Result<bool> {

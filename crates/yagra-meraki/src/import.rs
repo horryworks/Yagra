@@ -7,7 +7,7 @@
 //! differ in anything else, so everything after the pick lives here, once:
 //! - [`ImportResolver::filings`] — where a device goes. The IP-range match is PostgreSQL's
 //!   (`GroupRepo::match_address_prefixes`), the fold and the plan are pure
-//!   ([`crate::filing`]); this only strings them together. The organization's device list
+//!   ([`yagra_base::device_import::filing`]); this only strings them together. The organization's device list
 //!   calls it as well, to say where a device *would* go, so the page cannot promise one folder and
 //!   the import use another.
 //! - [`ImportResolver::resolve`] — the profile, the name a nameless device goes by, the filing.
@@ -22,9 +22,9 @@ use std::sync::Arc;
 
 use uuid::Uuid;
 
-use crate::filing::{addresses_to_match, plan_filing, Filing};
 use crate::inventory::{takes_lan_from_vlans, DeviceRecord, MerakiDeviceState};
 use crate::MerakiImportDevice;
+use yagra_base::device_import::filing::{addresses_in_a_range, file_addresses, Filing};
 use yagra_base::groups::GroupRepo;
 use yagra_base::repo::NodeRepo;
 
@@ -163,9 +163,7 @@ impl ImportResolver {
 
     /// One [`Filing`] per address, in order, and whether any folder has an IP range.
     ///
-    /// 🚨 **A failed range read is an error, never "no range matched".** Falling back to the network
-    /// folders would turn "the database could not be read" into a filing decision, and put a site's
-    /// devices in the wrong place with a success to show for it.
+    /// The rule is [`file_addresses`]'s.
     ///
     /// Unscoped on purpose: every caller has already refused a folder-scoped account (the API), or
     /// is the system itself (the sync), so there is no scope to narrow by.
@@ -174,20 +172,7 @@ impl ImportResolver {
         addresses: &[Option<IpAddr>],
         file_by_prefix: bool,
     ) -> anyhow::Result<(Vec<Filing>, bool)> {
-        let ranges_configured = self.groups.any_prefixes(None).await?;
-        let fold = if file_by_prefix && ranges_configured {
-            let asked = addresses_to_match(addresses);
-            let hits = self.groups.match_address_prefixes(&asked, None).await?;
-            yagra_base::groups::fold_prefix_matches(&asked, hits)
-        } else {
-            // Nothing to ask, or nothing to ask against: an empty answer, which `plan_filing` reads
-            // as "no range holds it" for every address.
-            yagra_base::groups::fold_prefix_matches::<IpAddr>(&[], Vec::new())
-        };
-        Ok((
-            plan_filing(addresses, &fold, file_by_prefix),
-            ranges_configured,
-        ))
+        file_addresses(&self.groups, addresses, file_by_prefix).await
     }
 
     /// Which of `addresses` lie inside some folder's IP range — what picks an MX's address out of
@@ -200,16 +185,7 @@ impl ImportResolver {
         &self,
         addresses: &[IpAddr],
     ) -> anyhow::Result<std::collections::HashSet<IpAddr>> {
-        if addresses.is_empty() || !self.groups.any_prefixes(None).await? {
-            return Ok(std::collections::HashSet::new());
-        }
-        Ok(self
-            .groups
-            .match_address_prefixes(addresses, None)
-            .await?
-            .into_iter()
-            .map(|hit| hit.key)
-            .collect())
+        addresses_in_a_range(&self.groups, addresses).await
     }
 
     /// Resolve each candidate's filing, profile and display name.

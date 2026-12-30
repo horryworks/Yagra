@@ -17,7 +17,6 @@
 //! `yagra-core/src/program_guards.rs`, which reads this crate's tree too.
 
 pub mod bounds;
-pub mod filing;
 pub mod health;
 pub mod import;
 pub mod inventory;
@@ -27,7 +26,7 @@ pub mod schedule;
 pub mod sync;
 
 use std::collections::{HashMap, HashSet};
-use std::net::{IpAddr, Ipv4Addr};
+use std::net::IpAddr;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -38,7 +37,8 @@ pub use yagra_base::groups::{network_group_id, org_group_id};
 use yagra_bus::{MerakiCollectCheck, MerakiDeviceRef};
 use yagra_common::{MerakiDeviceConfig, MerakiTier};
 
-use crate::filing::{Filing, MerakiFiled};
+use yagra_base::device_import::filing::{Filed as MerakiFiled, Filing};
+use yagra_base::device_import::write::{ensure_folder, insert_node, DeviceNode};
 use yagra_base::secrets::{CredentialStore, MerakiApiSecret, KIND_MERAKI_API};
 
 /// Default page-size cap sent to paginated Dashboard endpoints.
@@ -745,18 +745,8 @@ impl MerakiOrgRepo {
         let id = Uuid::new_v4();
         let group = org_group_id(id);
         let mut tx = self.pool.begin().await?;
-        // Root group at the HostTree top level (no parent — single-tenant decision). `sort_order`
-        // is appended over the whole top-level scope (ADR-162): left at its DEFAULT 0 the org
-        // folder would sit above everything an operator has arranged there.
-        let order = yagra_base::groups::append_base_sql("NULL", "");
-        sqlx::query(&format!(
-            "INSERT INTO node_groups (id, name, group_type, parent_id, sort_order) \
-             VALUES ($1, $2, 'region', NULL, {order} + 1) ON CONFLICT (id) DO NOTHING"
-        ))
-        .bind(group)
-        .bind(name)
-        .execute(&mut *tx)
-        .await?;
+        // Root group at the HostTree top level (no parent — single-tenant decision).
+        ensure_folder(&mut tx, group, name, "region", None).await?;
         sqlx::query(
             "INSERT INTO meraki_orgs (id, org_id, name, base_url, credential_id, group_id) \
              VALUES ($1, $2, $3, $4, $5, $6)",
@@ -1313,18 +1303,9 @@ impl MerakiOrgRepo {
                 Some(folder) => folder,
                 None => {
                     if !root_ready {
-                        // Top level, appended over that whole scope (ADR-162). A no-op when the
-                        // folder is where `create` put it — or wherever an operator moved it.
-                        let order = yagra_base::groups::append_base_sql("NULL", "");
-                        sqlx::query(&format!(
-                            "INSERT INTO node_groups (id, name, group_type, parent_id, sort_order) \
-                             VALUES ($1, $2, 'region', NULL, {order} + 1) \
-                             ON CONFLICT (id) DO NOTHING"
-                        ))
-                        .bind(root)
-                        .bind(&org.name)
-                        .execute(&mut *tx)
-                        .await?;
+                        // A no-op when the folder is where `create` put it, or wherever an
+                        // operator moved it.
+                        ensure_folder(&mut tx, root, &org.name, "region", None).await?;
                         sqlx::query(
                             "UPDATE meraki_orgs SET group_id = $2, updated_at = now() \
                              WHERE id = $1 AND group_id IS DISTINCT FROM $2",
@@ -1335,48 +1316,29 @@ impl MerakiOrgRepo {
                         .await?;
                         root_ready = true;
                     }
-                    // Network folder (idempotent), parented to the org root folder. Appended over
-                    // the parent's whole scope (ADR-162) — that folder holds nodes as well.
+                    // Network folder, parented to the org root folder.
                     let network = network_group_id(org.id, &d.network_id);
                     if networks_ready.insert(network) {
-                        let order = yagra_base::groups::append_base_sql("$3", "");
-                        sqlx::query(&format!(
-                            "INSERT INTO node_groups (id, name, group_type, parent_id, sort_order) \
-                             VALUES ($1, $2, 'site', $3, {order} + 1) ON CONFLICT (id) DO NOTHING"
-                        ))
-                        .bind(network)
-                        .bind(&d.network_name)
-                        .bind(root)
-                        .execute(&mut *tx)
-                        .await?;
+                        ensure_folder(&mut tx, network, &d.network_name, "site", Some(root))
+                            .await?;
                     }
                     network
                 }
             };
 
             let node_id = device_node_id(&d.serial);
-            let address = d.lan_ip.unwrap_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED));
-            // Appended over the destination folder's whole scope (ADR-162). Left at its DEFAULT 0
-            // every imported device would sit above that folder's sub-folders.
-            //
-            // `ON CONFLICT DO NOTHING` because the id is derived: a node can already stand at it
-            // with no binding (one carried here by a configuration bundle, which knows nothing of
-            // `meraki_devices`). That node *is* this device, so it is bound below where it stands
-            // rather than failing the batch on the primary key.
-            let node_order = yagra_base::groups::append_base_sql("$6", "");
-            sqlx::query(&format!(
-                "INSERT INTO nodes \
-                   (id, name, address, profile_id, vendor, model, group_id, sort_order) \
-                 VALUES ($1, $2, $3::inet, $4, 'Cisco Meraki', $5, $6, {node_order} + 1) \
-                 ON CONFLICT (id) DO NOTHING"
-            ))
-            .bind(node_id)
-            .bind(&d.name)
-            .bind(address.to_string())
-            .bind(d.profile_id)
-            .bind(&d.model)
-            .bind(group)
-            .execute(&mut *tx)
+            insert_node(
+                &mut tx,
+                &DeviceNode {
+                    id: node_id,
+                    name: &d.name,
+                    address: d.lan_ip,
+                    profile_id: d.profile_id,
+                    vendor: "Cisco Meraki",
+                    model: d.model.as_deref(),
+                    folder: group,
+                },
+            )
             .await?;
 
             sqlx::query(
@@ -3002,7 +2964,7 @@ mod tests {
             .expect("the device with no LAN address");
         assert_eq!(
             unaddressed.address,
-            std::net::IpAddr::V4(Ipv4Addr::UNSPECIFIED),
+            std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED),
             "a device Meraki reported no address for did not fall back to the placeholder"
         );
 

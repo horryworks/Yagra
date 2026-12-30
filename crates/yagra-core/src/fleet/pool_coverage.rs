@@ -26,13 +26,13 @@ use std::sync::Arc;
 use crate::alerts::AlertManager;
 use crate::fleet::coordinator::{Coordinator, PollerView};
 use crate::fleet::poolres::PoolResolver;
+use crate::inventory::org_collected::OrgCollected;
 use yagra_alert::action::AlertSink;
 use yagra_alert::engine::POOL_COVERAGE_METRIC as COVERAGE_METRIC;
 use yagra_alert::Alert;
 use yagra_base::groups::GroupRepo;
 use yagra_base::repo::NodeRepo;
 use yagra_common::Node;
-use yagra_meraki::MerakiDeviceRepo;
 // Self-import so the watch loop below keeps the `pool_coverage::` paths it was written with. It
 // lived in `main.rs` until ADR-083, where those paths were the only way to name this module; the
 // alternative was to strip 9 prefixes and make the move stop being verifiable by diff.
@@ -151,12 +151,12 @@ pub fn coverage(
 /// deployment whose `default` pool has no registered poller into a permanent false alarm.
 pub async fn node_counts_by_pool(
     repo: &NodeRepo,
-    meraki: &MerakiDeviceRepo,
+    orgs: &OrgCollected,
     groups: &GroupRepo,
 ) -> anyhow::Result<HashMap<String, usize>> {
     let resolver = PoolResolver::build(groups.pool_rows().await?);
     Ok(count_by_pool(
-        &pool_dependent_nodes(repo, meraki).await?,
+        &pool_dependent_nodes(repo, orgs).await?,
         &resolver,
     ))
 }
@@ -175,8 +175,8 @@ pub fn count_by_pool(nodes: &[Node], resolver: &PoolResolver) -> HashMap<String,
 
 /// The nodes whose polling depends on a pool having a live poller.
 ///
-/// 🔑 **The Meraki exclusion is defined here and only here.** Core’s org collector polls
-/// Meraki-managed nodes directly, so no pool poller stands between them and their data — counting
+/// 🔑 **The exclusion of cloud-managed nodes ([`OrgCollected`]) is defined here and only here.**
+/// Their organization's collector polls them, so no pool poller stands between them and their data — counting
 /// them would put a Meraki-only deployment into a permanent false alarm, and *moving* them with a
 /// pool would promise something the pool does not deliver.
 ///
@@ -192,23 +192,23 @@ pub fn count_by_pool(nodes: &[Node], resolver: &PoolResolver) -> HashMap<String,
 /// answer: whether to refuse a poller move, which nodes a takeover pins (ADR-158 B4).
 pub async fn pool_dependent_nodes(
     repo: &NodeRepo,
-    meraki: &MerakiDeviceRepo,
+    orgs: &OrgCollected,
 ) -> anyhow::Result<Vec<Node>> {
-    let meraki_ids = meraki.node_ids().await?;
+    let org_ids = orgs.node_ids().await?;
     Ok(repo
         .list_nodes()
         .await?
         .into_iter()
-        .filter(|n| is_pool_polled(n, &meraki_ids))
+        .filter(|n| is_pool_polled(n, &org_ids))
         .collect())
 }
 
-/// Whether `node`'s polling depends on a pool poller: everything but a Meraki-managed node. The
+/// Whether `node`'s polling depends on a pool poller: everything but a cloud-managed node. The
 /// one spelling of the exclusion described on [`pool_dependent_nodes`], for a caller that already
-/// holds the inventory and the Meraki ids.
+/// holds the inventory and the [`OrgCollected`] ids.
 #[must_use]
-pub fn is_pool_polled(node: &Node, meraki_ids: &HashSet<uuid::Uuid>) -> bool {
-    !meraki_ids.contains(&node.id.as_uuid())
+pub fn is_pool_polled(node: &Node, org_ids: &HashSet<uuid::Uuid>) -> bool {
+    !org_ids.contains(&node.id.as_uuid())
 }
 
 /// The pools that have nodes and no live poller — [`PoolCoverage::is_uncovered`] over a whole
@@ -255,7 +255,7 @@ pub struct NotWatched {
 #[must_use]
 pub fn not_watched(
     nodes: &[Node],
-    meraki_ids: &HashSet<uuid::Uuid>,
+    org_ids: &HashSet<uuid::Uuid>,
     resolver: &PoolResolver,
     uncovered: Option<&HashSet<String>>,
     fresh: &HashSet<uuid::Uuid>,
@@ -263,7 +263,7 @@ pub fn not_watched(
 ) -> NotWatched {
     let mut out = NotWatched::default();
     for n in nodes {
-        let polled = is_pool_polled(n, meraki_ids);
+        let polled = is_pool_polled(n, org_ids);
         if polled {
             out.pool_polled += 1;
             if uncovered.is_some_and(|u| u.contains(resolver.resolve_pool(n))) {
@@ -552,7 +552,7 @@ pub use yagra_common::clock::now_unix_ms;
 pub(crate) async fn run_pool_coverage_watch(
     coordinator: Arc<Coordinator>,
     repo: Arc<NodeRepo>,
-    meraki: Arc<yagra_meraki::MerakiDeviceRepo>,
+    orgs: OrgCollected,
     groups: Arc<groups::GroupRepo>,
     alerts: Arc<AlertManager>,
     sink: Arc<dyn AlertSink>,
@@ -581,7 +581,7 @@ pub(crate) async fn run_pool_coverage_watch(
 
         let generation = config_gen::current();
         if cached.as_ref().is_none_or(|(gen, _)| *gen != generation) {
-            let read = pool_coverage::node_counts_by_pool(&repo, &meraki, &groups).await;
+            let read = pool_coverage::node_counts_by_pool(&repo, &orgs, &groups).await;
             pool_coverage::remember(&mut cached, generation, read);
         }
         let Some((_, node_pools)) = cached.as_ref() else {
@@ -1194,10 +1194,12 @@ mod tests {
 
     use yagra_base::pgtest;
 
-    fn stores(pool: &sqlx::PgPool) -> (NodeRepo, MerakiDeviceRepo, GroupRepo) {
+    fn stores(pool: &sqlx::PgPool) -> (NodeRepo, OrgCollected, GroupRepo) {
         (
             pgtest::repo(pool.clone()),
-            MerakiDeviceRepo::new(pool.clone()),
+            OrgCollected::new(std::sync::Arc::new(yagra_meraki::MerakiDeviceRepo::new(
+                pool.clone(),
+            ))),
             GroupRepo::new(pool.clone()),
         )
     }

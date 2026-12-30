@@ -5,6 +5,8 @@
 /// Which node a syslog line, a trap or a flow export came from, by every address a node is known
 /// by (ADR-245). Shared by the event matcher and the flow ingest.
 pub(crate) mod address_book;
+/// Which nodes a cloud organization collector answers for, so no pool poller polls them (ADR-299).
+pub mod org_collected;
 /// Per-account pins on the inventory tree (ADR-146).
 pub(crate) mod pins;
 // Which subnets a folder's devices carry that its IP ranges do not cover (ADR-170).

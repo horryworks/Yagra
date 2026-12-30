@@ -1,25 +1,20 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Where an imported Meraki device is filed (ADR-164): the folder whose IP range holds its address,
-//! or — for everything else — the organization's own `Organization ▸ Network` folder.
+//! Where an imported device is filed (ADR-164, shared since ADR-299): the folder whose IP range
+//! holds its address, or, for everything else, the folder its own integration keeps for it.
 //!
-//! Pure on purpose. [`yagra_base::groups::GroupRepo::match_address_prefixes`] decides which ranges
-//! contain an address and [`yagra_base::groups::fold_prefix_matches`] decides whether one folder claims
-//! it or two do; what is left is the part specific to Meraki — which devices are asked about at all,
-//! and what each of the four non-answers means — and that is the part a wrong line in would file a
-//! device into a site nobody chose.
-//!
-//! Until this module a Meraki device went under its network's folder unconditionally, so a
-//! deployment whose folders mirror its sites (by hand, or through the NetBox sync) held every
-//! Meraki device twice over: once where the site's other equipment lives, in the operator's head,
-//! and once in a parallel tree the import built.
+//! [`plan_filing`] is pure: [`GroupRepo::match_address_prefixes`] decides which ranges contain an
+//! address and [`fold_prefix_matches`] whether one folder claims it or two do; what is left is
+//! which devices are asked about at all, and what each of the four non-answers means. That is the
+//! part a wrong line in would file a device into a site nobody chose. [`file_addresses`] and
+//! [`addresses_in_a_range`] are the two questions an importer asks, strung together.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::net::IpAddr;
 
 use serde::Serialize;
 use uuid::Uuid;
 
-use yagra_base::groups::PrefixFold;
+use crate::groups::{fold_prefix_matches, GroupRepo, PrefixFold};
 
 /// What the IP-range match said about one device.
 ///
@@ -94,7 +89,7 @@ pub enum FilingReason {
 
 #[cfg(test)]
 impl FilingReason {
-    /// Every reason. Test-only, like `MerakiDeviceState::ALL`: nothing in production iterates them.
+    /// Every reason. Test-only, like `DeviceState::ALL`: nothing in production iterates them.
     const ALL: [Self; 7] = [
         Self::Matched,
         Self::Ambiguous,
@@ -108,7 +103,7 @@ impl FilingReason {
 
 /// The addresses worth asking the match about: each usable one, once.
 ///
-/// The unspecified address never reaches here — [`crate::inventory::usable_address`] drops it
+/// The unspecified address never reaches here — [`super::state::usable_address`] drops it
 /// where the address is parsed — because the importer writes `0.0.0.0` on a node that has none, and
 /// a folder carrying `0.0.0.0/0` would otherwise collect every address-less device.
 #[must_use]
@@ -125,7 +120,7 @@ pub fn addresses_to_match(addresses: &[Option<IpAddr>]) -> Vec<IpAddr> {
 /// One [`Filing`] per device, in the order the devices were given.
 ///
 /// `fold` is the answer for [`addresses_to_match`]. An address the fold does not mention at all is
-/// `Unmatched` — the same fail-closed reading [`yagra_base::groups::fold_prefix_matches`] gives a key the
+/// `Unmatched` — the same fail-closed reading [`crate::groups::fold_prefix_matches`] gives a key the
 /// query dropped.
 #[must_use]
 pub fn plan_filing(
@@ -162,12 +157,64 @@ pub fn plan_filing(
         .collect()
 }
 
+/// One [`Filing`] per address, in order, and whether any folder has an IP range.
+///
+/// 🚨 **A failed range read is an error, never "no range matched".** Falling back to the network
+/// folders would turn "the database could not be read" into a filing decision, and put a site's
+/// devices in the wrong place with a success to show for it.
+///
+/// Unscoped on purpose: every caller has already refused a folder-scoped account (the API), or
+/// is the system itself (the sync), so there is no scope to narrow by.
+pub async fn file_addresses(
+    groups: &GroupRepo,
+    addresses: &[Option<IpAddr>],
+    file_by_prefix: bool,
+) -> anyhow::Result<(Vec<Filing>, bool)> {
+    let ranges_configured = groups.any_prefixes(None).await?;
+    let fold = if file_by_prefix && ranges_configured {
+        let asked = addresses_to_match(addresses);
+        let hits = groups.match_address_prefixes(&asked, None).await?;
+        fold_prefix_matches(&asked, hits)
+    } else {
+        // Nothing to ask, or nothing to ask against: an empty answer, which `plan_filing` reads
+        // as "no range holds it" for every address.
+        fold_prefix_matches::<IpAddr>(&[], Vec::new())
+    };
+    Ok((
+        plan_filing(addresses, &fold, file_by_prefix),
+        ranges_configured,
+    ))
+}
+
+/// Which of `addresses` lie inside some folder's IP range — what picks an MX's address out of
+/// its VLANs (decision 28). One statement for all of them, the one [`file_addresses`] asks.
+///
+/// 🚨 **A failed read is an error, never "none of them".** An empty answer makes every MX take
+/// its lowest VLAN, and the next sync that reads the ranges moves them back: a database hiccup
+/// would rewrite hundreds of node addresses twice.
+pub async fn addresses_in_a_range(
+    groups: &GroupRepo,
+    addresses: &[IpAddr],
+) -> anyhow::Result<HashSet<IpAddr>> {
+    if addresses.is_empty() || !groups.any_prefixes(None).await? {
+        return Ok(HashSet::new());
+    }
+    Ok(groups
+        .match_address_prefixes(addresses, None)
+        .await?
+        .into_iter()
+        .map(|hit| hit.key)
+        .collect())
+}
+
 /// How the devices an import **created** were filed. Skipped devices are not counted.
 ///
 /// The four add up to the number imported, except when the match was switched off — then all four
 /// are zero, because nothing was asked and "unmatched" would be a claim about ranges nobody read.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, utoipa::ToSchema)]
-pub struct MerakiFiled {
+// The published name is the one API clients already have; the wire is what they read.
+#[schema(as = MerakiFiled)]
+pub struct Filed {
     /// Filed into the one folder whose IP range holds the device's address.
     pub matched: u32,
     /// Two or more folders claimed the address equally; filed under the network folder.
@@ -178,7 +225,7 @@ pub struct MerakiFiled {
     pub no_address: u32,
 }
 
-impl MerakiFiled {
+impl Filed {
     /// Count one created device.
     pub fn count(&mut self, filing: &Filing) {
         match filing {
@@ -293,20 +340,20 @@ mod tests {
         let f = fold(&[("10.1.0.5", 7, "10.1.0.0/24")], &[], &[]);
         let plan = plan_filing(&[Some(ip("10.1.0.5")), None], &f, false);
         assert_eq!(plan, vec![Filing::NotAsked, Filing::NotAsked]);
-        let mut filed = MerakiFiled::default();
+        let mut filed = Filed::default();
         for p in &plan {
             filed.count(p);
         }
         assert_eq!(
             filed,
-            MerakiFiled::default(),
+            Filed::default(),
             "nothing was asked, so nothing is claimed"
         );
     }
 
     #[test]
     fn the_counts_add_up_to_what_was_created() {
-        let mut filed = MerakiFiled::default();
+        let mut filed = Filed::default();
         for f in [
             Filing::Matched {
                 folder: Uuid::from_u128(1),
@@ -321,7 +368,7 @@ mod tests {
         }
         assert_eq!(
             filed,
-            MerakiFiled {
+            Filed {
                 matched: 1,
                 ambiguous: 1,
                 unmatched: 2,

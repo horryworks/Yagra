@@ -44,7 +44,7 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use yagra_meraki::filing::{Filing, FilingReason, MerakiFiled};
+use yagra_base::device_import::filing::{Filed as MerakiFiled, Filing, FilingReason};
 use yagra_meraki::import::ImportCandidate;
 use yagra_meraki::inventory::{DeviceRecord, MerakiDeviceCounts, MerakiDeviceState};
 use yagra_meraki::sync::MerakiSyncFailure;

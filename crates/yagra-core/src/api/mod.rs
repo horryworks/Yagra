@@ -279,6 +279,8 @@ pub struct AdminState {
     pub census: Arc<yagra_census::CensusRepo>,
     /// Per-node Cisco Meraki device bindings.
     pub meraki_devices: Arc<yagra_meraki::MerakiDeviceRepo>,
+    /// Nodes a cloud organization collector polls, so no pool poller does.
+    pub org_collected: crate::inventory::org_collected::OrgCollected,
     /// The fleet-wide reads behind `GET /fleet/watch`, shared by every caller for a few seconds
     /// (`fleet::WatchInputsCache`): the shell asks on every screen of every open tab.
     pub fleet_watch_inputs: fleet::WatchInputsCache,
