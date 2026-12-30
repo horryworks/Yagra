@@ -28,6 +28,7 @@
     "polledByPending": "未割り当て",
     "polledByWirelessController": "担当の無線コントローラ",
     "polledByMeraki": "Meraki コレクタ",
+    "polledByCloud": "クラウドのコレクタ",
     "polledByUnknown": "不明",
     "wirelessController": "所属コントローラ",
     "nameRequired": "名前は必須です。",
@@ -59,7 +60,8 @@
     "device": "デバイス（ICMP / SNMP）",
     "url": "URL 監視（HTTP / HTTPS）",
     "dns": "DNS 監視（名前解決）",
-    "meraki": "Cisco Meraki (Dashboard API)"
+    "meraki": "Cisco Meraki (Dashboard API)",
+    "cloud": "クラウドのサービスが管理（API）"
   },
   "kindBadge": {
     "accessPoint": "アクセスポイント",
@@ -442,8 +444,8 @@
     "body": "ノード <b>{{name}}</b> を削除しますか？インベントリの項目とインターフェースが消えます。この操作は取り消せません。"
   },
   "overview": {
-    "collectionFault": "{{org}} の Meraki API が応答していません（{{reason}}）。ここに表示している状態は、最後に取得したときのものです。{{since}} に、この組織についてのアラートが出ています。",
-    "collectionFaultNoReason": "{{org}} の Meraki API が応答していません。ここに表示している状態は、最後に取得したときのものです。{{since}} に、この組織についてのアラートが出ています。",
+    "collectionFault": "{{org}} について {{service}} から取得できていません（{{reason}}）。ここに表示している状態は、最後に取得したときのものです。{{since}} に、この組織についてのアラートが出ています。",
+    "collectionFaultNoReason": "{{org}} について {{service}} から取得できていません。ここに表示している状態は、最後に取得したときのものです。{{since}} に、この組織についてのアラートが出ています。",
     "collectionFaultLink": "組織の設定を開く",
     "collectionFaultWireless": "{{since}} 以降、無線コントローラからこの AP の報告が届いていません。報告が届くまで、今の状態は分かりません。",
     "icmpRtt": "応答時間",
@@ -557,6 +559,7 @@
       "url": "URL 監視",
       "dns": "DNS 監視",
       "meraki": "Meraki",
+      "cloud": "クラウドのサービス",
       "wlan": "無線 AP"
     },
     "other": "その他のメトリクス",
@@ -975,7 +978,8 @@
     "origin": {
       "meraki": "Cisco Meraki 連携が作ったフォルダ",
       "netbox": "NetBox 連携が作ったフォルダ",
-      "census": "Yagra Census 連携が作ったフォルダ"
+      "census": "Yagra Census 連携が作ったフォルダ",
+      "cloud": "Juniper Mist 連携が作ったフォルダ"
     },
     "moveGroupByPrefix": "このフォルダの中を IP レンジで振り分け…",
     "showOnMap": "ネットワークマップで表示",

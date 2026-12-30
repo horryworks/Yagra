@@ -15,18 +15,20 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use uuid::Uuid;
+use yagra_cloud::devices::CloudDeviceRepo;
 use yagra_meraki::MerakiDeviceRepo;
 
 /// The bindings that make a node an organization's. Cheap to clone.
 #[derive(Clone)]
 pub struct OrgCollected {
     meraki: Arc<MerakiDeviceRepo>,
+    cloud: Arc<CloudDeviceRepo>,
 }
 
 impl OrgCollected {
     #[must_use]
-    pub const fn new(meraki: Arc<MerakiDeviceRepo>) -> Self {
-        Self { meraki }
+    pub const fn new(meraki: Arc<MerakiDeviceRepo>, cloud: Arc<CloudDeviceRepo>) -> Self {
+        Self { meraki, cloud }
     }
 
     /// Every such node.
@@ -34,17 +36,22 @@ impl OrgCollected {
     /// 🚨 A failed read is an error, never a shorter set: every caller reads "not in it" as "a
     /// pool poller polls this node".
     pub async fn node_ids(&self) -> anyhow::Result<HashSet<Uuid>> {
-        self.meraki.node_ids().await
+        let mut ids = self.meraki.node_ids().await?;
+        ids.extend(self.cloud.node_ids().await?);
+        Ok(ids)
     }
 
     /// Which of `node_ids` are such nodes. Fails as [`Self::node_ids`] does.
     pub async fn subset(&self, node_ids: &[Uuid]) -> anyhow::Result<HashSet<Uuid>> {
-        self.meraki.filter_meraki(node_ids).await
+        let mut ids = self.meraki.filter_meraki(node_ids).await?;
+        ids.extend(self.cloud.bindings(node_ids).await?.into_keys());
+        Ok(ids)
     }
 
     /// Whether this one node is.
     pub async fn contains(&self, node: Uuid) -> anyhow::Result<bool> {
-        Ok(self.meraki.get(node).await?.is_some())
+        Ok(self.meraki.get(node).await?.is_some()
+            || self.cloud.bindings(&[node]).await?.contains_key(&node))
     }
 }
 
@@ -56,7 +63,7 @@ mod tests {
     /// to be answered here.
     const fn read_here(kind: NodeKind) -> bool {
         match kind {
-            NodeKind::Meraki => true,
+            NodeKind::Meraki | NodeKind::Cloud => true,
             NodeKind::Device | NodeKind::Url | NodeKind::Dns | NodeKind::WirelessAp => false,
         }
     }

@@ -19,10 +19,11 @@ pub use bus::{
     UpgradeBus,
 };
 pub use messages::{
-    encode_raw, AuthRevoke, CheckOutcome, CheckSpec, DeviceReadChunk, DeviceReadRefusal,
-    DeviceReadRequest, DeviceReadStop, DiscoveredDevice, DiscoveredInterface, DiscoveryCancel,
-    DiscoveryCredential, DiscoveryJob, DiscoveryResult, DiscoveryV3, DnsCheck, EventKind, EventMsg,
-    FlowBatch, FlowRecord, HeartbeatMsg, HttpCheck, IcmpCheck, JobSpec, MerakiCollectCheck,
+    cloud_collect_cap, encode_raw, AuthRevoke, CheckOutcome, CheckSpec, CloudCollectCheck,
+    CloudCollectReport, CloudDeviceRef, DeviceReadChunk, DeviceReadRefusal, DeviceReadRequest,
+    DeviceReadStop, DiscoveredDevice, DiscoveredInterface, DiscoveryCancel, DiscoveryCredential,
+    DiscoveryJob, DiscoveryResult, DiscoveryV3, DnsCheck, EventKind, EventMsg, FlowBatch,
+    FlowRecord, HeartbeatMsg, HttpCheck, IcmpCheck, JobSpec, MerakiCollectCheck,
     MerakiCollectReport, MerakiDeviceRef, NodeJobs, OpticalProbe, PollJob, PollResult,
     PollerLogChunk, PollerLogRequest, PollerUpgradeMsg, RawFlowDatagram, RawFlowProto, RelayFrame,
     RelayTarget, RowName, Sample, SnmpArpCheck, SnmpArpColumn, SnmpCheck, SnmpColumn, SnmpL3Check,
@@ -32,12 +33,12 @@ pub use messages::{
     SnmpV3OpticalCheck, SnmpV3RoutingCheck, SnmpV3TableCheck, SnmpV3VlanCheck, SnmpV3WlanApCheck,
     SnmpVlanCheck, SnmpWlanApCheck, SyncMsg, SyncRequest, TraceContext, UpgradeReport,
     UpgradeReportCommand, UpgradeReportState, UpgradeStep, WorkingSetDelta, WorkingSetSnapshot,
-    CAP_CONFIG_RELAY, CAP_CONFIG_RELAY_REFUSED, CAP_DEVICE_READ, CAP_DISCOVERY_CANCEL,
-    CAP_FLOW_RELAY, CAP_HTTP_AUTH, CAP_HTTP_BODY, CAP_LOG_SHIP, CAP_MERAKI_SWITCH_PORTS,
-    CAP_MERAKI_WIRELESS, CAP_POOL_FOLLOW, CAP_RAW_CAPTURE, CAP_SELF_UPGRADE, CAP_SITE_PREPARED,
-    CAP_UPGRADE_REPORT, HEARTBEAT_SECS, OFFLINE_AFTER_SECS, RELAY_CHUNK_BYTES, RELAY_CONNECT_SECS,
-    RELAY_IDLE_SECS, RELAY_MAX_BYTES, RELAY_MAX_SECS, RELAY_PORTS, SITE_PREPARED_FIELD,
-    SNAPSHOT_CHUNK_NODES,
+    CAP_CLOUD_COLLECT_MIST, CAP_CONFIG_RELAY, CAP_CONFIG_RELAY_REFUSED, CAP_DEVICE_READ,
+    CAP_DISCOVERY_CANCEL, CAP_FLOW_RELAY, CAP_HTTP_AUTH, CAP_HTTP_BODY, CAP_LOG_SHIP,
+    CAP_MERAKI_SWITCH_PORTS, CAP_MERAKI_WIRELESS, CAP_POOL_FOLLOW, CAP_RAW_CAPTURE,
+    CAP_SELF_UPGRADE, CAP_SITE_PREPARED, CAP_UPGRADE_REPORT, HEARTBEAT_SECS, OFFLINE_AFTER_SECS,
+    RELAY_CHUNK_BYTES, RELAY_CONNECT_SECS, RELAY_IDLE_SECS, RELAY_MAX_BYTES, RELAY_MAX_SECS,
+    RELAY_PORTS, SITE_PREPARED_FIELD, SNAPSHOT_CHUNK_NODES,
 };
 #[cfg(feature = "nats")]
 pub use nats::{

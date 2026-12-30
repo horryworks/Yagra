@@ -11,6 +11,7 @@ import type { CloudDevice, CloudOrg } from '../../types/api';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { Card } from '../../components/ui/Card';
 import { Page } from '../../components/ui/Page';
+import { Callout } from '../../components/ui/Section';
 import { DataTable, type Column } from '../../components/ui/DataTable';
 import { ListToolbar } from '../../components/ui/ListToolbar';
 import { LoadGate } from '../../components/ui/LoadGate';
@@ -30,6 +31,7 @@ import {
   cloudSyncPending,
 } from './cloudOrgs';
 import { CloudSyncButton, CloudSyncStatus } from './CloudSyncStatus';
+import { OrgImportSettingsCard } from './OrgImportSettingsCard';
 import { useCloudSync } from './useCloudSync';
 import './MerakiOrgPage.css';
 
@@ -38,8 +40,6 @@ const NOTHING = { org: null as CloudOrg | null, devices: [] as CloudDevice[] };
 export function CloudOrgPage() {
   const { t } = useTranslation('system');
   const { orgId = '', provider: segment } = useParams();
-  const provider = cloudProviderOf(segment);
-  const service = provider ? t(`cloud.provider.${provider}`) : '';
   const canConfig = useCan('manage_config');
 
   const list = useLoad(
@@ -53,6 +53,10 @@ export function CloudOrgPage() {
   );
   const { data, loading, reload: load } = list;
   const { org, devices } = data;
+  // The organization's own service first: a link from an alert knows only the organization
+  // (`cloudOrgPathById`).
+  const provider = org?.provider ?? cloudProviderOf(segment);
+  const service = provider ? t(`cloud.provider.${provider}`) : '';
   const sync = useCloudSync(orgId, load);
   useSyncWatch(org !== null && cloudSyncPending(org), load, load);
 
@@ -152,6 +156,22 @@ export function CloudOrgPage() {
               </span>
               <CloudSyncStatus org={org} error={sync.error} />
             </div>
+            <OrgImportSettingsCard
+              org={org}
+              importLabel={t('meraki.settings.importSeenOnline')}
+              canConfig={canConfig}
+              save={(settings) =>
+                api.updateCloudOrg(org.id, {
+                  enabled: org.enabled,
+                  interval_secs: org.interval_secs,
+                  ...settings,
+                })
+              }
+              onSaved={list.reloadDone}
+            />
+            {org.devices_over_cap > 0 && (
+              <Callout>{t('meraki.settings.overCap', { count: org.devices_over_cap })}</Callout>
+            )}
             <ListToolbar
               list={filtering}
               labels={{

@@ -319,3 +319,86 @@ async fn the_account_reads() {
     assert_eq!((usage.requests, usage.limit), (7, 5000));
     assert_eq!(api.organization(ORG).await.unwrap().name, "Example");
 }
+
+/// The canonical MAC of [`device`] `n`.
+fn key(n: usize) -> String {
+    format!("02:00:00:00:{:02x}:{:02x}", n >> 8, n & 0xff)
+}
+
+#[tokio::test]
+async fn a_collect_takes_the_state_from_the_statistics_alone_when_they_name_every_device() {
+    let (wire, seen) = serve(|t| {
+        if param(t, "page") != Some(1) {
+            return ok(&json!([]));
+        }
+        ok(&json!([
+            {"mac": "020000000001", "status": "connected"},
+            {"mac": "020000000002", "status": "disconnected"},
+            {"mac": "020000000003", "status": "upgrading"},
+            {"mac": "020000000004"},
+            {"mac": "020000000009", "status": "connected"},
+        ]))
+    })
+    .await;
+    let keys: Vec<String> = (1..=4).map(key).collect();
+    let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
+    let got = api(&wire).collect(ORG, &keys).await.unwrap();
+    let up: Vec<_> = got.readings.iter().map(|r| r.up).collect();
+    // A word nobody has seen is not "down", and neither is none.
+    assert_eq!(up, [Some(true), Some(false), None, None]);
+    assert_eq!(got.failed, None);
+    let seen = seen.lock().unwrap();
+    assert!(seen.iter().all(|h| h.contains("/stats/devices?type=all")));
+}
+
+/// Asks about four devices: the statistics name the first, and the inventory lists six and answers
+/// with the status `inventory`.
+async fn collect_absent(inventory: u16) -> crate::CloudCollected {
+    let (wire, _) = serve(move |t| {
+        if t.contains("/inventory?") {
+            let rows: Vec<Value> = if param(t, "page") == Some(1) {
+                (0..6).map(device).collect()
+            } else {
+                vec![]
+            };
+            Reply(inventory, String::new(), json!(rows).to_string())
+        } else if param(t, "page") == Some(1) {
+            ok(&json!([{"mac": "020000000001", "status": "connected"}]))
+        } else {
+            ok(&json!([]))
+        }
+    })
+    .await;
+    let keys: Vec<String> = [1, 2, 3, 7].map(key).to_vec();
+    let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
+    api(&wire).collect(ORG, &keys).await.unwrap()
+}
+
+#[tokio::test]
+async fn a_device_the_statistics_leave_out_is_looked_up_in_the_inventory() {
+    let got = collect_absent(200).await;
+    let up: Vec<_> = got.readings.iter().map(|r| (r.key.clone(), r.up)).collect();
+    // The last is in neither: nothing says it is down.
+    assert_eq!(
+        up,
+        [
+            (key(1), Some(true)),
+            (key(2), Some(true)),
+            (key(3), Some(false)),
+            (key(7), None)
+        ]
+    );
+    // And when that read fails, what the first one said is kept and the rest say nothing.
+    let got = collect_absent(500).await;
+    assert_eq!(got.readings.len(), 1);
+    assert_eq!(got.failed, Some(CloudFetchError::Status(500)));
+}
+
+#[tokio::test]
+async fn a_collect_that_is_refused_reads_nothing() {
+    for status in [401, 403, 429, 500] {
+        let (wire, _) = serve(move |_| Reply(status, String::new(), "{}".into())).await;
+        let got = api(&wire).collect(ORG, &[key(1).as_str()]).await;
+        assert!(got.is_err(), "{status}: {got:?}");
+    }
+}

@@ -39,8 +39,8 @@ mod snmp_v3;
 mod walk_budget;
 mod wire_origin;
 pub use cloud::{
-    CloudApi, CloudFetchError, CloudInventory, CloudListedDevice, CloudOrgInfo, CloudSiteInfo,
-    CloudUsage,
+    CloudApi, CloudCollectSpec, CloudCollected, CloudFetchError, CloudInventory, CloudListedDevice,
+    CloudOrgInfo, CloudReading, CloudSiteInfo, CloudUsage,
 };
 pub use icmp::LiveTransport;
 pub use meraki::{
@@ -702,10 +702,22 @@ pub trait Transport: Send + Sync {
         timeout: Duration,
     ) -> Result<MerakiCollected, MerakiFetchError>;
 
+    /// Ask a cloud service about an organization's devices (ADR-299). **GET only**, and only to a host
+    /// on the service's own list. `timeout` is per request.
+    ///
+    /// A default for the stand-ins, which have no organization to answer for.
+    async fn collect_cloud(
+        &self,
+        _spec: CloudCollectSpec<'_>,
+        _timeout: Duration,
+    ) -> Result<CloudCollected, CloudFetchError> {
+        Err(CloudFetchError::Config)
+    }
+
     /// Open a conversation that reads an agent's tree with the wire types kept (ADR-297 stage 4).
     ///
-    /// The one method with a default: it is asked for by one feature, on a person's request, and a
-    /// stand-in that polls has nothing to say to it.
+    /// A default too: it is asked for by one feature, on a person's request, and a stand-in that
+    /// polls has nothing to say to it.
     async fn open_raw_snmp(
         &self,
         _target: IpAddr,
@@ -749,6 +761,8 @@ pub struct FakeTransport {
     pub meraki_stopped: Option<MerakiFetchError>,
     /// When set, every Meraki collect is refused outright with this error.
     pub meraki_refused: Option<MerakiFetchError>,
+    /// What every cloud collect answers.
+    pub cloud: Result<CloudCollected, CloudFetchError>,
     /// A listing of every Meraki collect that failed while the others answered (ADR-164 decision 25).
     pub meraki_failed_listing: Option<(yagra_common::MerakiListing, MerakiFetchError)>,
     /// The chain every DNS resolution returns.
@@ -1064,6 +1078,7 @@ impl FakeTransport {
             meraki: Vec::new(),
             meraki_stopped: None,
             meraki_refused: None,
+            cloud: Ok(CloudCollected::default()),
             meraki_failed_listing: None,
             asked: Arc::new(Mutex::new(Vec::new())),
             snmp_get_error: None,
@@ -1107,6 +1122,7 @@ impl FakeTransport {
             meraki: Vec::new(),
             meraki_stopped: None,
             meraki_refused: None,
+            cloud: Ok(CloudCollected::default()),
             meraki_failed_listing: None,
             asked: Arc::new(Mutex::new(Vec::new())),
             snmp_get_error: None,
@@ -1257,6 +1273,13 @@ impl FakeTransport {
         why: MerakiFetchError,
     ) -> Self {
         self.meraki_failed_listing = Some((listing, why));
+        self
+    }
+
+    /// What every cloud collect answers.
+    #[must_use]
+    pub fn with_cloud(mut self, answer: Result<CloudCollected, CloudFetchError>) -> Self {
+        self.cloud = answer;
         self
     }
 
@@ -1465,6 +1488,14 @@ impl Transport for FakeTransport {
             stopped: self.meraki_stopped,
             failed_listing: self.meraki_failed_listing,
         })
+    }
+
+    async fn collect_cloud(
+        &self,
+        _spec: CloudCollectSpec<'_>,
+        _timeout: Duration,
+    ) -> Result<CloudCollected, CloudFetchError> {
+        self.cloud.clone()
     }
 }
 

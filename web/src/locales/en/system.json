@@ -759,7 +759,8 @@
         "truncated": "the device list did not arrive complete",
         "timeout": "the sync did not finish in time",
         "internal": "Yagra could not read or write its own database",
-        "no_answer": "the poller did not answer"
+        "no_answer": "the poller did not answer",
+        "no_poller": "no running poller can do it: update the pollers"
       }
     },
     "addOrg": {
@@ -807,6 +808,7 @@
     "settings": {
       "title": "Device import",
       "importDevices": "Automatically import devices seen online in watched networks",
+      "importSeenOnline": "Automatically import devices seen online",
       "fileByPrefix": "File by IP range, the rest under {{folder}}",
       "maxDevices": "Most devices to import",
       "maxDevicesInvalid": "Enter a whole number from {{min}} to {{max}}.",
@@ -1211,7 +1213,8 @@
       "truncated": "the device list did not arrive complete",
       "timeout": "the sync did not finish in time",
       "internal": "Yagra could not read or write its own database",
-      "no_answer": "the poller did not answer"
+      "no_answer": "the poller did not answer",
+      "no_poller": "no running poller can do it: update the pollers"
     },
     "devices": {
       "cols": {

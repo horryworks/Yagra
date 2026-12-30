@@ -303,6 +303,8 @@ pub struct LiveTransport {
     /// Where Meraki collects physically go, when a lab build says so (ADR-166). `None` from
     /// [`Self::new`], and nothing but [`Self::with_meraki_wire_origin`] changes it.
     meraki_wire: Option<crate::WireOrigin>,
+    /// The same for Mist collects ([`Self::with_mist_wire_origin`]).
+    mist_wire: Option<crate::WireOrigin>,
 }
 
 impl LiveTransport {
@@ -327,6 +329,7 @@ impl LiveTransport {
             ident: AtomicU16::new(seed),
             seq: AtomicU16::new(0),
             meraki_wire: None,
+            mist_wire: None,
         })
     }
 
@@ -335,6 +338,13 @@ impl LiveTransport {
     #[must_use]
     pub fn with_meraki_wire_origin(mut self, origin: Option<crate::WireOrigin>) -> Self {
         self.meraki_wire = origin;
+        self
+    }
+
+    /// The same for Mist collects (ADR-299).
+    #[must_use]
+    pub fn with_mist_wire_origin(mut self, origin: Option<crate::WireOrigin>) -> Self {
+        self.mist_wire = origin;
         self
     }
 
@@ -544,6 +554,25 @@ impl Transport for LiveTransport {
         timeout: Duration,
     ) -> Result<crate::MerakiCollected, crate::MerakiFetchError> {
         crate::meraki::collect(spec, timeout, self.meraki_wire.as_ref()).await
+    }
+
+    async fn collect_cloud(
+        &self,
+        spec: crate::CloudCollectSpec<'_>,
+        timeout: Duration,
+    ) -> Result<crate::CloudCollected, crate::CloudFetchError> {
+        let wire = match spec.provider {
+            yagra_common::cloud::CloudProvider::Mist => self.mist_wire.as_ref(),
+        };
+        crate::CloudApi {
+            provider: spec.provider,
+            host: spec.host,
+            token: spec.token,
+            timeout,
+            wire,
+        }
+        .collect(spec.org_id, spec.keys)
+        .await
     }
 }
 

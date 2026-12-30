@@ -34,6 +34,27 @@ describe('the node overview’s stale-state notice (ADR-164 決定 18)', () => {
     });
   });
 
+  it('says the same of another cloud service’s organization (ADR-299)', () => {
+    const cloud: Fault = {
+      cause: 'cloud_api',
+      cloud_org: 'o-1',
+      cloud_org_name: 'Acme',
+      reason: 'no_poller',
+      since_unix_ms: 1,
+    };
+    expect(collectionFaultNotice({ collection_fault: cloud })).toEqual({
+      kind: 'cloud_api',
+      org: 'Acme',
+      orgPath: '/settings/integrations/cloud/org/o-1',
+      reasonKey: 'cloud.reason.no_poller',
+      sinceUnixMs: 1,
+    });
+    for (const reason of MERAKI_SYNC_FAILURES) {
+      expect(en.cloud.reason).toHaveProperty(reason);
+      expect(ja.cloud.reason).toHaveProperty(reason);
+    }
+  });
+
   it('falls back to the id for an organization the server could not name yet', () => {
     const got = collectionFaultNotice({ collection_fault: fault({ meraki_org_name: null }) });
     expect(got?.kind === 'meraki_api' && got.org).toBe('00000000-0000-0000-0000-000000000ace');

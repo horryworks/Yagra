@@ -39,7 +39,7 @@
 # would compile the workspace crates a third time.
 set -euo pipefail
 
-LAB_FEATURES="yagra-core/lab-meraki-mock,yagra-poller/lab-meraki-mock,yagra-core/lab-mist-mock"
+LAB_FEATURES="yagra-core/lab-meraki-mock,yagra-poller/lab-meraki-mock,yagra-core/lab-mist-mock,yagra-poller/lab-mist-mock"
 PROFILE=${PROFILE:-ci-fast}
 BUILDER=${BUILDER:-yagra-builder:1.90}
 SRC=${SRC:-/var/tmp/yagra-flash-src}        # ext4 inside WSL — never /mnt/c

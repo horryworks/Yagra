@@ -218,7 +218,7 @@ fn writes(code: &str, vocab: &BTreeSet<String>) -> Vec<String> {
 ///
 /// This is the module doc's "what is deliberately not carried" list — users, api_tokens,
 /// oidc_providers, credentials, notification_channels, routing_rules, llm_config, ldap_config,
-/// meraki_*, pollers, mib_catalog, user_dashboards, user_preferences, user_pins, maintenance_windows —
+/// meraki_*, cloud_*, pollers, mib_catalog, user_dashboards, user_preferences, user_pins, maintenance_windows —
 /// as a build failure rather than as forty lines of prose. Every one of those exclusions is a
 /// decision with its reason beside it, and the sharpest is the first: an import is a write path, so
 /// carrying accounts across would make "restore a config" the shortest route to granting yourself a
@@ -248,7 +248,12 @@ fn every_statement_names_a_table_its_file_declares() {
     let exported: Vec<&str> = carried
         .iter()
         .copied()
-        .chain(["app_settings", "meraki_devices", "wireless_aps"])
+        .chain([
+            "app_settings",
+            "meraki_devices",
+            "cloud_devices",
+            "wireless_aps",
+        ])
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect();

@@ -160,7 +160,7 @@ pub fn decide(facts: DeviceClassFacts<'_>) -> Option<(DeviceClass, DeviceClassSo
                 DeviceClassSource::WirelessController,
             ));
         }
-        NodeKind::Meraki | NodeKind::Device => {}
+        NodeKind::Meraki | NodeKind::Cloud | NodeKind::Device => {}
     }
     if let Some(class) = facts
         .meraki_product_type

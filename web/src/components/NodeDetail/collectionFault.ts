@@ -17,7 +17,7 @@
 // reason to give, and which sentence that makes are judgement, not layout.
 
 import { MERAKI_SYNC_FAILURES, type MerakiSyncFailure, type NodeStatus } from '../../types/api';
-import { merakiOrgPath } from '../../lib/entityHref';
+import { cloudOrgPathById, merakiOrgPath } from '../../lib/entityHref';
 
 /** What to render. `null` means the node's state is a current one and nothing is said. */
 export type CollectionFaultNotice =
@@ -34,6 +34,15 @@ export type CollectionFaultNotice =
       /** When the organization's alert was raised. The state shown is older than this. */
       sinceUnixMs: number;
     }
+  /** Another cloud service's device (ADR-299); read as `meraki_api` is. */
+  | {
+      kind: 'cloud_api';
+      org: string;
+      orgPath: string | null;
+      /** `system` key; it takes the service's name as `service`. */
+      reasonKey: string | null;
+      sinceUnixMs: number;
+    }
   | {
       kind: 'wireless_controller';
       /** When a controller last reported the access point. Nothing has been heard since. */
@@ -47,17 +56,25 @@ export function collectionFaultNotice(
   const fault = status?.collection_fault;
   if (!fault) return null;
   const cause = fault.cause;
+  // A reason this bundle has never heard of must not reach `t()`.
+  const known: MerakiSyncFailure | undefined = MERAKI_SYNC_FAILURES.find((r) => r === fault.reason);
   switch (cause) {
-    case 'meraki_api': {
-      const known = (MERAKI_SYNC_FAILURES as readonly string[]).includes(fault.reason ?? '');
+    case 'meraki_api':
       return {
         kind: 'meraki_api',
         org: fault.meraki_org_name ?? fault.meraki_org ?? '',
         orgPath: fault.meraki_org ? merakiOrgPath(fault.meraki_org) : null,
-        reasonKey: known ? `meraki.sync.reason.${fault.reason as MerakiSyncFailure}` : null,
+        reasonKey: known ? `meraki.sync.reason.${known}` : null,
         sinceUnixMs: fault.since_unix_ms,
       };
-    }
+    case 'cloud_api':
+      return {
+        kind: 'cloud_api',
+        org: fault.cloud_org_name ?? fault.cloud_org ?? '',
+        orgPath: fault.cloud_org ? cloudOrgPathById(fault.cloud_org) : null,
+        reasonKey: known ? `cloud.reason.${known}` : null,
+        sinceUnixMs: fault.since_unix_ms,
+      };
     case 'wireless_controller':
       return { kind: 'wireless_controller', sinceUnixMs: fault.since_unix_ms };
     default: {

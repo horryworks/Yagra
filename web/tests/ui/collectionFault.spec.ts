@@ -107,7 +107,7 @@ test('a node whose organization is not being answered says its state is the last
     .filter({ hasText: 'The state shown here is the last one collected' });
   await expect(notice).toBeVisible({ timeout: 15_000 });
   await expect(notice).toContainText(
-    `The Meraki API is not answering for ${ORG_NAME} (Meraki refused the API key).`,
+    `Nothing is being collected from Meraki for ${ORG_NAME} (Meraki refused the API key).`,
   );
   await expect(notice).toContainText('The state shown here is the last one collected');
   // It points at the page that says which collect is failing — and offers the fix.

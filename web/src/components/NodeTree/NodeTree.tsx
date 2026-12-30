@@ -1449,6 +1449,7 @@ export function NodeTree({
       kind: node.kind,
       merakiProductType: node.meraki_product_type,
       merakiRepeater: node.meraki_repeater,
+      cloudDevice: node.cloud_device,
     });
     const backupMark = backups?.get(node.id);
     return (

@@ -23,6 +23,9 @@ export const GROUP_ORIGIN_BADGES: Record<GroupOrigin, string> = {
   meraki: 'Meraki',
   netbox: 'NetBox',
   census: 'Census',
+  // The first service of the shared foundation (ADR-299). A second one needs the folder to say whose
+  // it is.
+  cloud: 'Mist',
 };
 
 /** Whose colours each origin's badge wears (`lib/brandBadge.ts`): Meraki's green, NetBox's blue
@@ -33,6 +36,7 @@ export const GROUP_ORIGIN_BADGE_BRANDS: Record<GroupOrigin, BadgeBrand | null> =
   netbox: 'netbox',
   // The Suite's own product: no vendor colours to wear.
   census: null,
+  cloud: null,
 };
 
 /** The origin to mark a folder with, or `null` for none.

@@ -1763,11 +1763,11 @@ impl Notifier {
         if let (Some(node), Some(ifindex), Some(src)) = (alert.node(), alert.ifindex, &source) {
             facts.if_name = src.port_name(node.as_uuid(), ifindex.0).await;
         }
-        // A Meraki organization is identified by id and carries no name, so `context_for` — which
+        // An organization is identified by id and carries no name, so `context_for` — which
         // is pure — can only call it by its flat form. The page that wakes someone should say
         // which organization (ADR-164 decision 18).
-        if let (Some(org), Some(src)) = (alert.subject.meraki_org(), &source) {
-            if let Some(name) = src.meraki_org_name(org).await {
+        if let Some(src) = &source {
+            if let Some(name) = src.org_name(&alert.subject).await {
                 facts.subject_name.clone_from(&name);
                 facts.node_name = name;
             }
@@ -2926,6 +2926,9 @@ fn json_notification(
         // Unreachable, as the pool's update is.
         (Subject::MerakiOrg(org), NotifyEvent::Update) => {
             format!("update: Meraki organization {org}: the Dashboard API is not answering")
+        }
+        (Subject::CloudOrg(org), event) => {
+            crate::alerts::notify_text::cloud_org_title(&org.to_string(), event)
         }
         (Subject::ConfigRemote, event) => crate::alerts::notify_text::config_remote_title(event),
     };

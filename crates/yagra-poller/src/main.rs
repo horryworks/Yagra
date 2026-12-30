@@ -188,9 +188,17 @@ async fn main() -> anyhow::Result<()> {
     let meraki_wire = yagra_transport::WireOrigin::meraki_from_env()?;
     #[cfg(not(feature = "lab-meraki-mock"))]
     let meraki_wire = None;
+    // The same for Juniper Mist (ADR-299).
+    #[cfg(feature = "lab-mist-mock")]
+    let mist_wire = yagra_transport::WireOrigin::mist_from_env()?;
+    #[cfg(not(feature = "lab-mist-mock"))]
+    let mist_wire = None;
     // Raw-socket ICMP transport — needs CAP_NET_RAW (granted to this container only).
-    let transport: Arc<dyn yagra_transport::Transport> =
-        Arc::new(yagra_transport::LiveTransport::new()?.with_meraki_wire_origin(meraki_wire));
+    let transport: Arc<dyn yagra_transport::Transport> = Arc::new(
+        yagra_transport::LiveTransport::new()?
+            .with_meraki_wire_origin(meraki_wire)
+            .with_mist_wire_origin(mist_wire),
+    );
     tracing::info!("ICMP transport ready (raw sockets)");
 
     // Remote pollers pin the server cert with a CA file (TLS mandatory across trust boundaries,

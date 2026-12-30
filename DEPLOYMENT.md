@@ -479,6 +479,7 @@ Run it on the host network (not a private namespace) so passive event source-IP 
 | `YAGRA_POLL_INTERVAL_SECS` | `300` (clamp 10–3600) | Initial default poll interval (seeded on first boot; DB-authoritative after) |
 | `YAGRA_SNMP_COMMUNITY` | unset | Fallback SNMP v2c community for nodes without a bound credential |
 | `YAGRA_MERAKI_POOL` | `default` | Poller pool that Meraki cloud-collect jobs route to |
+| `YAGRA_CLOUD_POOL` | `default` | The same for the other cloud services (Juniper Mist) |
 | `YAGRA_WEBHOOK_URL` | unset ⇒ off | Default alert webhook channel |
 | `YAGRA_SMTP_HOST` / `_FROM` / `_TO` | unset ⇒ email off | Env-configured SMTP alert channel. All three are required — the channel is skipped unless every one is set and `_FROM`/`_TO` parse as mailboxes |
 | `YAGRA_SMTP_PORT` | `465` (implicit TLS) | SMTP port |

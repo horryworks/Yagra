@@ -29,7 +29,7 @@ use crate::module_source;
 /// anything.
 ///
 /// ⚠️ **The two entries below `mod.rs` are the interesting ones, and neither is incidental.**
-/// `stream.rs` names `MerakiCollect` because that job fans out to many results and cannot go through
+/// `stream.rs` names `MerakiCollect` and `CloudCollect` because such a job fans out to many results and cannot go through
 /// the one-job-one-result dispatch, `Dns` because a DNS check against the system resolver carries
 /// the display address `0.0.0.0` — per-device single-flight would let one such check starve every
 /// other — and `Icmp` because an echo is not part of the SNMP conversation single-flight exists to
@@ -55,6 +55,7 @@ const SPEC_OWNERSHIP: &[(&str, &[&str])] = &[
             "SnmpV3Mau",
             "Http",
             "MerakiCollect",
+            "CloudCollect",
             "Dns",
             "SnmpNeighbors",
             "SnmpV3Neighbors",
@@ -70,8 +71,11 @@ const SPEC_OWNERSHIP: &[(&str, &[&str])] = &[
             "SnmpV3Vlans",
         ],
     ),
-    // The loop, and the three kinds whose *scheduling* differs — see the doc above.
-    ("stream.rs", &["MerakiCollect", "Dns", "Icmp"]),
+    // The loop, and the kinds whose *scheduling* differs — see the doc above.
+    (
+        "stream.rs",
+        &["MerakiCollect", "CloudCollect", "Dns", "Icmp"],
+    ),
     // Which kinds can carry the identity probe (ADR-138). The scalar GET is the one conversation
     // that runs it, and `stream.rs` asks this file rather than naming the two itself.
     ("identity.rs", &["Snmp", "SnmpV3"]),
@@ -82,6 +86,7 @@ const SPEC_OWNERSHIP: &[(&str, &[&str])] = &[
     ("table_plan.rs", &[]),
     // Destructures the job it was handed; one job, many results.
     ("meraki.rs", &["MerakiCollect"]),
+    ("cloud.rs", &["CloudCollect"]),
     // Handed an already-destructured payload. Naming a kind here would mean deciding twice.
     ("probes.rs", &[]),
     ("snmp.rs", &[]),

@@ -448,6 +448,7 @@ fn resolve_polled_by(
     }
     let elsewhere = match kind {
         NodeKind::Meraki => Some("meraki"),
+        NodeKind::Cloud => Some("cloud"),
         NodeKind::WirelessAp => Some("wireless_controller"),
         NodeKind::Url | NodeKind::Dns | NodeKind::Device => None,
     };
@@ -1362,6 +1363,7 @@ mod tests {
         for (kind, owner, live) in [
             (NodeKind::Device, None, false),
             (NodeKind::Meraki, assigned(), true),
+            (NodeKind::Cloud, assigned(), true),
             (NodeKind::WirelessAp, None, false),
             (NodeKind::Device, assigned(), true),
         ] {
@@ -1371,6 +1373,10 @@ mod tests {
         assert_eq!(
             resolve_polled_by(true, NodeKind::Meraki, assigned(), true).state,
             "meraki"
+        );
+        assert_eq!(
+            resolve_polled_by(true, NodeKind::Cloud, None, false).state,
+            "cloud"
         );
         // An imported AP is reported by its controller (ADR-064). With no live poller in its pool it
         // would otherwise read `legacy_fanout`, which the page shows as a warning.

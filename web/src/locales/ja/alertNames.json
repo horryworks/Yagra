@@ -29,6 +29,8 @@
   "cisco_wlc_mem_free_kb": "空きメモリ",
   "cisco_wlc_mem_total_kb": "搭載メモリ",
   "cisco_wlc_mem_used_pct": "メモリ使用率（計算値）",
+  "cloud_api_collect": "クラウドのサービスからの収集に失敗",
+  "cloud_device_up": "クラウド管理の機器がオフライン",
   "config_backup_push": "config のバックアップを Git に送れない",
   "config_backup_stale": "config を 2 日取れていない",
   "config_unsaved_seconds": "未保存の設定",

@@ -7,6 +7,9 @@
 //! is, when a sync is due, how one failure is spelled — are `yagra_base::device_import`, shared
 //! with Meraki. Everything here is read-only toward the service.
 
+pub mod collect;
+pub mod devices;
+pub mod import;
 pub mod inventory;
 pub mod sync;
 
@@ -15,6 +18,7 @@ use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
 use yagra_base::device_import::sync::SyncFailure;
+use yagra_base::groups::cloud_org_group_id;
 use yagra_base::secrets::{cloud_token_kind, CredentialStore, NetboxTokenSecret};
 use yagra_common::cloud::CloudProvider;
 use yagra_transport::CloudUsage;
@@ -35,6 +39,16 @@ pub struct CloudOrg {
     /// How often it is read.
     pub interval_secs: u32,
     pub enabled: bool,
+    /// Whether the sync turns new devices into nodes.
+    pub import_devices: bool,
+    /// Whether a device goes to the folder whose IP range holds its address.
+    pub file_by_prefix: bool,
+    /// The most nodes the sync imports up to.
+    pub max_devices: u32,
+    /// Devices the last sync left out for that cap.
+    pub devices_over_cap: u32,
+    /// Set while the reads that say which devices are up are failing.
+    pub collect_failure: Option<collect::CollectFailure>,
     /// A "Sync now" that has not been answered.
     pub sync_requested_at: Option<DateTime<Utc>>,
     /// When the last **successful** sync ran. A failure never moves it.
@@ -47,7 +61,8 @@ pub struct CloudOrg {
 }
 
 const COLUMNS: &str = "id, provider, org_id, name, api_host, credential_id, interval_secs, \
-     enabled, sync_requested_at, last_sync_at, last_sync_ok, last_sync_error, api_requests, \
+     enabled, import_devices, file_by_prefix, max_devices, devices_over_cap, collect_failure, \
+     sync_requested_at, last_sync_at, last_sync_ok, last_sync_error, api_requests, \
      api_limit";
 
 impl CloudOrg {
@@ -71,6 +86,13 @@ impl CloudOrg {
             credential_id: row.try_get("credential_id")?,
             interval_secs: at_least_zero(row.try_get("interval_secs")?),
             enabled: row.try_get("enabled")?,
+            import_devices: row.try_get("import_devices")?,
+            file_by_prefix: row.try_get("file_by_prefix")?,
+            max_devices: at_least_zero(row.try_get("max_devices")?),
+            devices_over_cap: at_least_zero(row.try_get("devices_over_cap")?),
+            collect_failure: row
+                .try_get::<Option<serde_json::Value>, _>("collect_failure")?
+                .and_then(|v| serde_json::from_value(v).ok()),
             sync_requested_at: row.try_get("sync_requested_at")?,
             last_sync_at: row.try_get("last_sync_at")?,
             last_sync_ok: row.try_get("last_sync_ok")?,
@@ -93,6 +115,19 @@ pub struct NewCloudOrg {
     pub name: String,
     pub api_host: String,
 }
+
+/// The settings an operator can change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OrgSettings {
+    pub enabled: bool,
+    pub interval_secs: u32,
+    pub import_devices: bool,
+    pub file_by_prefix: bool,
+    pub max_devices: u32,
+}
+
+/// What `max_devices` may be. Migration 0213 checks the same.
+pub const MAX_DEVICES: std::ops::RangeInclusive<u32> = 1..=50_000;
 
 /// PostgreSQL-backed store for `cloud_orgs`.
 pub struct CloudOrgRepo {
@@ -148,19 +183,19 @@ impl CloudOrgRepo {
     }
 
     /// Store the settings an operator can change. Returns whether the organization exists.
-    pub async fn update(
-        &self,
-        id: Uuid,
-        enabled: bool,
-        interval_secs: u32,
-    ) -> anyhow::Result<bool> {
-        let res =
-            sqlx::query("UPDATE cloud_orgs SET enabled = $2, interval_secs = $3 WHERE id = $1")
-                .bind(id)
-                .bind(enabled)
-                .bind(i32::try_from(interval_secs)?)
-                .execute(&self.pool)
-                .await?;
+    pub async fn update(&self, id: Uuid, to: OrgSettings) -> anyhow::Result<bool> {
+        let res = sqlx::query(
+            "UPDATE cloud_orgs SET enabled = $2, interval_secs = $3, import_devices = $4, \
+                    file_by_prefix = $5, max_devices = $6 WHERE id = $1",
+        )
+        .bind(id)
+        .bind(to.enabled)
+        .bind(i32::try_from(to.interval_secs)?)
+        .bind(to.import_devices)
+        .bind(to.file_by_prefix)
+        .bind(i32::try_from(to.max_devices)?)
+        .execute(&self.pool)
+        .await?;
         Ok(res.rows_affected() > 0)
     }
 
@@ -206,12 +241,63 @@ impl CloudOrgRepo {
         Ok(())
     }
 
-    /// Remove an organization with the sites and devices recorded for it.
-    pub async fn delete(&self, id: Uuid) -> anyhow::Result<bool> {
-        let res = sqlx::query("DELETE FROM cloud_orgs WHERE id = $1")
+    /// Record how many devices the cap left out.
+    pub async fn record_over_cap(&self, id: Uuid, over: u32) -> anyhow::Result<()> {
+        sqlx::query(
+            "UPDATE cloud_orgs SET devices_over_cap = $2 \
+             WHERE id = $1 AND devices_over_cap IS DISTINCT FROM $2",
+        )
+        .bind(id)
+        .bind(i32::try_from(over).unwrap_or(i32::MAX))
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// Record whether the organization's devices are being answered for.
+    pub async fn record_collect_failure(
+        &self,
+        id: Uuid,
+        failure: Option<collect::CollectFailure>,
+    ) -> anyhow::Result<()> {
+        sqlx::query("UPDATE cloud_orgs SET collect_failure = $2 WHERE id = $1")
             .bind(id)
+            .bind(failure.map(sqlx::types::Json))
             .execute(&self.pool)
             .await?;
+        Ok(())
+    }
+
+    /// `(organization, its name, its nodes)`, for the alert engine. One with no node is listed too:
+    /// its name is what an alert about it is called.
+    pub async fn alert_bindings(&self) -> anyhow::Result<Vec<(Uuid, String, Vec<Uuid>)>> {
+        Ok(sqlx::query_as(
+            "SELECT o.id, o.name, \
+                    COALESCE(array_agg(d.node_id) FILTER (WHERE d.node_id IS NOT NULL), \
+                             '{}'::uuid[]) \
+             FROM cloud_orgs o LEFT JOIN cloud_devices d ON d.org_id = o.id \
+             GROUP BY o.id, o.name",
+        )
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
+    /// Remove an organization with its nodes, its folder and everything in that, and what was
+    /// recorded for it.
+    pub async fn delete(&self, id: Uuid) -> anyhow::Result<bool> {
+        let mut tx = self.pool.begin().await?;
+        sqlx::query(
+            "DELETE FROM nodes WHERE id IN (SELECT node_id FROM cloud_devices WHERE org_id = $1)",
+        )
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+        let res = sqlx::query("DELETE FROM cloud_orgs WHERE id = $1")
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        yagra_base::groups::delete_subtree(&mut tx, cloud_org_group_id(id)).await?;
+        tx.commit().await?;
         Ok(res.rows_affected() > 0)
     }
 }
@@ -252,6 +338,38 @@ mod tests {
     use super::*;
     use yagra_base::secrets::KIND_MIST_API;
 
+    /// An organization as it is stored first.
+    pub(crate) fn org() -> CloudOrg {
+        CloudOrg {
+            id: Uuid::from_u128(0xACE),
+            provider: CloudProvider::Mist,
+            org_id: "org-1".to_owned(),
+            name: "Example".to_owned(),
+            api_host: "api.mist.com".to_owned(),
+            credential_id: Uuid::from_u128(1),
+            interval_secs: 300,
+            enabled: true,
+            import_devices: true,
+            file_by_prefix: true,
+            max_devices: 10_000,
+            devices_over_cap: 0,
+            collect_failure: None,
+            sync_requested_at: None,
+            last_sync_at: None,
+            last_sync_ok: None,
+            last_sync_error: None,
+            usage: None,
+        }
+    }
+
+    pub(crate) const PAUSED: OrgSettings = OrgSettings {
+        enabled: false,
+        interval_secs: 900,
+        import_devices: false,
+        file_by_prefix: false,
+        max_devices: 5,
+    };
+
     fn mist(org_id: &str) -> NewCloudOrg {
         NewCloudOrg {
             provider: CloudProvider::Mist,
@@ -283,9 +401,23 @@ mod tests {
         let row = orgs.get(id).await.expect("get").expect("the row");
         assert_eq!((row.enabled, row.interval_secs), (true, 300));
         assert_eq!((row.last_sync_ok, row.usage), (None, None));
-        assert!(orgs.update(id, false, 900).await.expect("update"));
+        assert!(row.import_devices && row.file_by_prefix && row.max_devices == 10_000);
+        assert!(orgs.update(id, PAUSED).await.expect("update"));
+        let failure = collect::CollectFailure {
+            reason: SyncFailure::Auth,
+            since_unix_ms: 7,
+            failures: 2,
+        };
+        orgs.record_collect_failure(id, Some(failure))
+            .await
+            .expect("record");
         let row = orgs.get(id).await.expect("get").expect("the row");
         assert_eq!((row.enabled, row.interval_secs), (false, 900));
+        assert!(!row.import_devices && !row.file_by_prefix && row.max_devices == 5);
+        assert_eq!(row.collect_failure, Some(failure));
+        orgs.record_collect_failure(id, None).await.expect("clear");
+        let row = orgs.get(id).await.expect("get").expect("the row");
+        assert_eq!(row.collect_failure, None);
 
         // A service only a newer core knows is left out, and the others are still listed.
         orgs.create(&mist("org-2"), token).await.expect("create");
@@ -298,7 +430,7 @@ mod tests {
 
         assert!(orgs.delete(id).await.expect("delete"));
         assert!(!orgs.delete(id).await.expect("delete again"));
-        assert!(!orgs.update(id, true, 300).await.expect("update"));
+        assert!(!orgs.update(id, PAUSED).await.expect("update"));
     }
 
     /// 🚨 The caller sends what this returns to the service's hosts.

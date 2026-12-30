@@ -36,10 +36,11 @@ pub trait AlertFactsSource: Send + Sync {
     /// Facts for each requested node. Ids that cannot be resolved are simply absent.
     async fn facts(&self, ids: &[Uuid]) -> HashMap<Uuid, NodeFacts>;
 
-    /// What a Cisco Meraki organization is called, for a notification about one (ADR-164 decision 18).
+    /// What an organization is called, for a notification about one (ADR-164 decision 18, ADR-299).
+    /// `None` for any other subject.
     /// Defaulted to "unknown", which leaves the subject named by its flat form — the same
     /// degradation an unresolvable node has.
-    async fn meraki_org_name(&self, _org: Uuid) -> Option<String> {
+    async fn org_name(&self, _subject: &yagra_alert::Subject) -> Option<String> {
         None
     }
 
@@ -143,13 +144,22 @@ impl AlertFactsSource for CachedNodeFacts {
 
     // Not cached: an organization's collect alert fires a handful of times a year, and a failed
     // read degrades to the id like every other fact here — the notification goes out regardless.
-    async fn meraki_org_name(&self, org: Uuid) -> Option<String> {
-        yagra_meraki::MerakiOrgRepo::new(self.repo.pool())
-            .get(org)
-            .await
-            .ok()
-            .flatten()
-            .map(|o| o.name)
+    async fn org_name(&self, subject: &yagra_alert::Subject) -> Option<String> {
+        use yagra_alert::Subject;
+        let pool = self.repo.pool();
+        match subject {
+            Subject::MerakiOrg(org) => yagra_meraki::MerakiOrgRepo::new(pool)
+                .get(*org)
+                .await
+                .ok()?
+                .map(|o| o.name),
+            Subject::CloudOrg(org) => yagra_cloud::CloudOrgRepo::new(pool)
+                .get(*org)
+                .await
+                .ok()?
+                .map(|o| o.name),
+            Subject::Node(_) | Subject::Pool(_) | Subject::ConfigRemote => None,
+        }
     }
 
     async fn facts(&self, ids: &[Uuid]) -> HashMap<Uuid, NodeFacts> {

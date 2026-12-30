@@ -203,6 +203,13 @@
     "source": "collected"
   },
   {
+    "family": "cloud",
+    "metric_kind": "gauge",
+    "metric_name": "cloud_device_up",
+    "per_interface": false,
+    "source": "check"
+  },
+  {
     "family": "Cisco IOS/IOS-XE health",
     "metric_kind": "gauge",
     "metric_name": "device_clock_offset_seconds",

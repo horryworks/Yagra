@@ -81,6 +81,10 @@ pub struct NodeSummaryDto {
     /// badges it "Repeater", so the tools carry it too (read parity).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub meraki_repeater: bool,
+    /// Which cloud service manages the device and what it is there, on a node of kind `cloud`
+    /// (ADR-299). Absent on every other node.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cloud_device: Option<yagra_cloud::devices::CloudBinding>,
 }
 
 impl NodeSummaryDto {
@@ -113,7 +117,15 @@ impl NodeSummaryDto {
             tags: tags.effective(node),
             meraki_product_type: None,
             meraki_repeater: false,
+            cloud_device: None,
         }
+    }
+
+    /// The same row, with what the cloud service that manages the device says it is.
+    #[must_use]
+    pub fn with_cloud_device(mut self, device: Option<yagra_cloud::devices::CloudBinding>) -> Self {
+        self.cloud_device = device;
+        self
     }
 
     /// The same row, with the Meraki product type the caller read beside the kind.
@@ -1334,6 +1346,8 @@ mod tests {
                 cause: crate::api::nodes::CollectionFaultCause::MerakiApi,
                 meraki_org: Some(Uuid::new_v4()),
                 meraki_org_name: Some("Acme".to_owned()),
+                cloud_org: Some(Uuid::new_v4()),
+                cloud_org_name: Some("Acme".to_owned()),
                 reason: Some(yagra_meraki::sync::MerakiSyncFailure::Auth),
                 since_unix_ms: 1,
             }),

@@ -436,6 +436,7 @@ export function GroupDetail({
                         kind: n.kind,
                         merakiProductType: n.meraki_product_type,
                         merakiRepeater: n.meraki_repeater,
+                        cloudDevice: n.cloud_device,
                       }).map((badge) => (
                         <NodeBadgeTag
                           key={badge.text}

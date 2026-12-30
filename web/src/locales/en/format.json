@@ -55,6 +55,7 @@
   "alertOnRowKey": "row {{row}}",
   "scalar": {
     "snmp_sys_uptime_ticks": "Uptime",
+    "cloud_device_up": "Availability",
     "meraki_device_up": "Availability",
     "meraki_uplink_sent_bps": "Uplink sent (bps)",
     "meraki_uplink_recv_bps": "Uplink received (bps)",

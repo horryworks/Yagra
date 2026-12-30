@@ -3445,16 +3445,17 @@ mod tests {
         let bindings = admin.meraki_orgs.alert_bindings().await.expect("bindings");
         assert_eq!(bindings, vec![(org, "Acme".to_owned(), vec![node])]);
         st.alerts.set_config(
-            crate::alerts::AlertConfig::new(Vec::new(), HashMap::new()).with_meraki_orgs(
-                HashMap::from([(
+            crate::alerts::AlertConfig::new(Vec::new(), HashMap::new()).with_orgs(HashMap::from([
+                (
                     org,
-                    crate::alerts::MerakiOrgScope {
+                    crate::alerts::OrgScope {
+                        subject: yagra_alert::Subject::MerakiOrg(org),
                         name: "Acme".to_owned(),
                         groups: std::collections::BTreeSet::from([folder]),
                         nodes: std::collections::BTreeSet::from([yagra_common::NodeId::from(node)]),
                     },
-                )]),
-            ),
+                ),
+            ])),
         );
 
         // Healthy: no fault, nothing failing.

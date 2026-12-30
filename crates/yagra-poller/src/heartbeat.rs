@@ -194,9 +194,12 @@ async fn run_heartbeat_loop<B>(
                 // This build reads one of its devices through when core asks (ADR-297 stage 4).
                 // Unconditional, because the subscription is.
                 yagra_bus::CAP_DEVICE_READ.to_owned(),
+                // This build asks Juniper Mist about an organization's devices (ADR-299). Core sends
+                // that job to a pool only when every live member claims this.
+                yagra_bus::CAP_CLOUD_COLLECT_MIST.to_owned(),
             ]
             .into_iter()
-            // Unlike the eleven above, these two are conditional and come from the same read: the
+            // Unlike the ones above, these two are conditional and come from the same read: the
             // site updater beside this poller is alive (`self-upgrade`), and it has vouched for
             // itself (`site-prepared`, ADR-051 Inc.7). Claiming the first unconditionally would
             // make core send commands into sites that cannot act on them and report every such

@@ -77,7 +77,7 @@ export type NodeEditSection = (typeof NODE_EDIT_SECTIONS)[number];
  *  INSERT (`meraki.rs`, no `ON CONFLICT` and no `UPDATE nodes` anywhere in that file), so a hand
  *  edit is never overwritten — but not the credential: its org API key lives on `meraki_orgs` and
  *  the scheduler short-circuits Meraki before per-node job assembly. */
-const DESCRIBED_BY_A_DEVICE: readonly NodeKind[] = ['device', 'meraki'];
+const DESCRIBED_BY_A_DEVICE: readonly NodeKind[] = ['device', 'meraki', 'cloud'];
 
 /** Membership keyed by *field*, the shape `tabs.ts` argues for: a `Record<NodeKind, Field[]>` would
  *  make adding one field four row edits with a silent failure if you miss one. The opposite
@@ -149,6 +149,11 @@ export const NODE_EDIT_KIND_SPEC: Record<NodeKind, NodeEditKindSpec> = {
     profileCategory: null,
   },
   meraki: {
+    titleKey: 'detail.editNode',
+    profileLabelKey: 'field.deviceProfile',
+    profileCategory: null,
+  },
+  cloud: {
     titleKey: 'detail.editNode',
     profileLabelKey: 'field.deviceProfile',
     profileCategory: null,

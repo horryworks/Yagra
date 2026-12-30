@@ -25,8 +25,11 @@ use uuid::Uuid;
 use yagra_base::device_import::state::DeviceState;
 use yagra_base::device_import::sync::SyncFailure;
 use yagra_base::secrets::cloud_token_kind;
+use yagra_cloud::collect::CollectFailure;
 use yagra_cloud::inventory::{CloudDeviceCounts, DeviceRecord};
-use yagra_cloud::{CloudOrg, NewCloudOrg, SavedTokenError, INTERVAL_SECS};
+use yagra_cloud::{
+    CloudOrg, NewCloudOrg, OrgSettings, SavedTokenError, INTERVAL_SECS, MAX_DEVICES,
+};
 use yagra_common::cloud::{CloudDeviceKind, CloudProvider};
 use yagra_transport::{CloudFetchError, CloudOrgInfo};
 
@@ -355,6 +358,18 @@ pub(crate) struct CloudOrgView {
     devices: CloudDeviceCountsView,
     /// `null` until the service has said.
     usage: Option<CloudUsageView>,
+    /// Whether a new device becomes a node by itself.
+    import_devices: bool,
+    /// Whether a new node is filed in the folder whose IP range holds its address, before the
+    /// organization's own folders are used.
+    file_by_prefix: bool,
+    /// The most devices of it that may be nodes here.
+    max_devices: u32,
+    /// How many the last sync left out because of `max_devices`.
+    devices_over_cap: u32,
+    /// The reads of its devices' states that are failing now; `null` while they succeed, or when
+    /// none is sent.
+    collect_failure: Option<CollectFailure>,
 }
 
 fn org_view(o: CloudOrg, devices: CloudDeviceCounts, sites: u32) -> CloudOrgView {
@@ -381,6 +396,11 @@ fn org_view(o: CloudOrg, devices: CloudDeviceCounts, sites: u32) -> CloudOrgView
             requests: u.requests,
             limit: u.limit,
         }),
+        import_devices: o.import_devices,
+        file_by_prefix: o.file_by_prefix,
+        max_devices: o.max_devices,
+        devices_over_cap: o.devices_over_cap,
+        collect_failure: o.collect_failure,
     }
 }
 
@@ -541,6 +561,14 @@ pub(super) struct UpdateCloudOrgReq {
     enabled: bool,
     /// How often it is read, in seconds: 60 to 3600.
     interval_secs: u32,
+    /// Whether a new device becomes a node by itself. Left as it is when absent, as the two below.
+    #[serde(default)]
+    import_devices: Option<bool>,
+    #[serde(default)]
+    file_by_prefix: Option<bool>,
+    /// The most devices of it that may be nodes here: 1 to 50000. Lowering it removes none.
+    #[serde(default)]
+    max_devices: Option<u32>,
 }
 
 /// Change how an organization is read.
@@ -550,7 +578,7 @@ pub(super) struct UpdateCloudOrgReq {
     request_body = UpdateCloudOrgReq,
     responses(
         (status = 204, description = "Stored"),
-        (status = 400, description = "`invalid_interval`", body = super::error::ErrorBody),
+        (status = 400, description = "`invalid_interval` or `invalid_max_devices`", body = super::error::ErrorBody),
         (status = 401, description = "No valid bearer token", body = super::error::ErrorBody),
         (status = 403, description = "Role lacks ManageConfig, or the account is restricted to folders (`scope_unsupported`)", body = super::error::ErrorBody),
         (status = 404, description = "No such organization", body = super::error::ErrorBody),
@@ -575,24 +603,45 @@ async fn update_cloud_org(
             ),
         ));
     }
-    let stored = admin
+    let failed = internal("update cloud org");
+    let org = admin
         .cloud_orgs
-        .update(id, body.enabled, body.interval_secs)
+        .get(id)
         .await
-        .map_err(internal("update cloud org"))?;
-    if stored {
+        .map_err(&failed)?
+        .ok_or_else(|| no_org(id))?;
+    let max_devices = body.max_devices.unwrap_or(org.max_devices);
+    if !MAX_DEVICES.contains(&max_devices) {
+        return Err(ApiError::bad_request(
+            "invalid_max_devices",
+            format!(
+                "max_devices must be between {} and {}",
+                MAX_DEVICES.start(),
+                MAX_DEVICES.end()
+            ),
+        ));
+    }
+    let to = OrgSettings {
+        enabled: body.enabled,
+        interval_secs: body.interval_secs,
+        import_devices: body.import_devices.unwrap_or(org.import_devices),
+        file_by_prefix: body.file_by_prefix.unwrap_or(org.file_by_prefix),
+        max_devices,
+    };
+    if admin.cloud_orgs.update(id, to).await.map_err(&failed)? {
         Ok(StatusCode::NO_CONTENT)
     } else {
         Err(no_org(id))
     }
 }
 
-/// Stop reading an organization, and forget the sites and devices recorded for it.
+/// Stop reading an organization, and remove its nodes and its folders with the sites and devices
+/// recorded for it. A folder that also holds something else is kept.
 #[utoipa::path(
     delete, path = "/api/v1/cloud/orgs/{id}", tag = "cloud",
     params(("id" = Uuid, Path, description = "Organization row id")),
     responses(
-        (status = 204, description = "Removed. Its credential is kept"),
+        (status = 204, description = "Removed, with its nodes. Its credential is kept"),
         (status = 401, description = "No valid bearer token", body = super::error::ErrorBody),
         (status = 403, description = "Role lacks ManageConfig, or the account is restricted to folders (`scope_unsupported`)", body = super::error::ErrorBody),
         (status = 404, description = "No such organization", body = super::error::ErrorBody),
@@ -966,6 +1015,29 @@ mod tests {
         assert_eq!(status, StatusCode::NO_CONTENT);
         let (status, _) = send(&st, "POST", &format!("{one}/sync"), &operator, None).await;
         assert_eq!(status, StatusCode::CONFLICT);
+
+        // What the request leaves out stays as it was.
+        let mut more = put(false, 600).unwrap();
+        more["max_devices"] = json!(0);
+        let (status, _) = send(&st, "PUT", &one, &operator, Some(more.clone())).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        more["max_devices"] = json!(7);
+        more["import_devices"] = json!(false);
+        let (status, _) = send(&st, "PUT", &one, &operator, Some(more)).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        let (status, _) = send(&st, "PUT", &one, &operator, put(false, 600)).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        let (_, list) = send(&st, "GET", ORGS, &operator, None).await;
+        let row = list
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|o| o["id"] == id.as_str())
+            .unwrap();
+        assert_eq!(row["max_devices"], 7, "{row}");
+        assert_eq!(row["import_devices"], false);
+        assert_eq!(row["file_by_prefix"], true);
+        assert_eq!(row["collect_failure"], serde_json::Value::Null);
 
         let (status, _) = send(&st, "DELETE", &one, &operator, None).await;
         assert_eq!(status, StatusCode::NO_CONTENT);

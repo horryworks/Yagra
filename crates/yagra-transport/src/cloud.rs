@@ -115,6 +115,37 @@ pub struct CloudInventory {
     pub devices: Vec<CloudListedDevice>,
 }
 
+/// What a collect reads of one device.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CloudReading {
+    /// The key it was asked for by.
+    pub key: String,
+    /// Whether the service says it is connected. `None` when the service names it nowhere, or says
+    /// something about it this build does not know: that is no evidence that it is down.
+    pub up: Option<bool>,
+}
+
+/// What one collect of an organization brought back.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct CloudCollected {
+    /// One per device asked for that the service was asked about. One left out by [`Self::failed`]
+    /// is absent.
+    pub readings: Vec<CloudReading>,
+    /// Why a second read, for the devices the first did not name, failed.
+    pub failed: Option<CloudFetchError>,
+}
+
+/// Which devices of which organization a collect asks about.
+#[derive(Clone, Copy)]
+pub struct CloudCollectSpec<'a> {
+    pub provider: CloudProvider,
+    pub host: &'a str,
+    pub token: &'a str,
+    pub org_id: &'a str,
+    /// By canonical MAC, or by the service's id for a device with none.
+    pub keys: &'a [&'a str],
+}
+
 /// One service's API, as one token sees it.
 #[derive(Clone, Copy)]
 pub struct CloudApi<'a> {
@@ -154,6 +185,17 @@ impl CloudApi<'_> {
     pub async fn inventory(&self, org_id: &str) -> Result<CloudInventory, CloudFetchError> {
         match self.provider {
             CloudProvider::Mist => mist::Session::new(self)?.inventory(org_id).await,
+        }
+    }
+
+    /// What an organization's devices are doing. `keys` names the ones asked for.
+    pub async fn collect(
+        &self,
+        org_id: &str,
+        keys: &[&str],
+    ) -> Result<CloudCollected, CloudFetchError> {
+        match self.provider {
+            CloudProvider::Mist => mist::Session::new(self)?.collect(org_id, keys).await,
         }
     }
 }

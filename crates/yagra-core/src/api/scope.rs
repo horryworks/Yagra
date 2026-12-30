@@ -189,8 +189,8 @@ impl NodeScope {
                 // An organization's collect alert is shown to whoever can see at least one of its
                 // nodes: those are the nodes whose state has gone stale, and the operator of that
                 // folder is the one reading a stale `ok` (ADR-164 decision 18).
-                yagra_alert::Subject::MerakiOrg(org) => {
-                    alerts.meraki_org_is_in_any_group(*org, &s.visible)
+                yagra_alert::Subject::MerakiOrg(org) | yagra_alert::Subject::CloudOrg(org) => {
+                    alerts.org_is_in_any_group(*org, &s.visible)
                 }
                 // One destination for the whole deployment, set by an administrator: no folder
                 // owns it, so a folder-scoped caller does not see it (ADR-210 stage 4 decision 33).

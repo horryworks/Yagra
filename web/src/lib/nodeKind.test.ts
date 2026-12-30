@@ -127,6 +127,17 @@ describe('node badges drawn as a glyph', () => {
     ).toEqual([null]);
   });
 
+  // ADR-299: the badge names the service, and an access point wears the mark a Meraki one does.
+  it('names the cloud service, and marks its access points', () => {
+    const texts = (d?: Parameters<typeof nodeBadges>[0]['cloudDevice']) =>
+      nodeBadges({ kind: 'cloud', cloudDevice: d }).map((b) => b.text);
+    expect(texts({ provider: 'mist', kind: 'access_point' })).toEqual(['Mist', 'AP']);
+    expect(texts({ provider: 'mist', kind: 'gateway' })).toEqual(['Mist']);
+    // A service or a kind only a newer core knows.
+    expect(texts({ provider: null, kind: null })).toEqual(['Cloud']);
+    expect(texts()).toEqual(['Cloud']);
+  });
+
   // ADR-175: a mesh repeater is an MR, so "Repeater" follows the AP mark — and only there. The
   // flag on anything that is not a Meraki access point draws nothing.
   it('marks a Meraki access point that is a mesh repeater, after the AP mark', () => {

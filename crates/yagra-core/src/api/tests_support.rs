@@ -406,7 +406,11 @@ async fn live_state_with(
     let url_checks = Arc::new(crate::monitors::url_check::UrlCheckRepo::new(pool.clone()));
     let dns_checks = Arc::new(crate::monitors::dns_check::DnsCheckRepo::new(pool.clone()));
     let meraki_devices = Arc::new(yagra_meraki::MerakiDeviceRepo::new(pool.clone()));
-    let org_collected = crate::inventory::org_collected::OrgCollected::new(meraki_devices.clone());
+    let cloud_devices = Arc::new(yagra_cloud::devices::CloudDeviceRepo::new(pool.clone()));
+    let org_collected = crate::inventory::org_collected::OrgCollected::new(
+        meraki_devices.clone(),
+        cloud_devices.clone(),
+    );
     let meraki_orgs = Arc::new(yagra_meraki::MerakiOrgRepo::new(pool.clone()));
     let meraki_inventory = Arc::new(yagra_meraki::inventory::MerakiInventoryRepo::new(
         pool.clone(),
@@ -433,6 +437,11 @@ async fn live_state_with(
         cloud_inventory.clone(),
         creds.clone(),
         cloud.unwrap_or_else(|| Arc::new(NoCloud)),
+        Arc::new(yagra_cloud::import::CloudImporter::new(
+            pool.clone(),
+            group_repo.clone(),
+            repo.clone(),
+        )),
     ));
     let reports_repo = Arc::new(crate::reports::ReportsRepo::new(pool.clone()));
     let audit_repo = Arc::new(yagra_auth::audit::AuditRepo::new(pool.clone()));
@@ -578,6 +587,7 @@ async fn live_state_with(
         cloud_orgs,
         cloud_inventory,
         cloud_sync,
+        cloud_devices,
         netbox: Arc::new(yagra_netbox::NetboxRepo::new(pool.clone())),
         census: Arc::new(yagra_census::CensusRepo::new(pool.clone())),
         meraki_devices,

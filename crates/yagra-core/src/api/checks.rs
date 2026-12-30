@@ -253,7 +253,7 @@ async fn reject_conflicting_monitor<K: CheckKind>(
 
 /// The single-purpose rows a node carries right now.
 ///
-/// Unlike the scheduler's per-sweep resolution, this pays for all four lookups: it runs on an
+/// Unlike the scheduler's per-sweep resolution, this pays for every lookup: it runs on an
 /// operator write, not in the hot loop, and a guard that skips a lookup is a guard with a hole.
 pub(super) async fn current_node_rows(
     admin: &AdminState,
@@ -276,6 +276,12 @@ pub(super) async fn current_node_rows(
             .await
             .map_err(failed("meraki-binding conflict lookup"))?
             .is_some(),
+        cloud: admin
+            .cloud_devices
+            .bindings(&[node_id])
+            .await
+            .map_err(failed("cloud-binding conflict lookup"))?
+            .contains_key(&node_id),
         url: admin
             .url_checks
             .get(node_id)

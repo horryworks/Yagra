@@ -3,6 +3,8 @@
 //! answer. In core rather than on a poller, for the reason Meraki's is: what it produces is a diff
 //! against tables only core reads.
 //!
+//! It then turns new devices into nodes ([`crate::import`]), when the organization says so.
+//!
 //! A sync whose listing failed writes its reason and nothing else. "Sync now" is a request on the
 //! organization's row, which [`run_sync_loop`] answers.
 
@@ -11,6 +13,7 @@ use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use chrono::Utc;
+use uuid::Uuid;
 
 use yagra_base::device_import::sync::{RunningSyncs, SyncError, SyncFailure, SyncSchedule};
 use yagra_base::secrets::CredentialStore;
@@ -19,6 +22,7 @@ use yagra_transport::{
     CloudApi, CloudFetchError, CloudInventory, CloudOrgInfo, CloudUsage, WireOrigin,
 };
 
+use crate::import::{pick_automatic, CloudImporter};
 use crate::inventory::{plan_sync, CloudInventoryRepo};
 use crate::{open_saved_token, CloudOrg, CloudOrgRepo, SavedTokenError, INTERVAL_SECS};
 
@@ -143,6 +147,9 @@ pub struct CloudSyncReport {
     /// Rows written. Zero is the ordinary answer.
     pub written: u64,
     pub newly_missing: usize,
+    pub imported: u32,
+    /// Nodes that took a name or an address from the service.
+    pub followed: u32,
 }
 
 /// The sync, with everything it reaches.
@@ -151,6 +158,7 @@ pub struct CloudSync {
     inventory: Arc<CloudInventoryRepo>,
     creds: Arc<CredentialStore>,
     directory: Arc<dyn CloudDirectory>,
+    importer: Arc<CloudImporter>,
 }
 
 impl CloudSync {
@@ -160,12 +168,14 @@ impl CloudSync {
         inventory: Arc<CloudInventoryRepo>,
         creds: Arc<CredentialStore>,
         directory: Arc<dyn CloudDirectory>,
+        importer: Arc<CloudImporter>,
     ) -> Self {
         Self {
             orgs,
             inventory,
             creds,
             directory,
+            importer,
         }
     }
 
@@ -193,6 +203,7 @@ impl CloudSync {
             Ok((r, _)) => tracing::info!(
                 org = %org.id, provider = org.provider.as_str(), sites = r.sites,
                 devices = r.devices, written = r.written, newly_missing = r.newly_missing,
+                imported = r.imported, followed = r.followed,
                 "cloud sync: done"
             ),
             Err(f) => tracing::warn!(
@@ -239,21 +250,59 @@ impl CloudSync {
             SyncFailure::Internal
         };
         let stored = self.inventory.stored(org.id).await.map_err(internal)?;
-        let plan = plan_sync(&stored, &listing.devices);
-        let written = self
+        let bound = self.inventory.bound(org.id).await.map_err(internal)?;
+        let plan = plan_sync(&stored, &listing.devices, &bound);
+        let applied = self
             .inventory
             .apply(org.id, &listing.sites, &plan)
             .await
             .map_err(internal)?;
+        if applied.followed > 0 {
+            yagra_base::config_gen::bump();
+        }
+        let imported = self.import(org.id).await.map_err(internal)?;
         Ok((
             CloudSyncReport {
                 sites: listing.sites.len(),
                 devices: listing.devices.len(),
-                written,
+                written: applied.rows,
                 newly_missing: plan.newly_missing.len(),
+                imported,
+                followed: applied.followed,
             },
             usage,
         ))
+    }
+
+    /// Turn new devices into nodes. Returns how many.
+    ///
+    /// The organization is read again: the listing may have taken minutes, and what an operator
+    /// switched off meanwhile must hold.
+    async fn import(&self, id: Uuid) -> anyhow::Result<u32> {
+        let Some(org) = self.orgs.get(id).await?.filter(|o| o.enabled) else {
+            return Ok(0);
+        };
+        if !org.import_devices {
+            self.orgs.record_over_cap(id, 0).await?;
+            return Ok(0);
+        }
+        let devices = self.inventory.devices(id).await?;
+        let pick = pick_automatic(&devices, &org, Utc::now());
+        if pick.address_pending > 0 {
+            tracing::info!(
+                org = %id, devices = pick.address_pending,
+                "cloud import: waiting for the service to report an address"
+            );
+        }
+        self.orgs.record_over_cap(id, pick.over_cap).await?;
+        let done = self.importer.import(&org, &pick.chosen).await?;
+        if done.imported > 0 {
+            tracing::info!(
+                org = %id, imported = done.imported, filed = ?done.filed,
+                over_cap = pick.over_cap, "cloud import: devices became nodes"
+            );
+        }
+        Ok(done.imported)
     }
 }
 

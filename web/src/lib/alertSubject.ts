@@ -21,10 +21,16 @@ export type SubjectKind = components['schemas']['SubjectKind'];
 
 /** Prefix of a Meraki organization's flat subject form (`yagra-alert`'s `MERAKI_ORG_PREFIX`). */
 const MERAKI_ORG_PREFIX = 'meraki_org:';
+/** Another cloud service's organization (`CLOUD_ORG_PREFIX`, ADR-299). */
+const CLOUD_ORG_PREFIX = 'cloud_org:';
+
+const withoutPrefix = (flat: string, prefix: string) =>
+  flat.startsWith(prefix) ? flat.slice(prefix.length) : flat;
 
 /** The subject fields every alert-bearing response and SSE frame carries. */
 export interface HasSubject {
-  /** Flat subject form: a node UUID, `pool:<name>`, `meraki_org:<id>` or `config_remote`. */
+  /** Flat subject form: a node UUID, `pool:<name>`, `meraki_org:<id>`, `cloud_org:<id>` or
+   *  `config_remote`. */
   node?: string | null;
   subject_kind?: SubjectKind;
   subject_name?: string | null;
@@ -39,6 +45,8 @@ export type AlertSubject =
    *  the organization's row id — what its settings page is addressed by. `name` is `null` for an
    *  organization the server could not name yet (added since its last config generation). */
   | { kind: 'meraki_org'; orgId: string; name: string | null }
+  /** Another cloud service's organization that is not answering (ADR-299); read as `meraki_org` is. */
+  | { kind: 'cloud_org'; orgId: string; name: string | null }
   /** The Git repository config backups are pushed to (ADR-210 stage 4). One per deployment, so
    *  nothing identifies it; `name` is what the server calls it. */
   | { kind: 'config_remote'; name: string };
@@ -62,14 +70,18 @@ export function alertSubject(a: HasSubject): AlertSubject {
       return { kind: 'node', nodeId: a.node ?? '' };
     case 'pool':
       return { kind: 'pool', name: a.subject_name ?? '?' };
-    case 'meraki_org': {
-      const flat = a.node ?? '';
+    case 'meraki_org':
       return {
-        kind: 'meraki_org',
-        orgId: flat.startsWith(MERAKI_ORG_PREFIX) ? flat.slice(MERAKI_ORG_PREFIX.length) : flat,
+        kind,
+        orgId: withoutPrefix(a.node ?? '', MERAKI_ORG_PREFIX),
         name: a.subject_name ?? null,
       };
-    }
+    case 'cloud_org':
+      return {
+        kind,
+        orgId: withoutPrefix(a.node ?? '', CLOUD_ORG_PREFIX),
+        name: a.subject_name ?? null,
+      };
     case 'config_remote':
       return { kind: 'config_remote', name: a.subject_name ?? '' };
     default: {
@@ -89,6 +101,7 @@ export function subjectText(subject: Exclude<AlertSubject, { kind: 'node' }>): s
     case 'pool':
       return subject.name;
     case 'meraki_org':
+    case 'cloud_org':
       return subject.name ?? subject.orgId;
     case 'config_remote':
       return subject.name;

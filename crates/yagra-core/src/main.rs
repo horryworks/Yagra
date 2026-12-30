@@ -487,7 +487,10 @@ async fn run_live(cfg: Config, metrics: PrometheusHandle) -> anyhow::Result<()> 
     let cloud_orgs = Arc::new(yagra_cloud::CloudOrgRepo::new(repo.pool()));
     let cloud_inventory = Arc::new(yagra_cloud::inventory::CloudInventoryRepo::new(repo.pool()));
     let meraki_devices = Arc::new(yagra_meraki::MerakiDeviceRepo::new(repo.pool()));
-    let org_collected = inventory::org_collected::OrgCollected::new(meraki_devices.clone());
+    let cloud_devices = Arc::new(yagra_cloud::devices::CloudDeviceRepo::new(repo.pool()));
+    let cloud_collects = Arc::new(yagra_cloud::collect::CloudCollects::default());
+    let org_collected =
+        inventory::org_collected::OrgCollected::new(meraki_devices.clone(), cloud_devices.clone());
     let meraki_inflight = Arc::new(yagra_meraki::MerakiInflight::new());
 
     // Distributed poller pool (ADR-009/020): the coordinator is core's live poller registry +
@@ -665,6 +668,11 @@ async fn run_live(cfg: Config, metrics: PrometheusHandle) -> anyhow::Result<()> 
         cloud_inventory.clone(),
         creds.clone(),
         Arc::new(yagra_cloud::sync::ServiceApi::new(mist_wire)),
+        Arc::new(yagra_cloud::import::CloudImporter::new(
+            repo.pool(),
+            group_repo.clone(),
+            repo.clone(),
+        )),
     ));
 
     // SNMP v2c (ADR-021): community is resolved per node from its bound credential; an env
@@ -715,6 +723,9 @@ async fn run_live(cfg: Config, metrics: PrometheusHandle) -> anyhow::Result<()> 
     // value is available to `leader_work`.
     let meraki_pool =
         yagra_common::env::nonempty("YAGRA_MERAKI_POOL").unwrap_or_else(|| DEFAULT_POOL.to_owned());
+    // The same for the other cloud services (ADR-299).
+    let cloud_pool =
+        yagra_common::env::nonempty("YAGRA_CLOUD_POOL").unwrap_or_else(|| DEFAULT_POOL.to_owned());
 
     // Thresholds + maintenance windows: snapshot into the alert engine now, then refresh
     // periodically so edits (and window start/end boundaries) take effect without a restart.
@@ -903,6 +914,10 @@ async fn run_live(cfg: Config, metrics: PrometheusHandle) -> anyhow::Result<()> 
         netbox: netbox.clone(),
         census: census.clone(),
         cloud_sync: cloud_sync.clone(),
+        cloud_orgs: cloud_orgs.clone(),
+        cloud_devices: cloud_devices.clone(),
+        cloud_collects,
+        cloud_pool,
         meraki_pool,
         flow_system_log_days: cfg.flow_system_log_days,
         creds: creds.clone(),
@@ -1016,6 +1031,7 @@ async fn run_live(cfg: Config, metrics: PrometheusHandle) -> anyhow::Result<()> 
         cloud_orgs,
         cloud_inventory,
         cloud_sync,
+        cloud_devices,
         meraki_devices,
         org_collected,
         fleet_watch_inputs: Default::default(),
@@ -1248,6 +1264,11 @@ struct LeaderTasks {
     census: Arc<yagra_census::CensusRepo>,
     /// The cloud-managed organizations and their sync (ADR-299).
     cloud_sync: Arc<yagra_cloud::sync::CloudSync>,
+    cloud_orgs: Arc<yagra_cloud::CloudOrgRepo>,
+    cloud_devices: Arc<yagra_cloud::devices::CloudDeviceRepo>,
+    cloud_collects: Arc<yagra_cloud::collect::CloudCollects>,
+    /// Which poller pool their collects are published to.
+    cloud_pool: String,
     /// Which poller pool Meraki collection jobs are published to (moved: read once at startup).
     meraki_pool: String,
     /// Retention for ClickHouse's own system logs (ADR-031 Inc.4); `0` leaves `system.*` alone.
@@ -1558,7 +1579,10 @@ impl LeaderTasks {
                     history_tx,
                     self.history.clone(),
                     self.scheduler_stats.clone(),
-                    self.meraki_inflight.clone(),
+                    tsdb::result_ingest::OrgCollects {
+                        meraki: self.meraki_inflight.clone(),
+                        cloud: self.cloud_collects.clone(),
+                    },
                     self.coordinator.clone(),
                     ap_fanout.clone(),
                     unsaved.clone(),
@@ -1924,6 +1948,30 @@ impl LeaderTasks {
                 self.alerts.clone(),
                 self.alert_sink(delivery, "a meraki collect transition"),
             ),
+        );
+        // Whether the other cloud services' devices are up, and whether each service answers
+        // (ADR-299). Leader-only: two cores would ask twice and page twice.
+        let (coordinator, pool) = (self.coordinator.clone(), self.cloud_pool.clone());
+        spawn_cancellable(
+            &self.shutdown,
+            yagra_cloud::collect::CloudCollector {
+                orgs: self.cloud_orgs.clone(),
+                devices: self.cloud_devices.clone(),
+                creds: self.creds.clone(),
+                bus: self.bus.clone(),
+                collects: self.cloud_collects.clone(),
+                pool: self.cloud_pool.clone(),
+                pollers_can: Arc::new(move |provider| {
+                    coordinator.pollers_support(
+                        Some(&pool),
+                        yagra_bus::cloud_collect_cap(provider),
+                        std::time::Instant::now(),
+                    )
+                }),
+                alerts: self.alerts.clone(),
+                sink: self.alert_sink(delivery, "a cloud collect transition"),
+            }
+            .run(),
         );
         // Whether config backups are reaching their Git destination (ADR-210 stage 4). Leader-only
         // because it raises an alert; the pushes report to any core, through the database.

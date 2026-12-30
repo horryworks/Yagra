@@ -16,6 +16,7 @@
 //! | [`stream`] | the loop that feeds all of them — the only one that knows the bus and the limiter |
 //! | [`probes`] | **one round trip and the answer is there** — ICMP, HTTP, DNS |
 //! | [`meraki`] | **one job, many results** — an org's Dashboard API, paged |
+//! | [`cloud`] | the same for another cloud service (ADR-299) |
 //! | [`snmp`] | the v2c/v3 walker, and the scalar GET that rides it |
 //! | [`interfaces`] | a table walk keyed by ifIndex, plus the metadata fold |
 //! | [`physical`] | the physical layer — optical power and media, via ENTITY-MIB when needed |
@@ -45,6 +46,7 @@
 //! into one of them would take away the only property they claim.
 
 mod adjacency;
+mod cloud;
 #[cfg(test)]
 mod guards;
 mod identity;
@@ -65,6 +67,7 @@ mod wlan;
 use adjacency::{
     execute_arp, execute_l3, execute_neighbors, execute_routing, execute_vlans, RoutingAsk,
 };
+use cloud::execute_cloud;
 use identity::IdentityRead;
 use interfaces::{execute_snmp_table, execute_snmp_v3_table};
 use meraki::execute_meraki;
@@ -314,10 +317,9 @@ pub(crate) async fn execute_reading(
             };
             execute_wlan(job, transport, at_unix_ms, plan, &walker).await
         }
-        CheckSpec::MerakiCollect(_) => {
-            // Meraki collects fan out to many results and are dispatched via `execute_meraki` in
-            // `run_stream`; `execute` (one job → one result) is never used for them. Guard anyway.
-            tracing::error!(job_id = %job.job_id, "meraki collect routed through execute(); ignoring");
+        CheckSpec::MerakiCollect(_) | CheckSpec::CloudCollect(_) => {
+            // Organization collects fan out to many results and are dispatched in `run_stream`; `execute` (one job → one result) is never used for them. Guard anyway.
+            tracing::error!(job_id = %job.job_id, "organization collect routed through execute(); ignoring");
             result(job, at_unix_ms, CheckOutcome::Error, Vec::new())
         }
         CheckSpec::Http(http) => execute_http(job, transport, at_unix_ms, http).await,

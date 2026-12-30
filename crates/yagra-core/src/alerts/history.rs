@@ -425,8 +425,9 @@ fn history_sorted_sql(order: PageOrder<HistorySort>) -> String {
                 "alert_history LEFT JOIN \
                  (SELECT id AS sort_id, name AS sort_name FROM nodes) named \
                  ON subject_kind = 'node' AND sort_id = node \
-                 LEFT JOIN (SELECT id AS sort_org, name AS sort_org_name FROM meraki_orgs) orgs \
-                 ON subject_kind = 'meraki_org' AND sort_org = node",
+                 LEFT JOIN (SELECT id AS sort_org, name AS sort_org_name FROM meraki_orgs \
+                 UNION ALL SELECT id, name FROM cloud_orgs) orgs \
+                 ON subject_kind IN ('meraki_org', 'cloud_org') AND sort_org = node",
                 Some((
                     &text(&format!(
                         "coalesce(sort_name, sort_org_name, subject_ref, \
@@ -1342,6 +1343,7 @@ mod tests {
             // Identified by id and not a node: `node` is `None` and there is no name, so the
             // stored id is the only thing that can bring it back (ADR-164 decision 18).
             yagra_alert::Subject::MerakiOrg(Uuid::from_u128(0xACE)),
+            yagra_alert::Subject::CloudOrg(Uuid::from_u128(0xACE)),
         ] {
             let (node, subject_kind, subject_name) = AlertHistoryRow::project(&subject);
             let row = AlertHistoryRow {

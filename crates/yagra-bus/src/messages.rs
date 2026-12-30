@@ -28,6 +28,7 @@
 use serde::{Deserialize, Serialize};
 use std::net::{IpAddr, Ipv4Addr};
 use uuid::Uuid;
+use yagra_common::cloud::CloudProvider;
 use yagra_common::{
     ArpColumn, ArpSummary, DnsChain, DnsRecordType, Duplex, ExpectedStatus, HostSample, HttpAuth,
     HttpMethod, IfIndex, InterfaceField, L3Column, L3Snapshot, MerakiTier, MetricKind,
@@ -235,6 +236,21 @@ pub const CAP_MERAKI_SWITCH_PORTS: &str = "meraki-switch-ports";
 /// the tier drops the job, and the collect lane it took then waits out the whole lease behind a job
 /// nobody will answer.
 pub const CAP_MERAKI_WIRELESS: &str = "meraki-wireless";
+
+/// Capability token a poller advertises in [`HeartbeatMsg::caps`] when it can run
+/// [`CheckSpec::CloudCollect`] for Juniper Mist (ADR-299). One token per service, because a poller
+/// from before a service cannot decode a job naming it.
+///
+/// 🚨 Asked of the whole pool for the reason [`CAP_MERAKI_SWITCH_PORTS`] gives.
+pub const CAP_CLOUD_COLLECT_MIST: &str = "cloud-collect-mist";
+
+/// The capability a poller needs to collect from `provider`.
+#[must_use]
+pub const fn cloud_collect_cap(provider: CloudProvider) -> &'static str {
+    match provider {
+        CloudProvider::Mist => CAP_CLOUD_COLLECT_MIST,
+    }
+}
 
 /// W3C trace-context carrier (`traceparent`/`tracestate`) propagated across the bus so one poll is
 /// a single distributed trace (yagra-telemetry). An opaque `String`→`String` header bag: the bus
@@ -721,6 +737,23 @@ impl PollJob {
             node_id: org_handle,
             target: IpAddr::V4(Ipv4Addr::UNSPECIFIED),
             check: CheckSpec::MerakiCollect(check),
+            interval_secs,
+            credential_ref: None,
+            probe_identity: false,
+            on_demand: false,
+            trace_context: TraceContext::new(),
+        }
+    }
+
+    /// Ask a cloud service about a whole organization's devices (ADR-299). `node_id` and `target`
+    /// are sentinels, as in [`Self::meraki_collect`].
+    #[must_use]
+    pub fn cloud_collect(job_id: Uuid, check: CloudCollectCheck, interval_secs: u32) -> Self {
+        Self {
+            job_id,
+            node_id: NodeId::from(check.org),
+            target: IpAddr::V4(Ipv4Addr::UNSPECIFIED),
+            check: CheckSpec::CloudCollect(check),
             interval_secs,
             credential_ref: None,
             probe_identity: false,
@@ -1508,6 +1541,10 @@ pub enum CheckSpec {
     /// the result out to many nodes. Read-only (GET). Like the variants above, an older poller that
     /// doesn't know this tag simply skips the job (N-1 compatible).
     MerakiCollect(MerakiCollectCheck),
+    /// Ask a cloud service about every monitored device of an organization, and fan the answer out
+    /// to their nodes (ADR-299). Sent only to a pool whose pollers all claim
+    /// [`cloud_collect_cap`].
+    CloudCollect(CloudCollectCheck),
     /// DNS name-resolution check: resolve a name through one recursive resolver, following the
     /// CNAME chain so every hop is observable (ADR-033). Like the variants above, an older poller
     /// that doesn't know this tag simply skips the job (N-1 compatible) — and since
@@ -1619,6 +1656,7 @@ impl CheckSpec {
             Self::SnmpV3Mau(_) => "snmp_v3_mau",
             Self::Http(_) => "http",
             Self::MerakiCollect(_) => "meraki_collect",
+            Self::CloudCollect(_) => "cloud_collect",
             Self::Dns(_) => "dns",
             Self::SnmpNeighbors(_) => "snmp_neighbors",
             Self::SnmpV3Neighbors(_) => "snmp_v3_neighbors",
@@ -1687,6 +1725,7 @@ impl CheckSpec {
                 .into_iter()
                 .collect(),
             Self::MerakiCollect(c) => vec![c.api_key.as_str()],
+            Self::CloudCollect(c) => vec![c.token.as_str()],
         }
     }
 
@@ -1694,7 +1733,11 @@ impl CheckSpec {
     #[must_use]
     pub fn snmp_credential(&self) -> Option<SnmpCredential> {
         let community = match self {
-            Self::Icmp(_) | Self::Dns(_) | Self::Http(_) | Self::MerakiCollect(_) => return None,
+            Self::Icmp(_)
+            | Self::Dns(_)
+            | Self::Http(_)
+            | Self::MerakiCollect(_)
+            | Self::CloudCollect(_) => return None,
             Self::Snmp(c) => c.community.clone(),
             Self::SnmpTable(c) => c.community.clone(),
             Self::SnmpOptical(c) => c.community.clone(),
@@ -2523,6 +2566,34 @@ pub struct MerakiDeviceRef {
     pub node_id: NodeId,
 }
 
+/// One organization's collect from a cloud service (ADR-299). Read-only.
+///
+/// `token` is inlined by core at send time and never logged; the reader sends it only to a host on
+/// `provider`'s own list.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CloudCollectCheck {
+    /// The `cloud_orgs` row, echoed in the report.
+    pub org: Uuid,
+    pub provider: CloudProvider,
+    pub api_host: String,
+    /// The service's own id for the organization.
+    pub org_id: String,
+    pub token: String,
+    /// The devices asked about.
+    pub devices: Vec<CloudDeviceRef>,
+    /// Per request.
+    pub timeout_ms: u32,
+}
+
+/// A device and the node it is. Kept to two short fields: every device of the organization is in
+/// one message, and a message is at most 1 MiB.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CloudDeviceRef {
+    /// Its canonical MAC, or the service's id for one with none.
+    pub key: String,
+    pub node_id: NodeId,
+}
+
 /// The result of executing a [`PollJob`], sent back to core.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PollResult {
@@ -2758,6 +2829,10 @@ pub struct PollResult {
     /// releases the collect lane that job holds, as any result of that job does.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub meraki_collect: Option<MerakiCollectReport>,
+    /// How one cloud organization's collect ended (ADR-299): the first result of its job, and on no
+    /// other. Defaulted and omitted when absent, as [`Self::meraki_collect`] is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cloud_collect: Option<CloudCollectReport>,
     /// Why this scalar SNMP GET produced no value, when it produced none — a
     /// [`yagra_common::SnmpFailure`] token (ADR-268). Set only on the result that carries
     /// `snmp_up = 0`; `None` everywhere else, including a GET that read a value.
@@ -2809,6 +2884,7 @@ impl PollResult {
             poller_id: None,
             trace_context: TraceContext::default(),
             meraki_collect: None,
+            cloud_collect: None,
             snmp_failure: None,
         }
     }
@@ -2838,6 +2914,18 @@ pub struct MerakiCollectReport {
     /// byte-identical to what it has always read.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub listing: Option<String>,
+}
+
+/// How one cloud organization's collect ended (see [`PollResult::cloud_collect`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CloudCollectReport {
+    /// The `cloud_orgs` row.
+    pub org: Uuid,
+    /// `None` when the service answered, otherwise why it did not
+    /// (`yagra_transport::CloudFetchError::token`). A `String` for the reason
+    /// [`MerakiCollectReport::failure`] is one.
+    #[serde(default)]
+    pub failure: Option<String>,
 }
 
 /// An interface discovered during a table walk: its index and the descriptive metadata
@@ -4695,6 +4783,53 @@ mod tests {
         .unwrap();
         assert_eq!(named.failure.as_deref(), Some("upstream"));
         assert_eq!(named.listing.as_deref(), Some("a_listing_from_the_future"));
+    }
+
+    /// ADR-299: the job and its report survive a field and a reason of a newer build, and a result
+    /// without a report is what it always was.
+    #[test]
+    fn a_cloud_collect_and_its_report_tolerate_a_newer_build() {
+        let org = Uuid::from_u128(7);
+        let check = CloudCollectCheck {
+            org,
+            provider: CloudProvider::Mist,
+            api_host: "api.mist.com".to_owned(),
+            org_id: "an-org".to_owned(),
+            token: "a-token".to_owned(),
+            devices: vec![CloudDeviceRef {
+                key: "02:00:00:00:00:01".to_owned(),
+                node_id: NodeId::from(Uuid::from_u128(1)),
+            }],
+            timeout_ms: 30_000,
+        };
+        let job = PollJob::cloud_collect(Uuid::nil(), check, 300);
+        assert_eq!(job.node_id.as_uuid(), org);
+        assert_eq!(job.check.secret_literals(), ["a-token"]);
+        let mut wire = serde_json::to_value(&job).unwrap();
+        assert_eq!(wire["check"]["kind"], "cloud_collect");
+        wire["check"]["later"] = 1.into();
+        assert_eq!(serde_json::from_value::<PollJob>(wire).unwrap(), job);
+
+        let mut result = PollResult::new(Uuid::nil(), job.node_id, 0, CheckOutcome::Reachable);
+        let mut wire = serde_json::to_value(&result).unwrap();
+        assert!(wire.get("cloud_collect").is_none());
+        wire["cloud_collect"] = serde_json::json!({"org": org, "failure": "later", "more": 1});
+        result.cloud_collect = Some(CloudCollectReport {
+            org,
+            failure: Some("later".to_owned()),
+        });
+        assert_eq!(serde_json::from_value::<PollResult>(wire).unwrap(), result);
+    }
+
+    /// The size [`CloudDeviceRef`] is kept to: what the default cap allows fits one bus message.
+    #[test]
+    fn ten_thousand_cloud_devices_fit_one_message() {
+        let one = CloudDeviceRef {
+            key: "02:00:00:00:00:01".to_owned(),
+            node_id: NodeId::from(Uuid::from_u128(u128::MAX)),
+        };
+        let bytes = serde_json::to_vec(&vec![one; 10_000]).unwrap().len();
+        assert!(bytes < 1_000_000, "{bytes}");
     }
 
     /// ADR-043's result field, N-1 sensitive in exactly the way `neighbors` was.

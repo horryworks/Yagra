@@ -38,6 +38,9 @@ export interface LoadOptions<T> {
 export interface Loaded<T> extends LoadState<T> {
   /** Read again now — after a write, say. The answer replaces the rows in place. */
   reload: () => void;
+  /** The same, resolving once the answer (or the failure) is in. For a form that follows the
+   *  stored values again after its save. */
+  reloadDone: () => Promise<void>;
 }
 
 /**
@@ -66,10 +69,10 @@ export function useLoad<T>(
     latest.current = { fetcher, fallback: opts.errorFallback };
   });
 
-  const reload = useCallback(() => {
+  const reloadDone = useCallback((): Promise<void> => {
     const mine = ++seq.current;
     const done = gate.begin();
-    latest.current.fetcher().then(
+    return latest.current.fetcher().then(
       (data) => {
         done();
         dispatch({ type: 'loaded', seq: mine, data });
@@ -80,6 +83,7 @@ export function useLoad<T>(
       },
     );
   }, [gate]);
+  const reload = useCallback(() => void reloadDone(), [reloadDone]);
   const tick = useCallback(() => {
     if (!gate.busy()) reload();
   }, [gate, reload]);
@@ -110,7 +114,7 @@ export function useLoad<T>(
 
   const { data, block, error, loading } = state;
   return useMemo(
-    () => ({ data, block, error, loading, reload }),
-    [data, block, error, loading, reload],
+    () => ({ data, block, error, loading, reload, reloadDone }),
+    [data, block, error, loading, reload, reloadDone],
   );
 }

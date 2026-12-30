@@ -229,6 +229,10 @@ pub(crate) struct NodeSummary {
     /// otherwise. What the list's "Repeater" badge is read from.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     meraki_repeater: bool,
+    /// What the device is to the cloud service that manages it, on a node of kind `cloud`. Absent
+    /// on every other node.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cloud_device: Option<yagra_cloud::devices::CloudBinding>,
 }
 
 /// One keyset page of the inventory.
@@ -519,11 +523,13 @@ pub(crate) struct NodeKinds {
     pub(crate) meraki_product_types: HashMap<Uuid, String>,
     /// The Meraki access points that are mesh repeaters (ADR-175), from the same read.
     pub(crate) meraki_repeaters: HashSet<Uuid>,
+    /// What another cloud service's device is (ADR-299), from the read that says it is one.
+    pub(crate) cloud_devices: HashMap<Uuid, yagra_cloud::devices::CloudBinding>,
 }
 
 /// [`node_kinds`], keeping the Meraki product types the kind was read from.
 pub(crate) async fn node_kinds_with_products(admin: &AdminState, ids: &[Uuid]) -> NodeKinds {
-    let (wireless_ap, meraki_products, url, dns) = tokio::join!(
+    let (wireless_ap, meraki_products, cloud, url, dns) = tokio::join!(
         async {
             admin
                 .wireless
@@ -538,6 +544,7 @@ pub(crate) async fn node_kinds_with_products(admin: &AdminState, ids: &[Uuid]) -
                 .await
                 .unwrap_or_default()
         },
+        async { admin.cloud_devices.bindings(ids).await.unwrap_or_default() },
         async { admin.url_checks.filter_url(ids).await.unwrap_or_default() },
         async { admin.dns_checks.filter_dns(ids).await.unwrap_or_default() },
     );
@@ -555,6 +562,7 @@ pub(crate) async fn node_kinds_with_products(admin: &AdminState, ids: &[Uuid]) -
         &KindSets {
             wireless_ap,
             meraki: meraki_product_types.keys().copied().collect(),
+            cloud: cloud.keys().copied().collect(),
             url,
             dns,
         },
@@ -563,21 +571,23 @@ pub(crate) async fn node_kinds_with_products(admin: &AdminState, ids: &[Uuid]) -
         kinds,
         meraki_product_types,
         meraki_repeaters,
+        cloud_devices: cloud,
     }
 }
 
 /// One membership set per side table a node's kind is read from — the inputs to [`resolve_kinds`].
-/// A struct rather than four `&HashSet` parameters of the same type, which is exactly where two get
+/// A struct rather than several `&HashSet` parameters of the same type, which is exactly where two get
 /// swapped without a compile error (`extensibility.md` §3).
 #[derive(Default)]
 struct KindSets {
     wireless_ap: HashSet<Uuid>,
     meraki: HashSet<Uuid>,
+    cloud: HashSet<Uuid>,
     url: HashSet<Uuid>,
     dns: HashSet<Uuid>,
 }
 
-/// The pure half of [`node_kinds`]: four membership sets into one kind per id.
+/// The pure half of [`node_kinds`]: the membership sets into one kind per id.
 ///
 /// Split out so the precedence can be tested without a database. It must stay a *call* to
 /// `NodeKind::resolve` — writing the `if meraki … else if url …` chain here would be a second
@@ -588,6 +598,7 @@ fn resolve_kinds(ids: &[Uuid], sets: &KindSets) -> HashMap<Uuid, NodeKind> {
             let kind = NodeKind::resolve(NodeRows {
                 wireless_ap: sets.wireless_ap.contains(id),
                 meraki: sets.meraki.contains(id),
+                cloud: sets.cloud.contains(id),
                 url: sets.url.contains(id),
                 dns: sets.dns.contains(id),
             });
@@ -676,6 +687,7 @@ pub(super) async fn build_node_summaries(
                 .unwrap_or(NodeKind::Device),
             meraki_product_type: kinds.meraki_product_types.remove(&n.id.as_uuid()),
             meraki_repeater: kinds.meraki_repeaters.contains(&n.id.as_uuid()),
+            cloud_device: kinds.cloud_devices.remove(&n.id.as_uuid()),
             id: n.id,
             name: n.name,
             address: n.address.to_string(),
@@ -954,8 +966,10 @@ pub(crate) async fn device_classes<'a>(
                 out.insert(n.id, c);
             }
             // Only a device can be named by a neighbour; a URL or DNS monitor never is.
-            None if matches!(n.kind, NodeKind::Device | NodeKind::Meraki)
-                && !n.address.is_unspecified() =>
+            None if matches!(
+                n.kind,
+                NodeKind::Device | NodeKind::Meraki | NodeKind::Cloud
+            ) && !n.address.is_unspecified() =>
             {
                 open.push(n);
             }
@@ -1707,6 +1721,9 @@ pub(crate) struct NodeDetail {
     /// whose `address` is therefore `0.0.0.0` (ADR-175). Absent otherwise.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     meraki_repeater: bool,
+    /// What the device is to the cloud service that manages it; `null` for a node that is not of
+    /// kind `cloud`.
+    cloud_device: Option<yagra_cloud::devices::CloudBinding>,
     /// What this node is to the wireless inventory: a controller's AP inventory and import settings,
     /// or an imported access point's entry in the AP list. `null` for a node that is neither.
     wireless: Option<super::wireless::NodeWireless>,
@@ -1873,6 +1890,12 @@ async fn get_node(
     let url_check = admin.url_checks.get(node_id).await.unwrap_or(None);
     let dns_check = admin.dns_checks.get(node_id).await.unwrap_or(None);
     let meraki_device = admin.meraki_devices.get(node_id).await.unwrap_or(None);
+    let cloud_device = admin
+        .cloud_devices
+        .bindings(&[node_id])
+        .await
+        .unwrap_or_default()
+        .remove(&node_id);
     let meraki_repeater = match meraki_device {
         Some(_) => admin
             .meraki_devices
@@ -1909,6 +1932,7 @@ async fn get_node(
     let kind = NodeKind::resolve(NodeRows {
         wireless_ap: wireless.as_ref().is_some_and(|w| w.ap.is_some()),
         meraki: meraki_device.is_some(),
+        cloud: cloud_device.is_some(),
         url: url_check.is_some(),
         dns: dns_check.is_some(),
     });
@@ -1922,6 +1946,7 @@ async fn get_node(
         dns_check,
         meraki_device,
         meraki_repeater,
+        cloud_device,
         wireless,
         meraki_pair,
         meraki_site,
@@ -2019,6 +2044,9 @@ pub(crate) enum CollectionFaultCause {
     /// The Cisco Meraki Dashboard API is not answering the collects of this node's organization.
     /// The node keeps the last state collected (ADR-164 decision 18).
     MerakiApi,
+    /// Another cloud service is not answering for this node's organization. The node keeps the last
+    /// state collected (ADR-299).
+    CloudApi,
     /// This node is a wireless access point, and no wireless controller has reported it within its
     /// window — ten minutes, or three of the controller's poll intervals when that is longer. An
     /// `ok` it last had reads `unknown`; any other state is kept — `unreachable` if it was down
@@ -2031,7 +2059,8 @@ pub(crate) enum CollectionFaultCause {
 /// Two kinds of node are never polled themselves, and this is what each says when the thing that
 /// tells it about them stops:
 ///
-/// * **A Meraki device**: what the Dashboard API says about it is all Yagra knows. When the API
+/// * **A Meraki device, or one of another cloud service**: what its API says about it is all Yagra
+///   knows. When the API
 ///   stops answering for the whole organization, **one** alert is raised about the organization and
 ///   the devices keep their last state — they did not fail. This is what stops that stale `ok` from
 ///   being read as a current one.
@@ -2049,10 +2078,18 @@ pub(crate) struct CollectionFault {
     /// That organization's name, when it is known. Only with `meraki_api`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) meraki_org_name: Option<String>,
-    /// Why the most recent availability collect failed, when it is known. Only with `meraki_api`.
+    /// The cloud organization (`GET /api/v1/cloud/orgs`) the node belongs to. Present only when
+    /// `cause` is `cloud_api`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) cloud_org: Option<Uuid>,
+    /// That organization's name, when it is known. Only with `cloud_api`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) cloud_org_name: Option<String>,
+    /// Why the most recent availability collect failed, when it is known. Not with
+    /// `wireless_controller`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) reason: Option<yagra_meraki::sync::MerakiSyncFailure>,
-    /// `meraki_api`: when the organization's alert was raised — three failed collects after the
+    /// `meraki_api` and `cloud_api`: when the organization's alert was raised — three failed collects after the
     /// last answer, so the state shown is older than this. `wireless_controller`: when a controller
     /// last reported the access point — nothing has been heard about it since.
     pub(crate) since_unix_ms: i64,
@@ -2061,15 +2098,15 @@ pub(crate) struct CollectionFault {
 /// The collection fault of `node`, if it has one. Shared with the MCP `get_node_status` tool: what
 /// the WebUI can see, `/mcp` can see.
 ///
-/// Costs nothing for a node that is neither Meraki's nor an access point, or whose source is
+/// Costs nothing for a node that is neither an organization's nor an access point, or whose source is
 /// answering — all of that is answered from the alert engine's memory. The one database read (the
-/// reason, off the organization's row) happens only while a Meraki organization's alert is open.
+/// reason, off the organization's row) happens only while an organization's alert is open.
 ///
 /// ⚠️ An access point's fault names no controller. Which controller serves it is on the node
 /// detail (`wireless.controller_node_id`), already narrowed to what the caller may see; naming the
 /// reporter here would hand a group-scoped caller a controller outside its folders.
 pub(crate) async fn collection_fault_of(st: &ApiState, node: NodeId) -> Option<CollectionFault> {
-    let Some((org, alert)) = st.alerts.meraki_collect_fault_of(node) else {
+    let Some((org, alert)) = st.alerts.collect_fault_of(node) else {
         return st
             .alerts
             .unreported_since(node)
@@ -2077,10 +2114,28 @@ pub(crate) async fn collection_fault_of(st: &ApiState, node: NodeId) -> Option<C
                 cause: CollectionFaultCause::WirelessController,
                 meraki_org: None,
                 meraki_org_name: None,
+                cloud_org: None,
+                cloud_org_name: None,
                 reason: None,
                 since_unix_ms,
             });
     };
+    let name = st.alerts.org_name(org);
+    if alert.subject.cloud_org().is_some() {
+        let row = match st.admin.as_ref() {
+            Some(admin) => admin.cloud_orgs.get(org).await.ok().flatten(),
+            None => None,
+        };
+        return Some(CollectionFault {
+            cause: CollectionFaultCause::CloudApi,
+            meraki_org: None,
+            meraki_org_name: None,
+            cloud_org: Some(org),
+            cloud_org_name: name,
+            reason: row.and_then(|o| o.collect_failure).map(|f| f.reason),
+            since_unix_ms: alert.at_unix_ms,
+        });
+    }
     let reason = match st.admin.as_ref() {
         Some(admin) => admin
             .meraki_orgs
@@ -2099,7 +2154,9 @@ pub(crate) async fn collection_fault_of(st: &ApiState, node: NodeId) -> Option<C
     Some(CollectionFault {
         cause: CollectionFaultCause::MerakiApi,
         meraki_org: Some(org),
-        meraki_org_name: st.alerts.meraki_org_name(org),
+        meraki_org_name: name,
+        cloud_org: None,
+        cloud_org_name: None,
         reason,
         since_unix_ms: alert.at_unix_ms,
     })
@@ -4491,6 +4548,7 @@ mod tests {
         let both = NodeRows {
             wireless_ap: false,
             meraki: true,
+            cloud: true,
             url: true,
             dns: false,
         };
@@ -4524,10 +4582,11 @@ mod tests {
         // practice — the stray-row cases are exactly where a re-derived precedence would differ.
         let id = Uuid::from_u128(1);
         let ids = [id];
-        for bits in 0u8..16 {
+        for bits in 0u8..32 {
             let rows = NodeRows {
                 wireless_ap: bits & 8 != 0,
                 meraki: bits & 1 != 0,
+                cloud: bits & 16 != 0,
                 url: bits & 2 != 0,
                 dns: bits & 4 != 0,
             };
@@ -4541,6 +4600,7 @@ mod tests {
             let sets = KindSets {
                 wireless_ap: set(rows.wireless_ap),
                 meraki: set(rows.meraki),
+                cloud: set(rows.cloud),
                 url: set(rows.url),
                 dns: set(rows.dns),
             };

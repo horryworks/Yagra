@@ -24,6 +24,9 @@ const POOL_PREFIX: &str = "pool:";
 /// a pool because it arrives behind `pool:`.
 const MERAKI_ORG_PREFIX: &str = "meraki_org:";
 
+/// The same for another cloud service's organization (ADR-299).
+const CLOUD_ORG_PREFIX: &str = "cloud_org:";
+
 /// The flat form of the config-backup destination subject (ADR-210 stage 4 decision 33). There is
 /// one destination per deployment, so the subject carries nothing and its flat form is a word, not
 /// a prefix. It contains `_` and no `-`, so it cannot be read as a UUID, and it is not a prefix of
@@ -40,8 +43,9 @@ const SUBJECT_NAMESPACE: uuid::Uuid =
     uuid::Uuid::from_u128(0x5941_4752_415f_5355_424a_4543_545f_4944);
 
 /// Which kind of thing an alert is about: a monitored `node`; a poller `pool`, when Yagra is
-/// reporting on its own polling coverage; or a `meraki_org`, when the Dashboard API has stopped
-/// answering the collects of a whole Cisco Meraki organization.
+/// reporting on its own polling coverage; a `meraki_org`, when the Dashboard API has stopped
+/// answering the collects of a whole Cisco Meraki organization; or a `cloud_org`, when another
+/// cloud service has stopped answering for a whole organization.
 //
 // This doc comment is published verbatim to API clients (ADR-035), so the internal note goes here:
 // the value is both a database column and a JSON field, produced by two different mechanisms, and
@@ -56,6 +60,8 @@ pub enum SubjectKind {
     Pool,
     /// A Cisco Meraki organization (ADR-164 decision 18).
     MerakiOrg,
+    /// An organization of another cloud service (ADR-299).
+    CloudOrg,
     /// The Git repository config backups are pushed to (ADR-210 stage 4 decision 33).
     ConfigRemote,
 }
@@ -67,7 +73,13 @@ impl SubjectKind {
     /// [`Self::from_token`] walks it, so a kind missing here is a stored row nothing can read
     /// back. Such an alert is never restored after a restart, which means nothing owns it and
     /// nothing can close it. `every_subject_kind_is_listed` is what holds the list to the enum.
-    pub const ALL: [Self; 4] = [Self::Node, Self::Pool, Self::MerakiOrg, Self::ConfigRemote];
+    pub const ALL: [Self; 5] = [
+        Self::Node,
+        Self::Pool,
+        Self::MerakiOrg,
+        Self::CloudOrg,
+        Self::ConfigRemote,
+    ];
 
     /// The stored/serialized token.
     #[must_use]
@@ -76,6 +88,7 @@ impl SubjectKind {
             Self::Node => "node",
             Self::Pool => "pool",
             Self::MerakiOrg => "meraki_org",
+            Self::CloudOrg => "cloud_org",
             Self::ConfigRemote => "config_remote",
         }
     }
@@ -114,6 +127,10 @@ pub enum Subject {
     /// for the next one. Identified by id rather than by name: a rename must not change the
     /// dedup key, or a renamed organization would leave one alert open and raise a second.
     MerakiOrg(uuid::Uuid),
+    /// An organization of another cloud service, by the id of its `cloud_orgs` row (ADR-299). Like a
+    /// Meraki one in everything but its words. One variant for every service: the answers to the
+    /// matches below do not differ between them, and the organization's row names its service.
+    CloudOrg(uuid::Uuid),
     /// The Git repository the deployment pushes its config backups to (ADR-210 stage 4 decision
     /// 33). One per deployment, so nothing identifies it: the push failing is about Yagra's own
     /// copy leaving the box, not about any device.
@@ -126,7 +143,7 @@ impl Subject {
     pub const fn node(&self) -> Option<NodeId> {
         match self {
             Self::Node(n) => Some(*n),
-            Self::Pool(_) | Self::MerakiOrg(_) | Self::ConfigRemote => None,
+            Self::Pool(_) | Self::MerakiOrg(_) | Self::CloudOrg(_) | Self::ConfigRemote => None,
         }
     }
 
@@ -141,7 +158,7 @@ impl Subject {
     pub fn pool(&self) -> Option<&str> {
         match self {
             Self::Pool(p) => Some(p.as_str()),
-            Self::Node(_) | Self::MerakiOrg(_) | Self::ConfigRemote => None,
+            Self::Node(_) | Self::MerakiOrg(_) | Self::CloudOrg(_) | Self::ConfigRemote => None,
         }
     }
 
@@ -150,7 +167,16 @@ impl Subject {
     pub const fn meraki_org(&self) -> Option<uuid::Uuid> {
         match self {
             Self::MerakiOrg(org) => Some(*org),
-            Self::Node(_) | Self::Pool(_) | Self::ConfigRemote => None,
+            Self::Node(_) | Self::Pool(_) | Self::CloudOrg(_) | Self::ConfigRemote => None,
+        }
+    }
+
+    /// The cloud organization this is about, or `None` for any other subject.
+    #[must_use]
+    pub const fn cloud_org(&self) -> Option<uuid::Uuid> {
+        match self {
+            Self::CloudOrg(org) => Some(*org),
+            Self::Node(_) | Self::Pool(_) | Self::MerakiOrg(_) | Self::ConfigRemote => None,
         }
     }
 
@@ -161,17 +187,18 @@ impl Subject {
             Self::Node(_) => SubjectKind::Node,
             Self::Pool(_) => SubjectKind::Pool,
             Self::MerakiOrg(_) => SubjectKind::MerakiOrg,
+            Self::CloudOrg(_) => SubjectKind::CloudOrg,
             Self::ConfigRemote => SubjectKind::ConfigRemote,
         }
     }
 
     /// The subject's **name**, for a subject that is named rather than identified. `None` for a
-    /// node and for a Meraki organization: their names live in the inventory and are resolved from
+    /// node and for an organization: their names live in the inventory and are resolved from
     /// the id, so a rename reaches an alert that is already open.
     #[must_use]
     pub fn name(&self) -> Option<&str> {
         match self {
-            Self::Node(_) | Self::MerakiOrg(_) | Self::ConfigRemote => None,
+            Self::Node(_) | Self::MerakiOrg(_) | Self::CloudOrg(_) | Self::ConfigRemote => None,
             Self::Pool(p) => Some(p.as_str()),
         }
     }
@@ -203,7 +230,7 @@ impl Subject {
             // carries no name to rebuild itself from. It cannot be taken for a node: every read
             // that means "a node" filters on `subject_kind`, the check id is hashed from the flat
             // form (which is prefixed), and every key on a stored row includes that check id.
-            Self::MerakiOrg(org) => *org,
+            Self::MerakiOrg(org) | Self::CloudOrg(org) => *org,
             // Hashed from its flat form like a pool: there is only one, and nothing to rebuild.
             Self::ConfigRemote => {
                 uuid::Uuid::new_v5(&SUBJECT_NAMESPACE, CONFIG_REMOTE_FORM.as_bytes())
@@ -224,6 +251,7 @@ impl Subject {
                 .filter(|n| !n.is_empty())
                 .map(|n| Self::Pool(n.to_owned())),
             SubjectKind::MerakiOrg => Some(Self::MerakiOrg(id)),
+            SubjectKind::CloudOrg => Some(Self::CloudOrg(id)),
             SubjectKind::ConfigRemote => Some(Self::ConfigRemote),
         }
     }
@@ -237,12 +265,13 @@ impl fmt::Display for Subject {
             Self::Node(n) => write!(f, "{n}"),
             Self::Pool(p) => write!(f, "{POOL_PREFIX}{p}"),
             Self::MerakiOrg(org) => write!(f, "{MERAKI_ORG_PREFIX}{org}"),
+            Self::CloudOrg(org) => write!(f, "{CLOUD_ORG_PREFIX}{org}"),
             Self::ConfigRemote => f.write_str(CONFIG_REMOTE_FORM),
         }
     }
 }
 
-/// A subject string that is neither a UUID, a `pool:`-prefixed name nor a `meraki_org:`-prefixed id.
+/// A subject string that is neither a UUID, a `pool:`-prefixed name nor an organization's prefixed id.
 #[derive(Debug, thiserror::Error)]
 #[error("not a valid alert subject: {0}")]
 pub struct ParseSubjectError(String);
@@ -260,10 +289,17 @@ impl FromStr for Subject {
         }
         // 🚨 Not compiler-demanded: a prefix forgotten here still builds, and then the flat form
         // this type itself writes cannot be read back — by a peer core.
-        if let Some(org) = s.strip_prefix(MERAKI_ORG_PREFIX) {
-            return uuid::Uuid::parse_str(org)
-                .map(Self::MerakiOrg)
-                .map_err(|_| ParseSubjectError(s.to_owned()));
+        type Build = fn(uuid::Uuid) -> Subject;
+        let orgs: [(&str, Build); 2] = [
+            (MERAKI_ORG_PREFIX, Self::MerakiOrg),
+            (CLOUD_ORG_PREFIX, Self::CloudOrg),
+        ];
+        for (prefix, build) in orgs {
+            if let Some(org) = s.strip_prefix(prefix) {
+                return uuid::Uuid::parse_str(org)
+                    .map(build)
+                    .map_err(|_| ParseSubjectError(s.to_owned()));
+            }
         }
         if s == CONFIG_REMOTE_FORM {
             return Ok(Self::ConfigRemote);
@@ -539,6 +575,7 @@ mod tests {
             // A pool may be *named* like the third subject's flat form; it arrives behind `pool:`.
             Subject::Pool("meraki_org:00000000-0000-0000-0000-000000000000".to_owned()),
             Subject::MerakiOrg(uuid::Uuid::from_u128(0xACE)),
+            Subject::CloudOrg(uuid::Uuid::from_u128(0xACE)),
         ] {
             assert_eq!(s.to_string().parse::<Subject>().unwrap(), s, "{s}");
             let json = serde_json::to_string(&s).unwrap();
@@ -606,6 +643,7 @@ mod tests {
             Subject::Pool("dc 2/edge".to_owned()),
             // Identified by id and carrying no name: the stored id is all there is to read back.
             Subject::MerakiOrg(uuid::Uuid::from_u128(0xACE)),
+            Subject::CloudOrg(uuid::Uuid::from_u128(0xACE)),
             Subject::ConfigRemote,
         ] {
             let restored = Subject::from_storage(s.kind(), s.storage_id(), s.name());
@@ -646,6 +684,7 @@ mod tests {
             Subject::Node(NodeId::new()),
             Subject::Pool("tokyo".to_owned()),
             Subject::MerakiOrg(uuid::Uuid::from_u128(0xACE)),
+            Subject::CloudOrg(uuid::Uuid::from_u128(0xACE)),
             Subject::ConfigRemote,
         ] {
             let kind = subject.kind();
@@ -655,6 +694,7 @@ mod tests {
                 SubjectKind::Node => "node",
                 SubjectKind::Pool => "pool",
                 SubjectKind::MerakiOrg => "meraki_org",
+                SubjectKind::CloudOrg => "cloud_org",
                 SubjectKind::ConfigRemote => "config_remote",
             };
             assert!(
@@ -664,7 +704,7 @@ mod tests {
             assert_eq!(kind.as_str(), stored_as);
             assert_eq!(SubjectKind::from_token(stored_as), Some(kind));
         }
-        assert_eq!(SubjectKind::ALL.len(), 4);
+        assert_eq!(SubjectKind::ALL.len(), 5);
     }
 
     /// The config-backup destination is one per deployment: its flat form is a word, it reads back

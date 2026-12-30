@@ -13,6 +13,11 @@ yagra-common = { path = "../yagra-common" }
 # The rules an import shares with Meraki's, and the sealed token.
 yagra-base = { path = "../yagra-base" }
 yagra-transport = { path = "../yagra-transport" }
+# The collect job it sends and the report it reads.
+yagra-bus = { path = "../yagra-bus" }
+# The organization alert it raises, through the sink core hands it.
+yagra-alert = { path = "../yagra-alert" }
+serde = { workspace = true }
 sqlx = { workspace = true }
 anyhow = { workspace = true }
 async-trait = { workspace = true }
@@ -21,6 +26,7 @@ metrics = { workspace = true }
 serde_json = { workspace = true }
 uuid = { workspace = true }
 chrono = { workspace = true }
+utoipa = { workspace = true }
 tokio = { workspace = true }
 
 [dev-dependencies]

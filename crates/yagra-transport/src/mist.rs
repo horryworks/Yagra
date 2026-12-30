@@ -22,8 +22,8 @@ use yagra_common::cloud::CloudDeviceKind;
 use yagra_common::mac::{parse_mac, render_mac};
 
 use crate::cloud::{
-    CloudApi, CloudFetchError, CloudInventory, CloudListedDevice, CloudOrgInfo, CloudSiteInfo,
-    CloudUsage,
+    CloudApi, CloudCollected, CloudFetchError, CloudInventory, CloudListedDevice, CloudOrgInfo,
+    CloudReading, CloudSiteInfo, CloudUsage,
 };
 use crate::WireOrigin;
 
@@ -221,16 +221,92 @@ impl Session {
                 InventoryRow::key,
             )
             .await?;
-        // The inventory names no address, and the statistics default to access points alone.
-        let stats: Vec<StatsRow> = self
-            .list(
-                &format!("/api/v1/orgs/{org}/stats/devices"),
-                &[("type", "all")],
-                false,
-                StatsRow::key,
-            )
-            .await?;
+        // The inventory names no address.
+        let stats = self.stats(&org).await?;
         Ok(assemble(sites, devices, stats))
+    }
+
+    /// Every device's statistics. Without `type` Mist answers access points alone.
+    async fn stats(&self, org: &str) -> Result<Vec<StatsRow>, CloudFetchError> {
+        self.list(
+            &format!("/api/v1/orgs/{org}/stats/devices"),
+            &[("type", "all")],
+            false,
+            StatsRow::key,
+        )
+        .await
+    }
+
+    /// What the asked-for devices are doing.
+    ///
+    /// The specification does not say whether a device that has been gone for long stays in the
+    /// statistics, so one they leave out is looked up in the inventory, which is read only then.
+    pub(crate) async fn collect(
+        &self,
+        org_id: &str,
+        keys: &[&str],
+    ) -> Result<CloudCollected, CloudFetchError> {
+        let org = checked_id(org_id)?;
+        let stats: HashMap<String, StatsRow> = self
+            .stats(&org)
+            .await?
+            .into_iter()
+            .filter_map(|s| Some((s.key()?, s)))
+            .collect();
+        let mut out = CloudCollected::default();
+        let mut odd: HashMap<String, usize> = HashMap::new();
+        let mut absent: Vec<&str> = Vec::new();
+        for &key in keys {
+            let Some(row) = stats.get(key) else {
+                absent.push(key);
+                continue;
+            };
+            let word = text(&row.status).unwrap_or_default();
+            let up = match word.as_str() {
+                "connected" => Some(true),
+                "disconnected" => Some(false),
+                _ => {
+                    *odd.entry(word).or_default() += 1;
+                    None
+                }
+            };
+            out.readings.push(CloudReading {
+                key: key.to_owned(),
+                up,
+            });
+        }
+        if !odd.is_empty() {
+            tracing::warn!(words = ?odd, "mist gave devices a status this build does not know");
+        }
+        if absent.is_empty() {
+            return Ok(out);
+        }
+        let listed: Result<Vec<InventoryRow>, _> = self
+            .list(
+                &format!("/api/v1/orgs/{org}/inventory"),
+                &[],
+                false,
+                InventoryRow::key,
+            )
+            .await;
+        match listed {
+            Ok(rows) => {
+                let connected: HashMap<String, Option<bool>> = rows
+                    .iter()
+                    .filter_map(|r| {
+                        let key = mac(&r.mac).or_else(|| text(&r.id))?;
+                        Some((key, r.connected.as_ref().and_then(Value::as_bool)))
+                    })
+                    .collect();
+                out.readings
+                    .extend(absent.into_iter().map(|key| CloudReading {
+                        key: key.to_owned(),
+                        up: connected.get(key).copied().flatten(),
+                    }));
+            }
+            Err(why) => out.failed = Some(why),
+        }
+        Ok(out)
     }
 }
 

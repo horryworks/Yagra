@@ -472,6 +472,7 @@ export RUST_LOG=info
 | `YAGRA_POLL_INTERVAL_SECS` | `300`（10–3600 にクランプ） | 初期の既定ポーリング間隔（初回起動でシード。以後は DB が権威） |
 | `YAGRA_SNMP_COMMUNITY` | 未設定 | 資格情報が未バインドのノードに使うフォールバック SNMP v2c コミュニティ |
 | `YAGRA_MERAKI_POOL` | `default` | Meraki クラウド収集ジョブを振り分けるポーラプール |
+| `YAGRA_CLOUD_POOL` | `default` | ほかのクラウドサービス（Juniper Mist）の収集ジョブを振り分けるポーラプール |
 | `YAGRA_WEBHOOK_URL` | 未設定 ⇒ 無効 | 既定のアラート Webhook チャネル |
 | `YAGRA_SMTP_HOST` / `_FROM` / `_TO` | 未設定 ⇒ メール無効 | 環境変数による SMTP アラートチャネル。3 つとも必須で、いずれかが欠けるか `_FROM`/`_TO` がメールアドレスとして解釈できない場合はチャネルを作りません |
 | `YAGRA_SMTP_PORT` | `465`（暗黙 TLS） | SMTP ポート |

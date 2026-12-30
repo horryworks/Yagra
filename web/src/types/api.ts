@@ -368,7 +368,7 @@ export type NodeGroup = components['schemas']['GroupSummary'];
  *  parity cannot cover. ⚠️ **Keep the array on one line**: `yagra-core`'s
  *  `groups.rs::every_origin_token_is_one_the_webui_lists` reads this file and compares the quoted
  *  tokens on that line with the Rust enum's serde tags. */
-export const GROUP_ORIGINS = ['meraki', 'netbox', 'census'] as const;
+export const GROUP_ORIGINS = ['meraki', 'netbox', 'census', 'cloud'] as const;
 
 /** One folder origin. */
 export type GroupOrigin = (typeof GROUP_ORIGINS)[number];
@@ -1297,7 +1297,7 @@ export type NodeDetail = components['schemas']['NodeDetail'];
 
 /** A node's monitoring kind, in the backend's precedence order. `device` is the fallthrough:
  *  ICMP liveness plus SNMP when configured. */
-export const NODE_KINDS = ['wireless_ap', 'meraki', 'url', 'dns', 'device'] as const;
+export const NODE_KINDS = ['wireless_ap', 'meraki', 'cloud', 'url', 'dns', 'device'] as const;
 
 /** Pinned to `schemas.NodeKind`. */
 export type NodeKind = (typeof NODE_KINDS)[number];
@@ -1352,6 +1352,8 @@ export const MERAKI_SYNC_FAILURES = [
   'internal',
   // Only a collect produces this one (ADR-164 decision 18): it was sent and nothing came back.
   'no_answer',
+  // And this one (ADR-299): no running poller has the reader for the service.
+  'no_poller',
 ] as const;
 
 /** One reason an inventory sync — or, since ADR-164 decision 18, a collect — can fail. */

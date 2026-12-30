@@ -3578,7 +3578,7 @@
             "description": "Stored"
           },
           "400": {
-            "description": "`invalid_interval`",
+            "description": "`invalid_interval` or `invalid_max_devices`",
             "content": {
               "application/json": {
                 "schema": {
@@ -3633,7 +3633,7 @@
         "tags": [
           "cloud"
         ],
-        "summary": "Stop reading an organization, and forget the sites and devices recorded for it.",
+        "summary": "Stop reading an organization, and remove its nodes and its folders with the sites and devices\nrecorded for it. A folder that also holds something else is kept.",
         "operationId": "delete_cloud_org",
         "parameters": [
           {
@@ -3649,7 +3649,7 @@
         ],
         "responses": {
           "204": {
-            "description": "Removed. Its credential is kept"
+            "description": "Removed, with its nodes. Its credential is kept"
           },
           "401": {
             "description": "No valid bearer token",
@@ -35613,6 +35613,32 @@
           }
         }
       },
+      "CloudCollectFailure": {
+        "type": "object",
+        "description": "A run of failed collects, as `cloud_orgs.collect_failure` keeps it.",
+        "required": [
+          "reason",
+          "since_unix_ms",
+          "failures"
+        ],
+        "properties": {
+          "failures": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many in a row.",
+            "minimum": 0
+          },
+          "reason": {
+            "$ref": "#/components/schemas/MerakiSyncFailure",
+            "description": "Why the most recent one failed."
+          },
+          "since_unix_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When the first of the run failed."
+          }
+        }
+      },
       "CloudDeviceCountsView": {
         "type": "object",
         "description": "How many of an organization's devices are in each state.",
@@ -35813,11 +35839,26 @@
           "credential_id",
           "sync_requested",
           "sites",
-          "devices"
+          "devices",
+          "import_devices",
+          "file_by_prefix",
+          "max_devices",
+          "devices_over_cap"
         ],
         "properties": {
           "api_host": {
             "type": "string"
+          },
+          "collect_failure": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CloudCollectFailure",
+                "description": "The reads of its devices' states that are failing now; `null` while they succeed, or when\nnone is sent."
+              }
+            ]
           },
           "credential_id": {
             "type": "string",
@@ -35827,12 +35868,26 @@
           "devices": {
             "$ref": "#/components/schemas/CloudDeviceCountsView"
           },
+          "devices_over_cap": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many the last sync left out because of `max_devices`.",
+            "minimum": 0
+          },
           "enabled": {
             "type": "boolean"
+          },
+          "file_by_prefix": {
+            "type": "boolean",
+            "description": "Whether a new node is filed in the folder whose IP range holds its address, before the\norganization's own folders are used."
           },
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "import_devices": {
+            "type": "boolean",
+            "description": "Whether a new device becomes a node by itself."
           },
           "interval_secs": {
             "type": "integer",
@@ -35865,6 +35920,12 @@
               "null"
             ],
             "description": "`null` until a sync has run."
+          },
+          "max_devices": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The most devices of it that may be nodes here.",
+            "minimum": 0
           },
           "name": {
             "type": "string"
@@ -35991,7 +36052,7 @@
       },
       "CollectionFault": {
         "type": "object",
-        "description": "Why a node's `state` is not a current reading (ADR-164 decision 18, ADR-064 Inc.G).\n\nTwo kinds of node are never polled themselves, and this is what each says when the thing that\ntells it about them stops:\n\n* **A Meraki device**: what the Dashboard API says about it is all Yagra knows. When the API\n  stops answering for the whole organization, **one** alert is raised about the organization and\n  the devices keep their last state — they did not fail. This is what stops that stale `ok` from\n  being read as a current one.\n* **A wireless access point**: its controller's AP walk is what reports it. When the controller\n  stops reporting it, the AP reads `unknown` rather than its last `ok`, and nothing is raised\n  about the AP itself — the controller's own alert is the one alert. This says since when.",
+        "description": "Why a node's `state` is not a current reading (ADR-164 decision 18, ADR-064 Inc.G).\n\nTwo kinds of node are never polled themselves, and this is what each says when the thing that\ntells it about them stops:\n\n* **A Meraki device, or one of another cloud service**: what its API says about it is all Yagra\n  knows. When the API\n  stops answering for the whole organization, **one** alert is raised about the organization and\n  the devices keep their last state — they did not fail. This is what stops that stale `ok` from\n  being read as a current one.\n* **A wireless access point**: its controller's AP walk is what reports it. When the controller\n  stops reporting it, the AP reads `unknown` rather than its last `ok`, and nothing is raised\n  about the AP itself — the controller's own alert is the one alert. This says since when.",
         "required": [
           "cause",
           "since_unix_ms"
@@ -36000,6 +36061,21 @@
           "cause": {
             "$ref": "#/components/schemas/CollectionFaultCause",
             "description": "What stopped answering."
+          },
+          "cloud_org": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The cloud organization (`GET /api/v1/cloud/orgs`) the node belongs to. Present only when\n`cause` is `cloud_api`."
+          },
+          "cloud_org_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "That organization's name, when it is known. Only with `cloud_api`."
           },
           "meraki_org": {
             "type": [
@@ -36023,14 +36099,14 @@
               },
               {
                 "$ref": "#/components/schemas/MerakiSyncFailure",
-                "description": "Why the most recent availability collect failed, when it is known. Only with `meraki_api`."
+                "description": "Why the most recent availability collect failed, when it is known. Not with\n`wireless_controller`."
               }
             ]
           },
           "since_unix_ms": {
             "type": "integer",
             "format": "int64",
-            "description": "`meraki_api`: when the organization's alert was raised — three failed collects after the\nlast answer, so the state shown is older than this. `wireless_controller`: when a controller\nlast reported the access point — nothing has been heard about it since."
+            "description": "`meraki_api` and `cloud_api`: when the organization's alert was raised — three failed collects after the\nlast answer, so the state shown is older than this. `wireless_controller`: when a controller\nlast reported the access point — nothing has been heard about it since."
           }
         }
       },
@@ -36039,6 +36115,7 @@
         "description": "What a node's state is collected through, when that has stopped answering.",
         "enum": [
           "meraki_api",
+          "cloud_api",
           "wireless_controller"
         ]
       },
@@ -42021,7 +42098,8 @@
         "enum": [
           "meraki",
           "netbox",
-          "census"
+          "census",
+          "cloud"
         ]
       },
       "GroupPlacement": {
@@ -46212,7 +46290,8 @@
           "truncated",
           "timeout",
           "internal",
-          "no_answer"
+          "no_answer",
+          "no_poller"
         ]
       },
       "MessageLanguage": {
@@ -47601,6 +47680,42 @@
           }
         }
       },
+      "NodeCloudDevice": {
+        "type": "object",
+        "description": "What a node that is a cloud organization's device is.",
+        "required": [
+          "org"
+        ],
+        "properties": {
+          "kind": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CloudDeviceKind",
+                "description": "`None` for a kind of device only a newer core knows."
+              }
+            ]
+          },
+          "org": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The organization's id here (`GET /api/v1/cloud/orgs`)."
+          },
+          "provider": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CloudProvider",
+                "description": "`None` for a service only a newer core knows."
+              }
+            ]
+          }
+        }
+      },
       "NodeCollection": {
         "oneOf": [
           {
@@ -47639,6 +47754,17 @@
           "address": {
             "type": "string",
             "description": "The node's address; `0.0.0.0` (or `::`) means it has none (see `NodeSummary.address`)."
+          },
+          "cloud_device": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/NodeCloudDevice",
+                "description": "What the device is to the cloud service that manages it; `null` for a node that is not of\nkind `cloud`."
+              }
+            ]
           },
           "credential_id": {
             "type": [
@@ -48191,6 +48317,7 @@
         "enum": [
           "wireless_ap",
           "meraki",
+          "cloud",
           "url",
           "dns",
           "device"
@@ -48520,6 +48647,17 @@
           "address": {
             "type": "string",
             "description": "The node's address. `0.0.0.0` (or `::`) means the node **has none** — a Meraki device the\nDashboard reports no LAN IP for, such as a mesh repeater (ADR-175). The column cannot be\nempty, so that is how \"no address\" is stored; it is not an address anything can reach."
+          },
+          "cloud_device": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/NodeCloudDevice",
+                "description": "What the device is to the cloud service that manages it, on a node of kind `cloud`. Absent\non every other node."
+              }
+            ]
           },
           "group_id": {
             "type": [
@@ -55444,11 +55582,12 @@
       },
       "SubjectKind": {
         "type": "string",
-        "description": "Which kind of thing an alert is about: a monitored `node`; a poller `pool`, when Yagra is\nreporting on its own polling coverage; or a `meraki_org`, when the Dashboard API has stopped\nanswering the collects of a whole Cisco Meraki organization.",
+        "description": "Which kind of thing an alert is about: a monitored `node`; a poller `pool`, when Yagra is\nreporting on its own polling coverage; a `meraki_org`, when the Dashboard API has stopped\nanswering the collects of a whole Cisco Meraki organization; or a `cloud_org`, when another\ncloud service has stopped answering for a whole organization.",
         "enum": [
           "node",
           "pool",
           "meraki_org",
+          "cloud_org",
           "config_remote"
         ]
       },
@@ -57551,10 +57690,32 @@
             "type": "boolean",
             "description": "Off sends the service nothing, and keeps what was read."
           },
+          "file_by_prefix": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "import_devices": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether a new device becomes a node by itself. Left as it is when absent, as the two below."
+          },
           "interval_secs": {
             "type": "integer",
             "format": "int32",
             "description": "How often it is read, in seconds: 60 to 3600.",
+            "minimum": 0
+          },
+          "max_devices": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The most devices of it that may be nodes here: 1 to 50000. Lowering it removes none.",
             "minimum": 0
           }
         }

@@ -778,7 +778,8 @@ pub(crate) fn role_of(f: &RoleFacts) -> (MapRole, MapRoleReason) {
             return (role, MapRoleReason::MerakiProduct);
         }
         NodeKind::Url | NodeKind::Dns => return (MapRole::Other, MapRoleReason::Default),
-        NodeKind::Device => {}
+        // A cloud-managed device's profile is chosen by what its service says it is (ADR-299).
+        NodeKind::Device | NodeKind::Cloud => {}
     }
     let (switch, promotable) = match f.category.map(category_class) {
         Some(CategoryClass::Edge) => return (MapRole::Edge, MapRoleReason::ProfileCategory),

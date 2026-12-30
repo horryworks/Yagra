@@ -348,7 +348,7 @@ export const NODE_DETAIL_TAB_META: Record<NodeDetailTab, NodeDetailTabMeta> = {
   },
   events: {
     labelKey: 'tabs.events',
-    kinds: ['device', 'meraki', 'wireless_ap'],
+    kinds: ['device', 'meraki', 'cloud', 'wireless_ap'],
     needsSnmp: false,
     needsWlanController: false,
     usesRange: false,
@@ -394,6 +394,7 @@ export function interfacesFed(node: NodeDetailSubject): boolean {
         node.merakiProductType?.trim().toLowerCase() === 'switch' ||
         isMerakiAccessPoint(node.merakiProductType)
       );
+    case 'cloud':
     case 'url':
     case 'dns':
       return false;
@@ -416,6 +417,7 @@ export function neighborsFed(node: NodeDetailSubject): boolean {
     case 'meraki':
       return ['switch', 'appliance', 'wireless'].includes(node.merakiProductType?.trim().toLowerCase() ?? '');
     case 'wireless_ap':
+    case 'cloud':
     case 'url':
     case 'dns':
       return false;

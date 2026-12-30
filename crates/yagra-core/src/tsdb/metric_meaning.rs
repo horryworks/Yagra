@@ -36,6 +36,8 @@ pub enum CheckFamily {
     Url,
     Dns,
     Meraki,
+    /// What another cloud service reports about its device (ADR-299).
+    Cloud,
     /// A wireless AP's numbers, as its controller reports them (ADR-064).
     Wlan,
 }
@@ -46,12 +48,13 @@ impl CheckFamily {
     /// Test vocabulary: production code reads the family *table*, never the variant list, so
     /// this is `cfg(test)` rather than dead code with an `allow` on it.
     #[cfg(test)]
-    pub const ALL: [CheckFamily; 6] = [
+    pub const ALL: [CheckFamily; 7] = [
         CheckFamily::Icmp,
         CheckFamily::Snmp,
         CheckFamily::Url,
         CheckFamily::Dns,
         CheckFamily::Meraki,
+        CheckFamily::Cloud,
         CheckFamily::Wlan,
     ];
 
@@ -65,6 +68,7 @@ impl CheckFamily {
             CheckFamily::Url => "url",
             CheckFamily::Dns => "dns",
             CheckFamily::Meraki => "meraki",
+            CheckFamily::Cloud => "cloud",
             CheckFamily::Wlan => "wlan",
         }
     }
@@ -82,7 +86,7 @@ impl CheckFamily {
 ///
 /// `__liveness__` is the one row with no family: it is the liveness rule's sentinel, not a
 /// series, so the catalog generator skips it and no Overview card can ever carry it.
-pub const CHECK_FAMILIES: [(&str, Option<CheckFamily>); 42] = [
+pub const CHECK_FAMILIES: [(&str, Option<CheckFamily>); 43] = [
     ("__liveness__", None),
     ("icmp_rtt_ms", Some(CheckFamily::Icmp)),
     ("icmp_loss_pct", Some(CheckFamily::Icmp)),
@@ -103,6 +107,7 @@ pub const CHECK_FAMILIES: [(&str, Option<CheckFamily>); 42] = [
     ("dns_resolve_ms", Some(CheckFamily::Dns)),
     ("dns_answer_count", Some(CheckFamily::Dns)),
     ("dns_chain_length", Some(CheckFamily::Dns)),
+    ("cloud_device_up", Some(CheckFamily::Cloud)),
     ("meraki_device_up", Some(CheckFamily::Meraki)),
     // An MX's WAN uplinks, one row each (ADR-164 decision 23 and 24).
     ("meraki_uplink_sent_bps", Some(CheckFamily::Meraki)),
@@ -143,10 +148,10 @@ pub const CHECK_FAMILIES: [(&str, Option<CheckFamily>); 42] = [
 /// that makes [`METRIC_MEANINGS`] checkable — without the list, a sentence for a metric nothing
 /// collects would look identical to a sentence for one that does. Derived from the family table
 /// so the two cannot disagree about a name.
-pub const CHECK_METRICS: [&str; 42] = check_names(&CHECK_FAMILIES);
+pub const CHECK_METRICS: [&str; 43] = check_names(&CHECK_FAMILIES);
 
-const fn check_names(rows: &[(&'static str, Option<CheckFamily>); 42]) -> [&'static str; 42] {
-    let mut out = [""; 42];
+const fn check_names(rows: &[(&'static str, Option<CheckFamily>); 43]) -> [&'static str; 43] {
+    let mut out = [""; 43];
     let mut i = 0;
     while i < rows.len() {
         out[i] = rows[i].0;
@@ -306,7 +311,7 @@ impl AlertName {
 /// Names for the alerts that come from no threshold rule, so have no row in [`METRIC_MEANINGS`]
 /// (whose test forbids a sentence for a metric no rule can name). Their `metric` strings are owned
 /// by the modules that raise them; the event-rule prefix is handled by [`alert_title`] itself.
-pub const NON_RULE_ALERT_NAMES: [(&str, AlertName); 5] = [
+pub const NON_RULE_ALERT_NAMES: [(&str, AlertName); 6] = [
     (
         yagra_alert::engine::POOL_COVERAGE_METRIC,
         AlertName::Value("Too few pollers in pool"),
@@ -314,6 +319,10 @@ pub const NON_RULE_ALERT_NAMES: [(&str, AlertName); 5] = [
     (
         yagra_alert::engine::MERAKI_COLLECT_METRIC,
         AlertName::Flag("Meraki Dashboard collection failing"),
+    ),
+    (
+        yagra_alert::engine::CLOUD_COLLECT_METRIC,
+        AlertName::Flag("Cloud service collection failing"),
     ),
     (
         yagra_alert::engine::DEVICE_REPLACED_METRIC,
@@ -467,7 +476,7 @@ pub fn metrics_meaning_like(term: &str) -> Vec<String> {
 /// already pins this table to the collection catalogue in **both** directions, so a new metric now
 /// fails to compile until someone decides its unit. That guarantee is bought, not built — there is
 /// no separate check for units and there should not be one.
-pub const METRIC_MEANINGS: [(&str, &str, MetricUnit, AlertName); 171] = [
+pub const METRIC_MEANINGS: [(&str, &str, MetricUnit, AlertName); 172] = [
     ("__liveness__", "Did the node answer its checks at all. Carries no bounds — a node either responded or it did not — so only the breach count applies. It is the only rule covering a monitor Yagra never pings (a URL, a DNS name, a Meraki device), and the only one whose alerts roll up under a failed parent instead of paging once per affected node.", MetricUnit::None, AlertName::Flag("Node not responding")),
     ("asa_current_connections", "Connections currently held by the ASA, one row per connection statistic the firewall reports (CISCO-FIREWALL-MIB).", MetricUnit::Counted("connections"), AlertName::Value("Firewall connections")),
     ("bgp_peer_admin_status", "Whether the BGP session is administratively started. 1 = stop, 2 = start. A peer down while this reads 2 is an unplanned outage.", MetricUnit::None, AlertName::Value("BGP session admin state")),
@@ -498,6 +507,7 @@ pub const METRIC_MEANINGS: [(&str, &str, MetricUnit, AlertName); 171] = [
     ("cisco_wlc_mem_free_kb", "Free memory in kilobytes on a Cisco wireless controller running AireOS (agentFreeMemory).", MetricUnit::Scaled("kilobytes"), AlertName::Value("Free memory")),
     ("cisco_wlc_mem_total_kb", "Installed memory in kilobytes on a Cisco wireless controller running AireOS (agentTotalMemory).", MetricUnit::Scaled("kilobytes"), AlertName::Value("Installed memory")),
     ("cisco_wlc_mem_used_pct", "Percentage of memory in use on a Cisco wireless controller running AireOS, computed from its total and free kilobytes. An access point that runs the controller sits near 80% when healthy. Not collected.", MetricUnit::Symbol("%"), AlertName::Value("Memory usage (computed)")),
+    ("cloud_device_up", "Does the cloud service that manages the device report it connected. 1 = connected, 0 = disconnected.", MetricUnit::None, AlertName::Flag("Cloud-managed device offline")),
     ("config_unsaved_seconds", "How long the running configuration has gone unsaved, in seconds; 0 when the startup configuration holds it. On a device that records when each was last changed (Cisco IOS) it counts from the last change; on one Yagra compares after each fetch (Huawei VRP) it counts from when Yagra first found the two different — a reload now would lose the change.", MetricUnit::Counted("seconds"), AlertName::Value("Unsaved configuration")),
     ("device_clock_offset_seconds", "How far the device's clock is from the poller's, in seconds: positive when the device is ahead, negative when it is behind. Read from the time the device answers over SNMP (Cisco cntpSysClock, Huawei's UTC time). A clock that keeps drifting usually means NTP is not configured or cannot reach its server. Every device of one poller off by the same amount points at the poller's own clock.", MetricUnit::Counted("seconds"), AlertName::Value("Clock offset")),
     ("device_restarted", "Did the device restart: 1 from the poll that finds its uptime went back until it has been up 30 minutes, otherwise 0. Read from the host's own uptime where the device reports it, else from the SNMP agent's — there, restarting only the agent also reads as 1.", MetricUnit::None, AlertName::FlagOnOne("Device restarted")),

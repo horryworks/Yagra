@@ -24,3 +24,4 @@ export function nodeHref(id: string): string {
 
 export { nodesPageHref, topologyMapHref } from './treeSelection';
 export { merakiOrgPath } from '../pages/integrations/merakiOrgRow';
+export { cloudOrgPathById } from '../pages/integrations/cloudOrgs';

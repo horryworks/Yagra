@@ -2046,6 +2046,26 @@ pub fn builtin_profiles() -> Vec<BuiltinProfile> {
             Some("HP"),
             vec![TEMPLATE_STANDARD_SNMP, T_HPE_PROVISION],
         ),
+        // Juniper Mist devices read from the Mist API (ADR-299), one per role, for the reason the
+        // Meraki API profiles are their own: nothing asks the device, so no template applies.
+        prof(
+            crate::cloud::PROFILE_MIST_AP_API,
+            C::WirelessAp,
+            Some("Juniper"),
+            Vec::new(),
+        ),
+        prof(
+            crate::cloud::PROFILE_MIST_SWITCH_API,
+            C::L2Switch,
+            Some("Juniper"),
+            Vec::new(),
+        ),
+        prof(
+            crate::cloud::PROFILE_MIST_GATEWAY_API,
+            C::Firewall,
+            Some("Juniper"),
+            Vec::new(),
+        ),
     ]
 }
 
@@ -2099,12 +2119,12 @@ mod tests {
     fn newest_builtin_profile_stays_at_the_array_end() {
         // Seed ids are Uuid::from_u128(BASE + index), so inserting a profile mid-array silently
         // re-keys every profile after it. New profiles must be appended; this pins the most
-        // recently added one (HPE ProVision, ADR-273) so a future insertion trips here instead of
+        // recently added one (Juniper Mist, ADR-299) so a future insertion trips here instead of
         // in prod.
         let profiles = builtin_profiles();
         assert_eq!(
             profiles.last().map(|p| p.name),
-            Some(HPE_PROVISION_PROFILE),
+            Some(crate::cloud::PROFILE_MIST_GATEWAY_API),
             "append new built-in profiles; never insert mid-array. And first ask whether a profile \
              is what is needed: one stands for a role on an OS family, never for a model. A value \
              a model lacks goes in a metric set on the profile it already has \

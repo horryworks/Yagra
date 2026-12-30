@@ -1197,9 +1197,10 @@ mod tests {
     fn stores(pool: &sqlx::PgPool) -> (NodeRepo, OrgCollected, GroupRepo) {
         (
             pgtest::repo(pool.clone()),
-            OrgCollected::new(std::sync::Arc::new(yagra_meraki::MerakiDeviceRepo::new(
-                pool.clone(),
-            ))),
+            OrgCollected::new(
+                std::sync::Arc::new(yagra_meraki::MerakiDeviceRepo::new(pool.clone())),
+                std::sync::Arc::new(yagra_cloud::devices::CloudDeviceRepo::new(pool.clone())),
+            ),
             GroupRepo::new(pool.clone()),
         )
     }

@@ -67,8 +67,8 @@ describe('duplicateWarning', () => {
 });
 
 describe('DUPLICATE_ADDRESS_KINDS', () => {
-  it('counts devices, Meraki devices and imported APs, never URL or DNS monitors (ADR-139 決定 1)', () => {
-    expect([...DUPLICATE_ADDRESS_KINDS].sort()).toEqual(['device', 'meraki', 'wireless_ap']);
+  it('counts devices, a cloud service’s devices and imported APs, never URL or DNS monitors (ADR-139 決定 1)', () => {
+    expect([...DUPLICATE_ADDRESS_KINDS].sort()).toEqual(['cloud', 'device', 'meraki', 'wireless_ap']);
   });
 });
 

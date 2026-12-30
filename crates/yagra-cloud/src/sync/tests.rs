@@ -3,14 +3,14 @@ use super::*;
 use std::sync::Mutex;
 
 use sqlx::PgPool;
-use uuid::Uuid;
 use yagra_base::device_import::state::DeviceState;
 use yagra_base::secrets::KIND_MIST_API;
 use yagra_common::cloud::CloudDeviceKind;
 use yagra_transport::{CloudListedDevice, CloudSiteInfo};
 
 use crate::inventory::CloudDeviceCounts;
-use crate::NewCloudOrg;
+use crate::tests::PAUSED;
+use crate::{NewCloudOrg, OrgSettings};
 
 /// The transport cannot see `SyncFailure`, so the two spellings are held together here.
 #[test]
@@ -115,6 +115,11 @@ async fn rig(pool: &PgPool) -> (CloudSync, Arc<Fake>, Uuid) {
         Arc::new(CloudInventoryRepo::new(pool.clone())),
         creds,
         fake.clone(),
+        Arc::new(CloudImporter::new(
+            pool.clone(),
+            Arc::new(yagra_base::groups::GroupRepo::new(pool.clone())),
+            Arc::new(yagra_base::repo::NodeRepo::from_pool(pool.clone())),
+        )),
     );
     (sync, fake, org)
 }
@@ -130,6 +135,11 @@ impl CloudSync {
 #[ignore = "needs a real PostgreSQL (ADR-114)"]
 async fn a_listing_is_kept_and_a_second_one_like_it_writes_nothing(pool: PgPool) {
     let (sync, fake, org) = rig(&pool).await;
+    let listing_only = OrgSettings {
+        enabled: true,
+        ..PAUSED
+    };
+    assert!(sync.orgs.update(org, listing_only).await.expect("update"));
     let answer = |l| *fake.0.lock().unwrap() = l;
     answer(Ok(listing(
         &[device("1", true), device("2", false)],
@@ -224,14 +234,29 @@ async fn an_organization_is_stored_once_and_goes_with_what_it_held(pool: PgPool)
             .expect("create"),
         None
     );
-    assert!(sync.orgs.update(org, false, 60).await.expect("update"));
-    let row = sync.orgs.get(org).await.expect("get").expect("org");
-    assert_eq!((row.enabled, row.interval_secs), (false, 60));
-    assert!(sync.orgs.update(org, true, 59).await.is_err(), "the CHECK");
+    let too_often = OrgSettings {
+        interval_secs: 59,
+        ..PAUSED
+    };
+    assert!(sync.orgs.update(org, too_often).await.is_err(), "the CHECK");
+    let folders = yagra_base::pgtest::rows(&pool, "node_groups").await;
+    assert_eq!(yagra_base::pgtest::rows(&pool, "nodes").await, 1);
     assert!(sync.orgs.delete(org).await.expect("delete"));
-    for table in ["cloud_orgs", "cloud_sites", "cloud_inventory"] {
+    for table in [
+        "cloud_orgs",
+        "cloud_sites",
+        "cloud_inventory",
+        "cloud_devices",
+        "nodes",
+    ] {
         assert_eq!(yagra_base::pgtest::rows(&pool, table).await, 0, "{table}");
     }
+    let left = yagra_base::pgtest::rows(&pool, "node_groups").await;
+    assert_eq!(
+        left,
+        folders - 2,
+        "the organization's folder and its site's"
+    );
 }
 
 /// The caller sends what comes back to the service, so only that service's token may come back.
@@ -251,4 +276,134 @@ async fn only_a_cloud_token_is_ever_handed_back(pool: PgPool) {
         open_saved_token(&creds, Uuid::from_u128(9), CloudProvider::Mist).await,
         Err(SavedTokenError::NotFound)
     ));
+}
+
+async fn text(pool: &PgPool, sql: &str) -> Vec<String> {
+    sqlx::query_scalar(sql).fetch_all(pool).await.expect("read")
+}
+
+/// The whole path: a node per device under organization and site, one an IP range claims elsewhere,
+/// the service's rename and address followed, and a deleted node not brought back.
+#[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
+#[ignore = "needs a real PostgreSQL (ADR-114)"]
+async fn devices_become_nodes_and_follow_the_service(pool: PgPool) {
+    let (sync, fake, org) = rig(&pool).await;
+    let ranged = Uuid::from_u128(0xF01D);
+    sqlx::query(
+        "INSERT INTO node_groups (id, name, group_type, sort_order) VALUES ($1, 'Lab', 'site', 0)",
+    )
+    .bind(ranged)
+    .execute(&pool)
+    .await
+    .expect("a folder");
+    sqlx::query(
+        "INSERT INTO node_group_prefixes (group_id, prefix, description) \
+         VALUES ($1, '198.51.100.0/24', '')",
+    )
+    .bind(ranged)
+    .execute(&pool)
+    .await
+    .expect("its range");
+    let mut in_range = device("2", true);
+    in_range.address = Some("198.51.100.7".to_owned());
+    let mut nowhere = device("3", true);
+    nowhere.site_id = None;
+    let all = [device("1", true), in_range, nowhere, device("4", false)];
+    let sites = [("site-a", "Site A")];
+    *fake.0.lock().unwrap() = Ok(listing(&all, &sites));
+
+    assert_eq!(sync.run(org).await.expect("sync").imported, 3);
+    let filed = "SELECT n.name || '|' || g.name || '|' || host(n.address) || '|' || n.vendor \
+                 FROM nodes n JOIN node_groups g ON g.id = n.group_id ORDER BY n.name";
+    assert_eq!(
+        text(&pool, filed).await,
+        [
+            "ap-1|Site A|192.0.2.1|Juniper",
+            "ap-2|Lab|198.51.100.7|Juniper",
+            "ap-3|Example|192.0.2.1|Juniper",
+        ]
+    );
+    let origins = yagra_base::groups::GroupRepo::new(pool.clone())
+        .list()
+        .await
+        .expect("folders");
+    let kept: Vec<_> = origins
+        .iter()
+        .filter(|g| g.origin == Some(yagra_base::groups::GroupOrigin::Cloud))
+        .map(|g| g.name.as_str())
+        .collect();
+    assert_eq!(kept.len(), 2, "{kept:?}");
+
+    let quiet = sync.run(org).await.expect("a second sync");
+    assert_eq!((quiet.imported, quiet.followed, quiet.written), (0, 0, 0));
+
+    // Renamed at the service, moved to another address, and one node deleted here.
+    sqlx::query("DELETE FROM nodes WHERE name = 'ap-3'")
+        .execute(&pool)
+        .await
+        .expect("an operator deletes one");
+    let mut all = all;
+    all[0].name = "lobby".to_owned();
+    all[1].address = Some("192.0.2.77".to_owned());
+    *fake.0.lock().unwrap() = Ok(listing(&all, &sites));
+    let third = sync.run(org).await.expect("a third sync");
+    assert_eq!((third.imported, third.followed), (0, 2));
+    assert_eq!(
+        text(&pool, filed).await,
+        [
+            "ap-2|Lab|192.0.2.77|Juniper",
+            "lobby|Site A|192.0.2.1|Juniper"
+        ]
+    );
+
+    // An operator can put the deleted one back.
+    let devices = sync.inventory.devices(org).await.expect("devices");
+    let back: Vec<_> = devices.iter().filter(|d| d.device_id == "3").collect();
+    assert_eq!(back[0].state, DeviceState::Deleted);
+    let row = sync.orgs.get(org).await.expect("get").expect("org");
+    let again = sync.importer.import(&row, &back).await.expect("import");
+    assert_eq!(again.imported, 1);
+    let twice = sync.importer.import(&row, &back).await.expect("import");
+    assert_eq!(twice.imported, 0);
+
+    let nodes = crate::devices::CloudDeviceRepo::new(pool.clone());
+    let refs = nodes.device_refs(org).await.expect("refs");
+    assert_eq!(refs.len(), 3);
+    assert_eq!(refs[0].key, "02:00:00:00:00:01", "by MAC when there is one");
+    let ids: Vec<Uuid> = nodes.node_ids().await.expect("ids").into_iter().collect();
+    let bound = nodes.bindings(&ids).await.expect("bindings");
+    assert_eq!(bound.len(), 3);
+    assert!(bound.values().all(|b| b.org == org
+        && b.provider == Some(CloudProvider::Mist)
+        && b.kind == Some(CloudDeviceKind::AccessPoint)));
+}
+
+/// What an operator switched off while the listing was being read holds.
+#[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
+#[ignore = "needs a real PostgreSQL (ADR-114)"]
+async fn nothing_is_imported_past_the_cap_or_once_it_is_switched_off(pool: PgPool) {
+    let (sync, fake, org) = rig(&pool).await;
+    let all: Vec<_> = (1..=4).map(|n| device(&n.to_string(), true)).collect();
+    *fake.0.lock().unwrap() = Ok(listing(&all, &[]));
+    let before = sync.orgs.get(org).await.expect("get").expect("org");
+    let capped = OrgSettings {
+        enabled: true,
+        import_devices: true,
+        max_devices: 3,
+        ..PAUSED
+    };
+    assert!(sync.orgs.update(org, capped).await.expect("update"));
+    // Started with the settings from before the change.
+    assert_eq!(sync.sync_org(&before).await.expect("sync").imported, 3);
+    let row = sync.orgs.get(org).await.expect("get").expect("org");
+    assert_eq!(row.devices_over_cap, 1);
+    let off = OrgSettings {
+        import_devices: false,
+        max_devices: 10,
+        ..capped
+    };
+    assert!(sync.orgs.update(org, off).await.expect("update"));
+    assert_eq!(sync.sync_org(&row).await.expect("sync").imported, 0);
+    let row = sync.orgs.get(org).await.expect("get").expect("org");
+    assert_eq!(row.devices_over_cap, 0);
 }

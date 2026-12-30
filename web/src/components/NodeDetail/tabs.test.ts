@@ -230,6 +230,8 @@ describe('node-detail tab visibility', () => {
     expect(tabs('url', false)).toEqual(['overview', 'collection', 'alerts']);
     expect(tabs('dns', false)).toEqual(['overview', 'collection', 'alerts']);
     expect(tabs('meraki', false)).toEqual(['overview', 'collection', 'alerts', 'events']);
+    // A default community in the environment makes `snmpConfigured` true of every node.
+    expect(tabs('cloud', true)).toEqual(['overview', 'collection', 'alerts', 'events']);
     expect(tabs('meraki', true, false, 'appliance')).toEqual([
       'overview',
       'neighbors',

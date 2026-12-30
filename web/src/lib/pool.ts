@@ -80,6 +80,8 @@ export function polledByLabel(polledBy: PolledBy | undefined, t: TFunction): str
       return t('nodes:field.polledByPending');
     case 'meraki':
       return t('nodes:field.polledByMeraki');
+    case 'cloud':
+      return t('nodes:field.polledByCloud');
     case 'wireless_controller':
       return t('nodes:field.polledByWirelessController');
     default:

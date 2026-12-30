@@ -584,6 +584,7 @@ export function NodeDetail({
               kind: node.kind,
               merakiProductType: node.meraki_device?.product_type,
               merakiRepeater: node.meraki_repeater,
+              cloudDevice: node.cloud_device,
             }).map((badge) => (
               <NodeBadgeTag
                 key={badge.text}

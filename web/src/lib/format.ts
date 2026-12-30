@@ -532,6 +532,7 @@ export function deviceUptimeTicks(sysUpTime: number, engineSeconds: number | nul
 export const KNOWN_SCALARS = new Set<string>([
   'snmp_sys_uptime_ticks',
   // Cisco Meraki (Dashboard API) metrics.
+  'cloud_device_up',
   'meraki_device_up',
   'meraki_uplink_sent_bps',
   'meraki_uplink_recv_bps',

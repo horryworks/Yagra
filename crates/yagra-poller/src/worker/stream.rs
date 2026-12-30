@@ -111,15 +111,20 @@ pub async fn run_stream<S>(
     // map: the walk rides a table job, not the scalar GET, so the two are due at different times.
     let row_cadence = Arc::new(std::sync::Mutex::new(identity::IdentityCadence::default()));
     while let Some(job) = jobs.next().await {
-        // Meraki org collectors share a sentinel target (0.0.0.0) and are single-flighted per org
-        // and lane by core (two lanes, ADR-169), so they use only the global concurrency cap (not per-device single-flight, which
-        // would wrongly drop concurrent collects for different orgs) and fan out to many results.
-        if matches!(job.check, CheckSpec::MerakiCollect(_)) {
+        // Organization collects (Meraki, a cloud service) share a sentinel target (0.0.0.0) and are
+        // single-flighted per org by core (per lane for Meraki, ADR-169), so they use only the global
+        // concurrency cap (not per-device single-flight, which would wrongly drop concurrent
+        // collects for different orgs) and fan out to many results.
+        if matches!(
+            job.check,
+            CheckSpec::MerakiCollect(_) | CheckSpec::CloudCollect(_)
+        ) {
+            let kind = job.check.kind_label();
             let queued_at = Instant::now();
             let Some(admit) = limiter.acquire_admission().await else {
                 continue; // shutdown
             };
-            record_phase("meraki_collect", "wait_admit", queued_at);
+            record_phase(kind, "wait_admit", queued_at);
             let limiter = limiter.clone();
             let sink = sink.clone();
             let transport = transport.clone();
@@ -129,7 +134,8 @@ pub async fn run_stream<S>(
             // Poll span: child of core's dispatch span when the job carried one (legacy/poll-now),
             // else a fresh root (working-set). Secret-free fields only (no community/API key).
             let span = tracing::info_span!(
-                "poll.meraki_collect",
+                "poll.org_collect",
+                kind,
                 job_id = %job.job_id,
                 node_id = %job.node_id,
             );
@@ -137,20 +143,25 @@ pub async fn run_stream<S>(
             tokio::spawn(
                 async move {
                     let _admit = admit;
-                    // The permit is taken here rather than on the loop: a Meraki collect has no
-                    // device to wait for, but awaiting concurrency on the loop is the same
+                    // The permit is taken here rather than on the loop: an organization collect has
+                    // no device to wait for, but awaiting concurrency on the loop is the same
                     // head-of-line stall for every job behind it (ADR-109 Inc.2).
                     let permit_at = Instant::now();
                     let Some(_guard) = limiter.begin_global().await else {
                         return; // shutdown
                     };
-                    record_phase("meraki_collect", "wait_permit", permit_at);
+                    record_phase(kind, "wait_permit", permit_at);
                     inflight.fetch_add(1, Ordering::Relaxed);
                     metrics::counter!("yagra_poll_jobs_executed_total").increment(1);
                     // Snapshot the poll span's context once; every fanned-out result carries it so
                     // core's ingest spans all join this trace.
                     let ctx = yagra_telemetry::current_trace_context();
-                    let results = execute_meraki(&job, transport.as_ref(), now_unix_ms()).await;
+                    let at = now_unix_ms();
+                    let results = if matches!(job.check, CheckSpec::CloudCollect(_)) {
+                        execute_cloud(&job, transport.as_ref(), at).await
+                    } else {
+                        execute_meraki(&job, transport.as_ref(), at).await
+                    };
                     for mut result in results {
                         stamp_poller_id(&mut result, &poller_id);
                         result.trace_context = ctx.clone();

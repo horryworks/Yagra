@@ -51,6 +51,8 @@ mimalloc = ["dep:mimalloc"]
 # Lab builds only: read where Meraki collects physically go from the environment (ADR-166). Only
 # `scripts/flash-build.sh` enables it; CI, `/release` and the Dockerfile's `build` stage do not.
 lab-meraki-mock = ["yagra-transport/lab-meraki-mock"]
+# The same for Juniper Mist collects (ADR-299).
+lab-mist-mock = ["yagra-transport/lab-mist-mock"]
 
 [dev-dependencies]
 # `FakeTransport` for the worker tests. A dev-dependency on purpose: under resolver v2 the feature

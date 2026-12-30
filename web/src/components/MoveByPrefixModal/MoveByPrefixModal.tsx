@@ -143,6 +143,7 @@ export function MoveByPrefixModal({
             kind: s.kind,
             merakiProductType: s.meraki_product_type,
             merakiRepeater: s.meraki_repeater,
+            cloudDevice: s.cloud_device,
           }).map((badge) => (
             <NodeBadgeTag
               key={badge.text}

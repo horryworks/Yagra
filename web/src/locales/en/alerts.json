@@ -33,14 +33,15 @@
     "poolSubject": "Poller pool “{{pool}}”",
     "configRemoteSubject": "Config backup Git destination",
     "merakiOrgSubject": "Meraki organization “{{org}}”",
+    "cloudOrgSubject": "Cloud organization “{{org}}”",
     "partOfOutage": "part of this node’s outage",
     "grouped_one": "{{count}} node grouped",
     "grouped_other": "{{count}} nodes grouped",
     "poolSubjectWhy": {
       "info": "This alert is about Yagra's own monitoring, not a device. The pool still has nodes but no live poller, so they are not being polled."
     },
-    "merakiOrgSubjectWhy": {
-      "info": "The Meraki Dashboard API is not answering for this organization, so its devices are not being collected. Each device keeps its last collected state; this one alert stands for all of them."
+    "orgSubjectWhy": {
+      "info": "The cloud service is not answering for this organization, so its devices are not being collected. Each device keeps its last collected state; this one alert stands for all of them."
     },
     "heldUntil": "held until {{until}}",
     "held": "held",

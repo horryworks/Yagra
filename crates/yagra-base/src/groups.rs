@@ -38,6 +38,21 @@ pub fn network_group_id(org_uuid: Uuid, network_id: &str) -> Uuid {
     )
 }
 
+/// Namespace of the folders a cloud organization's devices are filed under (ADR-299).
+const CLOUD_GROUP_NS: Uuid = Uuid::from_u128(0x636c_6f75_642d_666f_6c64_6572_0000_0001);
+
+/// The folder of a cloud organization, by its `cloud_orgs` id.
+#[must_use]
+pub fn cloud_org_group_id(org: Uuid) -> Uuid {
+    Uuid::new_v5(&CLOUD_GROUP_NS, org.as_bytes())
+}
+
+/// The folder of one site of a cloud organization.
+#[must_use]
+pub fn cloud_site_group_id(org: Uuid, site_id: &str) -> Uuid {
+    Uuid::new_v5(&CLOUD_GROUP_NS, format!("{org}:{site_id}").as_bytes())
+}
+
 /// Longest ancestor chain any group walk will follow before giving up.
 ///
 /// `node_groups.parent_id` is a self-FK with no cycle constraint — [`would_create_cycle`] guards
@@ -289,15 +304,18 @@ pub enum GroupOrigin {
     Netbox,
     /// A folder a Yagra Census sync created, or a NetBox one it was re-linked to (ADR-286).
     Census,
+    /// The folder of a cloud-managed organization, or of one of its sites (ADR-299).
+    Cloud,
 }
 
 impl GroupOrigin {
     /// Every origin, so the token test iterates rather than naming them.
     #[cfg(any(test, feature = "test-util"))]
-    pub const ALL: [GroupOrigin; 3] = [
+    pub const ALL: [GroupOrigin; 4] = [
         GroupOrigin::Meraki,
         GroupOrigin::Netbox,
         GroupOrigin::Census,
+        GroupOrigin::Cloud,
     ];
 }
 
@@ -900,8 +918,8 @@ pub fn resolve_group_tags(groups: &mut [GroupSummary]) {
     }
 }
 
-/// Mark each folder an integration keeps (ADR-164 Inc.7). `meraki` and `netbox` are the ids of the
-/// folders each one owns; every other row is left `None`.
+/// Mark each folder an integration keeps (ADR-164 Inc.7). Each set is the ids of the folders one
+/// owns; every other row is left `None`.
 ///
 /// 🚨 **By id, never by ancestry.** "Anything under a Meraki organization's folder" is the obvious
 /// rule and it is wrong: an operator can make a folder of their own in there, and it would be
@@ -911,6 +929,7 @@ pub fn resolve_group_origin(
     meraki: &std::collections::HashSet<Uuid>,
     netbox: &std::collections::HashSet<Uuid>,
     census: &std::collections::HashSet<Uuid>,
+    cloud: &std::collections::HashSet<Uuid>,
 ) {
     for g in groups.iter_mut() {
         g.origin = if meraki.contains(&g.id) {
@@ -919,6 +938,8 @@ pub fn resolve_group_origin(
             Some(GroupOrigin::Netbox)
         } else if census.contains(&g.id) {
             Some(GroupOrigin::Census)
+        } else if cloud.contains(&g.id) {
+            Some(GroupOrigin::Cloud)
         } else {
             None
         };
@@ -1063,8 +1084,10 @@ impl GroupRepo {
     /// import would have to keep in step. A network whose folder was never made (every device in
     /// it was filed by IP range) yields an id no row has, which marks nothing.
     ///
-    /// One statement for all three sources: this runs on every read of the folder tree, and a
-    /// deployment with none of them — most of them — pays one scan of three empty tables.
+    /// A cloud organization's folders are derived the same way ([`cloud_org_group_id`]).
+    ///
+    /// One statement for all of them: this runs on every read of the folder tree, and a deployment
+    /// with none of them — most of them — pays one scan of a few empty tables.
     async fn attach_origin(&self, groups: &mut [GroupSummary]) -> anyhow::Result<()> {
         let rows = sqlx::query(
             "SELECT 'netbox' AS source, g.group_id, NULL::uuid AS org, NULL::text AS network, \
@@ -1078,7 +1101,11 @@ impl GroupRepo {
              SELECT 'meraki_org', group_id, id, NULL::text, false FROM meraki_orgs \
              UNION ALL \
              SELECT 'meraki_network', NULL::uuid, org_id, network_id, false \
-               FROM meraki_org_networks",
+               FROM meraki_org_networks \
+             UNION ALL \
+             SELECT 'cloud_org', NULL::uuid, id, NULL::text, false FROM cloud_orgs \
+             UNION ALL \
+             SELECT 'cloud_site', NULL::uuid, org_id, site_id, false FROM cloud_sites",
         )
         .fetch_all(&self.pool)
         .await?;
@@ -1088,6 +1115,7 @@ impl GroupRepo {
         let mut meraki = std::collections::HashSet::new();
         let mut netbox = std::collections::HashSet::new();
         let mut census = std::collections::HashSet::new();
+        let mut cloud = std::collections::HashSet::new();
         // The folders NetBox made and its last good sync did not see (ADR-100 decision 12). The
         // `missing` expression is `NetboxRepo::count_missing`'s, so the mark and the count agree.
         let mut netbox_missing = std::collections::HashSet::new();
@@ -1120,10 +1148,16 @@ impl GroupRepo {
                 ("meraki_network", Some(org), Some(network)) => {
                     meraki.insert(network_group_id(org, &network));
                 }
+                ("cloud_org", Some(org), _) => {
+                    cloud.insert(cloud_org_group_id(org));
+                }
+                ("cloud_site", Some(org), Some(site)) => {
+                    cloud.insert(cloud_site_group_id(org, &site));
+                }
                 _ => {}
             }
         }
-        resolve_group_origin(groups, &meraki, &netbox, &census);
+        resolve_group_origin(groups, &meraki, &netbox, &census, &cloud);
         for g in groups.iter_mut() {
             g.netbox_missing = netbox_missing.contains(&g.id);
         }
@@ -2113,18 +2147,20 @@ mod tests {
     #[test]
     fn a_folder_is_marked_by_its_own_id_and_never_by_where_it_sits() {
         // 1 = a Meraki organization's folder, 2 = one of its networks, 3 = a folder an operator
-        // made inside it, 4 = a NetBox site, 5 = nobody's.
+        // made inside it, 4 = a NetBox site, 5 = a Census folder, 6 = a cloud site.
         let mut groups = vec![
             geo_row(1, None, None),
             geo_row(2, Some(1), None),
             geo_row(3, Some(1), None),
             geo_row(4, None, None),
             geo_row(5, None, None),
+            geo_row(6, None, None),
         ];
         let meraki = [1, 2].map(Uuid::from_u128).into_iter().collect();
         let netbox = [4].map(Uuid::from_u128).into_iter().collect();
         let census = [5].map(Uuid::from_u128).into_iter().collect();
-        resolve_group_origin(&mut groups, &meraki, &netbox, &census);
+        let cloud = [6].map(Uuid::from_u128).into_iter().collect();
+        resolve_group_origin(&mut groups, &meraki, &netbox, &census, &cloud);
         let origins: Vec<_> = groups.iter().map(|g| g.origin).collect();
         assert_eq!(
             origins,
@@ -2136,6 +2172,7 @@ mod tests {
                 None,
                 Some(GroupOrigin::Netbox),
                 Some(GroupOrigin::Census),
+                Some(GroupOrigin::Cloud),
             ]
         );
     }
@@ -2145,10 +2182,10 @@ mod tests {
         let mut groups = vec![geo_row(1, None, None)];
         let one = [1].map(Uuid::from_u128).into_iter().collect();
         let none = std::collections::HashSet::new();
-        resolve_group_origin(&mut groups, &none, &one, &none);
+        resolve_group_origin(&mut groups, &none, &one, &none, &none);
         assert_eq!(groups[0].origin, Some(GroupOrigin::Netbox));
         // The NetBox server was forgotten: the folder stays, the mark does not.
-        resolve_group_origin(&mut groups, &none, &none, &none);
+        resolve_group_origin(&mut groups, &none, &none, &none, &none);
         assert_eq!(groups[0].origin, None);
     }
 
@@ -2178,7 +2215,7 @@ mod tests {
             .collect();
         assert_eq!(
             ours,
-            vec!["meraki", "netbox", "census"],
+            vec!["meraki", "netbox", "census", "cloud"],
             "the published tokens"
         );
         assert_eq!(

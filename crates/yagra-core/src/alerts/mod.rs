@@ -88,7 +88,7 @@ pub(crate) use notify::{
     builtin_body_template_for, builtin_for_kind, builtin_subject_template_for, dedup_string,
     Notifier,
 };
-pub(crate) use yagra_alert::rules::{check_id, AlertConfig, MerakiOrgScope, NodeMeta, LIVENESS};
+pub(crate) use yagra_alert::rules::{check_id, AlertConfig, NodeMeta, OrgScope, LIVENESS};
 
 /// The engine as this crate runs it: its stream frames titled by [`crate::tsdb::metric_meaning`], and each
 /// node's poll interval read from `intervals`, the handle the scheduler publishes into (ADR-144).

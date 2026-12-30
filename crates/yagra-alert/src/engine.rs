@@ -40,13 +40,31 @@ pub const POOL_COVERAGE_METRIC: &str = "live_pollers";
 /// for the alert row, like [`POOL_COVERAGE_METRIC`].
 pub const MERAKI_COLLECT_METRIC: &str = "meraki_api_collect";
 
-/// Consecutive failed availability collects before a Meraki organization's alert is raised.
+/// The same for an organization of another cloud service (ADR-299).
+pub const CLOUD_COLLECT_METRIC: &str = "cloud_api_collect";
+
+/// The metric name of an organization's collect alert. `None` for a subject that has none.
+const fn collect_metric(subject: &Subject) -> Option<&'static str> {
+    match subject {
+        Subject::MerakiOrg(_) => Some(MERAKI_COLLECT_METRIC),
+        Subject::CloudOrg(_) => Some(CLOUD_COLLECT_METRIC),
+        Subject::Node(_) | Subject::Pool(_) | Subject::ConfigRemote => None,
+    }
+}
+
+/// The check behind that alert.
+fn collect_check(subject: &Subject) -> Option<CheckId> {
+    Some(subject_check_id(subject, collect_metric(subject)?))
+}
+
+/// Consecutive failed collects before an organization's alert is raised (for Meraki, of its
+/// availability tier).
 ///
 /// At the default 300 s cadence that is about a quarter of an hour. The liveness rule's own dwell is
 /// the same number ([`DEFAULT_LIVENESS_DWELL`]), which is the intent: an organization is not called
 /// unreachable on less evidence than a node is. Core's Meraki health watch counts the failures; the
 /// alert records this as its threshold, so the two read one constant.
-pub const MERAKI_RAISE_AFTER_FAILURES: u32 = 3;
+pub const ORG_RAISE_AFTER_FAILURES: u32 = 3;
 
 /// What the config-backup destination is called on a screen and in a notification: there is one,
 /// so it has no name of its own (`Subject::ConfigRemote`).
@@ -1062,7 +1080,7 @@ impl AlertManager {
         // ⚠️ The fleet-wide window an upgrade opens does **not** come through here — it is the pause
         // this function returned early on, above (ADR-160). The two used to be one set, and the
         // substitution is exactly what made an upgrade close a still-down node's incident.
-        let in_maintenance = {
+        let (in_maintenance, of_org) = {
             let config = self.config.read().expect("config rwlock poisoned");
             liveness_dwell = config
                 .resolve(node, None, None, LIVENESS)
@@ -1088,7 +1106,10 @@ impl AlertManager {
                     resolved.push((key, name, eff));
                 }
             }
-            config.maintenance.contains(&node)
+            (
+                config.maintenance.contains(&node),
+                config.node_orgs.contains_key(&node),
+            )
         };
 
         // One read of the node's poll interval for the whole result (ADR-144). A poll result is
@@ -1105,7 +1126,18 @@ impl AlertManager {
                 .and_then(yagra_common::SnmpFailure::from_token),
         };
         // Liveness from the reachability outcome — unless the result makes no claim about it.
-        if !result.observational {
+        //
+        // 🚨 A service that has nothing to say about a device it called down has not said it is back
+        // (ADR-299): an alert closes on evidence, never on the absence of it.
+        let silent = of_org
+            && !in_maintenance
+            && result.outcome == CheckOutcome::Error
+            && self
+                .active
+                .lock()
+                .expect("alerts mutex poisoned")
+                .contains_key(&check_id(node, LIVENESS));
+        if !result.observational && !silent {
             let raw = if in_maintenance {
                 NodeState::Maintenance
             } else {
@@ -2471,64 +2503,57 @@ impl AlertManager {
             .map(|m| m.folder_chain.clone())
     }
 
-    /// Whether any node of Meraki organization `org` sits in one of `visible` — the group-scope
+    /// Whether any node of organization `org` sits in one of `visible` — the group-scope
     /// question for that organization's collect alert (`api/scope.rs::allows_subject`, ADR-164
     /// decision 18).
     ///
     /// Fail-closed the way [`Self::pool_is_in_any_group`] is: an organization the snapshot has
     /// never seen, or one whose nodes are all ungrouped, answers `false`.
     #[must_use]
-    pub fn meraki_org_is_in_any_group(&self, org: Uuid, visible: &[Uuid]) -> bool {
+    pub fn org_is_in_any_group(&self, org: Uuid, visible: &[Uuid]) -> bool {
         self.config
             .read()
             .expect("config rwlock poisoned")
-            .meraki_orgs
+            .orgs
             .get(&org)
             .is_some_and(|scope| visible.iter().any(|g| scope.groups.contains(g)))
     }
 
     /// What to **call** `subject` on a screen or in a tool result: its own name when it carries one
-    /// (a pool), the inventory's name for one identified by id that is not a node (a Meraki
+    /// (a pool), the inventory's name for one identified by id that is not a node (an
     /// organization), and `None` for a node — whose name every surface already resolves from its
     /// id. One function so the REST views, the SSE frame and the MCP results cannot disagree.
     #[must_use]
     pub fn subject_display_name(&self, subject: &Subject) -> Option<String> {
         match subject {
             Subject::ConfigRemote => Some(CONFIG_REMOTE_NAME.to_owned()),
-            Subject::Node(_) | Subject::Pool(_) | Subject::MerakiOrg(_) => {
-                subject.name().map(str::to_owned).or_else(|| {
-                    subject
-                        .meraki_org()
-                        .and_then(|org| self.meraki_org_name(org))
-                })
-            }
+            Subject::Node(_) | Subject::Pool(_) => subject.name().map(str::to_owned),
+            Subject::MerakiOrg(org) | Subject::CloudOrg(org) => self.org_name(*org),
         }
     }
 
-    /// What Meraki organization `org` is called, as of the last config generation. `None` for one
+    /// What organization `org` is called, as of the last config generation. `None` for one
     /// the snapshot has not seen — callers fall back to the subject's flat form.
     #[must_use]
-    pub fn meraki_org_name(&self, org: Uuid) -> Option<String> {
+    pub fn org_name(&self, org: Uuid) -> Option<String> {
         self.config
             .read()
             .expect("config rwlock poisoned")
-            .meraki_orgs
+            .orgs
             .get(&org)
             .map(|scope| scope.name.clone())
     }
 
-    /// The open collect alert of the Meraki organization `node` belongs to, if it has one: the
+    /// The open collect alert of the organization `node` belongs to, if it has one: the
     /// organization and the alert. What `node_status` reads to say that a node's state is the
     /// last one collected rather than a current one (decision 18).
     #[must_use]
-    pub fn meraki_collect_fault_of(&self, node: NodeId) -> Option<(Uuid, Alert)> {
-        let org = *self
-            .config
-            .read()
-            .expect("config rwlock poisoned")
-            .meraki_node_orgs
-            .get(&node)?;
-        let check = subject_check_id(&Subject::MerakiOrg(org), MERAKI_COLLECT_METRIC);
+    pub fn collect_fault_of(&self, node: NodeId) -> Option<(Uuid, Alert)> {
+        let (org, check) = {
+            let config = self.config.read().expect("config rwlock poisoned");
+            let org = *config.node_orgs.get(&node)?;
+            (org, collect_check(&config.orgs.get(&org)?.subject)?)
+        };
         self.active
             .lock()
             .expect("alerts mutex poisoned")
@@ -3535,8 +3560,27 @@ impl AlertManager {
         failures: u32,
         at_unix_ms: i64,
     ) -> Option<NotifyAction> {
-        let subject = Subject::MerakiOrg(org);
-        let check = subject_check_id(&subject, MERAKI_COLLECT_METRIC);
+        self.raise_collect_alert(Subject::MerakiOrg(org), failures, at_unix_ms)
+    }
+
+    /// The same for an organization of another cloud service (ADR-299).
+    pub fn raise_cloud_collect_alert(
+        &self,
+        org: Uuid,
+        failures: u32,
+        at_unix_ms: i64,
+    ) -> Option<NotifyAction> {
+        self.raise_collect_alert(Subject::CloudOrg(org), failures, at_unix_ms)
+    }
+
+    fn raise_collect_alert(
+        &self,
+        subject: Subject,
+        failures: u32,
+        at_unix_ms: i64,
+    ) -> Option<NotifyAction> {
+        let metric = collect_metric(&subject)?;
+        let check = subject_check_id(&subject, metric);
         self.raise_fixed_severity(Alert {
             subject,
             check,
@@ -3545,10 +3589,10 @@ impl AlertManager {
             at_unix_ms,
             root_cause: None,
             flapping: false,
-            metric: MERAKI_COLLECT_METRIC.to_owned(),
+            metric: metric.to_owned(),
             breach: Some(Breach {
                 value: f64::from(failures),
-                threshold: Some(f64::from(MERAKI_RAISE_AFTER_FAILURES)),
+                threshold: Some(f64::from(ORG_RAISE_AFTER_FAILURES)),
                 direction: Direction::Above,
             }),
             // An organization is not a port, nor a table row.
@@ -3563,10 +3607,12 @@ impl AlertManager {
 
     /// Resolve a Meraki organization's collect alert. `None` if it was not active.
     pub fn resolve_meraki_collect_alert(&self, org: Uuid) -> Option<NotifyAction> {
-        self.resolve_event_alert(subject_check_id(
-            &Subject::MerakiOrg(org),
-            MERAKI_COLLECT_METRIC,
-        ))
+        self.resolve_event_alert(collect_check(&Subject::MerakiOrg(org))?)
+    }
+
+    /// Resolve a cloud organization's collect alert. `None` if it was not active.
+    pub fn resolve_cloud_collect_alert(&self, org: Uuid) -> Option<NotifyAction> {
+        self.resolve_event_alert(collect_check(&Subject::CloudOrg(org))?)
     }
 
     /// Raise the config-backup destination's alert (ADR-210 stage 4 decision 33): pushes to the Git
@@ -7988,10 +8034,63 @@ mod tests {
 
     // ── A Meraki organization's collect alert (ADR-164 decision 18) ────────────────────────────────
 
+    /// ADR-299: a device its service called down, and then says nothing about, stays down until the
+    /// service says otherwise. One that was up reads unknown.
+    #[test]
+    fn a_silent_service_does_not_close_a_devices_outage() {
+        let org = Uuid::from_u128(0xACE);
+        let (down, up) = (NodeId::new(), NodeId::new());
+        let subject = Subject::CloudOrg(org);
+        let mgr = AlertManager::new(untitled);
+        mgr.set_config(org_cfg(subject, "Acme", None, &[down, up]));
+        let mut at = 0;
+        let mut poll = |node, outcome, times: i64| -> Vec<NotifyAction> {
+            (0..times)
+                .flat_map(|_| {
+                    at += 60_000;
+                    mgr.observe(&PollResult::new(Uuid::new_v4(), node, at, outcome))
+                })
+                .collect()
+        };
+        assert_eq!(poll(down, CheckOutcome::Unreachable, 5).len(), 1);
+        poll(up, CheckOutcome::Reachable, 1);
+        assert!(poll(down, CheckOutcome::Error, 9).is_empty());
+        assert!(poll(up, CheckOutcome::Error, 9).is_empty());
+        assert_eq!(mgr.node_state(down), Some(NodeState::Unreachable));
+        assert_eq!(mgr.node_state(up), Some(NodeState::Unknown));
+        assert_eq!(poll(down, CheckOutcome::Reachable, 5).len(), 1);
+        assert!(mgr.active_alerts().is_empty());
+    }
+
+    /// The two services' alerts are two alerts, each found by its own nodes.
+    #[test]
+    fn a_cloud_organizations_alert_is_its_own() {
+        let org = Uuid::from_u128(0xACE);
+        let node = NodeId::new();
+        let mgr = AlertManager::new(untitled);
+        mgr.set_config(org_cfg(Subject::CloudOrg(org), "Acme", None, &[node]));
+        assert!(mgr.raise_cloud_collect_alert(org, 3, 1).is_some());
+        assert!(mgr.raise_cloud_collect_alert(org, 4, 2).is_none());
+        let (of, alert) = mgr.collect_fault_of(node).expect("its organization's");
+        assert_eq!((of, alert.metric.as_str()), (org, CLOUD_COLLECT_METRIC));
+        assert_eq!(
+            mgr.subject_display_name(&alert.subject).as_deref(),
+            Some("Acme")
+        );
+        assert!(mgr.resolve_meraki_collect_alert(org).is_none());
+        assert!(mgr.resolve_cloud_collect_alert(org).is_some());
+        assert!(mgr.collect_fault_of(node).is_none());
+    }
+
     fn meraki_cfg(org: Uuid, name: &str, group: Option<Uuid>, nodes: &[NodeId]) -> AlertConfig {
-        cfg(Vec::new(), HashMap::new()).with_meraki_orgs(HashMap::from([(
-            org,
-            crate::rules::MerakiOrgScope {
+        org_cfg(Subject::MerakiOrg(org), name, group, nodes)
+    }
+
+    fn org_cfg(subject: Subject, name: &str, group: Option<Uuid>, nodes: &[NodeId]) -> AlertConfig {
+        cfg(Vec::new(), HashMap::new()).with_orgs(HashMap::from([(
+            subject.storage_id(),
+            crate::rules::OrgScope {
+                subject,
                 name: name.to_owned(),
                 groups: group.into_iter().collect(),
                 nodes: nodes.iter().copied().collect(),
@@ -8047,47 +8146,41 @@ mod tests {
             NodeId::from(Uuid::from_u128(2)),
             NodeId::from(Uuid::from_u128(3)),
         );
-        mgr.set_config(
-            cfg(Vec::new(), HashMap::new()).with_meraki_orgs(HashMap::from([
-                (
-                    acme,
-                    crate::rules::MerakiOrgScope {
-                        name: "Acme".to_owned(),
-                        groups: BTreeSet::new(),
-                        nodes: BTreeSet::from([mine]),
-                    },
-                ),
-                (
-                    other,
-                    crate::rules::MerakiOrgScope {
-                        name: "Other".to_owned(),
-                        groups: BTreeSet::new(),
-                        nodes: BTreeSet::from([theirs]),
-                    },
-                ),
-            ])),
-        );
-        assert!(
-            mgr.meraki_collect_fault_of(mine).is_none(),
-            "nothing is open"
-        );
+        mgr.set_config(cfg(Vec::new(), HashMap::new()).with_orgs(HashMap::from([
+            (
+                acme,
+                crate::rules::OrgScope {
+                    subject: Subject::MerakiOrg(acme),
+                    name: "Acme".to_owned(),
+                    groups: BTreeSet::new(),
+                    nodes: BTreeSet::from([mine]),
+                },
+            ),
+            (
+                other,
+                crate::rules::OrgScope {
+                    subject: Subject::MerakiOrg(other),
+                    name: "Other".to_owned(),
+                    groups: BTreeSet::new(),
+                    nodes: BTreeSet::from([theirs]),
+                },
+            ),
+        ])));
+        assert!(mgr.collect_fault_of(mine).is_none(), "nothing is open");
 
         mgr.raise_meraki_collect_alert(acme, 3, 5_000);
         let (org, alert) = mgr
-            .meraki_collect_fault_of(mine)
+            .collect_fault_of(mine)
             .expect("its organization is not being answered");
         assert_eq!((org, alert.at_unix_ms), (acme, 5_000));
         assert!(
-            mgr.meraki_collect_fault_of(theirs).is_none(),
+            mgr.collect_fault_of(theirs).is_none(),
             "another organization's outage labelled this node"
         );
-        assert!(
-            mgr.meraki_collect_fault_of(plain).is_none(),
-            "not a Meraki node"
-        );
+        assert!(mgr.collect_fault_of(plain).is_none(), "not a Meraki node");
 
         mgr.resolve_meraki_collect_alert(acme);
-        assert!(mgr.meraki_collect_fault_of(mine).is_none());
+        assert!(mgr.collect_fault_of(mine).is_none());
     }
 
     /// Who may see it: whoever can see at least one of the organization's nodes — the operator
@@ -8098,11 +8191,11 @@ mod tests {
         let org = Uuid::from_u128(0xACE);
         let (mine, theirs) = (Uuid::from_u128(1), Uuid::from_u128(2));
         mgr.set_config(meraki_cfg(org, "Acme", Some(mine), &[]));
-        assert!(mgr.meraki_org_is_in_any_group(org, &[mine]));
-        assert!(mgr.meraki_org_is_in_any_group(org, &[theirs, mine]));
-        assert!(!mgr.meraki_org_is_in_any_group(org, &[theirs]));
-        assert!(!mgr.meraki_org_is_in_any_group(Uuid::from_u128(0xBEE), &[mine]));
-        assert!(!mgr.meraki_org_is_in_any_group(org, &[]));
+        assert!(mgr.org_is_in_any_group(org, &[mine]));
+        assert!(mgr.org_is_in_any_group(org, &[theirs, mine]));
+        assert!(!mgr.org_is_in_any_group(org, &[theirs]));
+        assert!(!mgr.org_is_in_any_group(Uuid::from_u128(0xBEE), &[mine]));
+        assert!(!mgr.org_is_in_any_group(org, &[]));
     }
 
     /// The stream frame names the organization. The subject carries an id on purpose (a rename must

@@ -50,6 +50,13 @@ export function CloudSyncStatus({ org, error }: { org: CloudOrg; error?: string 
           )}
         </>
       )}
+      {org.collect_failure && (
+        <span className="meraki-org-sync-failed">
+          {t('meraki.sync.collectFailing', {
+            reason: t(`cloud.reason.${org.collect_failure.reason}`, { service }),
+          })}
+        </span>
+      )}
       {org.usage && (
         <span>{t('cloud.sync.usage', { requests: org.usage.requests, limit: org.usage.limit })}</span>
       )}

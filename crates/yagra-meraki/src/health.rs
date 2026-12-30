@@ -61,7 +61,7 @@ use yagra_common::{MerakiListing, MerakiTier};
 // The alert's metric name and how many failed collects raise it are the engine's: it builds the
 // alert row (ADR-202 Inc.4).
 use yagra_alert::engine::{
-    MERAKI_COLLECT_METRIC as COLLECT_METRIC, MERAKI_RAISE_AFTER_FAILURES as RAISE_AFTER_FAILURES,
+    MERAKI_COLLECT_METRIC as COLLECT_METRIC, ORG_RAISE_AFTER_FAILURES as RAISE_AFTER_FAILURES,
 };
 
 /// One tier of one organization that is currently failing. Also the shape stored in

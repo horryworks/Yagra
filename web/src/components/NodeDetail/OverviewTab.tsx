@@ -143,6 +143,10 @@ export function OverviewTab({
   const { t } = useTranslation(['nodes', 'system']);
   const facts = useFacts(node, groups, unreachable);
   const fault = collectionFaultNotice(status);
+  const faultService =
+    fault?.kind === 'cloud_api' && node.cloud_device?.provider
+      ? t(`cloud.provider.${node.cloud_device.provider}`, { ns: 'system' })
+      : 'Meraki';
   return (
     <Stack gap={16} className="nd-overview">
       {/* First, because "has this node been up" is the question the page is opened with (ADR-223).
@@ -218,15 +222,17 @@ export function OverviewTab({
           Meraki API is not answering this node's organization. There is one alert for that, and
           it is about the organization — so this node has none of its own, and without this line
           an `ok` from an hour ago reads exactly like an `ok` from a minute ago. */}
-      {fault?.kind === 'meraki_api' && (
+      {(fault?.kind === 'meraki_api' || fault?.kind === 'cloud_api') && (
         <Callout tone="warning" status>
           {fault.reasonKey
             ? t('overview.collectionFault', {
+                service: faultService,
                 org: fault.org,
-                reason: t(fault.reasonKey, { ns: 'system' }),
+                reason: t(fault.reasonKey, { ns: 'system', service: faultService }),
                 since: formatTimestamp(fault.sinceUnixMs),
               })
             : t('overview.collectionFaultNoReason', {
+                service: faultService,
                 org: fault.org,
                 since: formatTimestamp(fault.sinceUnixMs),
               })}

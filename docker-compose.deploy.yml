@@ -339,6 +339,7 @@ services:
       # Optional: route Meraki cloud polling to a specific poller pool (default "default").
       # Only relevant once you run pool-scoped remote pollers (docker-compose.poller.yml).
       # YAGRA_MERAKI_POOL: ${YAGRA_MERAKI_POOL:-default}
+      YAGRA_CLOUD_POOL: ${YAGRA_CLOUD_POOL:-}
       # Optional: OpenTelemetry OTLP/HTTP endpoint for distributed tracing (unset = logs only).
       # Point at your collector; set OTEL_TRACES_SAMPLER=parentbased_traceidratio +
       # OTEL_TRACES_SAMPLER_ARG at scale. Both core and poller should use the same collector.

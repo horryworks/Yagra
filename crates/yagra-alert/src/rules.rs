@@ -84,9 +84,11 @@ pub fn seeded_liveness_rule() -> StoredThreshold {
     )
 }
 
-/// What the alert engine knows about one Cisco Meraki organization (see `AlertConfig::meraki_orgs`).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct MerakiOrgScope {
+/// What the alert engine knows about one organization a cloud service answers for (see `AlertConfig::orgs`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OrgScope {
+    /// What its collect alert is about.
+    pub subject: Subject,
     /// The organization's name, as Settings ▸ Integrations shows it.
     pub name: String,
     /// Folder groups holding at least one of its nodes. An ungrouped node contributes nothing —
@@ -165,7 +167,7 @@ pub struct AlertConfig {
     /// config generation advances (S6/ADR-026). Ungrouped nodes contribute nothing: a scoped caller
     /// cannot see them anyway, so a pool that only holds ungrouped nodes stays admin-only.
     pub(super) pool_groups: HashMap<String, BTreeSet<Uuid>>,
-    /// Every Cisco Meraki organization: what it is called, the folder groups its nodes sit in, and
+    /// Every Cisco Meraki and cloud organization (ADR-299), by the id of its row: what it is called, the folder groups its nodes sit in, and
     /// which nodes are its own (ADR-164 decision 18).
     ///
     /// Three questions about an organization's collect alert are answered from here, for the same
@@ -175,9 +177,9 @@ pub struct AlertConfig {
     /// carries an id so a rename cannot split one alert in two, and the name is resolved here.
     /// **Which nodes it is about** — a node whose organization is not being answered keeps its
     /// last state, and `node_status` says so.
-    pub(super) meraki_orgs: HashMap<Uuid, MerakiOrgScope>,
-    /// Node → its Meraki organization; the reverse of [`MerakiOrgScope::nodes`].
-    pub(super) meraki_node_orgs: HashMap<NodeId, Uuid>,
+    pub(super) orgs: HashMap<Uuid, OrgScope>,
+    /// Node → its organization; the reverse of [`OrgScope::nodes`].
+    pub(super) node_orgs: HashMap<NodeId, Uuid>,
     /// Metric names that publish **one series per interface**, so a sample of one needs its own
     /// check per port rather than sharing the node's (ADR-076 decision 1).
     ///
@@ -373,8 +375,8 @@ impl AlertConfig {
             paused_until: None,
             pause_exempt: BTreeSet::new(),
             pool_groups: HashMap::new(),
-            meraki_orgs: HashMap::new(),
-            meraki_node_orgs: HashMap::new(),
+            orgs: HashMap::new(),
+            node_orgs: HashMap::new(),
             per_interface: BTreeSet::new(),
             row_rule_metrics,
         }
@@ -426,15 +428,15 @@ impl AlertConfig {
             && !self.maintenance.contains(&node)
     }
 
-    /// Attach the Meraki organizations (see the field). The node → organization map is derived
+    /// Attach the organizations (see the field). The node → organization map is derived
     /// here so the two can never disagree.
     #[must_use]
-    pub fn with_meraki_orgs(mut self, orgs: HashMap<Uuid, MerakiOrgScope>) -> Self {
-        self.meraki_node_orgs = orgs
+    pub fn with_orgs(mut self, orgs: HashMap<Uuid, OrgScope>) -> Self {
+        self.node_orgs = orgs
             .iter()
             .flat_map(|(org, scope)| scope.nodes.iter().map(move |n| (*n, *org)))
             .collect();
-        self.meraki_orgs = orgs;
+        self.orgs = orgs;
         self
     }
 

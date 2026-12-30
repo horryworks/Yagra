@@ -33,14 +33,15 @@
     "poolSubject": "ポーラープール「{{pool}}」",
     "configRemoteSubject": "config のバックアップの Git の送り先",
     "merakiOrgSubject": "Meraki 組織「{{org}}」",
+    "cloudOrgSubject": "クラウド組織「{{org}}」",
     "partOfOutage": "このノードの停止に含まれる",
     "grouped_one": "まとめたノード {{count}} 台",
     "grouped_other": "まとめたノード {{count}} 台",
     "poolSubjectWhy": {
       "info": "ノードではなく、Yagra 自身の監視についてのアラートです。このプールにはノードがあるのに稼働中のポーラーがなく、監視されていません。"
     },
-    "merakiOrgSubjectWhy": {
-      "info": "Meraki の Dashboard API がこの組織に応答せず、ノードの値を取得できていません。各ノードは最後に取得した状態のままで、このアラート 1 つが全部を代表します。"
+    "orgSubjectWhy": {
+      "info": "クラウドのサービスがこの組織に応答せず、ノードの値を取得できていません。各ノードは最後に取得した状態のままで、このアラート 1 つが全部を代表します。"
     },
     "heldUntil": "{{until}} まで保留中",
     "held": "保留中",

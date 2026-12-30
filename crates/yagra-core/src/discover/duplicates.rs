@@ -221,7 +221,7 @@ pub struct PeerReport {
 
 /// What the stores beside `nodes` observed. The reader narrows the three address lists to rows that
 /// name some candidate's monitored address, so they do not grow with the parts of the fleet the caller
-/// cannot see. `meraki_serials` is the exception: it is every Meraki node's serial, read whole,
+/// cannot see. `meraki_serials` and `cloud_devices` are the exception: every such node, read whole,
 /// because it is keyed by node rather than by address. Rows about any node that is not a candidate
 /// are ignored here, so none of them reaches a group.
 #[derive(Debug, Default)]
@@ -236,6 +236,8 @@ pub struct Observations {
     pub peers: Vec<PeerReport>,
     /// A Meraki node's serial, by node id.
     pub meraki_serials: HashMap<Uuid, String>,
+    /// Another cloud service's devices (ADR-299), by node id.
+    pub cloud_devices: HashMap<Uuid, yagra_cloud::devices::CloudIdentity>,
 }
 
 /// One piece of evidence inside a group.
@@ -374,25 +376,30 @@ pub fn mac_identifies(mac: &str) -> bool {
     !VIRTUAL_MAC_PREFIXES.iter().any(|p| lower.starts_with(p))
 }
 
-/// Whether every node in `nodes` is bound to a Meraki device, each a different one (ADR-164 decision
-/// 28). Then they are different devices by construction — a Meraki serial is the device — and an
+/// Whether every node in `nodes` is a cloud service's device, each a different one (ADR-164 decision
+/// 28, ADR-299). Then they are different devices by construction — a Meraki serial, or a service's own id, is the device — and an
 /// address they share says nothing about them.
 ///
 /// It is not rare: an MX takes its address from its network's VLANs, which a warm-spare pair shares,
 /// so both MX of a pair stand at one address — about 336 pairs on one real organization, every one of
 /// which the `address` kind (strong, and exempt from the cap) would otherwise list. A node at that
-/// address that is **not** bound to Meraki keeps the evidence for the whole set: that may well be the
+/// address that is **not** such a device keeps the evidence for the whole set: that may well be the
 /// same MX, added a second time by hand.
-fn each_a_different_meraki_device(
+fn each_a_different_cloud_device(
     nodes: &BTreeSet<usize>,
     candidates: &[DuplicateInput],
     obs: &Observations,
 ) -> bool {
     let mut seen = HashSet::new();
     nodes.iter().all(|&i| {
-        obs.meraki_serials
-            .get(&candidates[i].id)
-            .is_some_and(|serial| seen.insert(serial.trim().to_ascii_uppercase()))
+        let id = &candidates[i].id;
+        let meraki = obs
+            .meraki_serials
+            .get(id)
+            .map(|serial| serial.trim().to_ascii_uppercase());
+        meraki
+            .or_else(|| obs.cloud_devices.get(id).map(|d| d.key.clone()))
+            .is_some_and(|key| seen.insert(key))
     })
 }
 
@@ -458,8 +465,9 @@ pub fn find(candidates: &[DuplicateInput], obs: &Observations) -> Findings {
                 .as_deref()
                 .map(serial_parts)
                 .unwrap_or_default();
-            if let Some(meraki) = obs.meraki_serials.get(&c.id) {
-                parts.extend(serial_parts(meraki));
+            let cloud = obs.cloud_devices.get(&c.id).and_then(|d| d.serial.as_ref());
+            for serial in obs.meraki_serials.get(&c.id).into_iter().chain(cloud) {
+                parts.extend(serial_parts(serial));
             }
             parts.sort();
             parts.dedup();
@@ -530,7 +538,7 @@ pub fn find(candidates: &[DuplicateInput], obs: &Observations) -> Findings {
             continue;
         }
         if kind == DuplicateEvidenceKind::Address
-            && each_a_different_meraki_device(&nodes, candidates, obs)
+            && each_a_different_cloud_device(&nodes, candidates, obs)
         {
             continue;
         }
@@ -1184,6 +1192,22 @@ mod tests {
         let f = find(&with_a_stranger, &obs);
         assert_eq!(f.total, 1);
         assert_eq!(kinds(&f.groups[0]), [DuplicateEvidenceKind::Address]);
+
+        // Two of another service's devices are two as well; one bound twice is not.
+        let cloud = |a: &str, b: &str| Observations {
+            cloud_devices: [(id(1), a), (id(2), b)]
+                .map(|(node, key)| {
+                    let key = key.to_owned();
+                    (
+                        node,
+                        yagra_cloud::devices::CloudIdentity { key, serial: None },
+                    )
+                })
+                .into(),
+            ..Observations::default()
+        };
+        assert_eq!(find(&pair, &cloud("org:a", "org:b")).total, 0);
+        assert_eq!(find(&pair, &cloud("org:a", "org:a")).total, 1);
 
         // One Meraki device bound twice is the duplicate this screen exists for.
         let twice = Observations {

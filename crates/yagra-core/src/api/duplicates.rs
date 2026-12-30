@@ -208,12 +208,13 @@ async fn observations(
         .into_iter()
         .collect();
     let ids: Vec<Uuid> = candidates.iter().map(|c| c.id).collect();
-    let (own, listed, arp, peers, meraki_serials) = tokio::try_join!(
+    let (own, listed, arp, peers, meraki_serials, cloud_devices) = tokio::try_join!(
         admin.l3.rows_naming(&addresses),
         admin.l3.nodes_with_a_list(&ids),
         admin.arp.macs_for(&addresses),
         admin.neighbors.reports_about(&addresses),
         admin.meraki_devices.serials_by_node(),
+        admin.cloud_devices.identities(),
     )
     .map_err(|e| {
         ApiError::from_internal(
@@ -238,6 +239,7 @@ async fn observations(
             })
             .collect(),
         meraki_serials,
+        cloud_devices,
     })
 }
 

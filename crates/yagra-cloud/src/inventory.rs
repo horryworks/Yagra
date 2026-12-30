@@ -70,6 +70,54 @@ impl SeenDevice {
     }
 }
 
+/// What a device's node is called: the service's name for it, or — for one nobody named — what
+/// identifies it. One function for the import and for [`plan_follow`], which recognises a rename by
+/// comparing the node's name with what this gave it.
+#[must_use]
+pub fn node_name_for(d: &Described) -> &str {
+    [Some(d.name.as_str()), d.serial.as_deref(), d.mac.as_deref()]
+        .into_iter()
+        .flatten()
+        .find(|s| !s.trim().is_empty())
+        .unwrap_or("unnamed")
+}
+
+/// A device's node as it stands.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BoundNode {
+    pub name: String,
+    pub address: IpAddr,
+}
+
+/// What a node takes from the service. At least one field is set.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NodeFollow {
+    pub device_id: String,
+    /// `(from, to)`, applied only while the node is still called `from`.
+    pub rename: Option<(String, String)>,
+    pub address: Option<IpAddr>,
+}
+
+/// What `node` takes from this listing (Meraki's rule, ADR-164 decision 14). The address is compared
+/// with the node's own. The name follows a change on the service's side, and only while the node
+/// carries the name the last one gave it: any other name is an operator's. The folder never follows.
+fn plan_follow(
+    row: Option<&StoredDevice>,
+    seen: &SeenDevice,
+    node: &BoundNode,
+) -> Option<NodeFollow> {
+    let rename = row.and_then(|r| {
+        let (from, to) = (node_name_for(&r.described), node_name_for(&seen.described));
+        (from != to && node.name == from).then(|| (from.to_owned(), to.to_owned()))
+    });
+    let address = seen.described.address.filter(|a| *a != node.address);
+    (rename.is_some() || address.is_some()).then(|| NodeFollow {
+        device_id: seen.device_id.clone(),
+        rename,
+        address,
+    })
+}
+
 /// What one complete listing changes.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct SyncPlan {
@@ -77,14 +125,28 @@ pub struct SyncPlan {
     pub writes: Vec<SeenDevice>,
     /// Devices stored and listed last time, and not listed now.
     pub newly_missing: Vec<String>,
+    /// What nodes take from it.
+    pub follows: Vec<NodeFollow>,
 }
 
-/// Compare a complete listing with what is stored. Pure.
+/// What [`CloudInventoryRepo::apply`] changed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Applied {
+    pub rows: u64,
+    pub followed: u32,
+}
+
+/// Compare a complete listing with what is stored, and with the nodes there are (`bound`, by device
+/// id). Pure.
 ///
 /// A device found again unchanged is not written: this runs every few minutes for as long as the
 /// organization is here.
 #[must_use]
-pub fn plan_sync(stored: &[StoredDevice], listed: &[CloudListedDevice]) -> SyncPlan {
+pub fn plan_sync(
+    stored: &[StoredDevice],
+    listed: &[CloudListedDevice],
+    bound: &HashMap<String, BoundNode>,
+) -> SyncPlan {
     let by_id: HashMap<&str, &StoredDevice> =
         stored.iter().map(|r| (r.device_id.as_str(), r)).collect();
     let mut plan = SyncPlan::default();
@@ -100,6 +162,9 @@ pub fn plan_sync(stored: &[StoredDevice], listed: &[CloudListedDevice]) -> SyncP
                 && r.missing_since.is_none()
                 && (r.first_online_at.is_some() || !seen.online)
         });
+        if let Some(node) = bound.get(&d.id) {
+            plan.follows.extend(plan_follow(row, &seen, node));
+        }
         if !unchanged {
             plan.writes.push(seen);
         }
@@ -145,6 +210,7 @@ pub struct DeviceRecord {
     pub state: DeviceState,
     pub node_id: Option<Uuid>,
     pub first_seen_at: DateTime<Utc>,
+    pub first_online_at: Option<DateTime<Utc>>,
 }
 
 impl DeviceRecord {
@@ -214,14 +280,39 @@ impl CloudInventoryRepo {
             .collect()
     }
 
-    /// Write one complete listing: the sites as they are, and the devices the plan names. Returns
-    /// how many rows were written.
+    /// The organization's nodes, by the device each one is.
+    pub async fn bound(&self, org: Uuid) -> anyhow::Result<HashMap<String, BoundNode>> {
+        let rows = sqlx::query(
+            "SELECT d.device_id, n.name, host(n.address) AS address \
+             FROM cloud_devices d JOIN nodes n ON n.id = d.node_id WHERE d.org_id = $1",
+        )
+        .bind(org)
+        .fetch_all(&self.pool)
+        .await?;
+        rows.iter()
+            .map(|r| {
+                Ok((
+                    r.try_get("device_id")?,
+                    BoundNode {
+                        name: r.try_get("name")?,
+                        address: r.try_get::<String, _>("address")?.parse()?,
+                    },
+                ))
+            })
+            .collect()
+    }
+
+    /// Write one complete listing: the sites as they are, the devices the plan names, and what nodes
+    /// take from them.
+    ///
+    /// 🚨 In one transaction: a rename is recognised against the name stored here, so rows written
+    /// without their follows would be a rename no later sync sees.
     pub async fn apply(
         &self,
         org: Uuid,
         sites: &[CloudSiteInfo],
         plan: &SyncPlan,
-    ) -> anyhow::Result<u64> {
+    ) -> anyhow::Result<Applied> {
         let mut touched = 0u64;
         let mut tx = self.pool.begin().await?;
         let ids: Vec<&str> = sites.iter().map(|s| s.id.as_str()).collect();
@@ -291,8 +382,43 @@ impl CloudInventoryRepo {
             .await?
             .rows_affected();
         }
+        let mut followed = 0u32;
+        for f in &plan.follows {
+            let mut changed = 0u64;
+            if let Some((from, to)) = &f.rename {
+                changed += sqlx::query(
+                    "UPDATE nodes SET name = $3, updated_at = now() FROM cloud_devices d \
+                     WHERE d.org_id = $1 AND d.device_id = $2 AND nodes.id = d.node_id \
+                       AND nodes.name = $4",
+                )
+                .bind(org)
+                .bind(&f.device_id)
+                .bind(to)
+                .bind(from)
+                .execute(&mut *tx)
+                .await?
+                .rows_affected();
+            }
+            if let Some(address) = f.address {
+                changed += sqlx::query(
+                    "UPDATE nodes SET address = $3::inet, updated_at = now() FROM cloud_devices d \
+                     WHERE d.org_id = $1 AND d.device_id = $2 AND nodes.id = d.node_id \
+                       AND nodes.address IS DISTINCT FROM $3::inet",
+                )
+                .bind(org)
+                .bind(&f.device_id)
+                .bind(address.to_string())
+                .execute(&mut *tx)
+                .await?
+                .rows_affected();
+            }
+            followed += u32::from(changed > 0);
+        }
         tx.commit().await?;
-        Ok(touched)
+        Ok(Applied {
+            rows: touched,
+            followed,
+        })
     }
 
     /// An organization's devices, as the API lists them. Rows [`classify`] declines are left out.
@@ -320,6 +446,7 @@ impl CloudInventoryRepo {
                 state,
                 node_id: r.try_get("node_id")?,
                 first_seen_at: r.try_get("first_seen_at")?,
+                first_online_at: r.try_get("first_online_at")?,
             });
         }
         Ok(out)
@@ -386,6 +513,57 @@ mod tests {
         }
     }
 
+    fn plan(stored: &[StoredDevice], listed: &[CloudListedDevice]) -> SyncPlan {
+        plan_sync(stored, listed, &HashMap::new())
+    }
+
+    fn follow(was: &CloudListedDevice, is: CloudListedDevice, node: &str) -> Option<NodeFollow> {
+        let node = BoundNode {
+            name: node.to_owned(),
+            address: "192.0.2.1".parse().expect("ip"),
+        };
+        plan_sync(
+            &[stored(was)],
+            &[is],
+            &HashMap::from([(was.id.clone(), node)]),
+        )
+        .follows
+        .pop()
+    }
+
+    #[test]
+    fn a_node_follows_the_services_name_until_an_operator_gives_it_one() {
+        let was = listed("a", true);
+        let is = CloudListedDevice {
+            name: "lobby".to_owned(),
+            ..was.clone()
+        };
+        let f = follow(&was, is.clone(), "ap-a").expect("a rename");
+        assert_eq!(f.rename, Some(("ap-a".to_owned(), "lobby".to_owned())));
+        assert_eq!(f.address, None);
+        assert_eq!(follow(&was, is, "my name"), None);
+        assert_eq!(follow(&was, was.clone(), "my name"), None);
+        // Its name taken away: what identifies it is what it is called.
+        let nameless = CloudListedDevice {
+            name: String::new(),
+            ..was.clone()
+        };
+        let f = follow(&was, nameless, "ap-a").expect("a rename");
+        assert_eq!(f.rename, Some(("ap-a".to_owned(), "SN-a".to_owned())));
+    }
+
+    #[test]
+    fn a_node_follows_an_address_and_never_the_absence_of_one() {
+        let was = listed("a", true);
+        let to = |address: Option<&str>| CloudListedDevice {
+            address: address.map(str::to_owned),
+            ..was.clone()
+        };
+        let moved = follow(&was, to(Some("192.0.2.9")), "ap-a").expect("a move");
+        assert_eq!(moved.address, "192.0.2.9".parse().ok());
+        assert_eq!(follow(&was, to(None), "ap-a"), None);
+    }
+
     #[test]
     fn an_unchanged_device_is_not_written() {
         let on = listed("a", true);
@@ -394,20 +572,20 @@ mod tests {
             ..on.clone()
         };
         assert_eq!(
-            plan_sync(&[stored(&on)], std::slice::from_ref(&on)),
+            plan(&[stored(&on)], std::slice::from_ref(&on)),
             SyncPlan::default()
         );
         // Going offline is the collector's to say, not the inventory's.
-        assert_eq!(plan_sync(&[stored(&on)], &[off]), SyncPlan::default());
+        assert_eq!(plan(&[stored(&on)], &[off]), SyncPlan::default());
     }
 
     #[test]
     fn what_is_written_is_a_change_a_first_connection_or_a_return() {
         let off = listed("a", false);
         let on = listed("a", true);
-        assert_eq!(plan_sync(&[], &[off.clone(), off.clone()]).writes.len(), 1);
+        assert_eq!(plan(&[], &[off.clone(), off.clone()]).writes.len(), 1);
         assert_eq!(
-            plan_sync(&[stored(&off)], std::slice::from_ref(&on))
+            plan(&[stored(&off)], std::slice::from_ref(&on))
                 .writes
                 .len(),
             1
@@ -416,18 +594,15 @@ mod tests {
             name: "lobby".to_owned(),
             ..on.clone()
         };
-        assert_eq!(plan_sync(&[stored(&on)], &[renamed]).writes.len(), 1);
+        assert_eq!(plan(&[stored(&on)], &[renamed]).writes.len(), 1);
         let gone = StoredDevice {
             missing_since: DateTime::from_timestamp(1_800_000_000, 0),
             ..stored(&on)
         };
-        assert_eq!(
-            plan_sync(std::slice::from_ref(&gone), &[on]).writes.len(),
-            1
-        );
+        assert_eq!(plan(std::slice::from_ref(&gone), &[on]).writes.len(), 1);
         // Marked once, not on every sync after.
-        assert_eq!(plan_sync(&[gone], &[]), SyncPlan::default());
-        assert_eq!(plan_sync(&[stored(&off)], &[]).newly_missing, ["a"]);
+        assert_eq!(plan(&[gone], &[]), SyncPlan::default());
+        assert_eq!(plan(&[stored(&off)], &[]).newly_missing, ["a"]);
     }
 
     /// The statistics may stop listing a device that has been off for long.
@@ -438,7 +613,7 @@ mod tests {
             address: None,
             ..on.clone()
         };
-        assert_eq!(plan_sync(&[stored(&on)], &[silent]), SyncPlan::default());
+        assert_eq!(plan(&[stored(&on)], &[silent]), SyncPlan::default());
     }
 
     #[test]
@@ -448,6 +623,6 @@ mod tests {
             raw_kind: "mxedge".to_owned(),
             ..listed("a", true)
         };
-        assert_eq!(plan_sync(&[], &[odd]).writes[0].described.kind, "mxedge");
+        assert_eq!(plan(&[], &[odd]).writes[0].described.kind, "mxedge");
     }
 }

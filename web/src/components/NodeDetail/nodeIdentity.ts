@@ -46,6 +46,7 @@ export function nodeSubLineParts(node: NodeDetail, t: TFunction): SubLinePart[] 
     }
     case 'device':
     case 'wireless_ap':
+    case 'cloud':
       return deviceParts(node, t);
     case 'meraki': {
       // Which organization and network it sits in (ADR-185) — the one thing the Dashboard knows

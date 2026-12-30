@@ -69,6 +69,13 @@ describe('a Meraki organization as an alert’s subject (ADR-164 決定 18)', ()
     expect(subjectText(unnamed)).toBe(ORG);
   });
 
+  it('is read the same way for another cloud service (ADR-299)', () => {
+    const other = { node: `cloud_org:${ORG}`, subject_kind: 'cloud_org' as const, subject_name: 'Acme' };
+    expect(alertSubject(other)).toEqual({ kind: 'cloud_org', orgId: ORG, name: 'Acme' });
+    expect(subjectNodeId(other)).toBeNull();
+    expect(subjectText({ kind: 'cloud_org', orgId: ORG, name: null })).toBe(ORG);
+  });
+
   it('is searchable by the name an operator reads, like a pool is', () => {
     expect(subjectText({ kind: 'meraki_org', orgId: ORG, name: 'Acme' })).toBe('Acme');
     expect(subjectText({ kind: 'pool', name: 'tokyo' })).toBe('tokyo');

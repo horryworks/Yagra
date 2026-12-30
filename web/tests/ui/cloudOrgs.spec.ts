@@ -16,7 +16,7 @@ const ORG = '00000000-0000-4000-8000-0000000000a1';
 const orgs = (() => {
   const [first] = defaultBodyFor('/api/v1/cloud/orgs') as unknown as Schemas['CloudOrgView'][];
   return [
-    { ...first, name: 'ymock-cloud-org', enabled: true, last_sync_ok: false, last_sync_error: 'auth' },
+    { ...first, id: ORG, name: 'ymock-cloud-org', enabled: true, last_sync_ok: false, last_sync_error: 'auth' },
   ] as unknown as Json;
 })();
 
@@ -71,4 +71,21 @@ test('a token that names no organization asks for its id, and then adds it', asy
   const base = { provider: 'mist', api_host: host, token: 'ymock-token' };
   expect(asked).toEqual([base, { ...base, org_id: ORG }]);
   expect(created).toEqual([{ ...base, org_ids: [ORG] }]);
+});
+
+// A link from an alert knows only the organization (`cloudOrgPathById`), so the page has to find the
+// service itself; and a saved limit goes out with the rest of the organization's settings.
+test('the page an alert links to is the organization’s, and saves what was changed', async ({
+  page,
+  errors,
+}) => {
+  await page.goto(`/settings/integrations/cloud/org/${ORG}`);
+  await expect(page.getByText('Sync failed: Juniper Mist refused the API token')).toBeVisible();
+  await page.locator('#meraki-max-devices').fill('77');
+  const put = page.waitForRequest((r) => r.method() === 'PUT');
+  await page.getByRole('button', { name: 'Save' }).click();
+  const request = await put;
+  expect(new URL(request.url()).pathname).toBe(`/api/v1/cloud/orgs/${ORG}`);
+  expect(request.postDataJSON()).toMatchObject({ enabled: true, max_devices: 77 });
+  expect(errors.uncaught).toEqual([]);
 });

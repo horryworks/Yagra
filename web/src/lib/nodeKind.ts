@@ -9,7 +9,8 @@
 // purpose: sharing their strings would couple two lists that answer different questions and blur
 // what `monitorKinds.test.ts`'s subset assertion is protecting.
 
-import type { NodeKind } from '../types/api';
+import type { components } from '../api/schema';
+import type { CloudProvider, NodeKind } from '../types/api';
 import type { BadgeBrand } from './brandBadge';
 
 /** The glyphs a badge may be drawn as instead of its text (`components/ui/icons.tsx`). Each has
@@ -61,6 +62,15 @@ export const NODE_KIND_SPEC: Record<NodeKind, NodeKindSpec> = {
     labelKey: 'kind.meraki',
     livenessMetric: 'meraki_device_up',
   },
+  // A device of another cloud service (ADR-299). The service's name comes from the node
+  // (`cloudBadge`); this is what a list says without one.
+  cloud: {
+    badge: 'Cloud',
+    badgeBrand: null,
+    badgeIcon: null,
+    labelKey: 'kind.cloud',
+    livenessMetric: 'cloud_device_up',
+  },
   url: {
     badge: 'URL',
     badgeBrand: null,
@@ -98,6 +108,12 @@ export function isMerakiAccessPoint(productType: string | null | undefined): boo
   return productType?.trim().toLowerCase() === MERAKI_ACCESS_POINT_PRODUCT;
 }
 
+/** What a cloud service is called on a badge. A name, so the same in both languages. */
+const CLOUD_BADGES: Record<CloudProvider, string> = { mist: 'Mist' };
+
+/** What the server says a cloud-managed node is (`cloud_device`). */
+export type NodeCloudDevice = Pick<components['schemas']['NodeCloudDevice'], 'provider' | 'kind'>;
+
 /** One badge after a node's name. */
 export interface NodeBadge {
   readonly text: string;
@@ -127,18 +143,25 @@ export function nodeBadges(node: {
   kind: NodeKind;
   merakiProductType?: string | null;
   merakiRepeater?: boolean | null;
+  cloudDevice?: NodeCloudDevice | null;
 }): NodeBadge[] {
   const spec = NODE_KIND_SPEC[node.kind];
   const out: NodeBadge[] = [];
   if (spec.badge) {
     out.push({
-      text: spec.badge,
+      text:
+        node.kind === 'cloud' && node.cloudDevice?.provider
+          ? CLOUD_BADGES[node.cloudDevice.provider]
+          : spec.badge,
       brand: spec.badgeBrand,
       icon: spec.badgeIcon,
       labelKey: spec.labelKey,
     });
   }
-  if (node.kind === 'meraki' && isMerakiAccessPoint(node.merakiProductType)) {
+  if (
+    (node.kind === 'meraki' && isMerakiAccessPoint(node.merakiProductType)) ||
+    (node.kind === 'cloud' && node.cloudDevice?.kind === 'access_point')
+  ) {
     const ap = NODE_KIND_SPEC.wireless_ap;
     out.push({ text: 'AP', brand: null, icon: ap.badgeIcon, labelKey: 'kindBadge.accessPoint' });
     if (node.merakiRepeater) {

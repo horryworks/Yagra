@@ -559,6 +559,14 @@ pub(crate) struct HistoryRecord {
     event: crate::alerts::HistoryEvent,
 }
 
+/// What the organizations' collects are recorded on as their results arrive: one record per
+/// integration, because Meraki's is kept per lane and tier and a cloud organization's is one read.
+#[derive(Clone, Default)]
+pub struct OrgCollects {
+    pub meraki: Arc<yagra_meraki::MerakiInflight>,
+    pub cloud: Arc<yagra_cloud::collect::CloudCollects>,
+}
+
 /// Drain poll results off the bus, match them in-memory (single logical consumer), and hand all
 /// persistence to the async batch writers over bounded channels (ADR-025). Returns when the stream
 /// ends. The matcher does no blocking I/O — `alerts.observe` is synchronous and in-memory, and every
@@ -574,7 +582,7 @@ pub(crate) async fn consume_results<S>(
     history_tx: tokio::sync::mpsc::Sender<HistoryRecord>,
     history: Arc<AlertHistoryStore>,
     stats: Arc<scheduler::SchedulerStats>,
-    meraki_inflight: Arc<yagra_meraki::MerakiInflight>,
+    org_collects: OrgCollects,
     coordinator: Arc<Coordinator>,
     ap_fanout: Arc<ApFanout>,
     unsaved: Arc<crate::tsdb::config_unsaved::UnsavedCache>,
@@ -628,7 +636,7 @@ pub(crate) async fn consume_results<S>(
                 &history_tx,
                 &history,
                 &stats,
-                &meraki_inflight,
+                &org_collects,
                 &coordinator,
             )
             .await;
@@ -645,7 +653,7 @@ pub(crate) async fn consume_results<S>(
                     &history_tx,
                     &history,
                     &stats,
-                    &meraki_inflight,
+                    &org_collects,
                     &coordinator,
                 )
                 .await;
@@ -925,7 +933,7 @@ async fn ingest_result(
     history_tx: &tokio::sync::mpsc::Sender<HistoryRecord>,
     history: &Arc<AlertHistoryStore>,
     stats: &Arc<scheduler::SchedulerStats>,
-    meraki_inflight: &Arc<yagra_meraki::MerakiInflight>,
+    org_collects: &OrgCollects,
     coordinator: &Arc<Coordinator>,
 ) {
     let result = admitted.result();
@@ -936,7 +944,12 @@ async fn ingest_result(
     if let Some(pid) = &result.poller_id {
         coordinator.record_result(pid);
     }
-    record_collect_outcome(meraki_inflight, result);
+    record_collect_outcome(&org_collects.meraki, result);
+    if let Some(report) = &result.cloud_collect {
+        org_collects
+            .cloud
+            .record_report(result.job_id, report, result.at_unix_ms);
+    }
 
     // End-to-end ingest lag (poll timestamp → matcher entry) — the primary scale health signal.
     if result.at_unix_ms > 0 {
@@ -2104,7 +2117,7 @@ mod tests {
                 .expect("a lazy pool needs no server"),
         ));
         let stats = Arc::new(scheduler::SchedulerStats::default());
-        let inflight = Arc::new(yagra_meraki::MerakiInflight::default());
+        let inflight = OrgCollects::default();
         let coordinator = Arc::new(Coordinator::new(
             Arc::new(yagra_bus::InMemoryBus::new(64)),
             Arc::new(crate::fleet::volatile::VolatileStore::disabled()),

@@ -1,5 +1,7 @@
 {
   "__liveness__": 0,
+  "cloud_api_collect": 0,
+  "cloud_device_up": 0,
   "config_backup_push": 0,
   "config_backup_stale": 0,
   "device_replaced": 0,

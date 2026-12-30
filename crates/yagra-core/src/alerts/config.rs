@@ -30,6 +30,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use uuid::Uuid;
+use yagra_alert::Subject;
 use yagra_common::NodeId;
 
 use super::{AlertConfig, AlertManager, NodeMeta, Notifier};
@@ -59,10 +60,10 @@ pub(crate) struct AlertConfigBase {
     /// Built here because this is the one place that already scans the whole fleet, and rebuilt on
     /// the same config-generation gate so it costs a steady-state refresh nothing.
     pool_groups: HashMap<String, std::collections::BTreeSet<Uuid>>,
-    /// Every Meraki organization: its name, the folder groups its nodes sit in, and its nodes —
-    /// see `AlertConfig::meraki_orgs` (ADR-164 decision 18). Built beside `pool_groups` for the same
+    /// Every Meraki and cloud organization: its name, the folder groups its nodes sit in, and its nodes —
+    /// see `AlertConfig::orgs` (ADR-164 decision 18). Built beside `pool_groups` for the same
     /// reason: this is the one place that already holds every node's folder.
-    meraki_orgs: HashMap<Uuid, super::MerakiOrgScope>,
+    orgs: HashMap<Uuid, super::OrgScope>,
     /// The links and levels that decide whose notification is rolled up into whose (ADR-236).
     grouping: Arc<LinkGraph>,
     /// Whether a border waits for a failing neighbour to commit before it pages (ADR-236 Inc.2).
@@ -107,9 +108,10 @@ pub(crate) trait AlertConfigSources: Send + Sync {
     /// Every collection item the deployment knows — what the per-interface names (ADR-076) and the
     /// no-reading placeholders (ADR-156) are both derived from.
     async fn collection_items(&self) -> anyhow::Result<Vec<yagra_common::CollectionItem>>;
-    /// `(organization, name, nodes)` for every Cisco Meraki organization (ADR-164 decision 18): who may
+    /// `(its alert's subject, name, nodes)` for every Cisco Meraki organization (ADR-164 decision 18)
+    /// and every other cloud service's (ADR-299): who may
     /// see an organization's collect alert, what it is called, and which nodes it is about.
-    async fn meraki_orgs(&self) -> anyhow::Result<Vec<(Uuid, String, Vec<Uuid>)>>;
+    async fn orgs(&self) -> anyhow::Result<Vec<(Subject, String, Vec<Uuid>)>>;
     /// What the grouping graph is built from (ADR-236), for these nodes.
     async fn grouping_facts(&self, nodes: &[yagra_common::Node]) -> anyhow::Result<GroupingFacts>;
 }
@@ -210,11 +212,23 @@ impl AlertConfigSources for LiveConfigSources {
             .collected_items()
             .await
     }
-    async fn meraki_orgs(&self) -> anyhow::Result<Vec<(Uuid, String, Vec<Uuid>)>> {
-        // A handle on the pool `repo` already owns, like `collection_items` above.
-        yagra_meraki::MerakiOrgRepo::new(self.repo.pool())
+    async fn orgs(&self) -> anyhow::Result<Vec<(Subject, String, Vec<Uuid>)>> {
+        // Handles on the pool `repo` already owns, like `collection_items` above.
+        let meraki = yagra_meraki::MerakiOrgRepo::new(self.repo.pool())
             .alert_bindings()
-            .await
+            .await?;
+        let cloud = yagra_cloud::CloudOrgRepo::new(self.repo.pool())
+            .alert_bindings()
+            .await?;
+        Ok(meraki
+            .into_iter()
+            .map(|(org, name, nodes)| (Subject::MerakiOrg(org), name, nodes))
+            .chain(
+                cloud
+                    .into_iter()
+                    .map(|(org, name, nodes)| (Subject::CloudOrg(org), name, nodes)),
+            )
+            .collect())
     }
     async fn grouping_facts(&self, nodes: &[yagra_common::Node]) -> anyhow::Result<GroupingFacts> {
         let ids: Vec<Uuid> = nodes.iter().map(|n| n.id.as_uuid()).collect();
@@ -380,12 +394,12 @@ pub(crate) async fn load_alert_config_base(
         .iter()
         .filter_map(|n| n.group.map(|g| (n.id, g.as_uuid())))
         .collect();
-    let meraki_orgs = sources
-        .meraki_orgs()
+    let orgs = sources
+        .orgs()
         .await
-        .map_err(|e| anyhow::anyhow!("load meraki organizations: {e}"))?
+        .map_err(|e| anyhow::anyhow!("load organizations: {e}"))?
         .into_iter()
-        .map(|(org, name, node_ids)| {
+        .map(|(subject, name, node_ids)| {
             let nodes: std::collections::BTreeSet<NodeId> =
                 node_ids.into_iter().map(NodeId::from).collect();
             let groups = nodes
@@ -393,8 +407,9 @@ pub(crate) async fn load_alert_config_base(
                 .filter_map(|n| folder_of.get(n).copied())
                 .collect();
             (
-                org,
-                super::MerakiOrgScope {
+                subject.storage_id(),
+                super::OrgScope {
+                    subject,
                     name,
                     groups,
                     nodes,
@@ -408,7 +423,7 @@ pub(crate) async fn load_alert_config_base(
         nodes,
         meta,
         pool_groups,
-        meraki_orgs,
+        orgs,
         grouping,
         grouping_wait,
         per_interface,
@@ -576,7 +591,7 @@ pub(crate) async fn load_alert_config(
             .with_maintenance(coverage.maintenance)
             .with_pause(coverage.paused_until, coverage.pause_exempt)
             .with_pool_groups(base.pool_groups)
-            .with_meraki_orgs(base.meraki_orgs)
+            .with_orgs(base.orgs)
             .with_per_interface(base.per_interface),
         base.no_reading,
     ))
@@ -773,7 +788,7 @@ pub(crate) async fn run_alert_config_refresh(
                 .with_maintenance(coverage.maintenance.clone())
                 .with_pause(coverage.paused_until, coverage.pause_exempt.clone())
                 .with_pool_groups(base.pool_groups.clone())
-                .with_meraki_orgs(base.meraki_orgs.clone())
+                .with_orgs(base.orgs.clone())
                 .with_per_interface(base.per_interface.clone());
             alerts.set_config(config);
             last_coverage = Some(coverage);
@@ -823,7 +838,7 @@ mod tests {
         FolderPools,
         GroupEdges,
         CollectionItems,
-        MerakiOrgs,
+        Orgs,
         GroupingFacts,
     }
 
@@ -835,7 +850,7 @@ mod tests {
         Fails::FolderPools,
         Fails::GroupEdges,
         Fails::CollectionItems,
-        Fails::MerakiOrgs,
+        Fails::Orgs,
         Fails::GroupingFacts,
     ];
 
@@ -890,8 +905,8 @@ mod tests {
             self.refuse(Fails::CollectionItems)?;
             Ok(self.items.clone())
         }
-        async fn meraki_orgs(&self) -> anyhow::Result<Vec<(Uuid, String, Vec<Uuid>)>> {
-            self.refuse(Fails::MerakiOrgs)?;
+        async fn orgs(&self) -> anyhow::Result<Vec<(Subject, String, Vec<Uuid>)>> {
+            self.refuse(Fails::Orgs)?;
             Ok(Vec::new())
         }
         async fn grouping_facts(&self, _nodes: &[Node]) -> anyhow::Result<GroupingFacts> {

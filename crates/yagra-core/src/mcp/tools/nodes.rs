@@ -483,11 +483,11 @@ impl YagraMcp {
                        ignored, the node's name, its address, one of its ports' addresses or the \
                        name of a folder above it; narrow further with `state` \
                        (ok|warning|critical|unreachable|unknown|maintenance), `kind` \
-                       (wireless_ap|meraki|url|dns|device) and `pool` (the effective poll pool, \
+                       (wireless_ap|meraki|cloud|url|dns|device) and `pool` (the effective poll pool, \
                        inherited from the folder tree when the node sets none); `limit` is 1–100 \
                        (default 50). Returns node id, name, address, state, kind, group, \
                        vendor, model, and tags. `kind` says what a node is — `device`, `url`, \
-                       `dns`, `meraki` or `wireless_ap` — and therefore which metrics it can have. \
+                       `dns`, `meraki`, `cloud` or `wireless_ap` — and therefore which metrics it can have. \
                        `address` is null when the node has none — a Meraki access point marked \
                        `meraki_repeater: true` is a mesh repeater, with no wired uplink and so \
                        no LAN IP."
@@ -601,6 +601,7 @@ impl YagraMcp {
                 )
                 .with_meraki_product_type(kinds.meraki_product_types.remove(&n.id.as_uuid()))
                 .with_meraki_repeater(kinds.meraki_repeaters.contains(&n.id.as_uuid()))
+                .with_cloud_device(kinds.cloud_devices.remove(&n.id.as_uuid()))
             })
             .collect();
         ok_json(TOOL, &out)
@@ -777,8 +778,9 @@ impl YagraMcp {
             &interfaces,
         );
         let now_s = crate::api::util::now_unix_s();
-        let kind = crate::api::nodes::node_kinds(admin, &[p.node_id])
-            .await
+        let mut kinds = crate::api::nodes::node_kinds_with_products(admin, &[p.node_id]).await;
+        let kind = kinds
+            .kinds
             .get(&p.node_id)
             .copied()
             .unwrap_or(NodeKind::Device);
@@ -834,7 +836,8 @@ impl YagraMcp {
                 &crate::api::util::tag_resolver(admin).await,
             )
             .with_meraki_repeater(product.as_ref().is_some_and(|p| p.mesh_repeater))
-            .with_meraki_product_type(product.map(|p| p.product_type)),
+            .with_meraki_product_type(product.map(|p| p.product_type))
+            .with_cloud_device(kinds.cloud_devices.remove(&p.node_id)),
             // The same one rule the REST detail view reads, from the same holder — never
             // `node.credential`, which misses the deployment-wide community fallback (ADR-119).
             snmp_configured: admin.dispatcher.snmp_configured_for(&node).await,

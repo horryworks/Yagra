@@ -99,7 +99,10 @@ fn open_alerts(alerts: &AlertManager) -> Vec<Uuid> {
         .filter(|a| a.metric == CONFIG_STALE_METRIC)
         .filter_map(|a| match a.subject {
             Subject::Node(id) => Some(id.as_uuid()),
-            Subject::Pool(_) | Subject::MerakiOrg(_) | Subject::ConfigRemote => None,
+            Subject::Pool(_)
+            | Subject::MerakiOrg(_)
+            | Subject::CloudOrg(_)
+            | Subject::ConfigRemote => None,
         })
         .collect()
 }

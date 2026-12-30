@@ -32,8 +32,6 @@ import { useClientSort } from '../../lib/useClientSort';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
-import { Field, TextInput } from '../../components/ui/Field';
-import { CheckField, SaveNote } from '../../components/ui/FormLayout';
 import { Inline, Page } from '../../components/ui/Page';
 import { Callout } from '../../components/ui/Section';
 import { DataTable, type Column } from '../../components/ui/DataTable';
@@ -44,9 +42,6 @@ import { useEntityNames } from '../../components/ui/entityNames';
 import { MERAKI_PAGE_PATH, canSyncNow, orgFullRead } from './merakiOrgRow';
 import { merakiImportMessage } from './merakiImportResult';
 import {
-  MAX_DEVICES_MAX,
-  MAX_DEVICES_MIN,
-  MAX_DEVICES_RANGE,
   deviceDestination,
   devicesToImport,
   importRequestDevices,
@@ -56,137 +51,16 @@ import {
   merakiDeviceFilters,
   networkLabel,
   networksToWatchOnImport,
-  parseMaxDevices,
   pruneSelection,
   uncollectedDevices,
   unwatchedNotice,
 } from './merakiDevices';
+import { OrgImportSettingsCard } from './OrgImportSettingsCard';
 import { MerakiSyncButton, MerakiSyncStatus } from './MerakiSyncStatus';
 import { useSyncWatch } from './useSyncWatch';
 import { useMerakiSync } from './useMerakiSync';
 import { nodeHref } from '../../lib/entityHref';
 import './MerakiOrgPage.css';
-
-/** How the organization's devices become nodes: by themselves or not, filed by IP range or not,
- *  and how many at most.
- *
- *  ⚠️ The form follows the server until the operator touches it (the shape `ApSettings` uses): a
- *  reload after "Sync now" would otherwise put the stored cap back under a half-typed one.
- *
- *  ⚠️ And it starts following again only once the reload a save asked for **has arrived**
- *  (`onSaved` resolves then). Lowering `edited` at the moment of the save handed the form back to
- *  an `org` that was still the old one, so what had just been saved flicked back to its previous
- *  value until the list came in — two round trips and the whole device list later. */
-function ImportSettingsCard({
-  org,
-  canConfig,
-  onSaved,
-}: {
-  org: MerakiOrg;
-  canConfig: boolean;
-  /** Reload the page's data; resolves when the new values are in. */
-  onSaved: () => Promise<void>;
-}) {
-  const { t } = useTranslation('system');
-  const [edited, setEdited] = useState(false);
-  const [importDevices, setImportDevices] = useState(org.import_devices);
-  const [fileByPrefix, setFileByPrefix] = useState(org.file_by_prefix);
-  const [maxText, setMaxText] = useState(String(org.max_devices));
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (edited) return;
-    setImportDevices(org.import_devices);
-    setFileByPrefix(org.file_by_prefix);
-    setMaxText(String(org.max_devices));
-  }, [edited, org.import_devices, org.file_by_prefix, org.max_devices]);
-
-  const max = parseMaxDevices(maxText);
-
-  const save = () => {
-    if (max === null) return;
-    setBusy(true);
-    setError(null);
-    api
-      .setMerakiImportSettings(org.id, {
-        import_devices: importDevices,
-        file_by_prefix: fileByPrefix,
-        max_devices: max,
-      })
-      // Still `busy` while the reload runs, so nothing can be typed into a form about to follow it.
-      .then(() => onSaved())
-      .then(() => setEdited(false))
-      .catch((e: unknown) => setError(errMsg(e, t('meraki.err.saveImportSettings'))))
-      .finally(() => setBusy(false));
-  };
-
-  // A reader sees the values and cannot change them; only the Save button is withheld (ADR-056).
-  const locked = !canConfig || busy;
-
-  return (
-    <Card
-      className="meraki-orgpage-settings"
-      title={t('meraki.settings.title')}
-      footer={
-        canConfig && (
-          <>
-            {error && <SaveNote tone="error">{error}</SaveNote>}
-            <Button variant="primary" disabled={busy || !edited || max === null} onClick={save}>
-              {t('common:actions.save')}
-            </Button>
-          </>
-        )
-      }
-    >
-      <CheckField
-        checked={importDevices}
-        disabled={locked}
-        onChange={(next) => {
-          setEdited(true);
-          setImportDevices(next);
-        }}
-        label={t('meraki.settings.importDevices')}
-      />
-
-      {/* The label names the folder everything else goes under: the organization's own. */}
-      <CheckField
-        checked={fileByPrefix}
-        disabled={locked}
-        onChange={(next) => {
-          setEdited(true);
-          setFileByPrefix(next);
-        }}
-        label={t('meraki.settings.fileByPrefix', { folder: org.name })}
-      />
-
-      <div className="meraki-orgpage-max">
-        <Field
-          label={t('meraki.settings.maxDevices')}
-          error={
-            edited && max === null
-              ? t('meraki.settings.maxDevicesInvalid', { min: MAX_DEVICES_MIN, max: MAX_DEVICES_MAX })
-              : null
-          }
-        >
-          <TextInput
-            id="meraki-max-devices"
-            type="number"
-            min={MAX_DEVICES_MIN}
-            max={MAX_DEVICES_MAX}
-            value={maxText}
-            disabled={locked}
-            onChange={(e) => {
-              setEdited(true);
-              setMaxText(e.target.value);
-            }}
-            suffix={MAX_DEVICES_RANGE}
-          />
-        </Field>
-      </div>
-    </Card>
-  );
-}
 
 /** Where a device is, or where an import would put it, with the reason underneath. */
 function DestinationCell({
@@ -518,7 +392,13 @@ export function MerakiOrgPage() {
             <MerakiSyncStatus org={org} pollingOn={pollingOn} error={sync.error} />
           </div>
 
-          <ImportSettingsCard org={org} canConfig={canConfig} onSaved={load} />
+          <OrgImportSettingsCard
+            org={org}
+            importLabel={t('meraki.settings.importDevices')}
+            canConfig={canConfig}
+            save={(settings) => api.setMerakiImportSettings(org.id, settings)}
+            onSaved={load}
+          />
 
           {/* First, because it is the one about devices already being watched: they have gone
               quiet. Shown whether or not automatic import is on. */}

@@ -33,6 +33,12 @@ export function cloudOrgPath(org: Pick<CloudOrg, 'provider' | 'id'>): string {
   return `${cloudProviderPath(org.provider)}/${encodeURIComponent(org.id)}`;
 }
 
+/** The same page, for a link that knows the organization and not its service: an alert, a node's
+ *  collection fault. The page reads the service off the organization. */
+export function cloudOrgPathById(id: string): string {
+  return `/settings/integrations/cloud/org/${encodeURIComponent(id)}`;
+}
+
 /** The one token field a request carries, or `null` while it cannot be sent. Never both: the server
  *  refuses that, and a token typed before switching to a saved one must not ride along. */
 export function tokenFields(

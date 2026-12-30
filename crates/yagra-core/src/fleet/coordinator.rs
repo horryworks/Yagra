@@ -1242,7 +1242,8 @@ fn spec_required_caps(spec: &JobSpec) -> Vec<&'static str> {
         | CheckSpec::SnmpVlans(_)
         | CheckSpec::SnmpV3Vlans(_)
         | CheckSpec::Dns(_)
-        | CheckSpec::MerakiCollect(_) => Vec::new(),
+        | CheckSpec::MerakiCollect(_)
+        | CheckSpec::CloudCollect(_) => Vec::new(),
     }
 }
 

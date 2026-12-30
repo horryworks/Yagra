@@ -155,6 +155,7 @@ pub const ENV_ALLOWLIST: &[(&str, EnvShape)] = &[
     ("YAGRA_API_BIND", EnvShape::Plain),
     ("YAGRA_LOCAL_POLLER_ID", EnvShape::Plain),
     ("YAGRA_MERAKI_POOL", EnvShape::Plain),
+    ("YAGRA_CLOUD_POOL", EnvShape::Plain),
     ("YAGRA_MCP_ALLOWED_HOSTS", EnvShape::Plain),
     ("YAGRA_PG_MAX_CONNECTIONS", EnvShape::Plain),
     ("YAGRA_VM_WRITERS", EnvShape::Plain),

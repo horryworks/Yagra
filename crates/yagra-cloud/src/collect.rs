@@ -1,0 +1,405 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! Asking each organization's service which of its devices are up, and the **one alert per
+//! organization** that says when it does not answer (ADR-299).
+//!
+//! The rules are Meraki's (`yagra-meraki/src/health.rs` gives the reasons), for a service that needs
+//! one read rather than five:
+//!
+//! * A device keeps its last state while its service is silent. It did not fail.
+//! * Three failures in a row raise the alert, and an unanswered collect is one.
+//! * It closes on an answer or on the configuration, 🚨 never on silence.
+//!
+//! What core knows stopped a collect before it was sent (no usable token, no poller that can run it)
+//! is counted as a failure too, once per interval: no poller can report it.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use yagra_alert::action::AlertSink;
+use yagra_alert::engine::{AlertManager, CLOUD_COLLECT_METRIC, ORG_RAISE_AFTER_FAILURES};
+use yagra_base::device_import::sync::SyncFailure;
+use yagra_base::secrets::CredentialStore;
+use yagra_bus::{CloudCollectCheck, CloudCollectReport, PollJob, SyncBus};
+use yagra_common::clock::now_unix_ms;
+use yagra_common::cloud::CloudProvider;
+
+use crate::devices::CloudDeviceRepo;
+use crate::{open_saved_token, CloudOrg, CloudOrgRepo};
+
+/// How often the loop looks at what is due and what has been heard.
+const TICK: Duration = Duration::from_secs(15);
+/// How long a collect may stay unanswered. A large organization is read a page at a time.
+const LEASE: Duration = Duration::from_secs(600);
+/// Per request.
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
+/// How long after the start "no poller can run it" is not yet a fact: the pollers have to be heard
+/// first.
+const POLLERS_HEARD_AFTER: Duration = Duration::from_secs(90);
+
+/// A run of failed collects, as `cloud_orgs.collect_failure` keeps it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[schema(as = CloudCollectFailure)]
+pub struct CollectFailure {
+    /// Why the most recent one failed.
+    pub reason: SyncFailure,
+    /// When the first of the run failed.
+    pub since_unix_ms: i64,
+    /// How many in a row.
+    pub failures: u32,
+}
+
+/// How an organization's collects have been ending. No entry is "not heard yet", which is neither.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Heard {
+    Answered,
+    Failing(CollectFailure),
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Flight {
+    job: Uuid,
+    deadline: Instant,
+}
+
+/// Which collects are out, and how they have been ending. Written by the result ingest, so it does
+/// no I/O.
+#[derive(Default)]
+pub struct CloudCollects {
+    flights: Mutex<HashMap<Uuid, Flight>>,
+    heard: Mutex<HashMap<Uuid, Heard>>,
+}
+
+impl CloudCollects {
+    /// Read one collect's report off the bus. A reason this build does not know still counts as a
+    /// failure.
+    pub fn record_report(&self, job: Uuid, report: &CloudCollectReport, at_unix_ms: i64) {
+        {
+            let mut flights = self.flights.lock().expect("cloud flights poisoned");
+            if flights.get(&report.org).is_some_and(|f| f.job == job) {
+                flights.remove(&report.org);
+            }
+        }
+        match report.failure.as_deref() {
+            None => {
+                self.heard
+                    .lock()
+                    .expect("cloud collects poisoned")
+                    .insert(report.org, Heard::Answered);
+            }
+            Some(token) => {
+                self.record_failed(report.org, SyncFailure::from_stored(token), at_unix_ms);
+            }
+        }
+    }
+
+    fn record_failed(&self, org: Uuid, reason: SyncFailure, at_unix_ms: i64) {
+        let mut heard = self.heard.lock().expect("cloud collects poisoned");
+        let (since_unix_ms, failures) = match heard.get(&org) {
+            Some(Heard::Failing(f)) => (f.since_unix_ms, f.failures),
+            Some(Heard::Answered) | None => (at_unix_ms, 0),
+        };
+        heard.insert(
+            org,
+            Heard::Failing(CollectFailure {
+                reason,
+                since_unix_ms,
+                failures: failures.saturating_add(1),
+            }),
+        );
+    }
+
+    fn get(&self, org: Uuid) -> Option<Heard> {
+        self.heard
+            .lock()
+            .expect("cloud collects poisoned")
+            .get(&org)
+            .copied()
+    }
+
+    fn is_out(&self, org: Uuid) -> bool {
+        self.flights
+            .lock()
+            .expect("cloud flights poisoned")
+            .contains_key(&org)
+    }
+
+    fn sent(&self, org: Uuid, job: Uuid, deadline: Instant) {
+        self.flights
+            .lock()
+            .expect("cloud flights poisoned")
+            .insert(org, Flight { job, deadline });
+    }
+
+    fn unsent(&self, org: Uuid) {
+        self.flights
+            .lock()
+            .expect("cloud flights poisoned")
+            .remove(&org);
+    }
+
+    /// The organizations whose collect was never answered. Each is returned once.
+    fn take_unanswered(&self, now: Instant) -> Vec<Uuid> {
+        let mut flights = self.flights.lock().expect("cloud flights poisoned");
+        let late: Vec<Uuid> = flights
+            .iter()
+            .filter(|(_, f)| f.deadline <= now)
+            .map(|(org, _)| *org)
+            .collect();
+        flights.retain(|org, _| !late.contains(org));
+        late
+    }
+
+    /// Forget every organization that is not collected: what was counted before a pause is not
+    /// evidence about the collects after it.
+    fn retain(&self, collected: &HashSet<Uuid>) {
+        self.heard
+            .lock()
+            .expect("cloud collects poisoned")
+            .retain(|org, _| collected.contains(org));
+        self.flights
+            .lock()
+            .expect("cloud flights poisoned")
+            .retain(|org, _| collected.contains(org));
+    }
+}
+
+/// When each organization is next due.
+#[derive(Default)]
+struct Schedule {
+    sent: HashMap<Uuid, Instant>,
+    /// When core last counted a failure of its own.
+    counted: HashMap<Uuid, Instant>,
+}
+
+impl Schedule {
+    fn due(&self, org: Uuid, every: Duration, now: Instant) -> bool {
+        self.sent
+            .get(&org)
+            .is_none_or(|&at| now.duration_since(at) >= every)
+    }
+
+    /// Whether a failure that kept a collect from being sent counts now. The organization stays due,
+    /// so a repaired token is picked up at the next tick, and the failures are counted at the rate
+    /// of collects that were sent and failed.
+    fn count(&mut self, org: Uuid, every: Duration, now: Instant) -> bool {
+        let due = self
+            .counted
+            .get(&org)
+            .is_none_or(|&at| now.duration_since(at) >= every);
+        if due {
+            self.counted.insert(org, now);
+        }
+        due
+    }
+
+    fn retain(&mut self, collected: &HashSet<Uuid>) {
+        self.sent.retain(|org, _| collected.contains(org));
+        self.counted.retain(|org, _| collected.contains(org));
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Transition {
+    Raise(Uuid, CollectFailure),
+    Resolve(Uuid),
+}
+
+/// Move the alerts. `raised` is which are open. Pure.
+fn decide(
+    raised: &mut HashSet<Uuid>,
+    collected: &HashSet<Uuid>,
+    heard: impl Fn(Uuid) -> Option<Heard>,
+) -> Vec<Transition> {
+    let mut out: Vec<Transition> = raised
+        .iter()
+        .filter(|org| !collected.contains(org) || heard(**org) == Some(Heard::Answered))
+        .map(|org| Transition::Resolve(*org))
+        .collect();
+    out.extend(collected.iter().filter_map(|org| match heard(*org) {
+        Some(Heard::Failing(f))
+            if f.failures >= ORG_RAISE_AFTER_FAILURES && !raised.contains(org) =>
+        {
+            Some(Transition::Raise(*org, f))
+        }
+        _ => None,
+    }));
+    for t in &out {
+        match t {
+            Transition::Raise(org, _) => raised.insert(*org),
+            Transition::Resolve(org) => raised.remove(org),
+        };
+    }
+    out
+}
+
+/// What the row should say. One nothing has been heard about keeps what it says: after a restart that
+/// is every one.
+fn row_failure(
+    stored: Option<CollectFailure>,
+    collected: bool,
+    heard: Option<Heard>,
+) -> Option<CollectFailure> {
+    match heard {
+        _ if !collected => None,
+        Some(Heard::Answered) => None,
+        Some(Heard::Failing(f)) => Some(f),
+        None => stored,
+    }
+}
+
+/// What the loop reads and publishes through.
+pub struct CloudCollector {
+    pub orgs: Arc<CloudOrgRepo>,
+    pub devices: Arc<CloudDeviceRepo>,
+    pub creds: Arc<CredentialStore>,
+    pub bus: Arc<dyn SyncBus>,
+    pub collects: Arc<CloudCollects>,
+    /// The poller pool collects are sent to.
+    pub pool: String,
+    /// Whether every live poller of that pool can ask this service.
+    pub pollers_can: Arc<dyn Fn(CloudProvider) -> bool + Send + Sync>,
+    pub alerts: Arc<AlertManager>,
+    pub sink: Arc<dyn AlertSink>,
+}
+
+impl CloudCollector {
+    /// Send one organization's collect. The error is a reason no poller can report.
+    async fn send(&self, org: &CloudOrg, now: Instant) -> Result<(), SyncFailure> {
+        if !(self.pollers_can)(org.provider) {
+            return Err(SyncFailure::NoPoller);
+        }
+        let devices = self.devices.device_refs(org.id).await.map_err(|e| {
+            tracing::warn!(org = %org.id, error = %e, "cloud collect: reading the devices failed");
+            SyncFailure::Internal
+        })?;
+        let token = open_saved_token(&self.creds, org.credential_id, org.provider)
+            .await
+            .map_err(|_| SyncFailure::Credential)?;
+        let count = devices.len();
+        let check = CloudCollectCheck {
+            org: org.id,
+            provider: org.provider,
+            api_host: org.api_host.clone(),
+            org_id: org.org_id.clone(),
+            token,
+            devices,
+            timeout_ms: u32::try_from(REQUEST_TIMEOUT.as_millis()).unwrap_or(u32::MAX),
+        };
+        let job = PollJob::cloud_collect(Uuid::new_v4(), check, org.interval_secs);
+        // Before the publish: the answer may be read before it returns.
+        self.collects.sent(org.id, job.job_id, now + LEASE);
+        if let Err(e) = self.bus.publish_job_for_pool(&self.pool, job).await {
+            self.collects.unsent(org.id);
+            tracing::error!(org = %org.id, devices = count, error = %e, "cloud collect: publish failed");
+            return Err(SyncFailure::Internal);
+        }
+        metrics::counter!(
+            "yagra_cloud_collects_dispatched_total",
+            "provider" => org.provider.as_str()
+        )
+        .increment(1);
+        Ok(())
+    }
+
+    async fn round(
+        &self,
+        schedule: &mut Schedule,
+        raised: &mut HashSet<Uuid>,
+        pollers_heard: bool,
+    ) -> anyhow::Result<()> {
+        // 🚨 A failed read decides nothing: an empty list would close every alert as "gone".
+        let orgs = self.orgs.list().await?;
+        let monitored = self.devices.orgs_with_nodes().await?;
+        let collected: HashSet<Uuid> = orgs
+            .iter()
+            .filter(|o| o.enabled && monitored.contains(&o.id))
+            .map(|o| o.id)
+            .collect();
+        self.collects.retain(&collected);
+        schedule.retain(&collected);
+        let now = Instant::now();
+        for org in self.collects.take_unanswered(now) {
+            tracing::warn!(%org, "cloud collect was never answered");
+            self.collects
+                .record_failed(org, SyncFailure::NoAnswer, now_unix_ms());
+        }
+
+        for org in orgs.iter().filter(|o| collected.contains(&o.id)) {
+            let every = Duration::from_secs(u64::from(org.interval_secs));
+            if self.collects.is_out(org.id) || !schedule.due(org.id, every, now) {
+                continue;
+            }
+            match self.send(org, now).await {
+                Ok(()) => {
+                    schedule.sent.insert(org.id, now);
+                    schedule.counted.remove(&org.id);
+                }
+                Err(SyncFailure::NoPoller) if !pollers_heard => {}
+                Err(why) => {
+                    if schedule.count(org.id, every, now) {
+                        tracing::warn!(org = %org.id, reason = why.as_str(), "cloud collect not sent");
+                        self.collects.record_failed(org.id, why, now_unix_ms());
+                    }
+                }
+            }
+        }
+
+        for transition in decide(raised, &collected, |org| self.collects.get(org)) {
+            let action = match transition {
+                Transition::Raise(org, f) => {
+                    tracing::warn!(
+                        %org, reason = f.reason.as_str(), failures = f.failures,
+                        "a cloud service is not answering for this organization"
+                    );
+                    self.alerts
+                        .raise_cloud_collect_alert(org, f.failures, now_unix_ms())
+                }
+                Transition::Resolve(org) => {
+                    tracing::info!(%org, "cloud collect alert resolved");
+                    self.alerts.resolve_cloud_collect_alert(org)
+                }
+            };
+            if let Some(action) = action {
+                self.sink.dispatch(action).await;
+            }
+        }
+
+        for org in &orgs {
+            let heard = self.collects.get(org.id);
+            let want = row_failure(org.collect_failure, collected.contains(&org.id), heard);
+            if want != org.collect_failure {
+                self.orgs.record_collect_failure(org.id, want).await?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The loop. 🚨 Leader-only: two cores would ask twice and page twice, and only the leader hears
+    /// the results.
+    pub async fn run(self) {
+        // An alert open from before the restart is this loop's to close.
+        let mut raised: HashSet<Uuid> = self
+            .alerts
+            .active_alerts()
+            .iter()
+            .filter(|a| a.metric == CLOUD_COLLECT_METRIC)
+            .filter_map(|a| a.subject.cloud_org())
+            .collect();
+        let started = Instant::now();
+        let mut schedule = Schedule::default();
+        loop {
+            tokio::time::sleep(TICK).await;
+            let heard = started.elapsed() >= POLLERS_HEARD_AFTER;
+            if let Err(e) = self.round(&mut schedule, &mut raised, heard).await {
+                tracing::warn!(error = %e, "cloud collect round failed");
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -175,7 +175,27 @@ pub(crate) fn subject(alert: &Alert, facts: &AlertFacts) -> String {
         (Subject::MerakiOrg(_), NotifyEvent::Update) => {
             format!("update: Meraki organization {name}: the Dashboard API is not answering")
         }
+        (Subject::CloudOrg(_), event) => cloud_org_title(name, event),
         (Subject::ConfigRemote, event) => config_remote_title(event),
+    }
+}
+
+/// A cloud organization's title (ADR-299), by its name or, in the JSON built-in, by its id.
+#[must_use]
+pub(crate) fn cloud_org_title(org: &str, event: NotifyEvent) -> String {
+    match event {
+        NotifyEvent::Fire => format!(
+            "Cloud organization {org}: its service is not answering — its devices' states are the \
+             last ones collected"
+        ),
+        NotifyEvent::Resolve => {
+            format!("resolved: cloud organization {org} is being collected again")
+        }
+        // Unreachable, as the config-backup destination's are.
+        NotifyEvent::Suppress => format!("rolled up: cloud organization {org} suppressed"),
+        NotifyEvent::Update => {
+            format!("update: cloud organization {org}: its service is not answering")
+        }
     }
 }
 
@@ -209,6 +229,7 @@ pub(crate) fn body(alert: &Alert, facts: &AlertFacts) -> String {
         Subject::Node(_) => lines.push(("Node", facts.node_label())),
         Subject::Pool(_) => lines.push(("Poller pool", facts.subject_name.clone())),
         Subject::MerakiOrg(_) => lines.push(("Meraki organization", facts.subject_name.clone())),
+        Subject::CloudOrg(_) => lines.push(("Cloud organization", facts.subject_name.clone())),
         Subject::ConfigRemote => lines.push(("Destination", facts.subject_name.clone())),
     }
     if let Some(g) = &facts.group {

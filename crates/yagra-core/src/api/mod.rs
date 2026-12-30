@@ -285,6 +285,8 @@ pub struct AdminState {
     pub cloud_inventory: Arc<yagra_cloud::inventory::CloudInventoryRepo>,
     /// Their sync, and this process's one way to ask a service anything.
     pub cloud_sync: Arc<yagra_cloud::sync::CloudSync>,
+    /// Which nodes are their devices.
+    pub cloud_devices: Arc<yagra_cloud::devices::CloudDeviceRepo>,
     /// Per-node Cisco Meraki device bindings.
     pub meraki_devices: Arc<yagra_meraki::MerakiDeviceRepo>,
     /// Nodes a cloud organization collector polls, so no pool poller does.

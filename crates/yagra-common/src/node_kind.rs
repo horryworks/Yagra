@@ -2,10 +2,12 @@
 //! What a node *is*, and therefore how it gets polled.
 //!
 //! A node's kind is not a stored column — it is derived from which single-purpose side table
-//! carries a row for it (`wireless_aps` / `meraki_devices` / `url_checks` / `dns_checks`), with an
+//! carries a row for it (`wireless_aps` / `meraki_devices` / `cloud_devices` / `url_checks` /
+//! `dns_checks`), with an
 //! ordinary device as the fallthrough. Deriving it is cheap; deriving it *consistently* is what
 //! needed a type.
 
+use crate::cloud::METRIC_CLOUD_DEVICE_UP;
 use crate::dns_check::METRIC_DNS_UP;
 use crate::meraki::METRIC_MERAKI_DEVICE_UP;
 use crate::metric::METRIC_ICMP_RTT_MS;
@@ -36,6 +38,9 @@ pub enum NodeKind {
     WirelessAp,
     /// Bound to a Cisco Meraki device: polled by the org collector, so it emits **no** per-node job.
     Meraki,
+    /// Imported from a cloud service's organization (ADR-299): the organization's collect reports it,
+    /// so it emits **no** per-node job. Which service is on the binding, not in the kind.
+    Cloud,
     /// An HTTP(S) endpoint monitor: one HTTP job and no ICMP — a URL target may be unpingable
     /// (behind a CDN), and SNMP does not apply.
     Url,
@@ -57,6 +62,8 @@ pub struct NodeRows {
     pub wireless_ap: bool,
     /// The node has a `meraki_devices` row.
     pub meraki: bool,
+    /// The node has a `cloud_devices` row (ADR-299).
+    pub cloud: bool,
     /// The node has a `url_checks` row.
     pub url: bool,
     /// The node has a `dns_checks` row.
@@ -68,9 +75,10 @@ impl NodeKind {
     ///
     /// For anything that must present all of them: a filter's vocabulary, a per-kind tally. A kind
     /// missing here drops out of those silently, so the test below pins it against the tokens.
-    pub const ALL: [NodeKind; 5] = [
+    pub const ALL: [NodeKind; 6] = [
         NodeKind::WirelessAp,
         NodeKind::Meraki,
+        NodeKind::Cloud,
         NodeKind::Url,
         NodeKind::Dns,
         NodeKind::Device,
@@ -101,6 +109,7 @@ impl NodeKind {
         match self {
             Self::WirelessAp => "wireless_ap",
             Self::Meraki => "meraki",
+            Self::Cloud => "cloud",
             Self::Url => "url",
             Self::Dns => "dns",
             Self::Device => "device",
@@ -129,6 +138,8 @@ impl NodeKind {
             Self::WirelessAp
         } else if rows.meraki {
             Self::Meraki
+        } else if rows.cloud {
+            Self::Cloud
         } else if rows.url {
             Self::Url
         } else if rows.dns {
@@ -140,14 +151,14 @@ impl NodeKind {
 
     /// Whether the scheduler produces per-node poll jobs for this kind.
     ///
-    /// `false` for Meraki and for a wireless AP: the org collector and the controller's AP walk answer
+    /// `false` for Meraki, a cloud-managed device and a wireless AP: the org collector and the controller's AP walk answer
     /// for them, so a per-node job would poll them twice — and an AP node's address is often
     /// `0.0.0.0`, the controller having reported none. Both the sweep (which preloads Meraki ids to skip) and the on-demand
     /// "poll now" path (which short-circuits per node) are stating this one fact.
     #[must_use]
     pub const fn is_polled_per_node(self) -> bool {
         match self {
-            Self::WirelessAp | Self::Meraki => false,
+            Self::WirelessAp | Self::Meraki | Self::Cloud => false,
             Self::Url | Self::Dns | Self::Device => true,
         }
     }
@@ -167,6 +178,7 @@ impl NodeKind {
         match self {
             Self::WirelessAp => METRIC_WLAN_AP_UP,
             Self::Meraki => METRIC_MERAKI_DEVICE_UP,
+            Self::Cloud => METRIC_CLOUD_DEVICE_UP,
             Self::Url => METRIC_HTTP_UP,
             Self::Dns => METRIC_DNS_UP,
             Self::Device => METRIC_ICMP_RTT_MS,
@@ -182,6 +194,7 @@ impl NodeKind {
         match self {
             Self::WirelessAp => "wireless AP",
             Self::Meraki => "Meraki",
+            Self::Cloud => "cloud-managed",
             Self::Url => "URL",
             Self::Dns => "DNS",
             Self::Device => "device",
@@ -195,13 +208,15 @@ mod tests {
     use std::collections::HashSet;
 
     #[test]
-    fn a_wireless_ap_outranks_meraki_which_outranks_a_url_check_which_outranks_a_dns_check() {
+    fn a_wireless_ap_outranks_a_cloud_device_which_outranks_a_url_check_which_outranks_a_dns_check()
+    {
         // A node holding several rows resolves to exactly one kind, and always the same one. The
         // rows are not supposed to coexist, but the API guard that stops them is younger than some
         // of the rows, so the resolution has to answer for the ones already out there.
         let all = NodeRows {
             wireless_ap: true,
             meraki: true,
+            cloud: true,
             url: true,
             dns: true,
         };
@@ -212,19 +227,22 @@ mod tests {
             ..all
         };
         assert_eq!(NodeKind::resolve(all), NodeKind::Meraki);
+        let all = NodeRows {
+            meraki: false,
+            ..all
+        };
+        assert_eq!(NodeKind::resolve(all), NodeKind::Cloud);
         assert_eq!(
             NodeKind::resolve(NodeRows {
-                meraki: false,
+                cloud: false,
                 ..all
             }),
             NodeKind::Url
         );
         assert_eq!(
             NodeKind::resolve(NodeRows {
-                wireless_ap: false,
-                meraki: false,
-                url: false,
-                dns: true
+                dns: true,
+                ..NodeRows::default()
             }),
             NodeKind::Dns
         );
@@ -232,8 +250,9 @@ mod tests {
     }
 
     #[test]
-    fn only_meraki_and_a_wireless_ap_are_polled_by_something_other_than_the_scheduler() {
+    fn a_cloud_device_and_a_wireless_ap_are_polled_by_something_other_than_the_scheduler() {
         assert!(!NodeKind::Meraki.is_polled_per_node());
+        assert!(!NodeKind::Cloud.is_polled_per_node());
         assert!(!NodeKind::WirelessAp.is_polled_per_node());
         for kind in [NodeKind::Url, NodeKind::Dns, NodeKind::Device] {
             assert!(kind.is_polled_per_node(), "{kind:?} should produce jobs");
@@ -245,7 +264,7 @@ mod tests {
         // `as_str` is exhaustive, so a new variant is forced to get a token — but nothing forces
         // it into `ALL`, and a kind missing from `ALL` silently drops out of the inventory filter's
         // vocabulary. Pinning the two together fails either way round.
-        let expected = ["wireless_ap", "meraki", "url", "dns", "device"];
+        let expected = ["wireless_ap", "meraki", "cloud", "url", "dns", "device"];
         assert_eq!(NodeKind::ALL.len(), expected.len());
         let tokens: Vec<&str> = NodeKind::ALL.iter().map(|k| k.as_str()).collect();
         assert_eq!(tokens, expected, "ALL is precedence order");
@@ -274,6 +293,7 @@ mod tests {
             [
                 "wlan_ap_up",
                 "meraki_device_up",
+                "cloud_device_up",
                 "http_up",
                 "dns_up",
                 "icmp_rtt_ms"
@@ -314,6 +334,7 @@ mod tests {
         for (kind, token) in [
             (NodeKind::WirelessAp, "\"wireless_ap\""),
             (NodeKind::Meraki, "\"meraki\""),
+            (NodeKind::Cloud, "\"cloud\""),
             (NodeKind::Url, "\"url\""),
             (NodeKind::Dns, "\"dns\""),
             (NodeKind::Device, "\"device\""),

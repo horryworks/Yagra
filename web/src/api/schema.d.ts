@@ -743,7 +743,10 @@ export interface paths {
         /** Change how an organization is read. */
         put: operations["update_cloud_org"];
         post?: never;
-        /** Stop reading an organization, and forget the sites and devices recorded for it. */
+        /**
+         * Stop reading an organization, and remove its nodes and its folders with the sites and devices
+         *     recorded for it. A folder that also holds something else is kept.
+         */
         delete: operations["delete_cloud_org"];
         options?: never;
         head?: never;
@@ -8186,6 +8189,21 @@ export interface components {
             /** @description The version of the WebUI that is loaded. */
             web_version: string;
         };
+        /** @description A run of failed collects, as `cloud_orgs.collect_failure` keeps it. */
+        CloudCollectFailure: {
+            /**
+             * Format: int32
+             * @description How many in a row.
+             */
+            failures: number;
+            /** @description Why the most recent one failed. */
+            reason: components["schemas"]["MerakiSyncFailure"];
+            /**
+             * Format: int64
+             * @description When the first of the run failed.
+             */
+            since_unix_ms: number;
+        };
         /** @description How many of an organization's devices are in each state. */
         CloudDeviceCountsView: {
             /**
@@ -8258,15 +8276,28 @@ export interface components {
         };
         CloudOrgView: {
             api_host: string;
+            collect_failure?: null | components["schemas"]["CloudCollectFailure"];
             /**
              * Format: uuid
              * @description Which stored credential holds its token. An id, never the token.
              */
             credential_id: string;
             devices: components["schemas"]["CloudDeviceCountsView"];
+            /**
+             * Format: int32
+             * @description How many the last sync left out because of `max_devices`.
+             */
+            devices_over_cap: number;
             enabled: boolean;
+            /**
+             * @description Whether a new node is filed in the folder whose IP range holds its address, before the
+             *     organization's own folders are used.
+             */
+            file_by_prefix: boolean;
             /** Format: uuid */
             id: string;
+            /** @description Whether a new device becomes a node by itself. */
+            import_devices: boolean;
             /**
              * Format: int32
              * @description How often it is read, in seconds.
@@ -8280,6 +8311,11 @@ export interface components {
             last_sync_error?: null | components["schemas"]["MerakiSyncFailure"];
             /** @description `null` until a sync has run. */
             last_sync_ok?: boolean | null;
+            /**
+             * Format: int32
+             * @description The most devices of it that may be nodes here.
+             */
+            max_devices: number;
             name: string;
             /** @description The service's own id for it. */
             org_id: string;
@@ -8338,7 +8374,8 @@ export interface components {
          *     Two kinds of node are never polled themselves, and this is what each says when the thing that
          *     tells it about them stops:
          *
-         *     * **A Meraki device**: what the Dashboard API says about it is all Yagra knows. When the API
+         *     * **A Meraki device, or one of another cloud service**: what its API says about it is all Yagra
+         *       knows. When the API
          *       stops answering for the whole organization, **one** alert is raised about the organization and
          *       the devices keep their last state — they did not fail. This is what stops that stale `ok` from
          *       being read as a current one.
@@ -8351,6 +8388,14 @@ export interface components {
             cause: components["schemas"]["CollectionFaultCause"];
             /**
              * Format: uuid
+             * @description The cloud organization (`GET /api/v1/cloud/orgs`) the node belongs to. Present only when
+             *     `cause` is `cloud_api`.
+             */
+            cloud_org?: string | null;
+            /** @description That organization's name, when it is known. Only with `cloud_api`. */
+            cloud_org_name?: string | null;
+            /**
+             * Format: uuid
              * @description The Meraki organization (`GET /api/v1/meraki/orgs`) the node belongs to. Present only when
              *     `cause` is `meraki_api`.
              */
@@ -8360,7 +8405,7 @@ export interface components {
             reason?: null | components["schemas"]["MerakiSyncFailure"];
             /**
              * Format: int64
-             * @description `meraki_api`: when the organization's alert was raised — three failed collects after the
+             * @description `meraki_api` and `cloud_api`: when the organization's alert was raised — three failed collects after the
              *     last answer, so the state shown is older than this. `wireless_controller`: when a controller
              *     last reported the access point — nothing has been heard about it since.
              */
@@ -8370,7 +8415,7 @@ export interface components {
          * @description What a node's state is collected through, when that has stopped answering.
          * @enum {string}
          */
-        CollectionFaultCause: "meraki_api" | "wireless_controller";
+        CollectionFaultCause: "meraki_api" | "cloud_api" | "wireless_controller";
         /**
          * @description One thing to collect: a stable metric name, the OID to collect it from, how to collect
          *     it (scalar GET vs table walk), and whether it is a gauge or a raw counter.
@@ -11131,7 +11176,7 @@ export interface components {
          *     (pinned by a test below and by `i18nEnumKeys.test.ts` on the other side).
          * @enum {string}
          */
-        GroupOrigin: "meraki" | "netbox" | "census";
+        GroupOrigin: "meraki" | "netbox" | "census" | "cloud";
         /**
          * @description Drag-reorder a group: re-parent it under `parent_id` (`null` ⇒ top level) and position it
          *     relative to a sibling. `before`/`after` name the sibling; both omitted ⇒ append.
@@ -13234,7 +13279,7 @@ export interface components {
          *     the request, and the request carries the key.
          * @enum {string}
          */
-        MerakiSyncFailure: "credential" | "config" | "auth" | "rate_limited" | "upstream" | "unreachable" | "malformed" | "truncated" | "timeout" | "internal" | "no_answer";
+        MerakiSyncFailure: "credential" | "config" | "auth" | "rate_limited" | "upstream" | "unreachable" | "malformed" | "truncated" | "timeout" | "internal" | "no_answer" | "no_poller";
         /**
          * @description The language a sent report's message is written in (ADR-279). A report itself has no language;
          *     the message is the one part a person reads in a chat, so the schedule chooses.
@@ -14028,6 +14073,16 @@ export interface components {
             tags_excluded?: string[] | null;
             vendor?: string | null;
         };
+        /** @description What a node that is a cloud organization's device is. */
+        NodeCloudDevice: {
+            kind?: null | components["schemas"]["CloudDeviceKind"];
+            /**
+             * Format: uuid
+             * @description The organization's id here (`GET /api/v1/cloud/orgs`).
+             */
+            org: string;
+            provider?: null | components["schemas"]["CloudProvider"];
+        };
         /**
          * @description The two shapes `GET /nodes/:id/collection` answers with, as one type.
          *
@@ -14044,6 +14099,7 @@ export interface components {
         NodeDetail: {
             /** @description The node's address; `0.0.0.0` (or `::`) means it has none (see `NodeSummary.address`). */
             address: string;
+            cloud_device?: null | components["schemas"]["NodeCloudDevice"];
             /** Format: uuid */
             credential_id?: string | null;
             delivery?: null | components["schemas"]["DeliveryNow"];
@@ -14323,7 +14379,7 @@ export interface components {
          *     scheduler polled as Meraki could render a URL-monitor health card next to it.
          * @enum {string}
          */
-        NodeKind: "wireless_ap" | "meraki" | "url" | "dns" | "device";
+        NodeKind: "wireless_ap" | "meraki" | "cloud" | "url" | "dns" | "device";
         /** @description One metric on one node: what it is, whether it has data, and how it must be read. */
         NodeMetricEntry: {
             dimension: components["schemas"]["MetricDimension"];
@@ -14494,6 +14550,7 @@ export interface components {
              *     empty, so that is how "no address" is stored; it is not an address anything can reach.
              */
             address: string;
+            cloud_device?: null | components["schemas"]["NodeCloudDevice"];
             /**
              * Format: uuid
              * @description The group this node belongs to (for the inventory tree); `null` ⇒ ungrouped.
@@ -17758,11 +17815,12 @@ export interface components {
         };
         /**
          * @description Which kind of thing an alert is about: a monitored `node`; a poller `pool`, when Yagra is
-         *     reporting on its own polling coverage; or a `meraki_org`, when the Dashboard API has stopped
-         *     answering the collects of a whole Cisco Meraki organization.
+         *     reporting on its own polling coverage; a `meraki_org`, when the Dashboard API has stopped
+         *     answering the collects of a whole Cisco Meraki organization; or a `cloud_org`, when another
+         *     cloud service has stopped answering for a whole organization.
          * @enum {string}
          */
-        SubjectKind: "node" | "pool" | "meraki_org" | "config_remote";
+        SubjectKind: "node" | "pool" | "meraki_org" | "cloud_org" | "config_remote";
         /** @description What Nodes ▸ Subnet overlaps shows. */
         SubnetOverlapsView: {
             counts: components["schemas"]["OverlapCounts"];
@@ -18789,11 +18847,19 @@ export interface components {
         UpdateCloudOrgReq: {
             /** @description Off sends the service nothing, and keeps what was read. */
             enabled: boolean;
+            file_by_prefix?: boolean | null;
+            /** @description Whether a new device becomes a node by itself. Left as it is when absent, as the two below. */
+            import_devices?: boolean | null;
             /**
              * Format: int32
              * @description How often it is read, in seconds: 60 to 3600.
              */
             interval_secs: number;
+            /**
+             * Format: int32
+             * @description The most devices of it that may be nodes here: 1 to 50000. Lowering it removes none.
+             */
+            max_devices?: number | null;
         };
         /**
          * @description Update body. `name` is required; `secret` is optional — see the module doc for why omitting it
@@ -22230,7 +22296,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description `invalid_interval` */
+            /** @description `invalid_interval` or `invalid_max_devices` */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -22289,7 +22355,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Removed. Its credential is kept */
+            /** @description Removed, with its nodes. Its credential is kept */
             204: {
                 headers: {
                     [name: string]: unknown;

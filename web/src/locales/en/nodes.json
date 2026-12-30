@@ -28,6 +28,7 @@
     "polledByPending": "Not yet assigned",
     "polledByWirelessController": "Its wireless controller",
     "polledByMeraki": "Meraki collector",
+    "polledByCloud": "Cloud collector",
     "polledByUnknown": "Unknown",
     "wirelessController": "Wireless controller",
     "nameRequired": "A name is required.",
@@ -59,7 +60,8 @@
     "device": "Device (ICMP / SNMP)",
     "url": "URL monitor (HTTP / HTTPS)",
     "dns": "DNS monitor (name resolution)",
-    "meraki": "Cisco Meraki (Dashboard API)"
+    "meraki": "Cisco Meraki (Dashboard API)",
+    "cloud": "Managed by a cloud service (API)"
   },
   "kindBadge": {
     "accessPoint": "Access point",
@@ -443,8 +445,8 @@
     "body": "Delete node <b>{{name}}</b>? Its inventory entry and interfaces go. This cannot be undone."
   },
   "overview": {
-    "collectionFault": "The Meraki API is not answering for {{org}} ({{reason}}). The state shown here is the last one collected — an alert was raised for the organization at {{since}}.",
-    "collectionFaultNoReason": "The Meraki API is not answering for {{org}}. The state shown here is the last one collected — an alert was raised for the organization at {{since}}.",
+    "collectionFault": "Nothing is being collected from {{service}} for {{org}} ({{reason}}). The state shown here is the last one collected — an alert was raised for the organization at {{since}}.",
+    "collectionFaultNoReason": "Nothing is being collected from {{service}} for {{org}}. The state shown here is the last one collected — an alert was raised for the organization at {{since}}.",
     "collectionFaultLink": "Open the organization",
     "collectionFaultWireless": "No report on this access point from its wireless controller since {{since}}. Until one arrives, its current state is not known.",
     "icmpRtt": "Round-trip time",
@@ -559,6 +561,7 @@
       "url": "URL monitor",
       "dns": "DNS monitor",
       "meraki": "Meraki",
+      "cloud": "Cloud service",
       "wlan": "Wireless AP"
     },
     "other": "Other metrics",
@@ -979,7 +982,8 @@
     "origin": {
       "meraki": "Created by the Cisco Meraki integration",
       "netbox": "Created by the NetBox integration",
-      "census": "Created by the Yagra Census integration"
+      "census": "Created by the Yagra Census integration",
+      "cloud": "Created by the Juniper Mist integration"
     },
     "moveGroupByPrefix": "Sort this folder by IP range…",
     "showOnMap": "Show on network map",

@@ -41,7 +41,7 @@ import enMetricMeanings from '../locales/en/metricMeanings.json';
  * the node Overview sections them (ADR-046 Inc.8). A runtime array so `i18nEnumKeys.test.ts`
  * can demand `nodes:overview.family.<token>` in both locales.
  */
-export const OVERVIEW_FAMILIES = ['icmp', 'snmp', 'url', 'dns', 'meraki', 'wlan'] as const;
+export const OVERVIEW_FAMILIES = ['icmp', 'snmp', 'url', 'dns', 'meraki', 'cloud', 'wlan'] as const;
 export type OverviewFamily = (typeof OVERVIEW_FAMILIES)[number];
 
 /**

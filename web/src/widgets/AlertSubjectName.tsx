@@ -16,7 +16,7 @@ import { useTranslation } from 'react-i18next';
 import { DrillLink } from '../components/ui/DrillLink';
 import { EntityName } from '../components/ui/EntityName';
 import { InfoPress, InfoTip } from '../components/ui/InfoTip';
-import { merakiOrgPath, nodeHref } from '../lib/entityHref';
+import { cloudOrgPathById, merakiOrgPath, nodeHref } from '../lib/entityHref';
 import { GIT_REMOTE_PATH } from '../pages/integrations/gitRemote';
 import './AlertSubjectName.css';
 
@@ -56,20 +56,26 @@ export function AlertSubjectName({
           {t('row.poolSubject', { pool: subject.name })}
         </InfoPress>
       );
-    case 'meraki_org': {
+    case 'meraki_org':
+    case 'cloud_org': {
       // One alert for the whole organization (ADR-164 decision 18): its devices did not fail, the API
       // that reports on them did. The link goes to the page that says which collect is failing
       // and why — the organization is identified by id, and an id is not what anyone reads.
       // The name stays a link, so the explanation is an ⓘ beside it rather than the name itself:
       // a link cannot also be the button that opens a popover.
       // The visible name doubles as the link's `title`, for when a narrow column cuts it.
-      const label = t('row.merakiOrgSubject', { org: subject.name ?? subject.orgId });
+      const named = { org: subject.name ?? subject.orgId };
+      const cloud = subject.kind === 'cloud_org';
+      const label = cloud ? t('row.cloudOrgSubject', named) : t('row.merakiOrgSubject', named);
       return (
         <span className="alert-subject-org">
-          <DrillLink to={merakiOrgPath(subject.orgId)} title={label}>
+          <DrillLink
+            to={cloud ? cloudOrgPathById(subject.orgId) : merakiOrgPath(subject.orgId)}
+            title={label}
+          >
             {label}
           </DrillLink>
-          <InfoTip infoKey="alerts:row.merakiOrgSubjectWhy.info" label={label} />
+          <InfoTip infoKey="alerts:row.orgSubjectWhy.info" label={label} />
         </span>
       );
     }

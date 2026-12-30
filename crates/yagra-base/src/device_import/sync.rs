@@ -43,6 +43,9 @@ pub enum SyncFailure {
     /// poller, or a poller died mid-collect. The inventory sync never produces this one — it runs
     /// in this process and always has an answer of its own.
     NoAnswer,
+    /// No poller of the pool can run the collect: none is online, or one is too old for it
+    /// (ADR-299). Nothing was sent.
+    NoPoller,
 }
 
 // A token this build does not know — written by a newer core — reads as `Internal` rather than as
@@ -59,6 +62,7 @@ crate::stored_enum::token_enum!(SyncFailure, Internal, "last_sync_error", [
     Timeout => "timeout",
     Internal => "internal",
     NoAnswer => "no_answer",
+    NoPoller => "no_poller",
 ]);
 
 /// Why a sync did not produce a report.
