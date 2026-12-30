@@ -138,12 +138,14 @@ function SupportWizard({ onFresh }: { onFresh: () => void }) {
   const [requests, setRequests] = useState<SupportRequests | null>(null);
   const canSend = requests?.can_send ?? true;
   const arrived = file?.send?.state === 'sent';
+  /** The issue is posted after the request has arrived, so its address is news to the list. */
+  const issueUrl = file?.issue?.url;
   useEffect(() => {
     api
       .listSupportRequests()
       .then(setRequests)
       .catch(() => undefined);
-  }, [arrived]);
+  }, [arrived, issueUrl]);
   const sentBefore = canSend && !!requests && requests.items.length > 0 && (
     <SupportRequestList items={requests.items} />
   );

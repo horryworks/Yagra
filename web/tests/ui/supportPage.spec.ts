@@ -295,8 +295,12 @@ test.describe('sending the file', () => {
         expect((await asked).postDataJSON().public.publisher).toBe('sender');
         await expect(page.getByText('Sent', { exact: true })).toBeVisible();
         await expect(page.getByText(/does not make a second one/)).toBeVisible();
+        const listed = () => mock.served.filter((r) => r === 'GET /api/v1/system/support-requests').length;
+        const before = listed();
         await page.getByRole('button', { name: 'Publish again' }).click();
         await expect(page.getByRole('link', { name: '#7' })).toHaveAttribute('href', URL_7);
+        // The row learns the address of its issue: it was read before there was one.
+        await expect.poll(listed).toBeGreaterThan(before);
         expect(mock.served.filter((r) => r.endsWith('/send'))).toHaveLength(1);
       });
     });

@@ -9,6 +9,7 @@ import {
   cloudSiteLabel,
   cloudSyncPending,
   parseCloudInterval,
+  savedTokenId,
   tokenFields,
 } from './cloudOrgs';
 
@@ -48,6 +49,12 @@ describe('a cloud service screen', () => {
     expect(tokenFields('typed', '  ', 'id')).toBeNull();
     expect(tokenFields('saved', 't', 'id')).toEqual({ credential_id: 'id' });
     expect(tokenFields('saved', 't', '')).toBeNull();
+  });
+
+  it('uses the first saved token until one is picked, however late the list arrives', () => {
+    expect(savedTokenId('', [])).toBe('');
+    expect(savedTokenId('', [{ id: 'a' }, { id: 'b' }])).toBe('a');
+    expect(savedTokenId('b', [{ id: 'a' }, { id: 'b' }])).toBe('b');
   });
 
   it('asks for the organization id only when the token named none', () => {

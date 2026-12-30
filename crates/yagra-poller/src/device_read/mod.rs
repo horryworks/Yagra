@@ -293,6 +293,8 @@ impl Walk<'_> {
             missed = 0;
             let end = page.end || page.rows.is_empty();
             let mut inside = true;
+            // The page's end is not the range's end when the rest of the page was not looked at.
+            let mut stepped_over = false;
             for row in page.rows {
                 if !row.oid.starts_with(range) {
                     inside = false;
@@ -300,6 +302,7 @@ impl Walk<'_> {
                 }
                 after.clone_from(&row.oid);
                 if self.over.iter().any(|o| row.oid.starts_with(o)) {
+                    stepped_over = true;
                     break;
                 }
                 answer.rows_read += 1;
@@ -311,7 +314,7 @@ impl Walk<'_> {
                 }
             }
             answer.progress_if_due().await;
-            if end || !inside {
+            if (end && !stepped_over) || !inside {
                 break;
             }
             tokio::time::sleep(self.limits.pause).await;
@@ -609,6 +612,23 @@ mod tests {
         once.sort();
         once.dedup();
         assert_eq!(once.len(), got.len(), "{got:?}");
+    }
+
+    /// A small device gives the skipped part, what is behind it and its end in one page.
+    #[tokio::test]
+    async fn rows_behind_a_skipped_part_on_the_last_page_are_read() {
+        let mut a = FakeAgent::new([
+            ("1.3.6.1.2.1.1.5.0", text("edge-7")),
+            ("1.3.6.1.2.1.25.3.3.1.2.1", RawValue::Integer(37)),
+            ("1.3.6.1.2.1.25.4.2.1.2.1", text("a program")),
+            ("1.3.6.1.2.1.25.7.1.0", RawValue::Integer(8)),
+        ]);
+        let got = answered(&mut a, false, &QUICK).await;
+        assert!(
+            lines(&got).contains(&"1.3.6.1.2.1.25.7.1.0|2|8".to_owned()),
+            "{got:?}"
+        );
+        assert_eq!(got.last().unwrap().stopped, None);
     }
 
     /// Never even asked for: a request for a page inside such a range is what loads the device.

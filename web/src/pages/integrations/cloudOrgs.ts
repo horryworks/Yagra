@@ -78,6 +78,12 @@ export function savedTokens(creds: readonly CredentialSummary[], kind: string): 
   );
 }
 
+/** The saved token a dialog uses: the one picked, or the first until one is. Read at each render,
+ *  because the credentials can arrive after the dialog has opened. */
+export function savedTokenId(picked: string, saved: readonly Pick<CredentialSummary, 'id'>[]): string {
+  return saved.find((c) => c.id === picked)?.id ?? saved[0]?.id ?? '';
+}
+
 /** What the "Add organization" dialog is asking for.
  *
  *  `orgId` is the token that works and names no organization: the operator then says which. */

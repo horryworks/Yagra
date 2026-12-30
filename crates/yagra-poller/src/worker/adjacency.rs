@@ -523,6 +523,9 @@ impl FdbReader<'_> {
     /// silent, is read through the standard tables instead: a silent answer is what an agent that
     /// does not take `community@vlan` gives, and asking it about every VLAN would only log
     /// authentication failures on it.
+    ///
+    /// 🚨 With VLANs listed, those tables are marked `truncated`: a Catalyst's are VLAN 1's alone,
+    /// and one lost packet is enough to be read through them.
     async fn cisco(&self, walker: &SnmpWalker) -> Result<Option<FdbSnapshot>, TransportError> {
         if walker.for_vlan(1).is_none() {
             return Ok(None);
@@ -534,6 +537,7 @@ impl FdbReader<'_> {
             return Ok(None);
         }
         let ids = fdb::cisco_vlans(&list.rows);
+        let listed = !ids.is_empty();
         let mut entries = Vec::new();
         let mut truncated = false;
         let mut answered = false;
@@ -556,7 +560,7 @@ impl FdbReader<'_> {
                     truncated |= !whole;
                     entries.extend(found);
                 }
-                Ok(None) | Err(_) if !answered => return self.standard(walker).await,
+                Ok(None) | Err(_) if !answered => break,
                 Ok(None) | Err(_) => {
                     truncated = true;
                     silent_in_a_row += 1;
@@ -564,7 +568,11 @@ impl FdbReader<'_> {
             }
         }
         if !answered {
-            return self.standard(walker).await;
+            let whole_device = self.standard(walker).await?;
+            return Ok(whole_device.map(|mut s| {
+                s.truncated |= listed;
+                s
+            }));
         }
         Ok(Some(FdbSnapshot::new(entries, truncated)))
     }
@@ -1256,7 +1264,27 @@ mod tests {
             row(fdb::BRIDGE_FDB_PORT, &arcs(1), 1),
         ];
         let r = execute(&fdb_job(FdbDialect::Cisco), &fake, 0).await;
-        assert_eq!(ports_of(&r.fdb.expect("read")), [(None, 77)]);
+        let s = r.fdb.expect("read");
+        assert_eq!(ports_of(&s), [(None, 77)]);
+        assert!(!s.truncated);
+    }
+
+    /// The plain community reaches VLAN 1's table alone. Stored as the whole of it, every other
+    /// VLAN's hosts would read as gone, and a search as complete.
+    #[tokio::test]
+    async fn a_catalyst_whose_first_vlan_is_silent_does_not_pass_vlan_1_off_as_everything() {
+        let mut fake = FakeTransport::reachable(1.0);
+        fake.snmp_instances = vec![
+            row(vlans::CISCO_VTP_VLAN_STATE, &[1, 10], 1),
+            row(vlans::CISCO_VTP_VLAN_STATE, &[1, 20], 1),
+            row(vlans::BRIDGE_PORT_IFINDEX, &[1], 77),
+            row(fdb::BRIDGE_FDB_PORT, &arcs(1), 1),
+        ];
+        fake.silent_communities.insert("public@10".to_owned());
+        let r = execute(&fdb_job(FdbDialect::Cisco), &fake, 0).await;
+        let s = r.fdb.expect("read");
+        assert_eq!(ports_of(&s), [(None, 77)]);
+        assert!(s.truncated);
     }
 
     #[tokio::test]

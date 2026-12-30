@@ -861,6 +861,8 @@ pub struct FakeTransport {
     /// [`Self::snmp_instances`] — how a Catalyst answers `community@vlan` with that VLAN's own MAC
     /// table (ADR-303). A community not named here gets the ordinary canned rows.
     pub instances_by_community: std::collections::BTreeMap<String, Vec<SnmpInstanceRow>>,
+    /// Communities a v2c instance walk gets no answer under, while the others go on answering.
+    pub silent_communities: std::collections::BTreeSet<String>,
     /// The per-round-trip timeout every instance walk (v2c and v3) was called with, oldest first —
     /// so a test can see that a caller which stretches one walk's patience really passed it on
     /// (ADR-138 Increment 4). [`Self::asked`] records what was asked, never how long to wait.
@@ -1130,6 +1132,7 @@ impl FakeTransport {
             snmp_instances_unanswered: false,
             unanswered_instance_columns: Vec::new(),
             instances_by_community: std::collections::BTreeMap::new(),
+            silent_communities: std::collections::BTreeSet::new(),
             instance_walk_timeouts: Arc::new(Mutex::new(Vec::new())),
             walk_limits: Arc::new(Mutex::new(Vec::new())),
             snmp_walk_truncated: None,
@@ -1175,6 +1178,7 @@ impl FakeTransport {
             snmp_instances_unanswered: false,
             unanswered_instance_columns: Vec::new(),
             instances_by_community: std::collections::BTreeMap::new(),
+            silent_communities: std::collections::BTreeSet::new(),
             instance_walk_timeouts: Arc::new(Mutex::new(Vec::new())),
             walk_limits: Arc::new(Mutex::new(Vec::new())),
             snmp_walk_truncated: None,
@@ -1478,7 +1482,7 @@ impl Transport for FakeTransport {
         if let Ok(mut log) = self.instance_walk_timeouts.lock() {
             log.push(_timeout);
         }
-        if self.snmp_instances_silent {
+        if self.snmp_instances_silent || self.silent_communities.contains(community) {
             return Err(TransportError::Silent(_target));
         }
         let source = self

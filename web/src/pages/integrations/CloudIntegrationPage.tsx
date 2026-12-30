@@ -45,6 +45,7 @@ import {
   cloudProviderOf,
   cloudSyncPending,
   parseCloudInterval,
+  savedTokenId,
   savedTokens,
   tokenFields,
 } from './cloudOrgs';
@@ -72,7 +73,8 @@ function AddOrgModal({
   const [host, setHost] = useState(info.regions[0]?.host ?? '');
   const [source, setSource] = useState<'typed' | 'saved'>('typed');
   const [token, setToken] = useState('');
-  const [credentialId, setCredentialId] = useState(saved[0]?.id ?? '');
+  const [picked, setPicked] = useState('');
+  const credentialId = savedTokenId(picked, saved);
   const [orgId, setOrgId] = useState('');
   const [found, setFound] = useState<CloudOrgOption[] | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -153,7 +155,7 @@ function AddOrgModal({
           )}
           {source === 'saved' ? (
             <Field label={t('cloud.add.savedToken')}>
-              <Select value={credentialId} onChange={(e) => setCredentialId(e.target.value)}>
+              <Select value={credentialId} onChange={(e) => setPicked(e.target.value)}>
                 {saved.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.name}
