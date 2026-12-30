@@ -2,7 +2,8 @@
 // The requests sent to the developers from here, and what was said about each (ADR-300).
 //
 // Core asks the developers' server only when a row asks core, so a row does that when it appears
-// and never again by itself. Rows beyond the first few appear when asked for, for the same reason.
+// and once a minute while somebody looks at the screen. Rows beyond the first few appear when asked
+// for, for the same reason.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -18,10 +19,14 @@ import '../components/ui/ScreenLink.css';
 import { ChevronDownIcon } from '../components/ui/icons';
 import { api } from '../services/api';
 import { formatScheduleTime } from '../lib/format';
+import { pollWhileVisible } from '../lib/sharedPoll';
 import type { SupportConversation, SupportMessage, SupportRequestRow } from '../types/api';
 import { answered, isPosted, talkFailure, threadOf, WHAT_MAX, type TalkFailure } from './supportFile';
 
 const FIRST = 10;
+
+/** How often a row on screen looks for an answer. The server itself gets one within five minutes. */
+const ANSWER_POLL_MS = 60_000;
 
 export function SupportRequestList({ items }: { items: readonly SupportRequestRow[] }) {
   const { t } = useTranslation('system');
@@ -50,34 +55,52 @@ export function SupportRequestList({ items }: { items: readonly SupportRequestRo
 function Request({ request }: { request: SupportRequestRow }) {
   const { t } = useTranslation('system');
   const [talk, setTalk] = useState<SupportConversation | null>(null);
-  const [trouble, setTrouble] = useState<TalkFailure | null>(null);
+  const [unread, setUnread] = useState<TalkFailure | null>(null);
+  const [unsent, setUnsent] = useState<TalkFailure | null>(null);
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
 
+  // Counts what was sent, so that a question asked before a message cannot take it off the screen.
+  const sent = useRef(0);
+  const asking = useRef(false);
+
   const ask = useCallback(() => {
-    setTrouble(null);
+    if (asking.current) return;
+    asking.current = true;
+    const before = sent.current;
     api
       .getSupportConversation(request.id)
-      .then(setTalk)
-      .catch((e: unknown) => setTrouble(talkFailure(e)));
+      .then((next) => {
+        setUnread(null);
+        if (sent.current === before) setTalk(next);
+      })
+      .catch((e: unknown) => setUnread(talkFailure(e)))
+      .finally(() => {
+        asking.current = false;
+      });
   }, [request.id]);
   useEffect(ask, [ask]);
+  // What the developers no longer keep does not come back.
+  const gone = unread === 'gone';
+  useEffect(() => (gone ? undefined : pollWhileVisible(ask, ANSWER_POLL_MS)), [ask, gone]);
 
   const say = () => {
     setSending(true);
-    setTrouble(null);
+    setUnsent(null);
     api
       .addSupportMessage(request.id, text.trim())
       .then((next) => {
+        sent.current += 1;
         setTalk(next);
         setText('');
       })
-      .catch((e: unknown) => setTrouble(talkFailure(e)))
+      .catch((e: unknown) => setUnsent(talkFailure(e)))
       .finally(() => setSending(false));
   };
 
   // One its sender published is not known to the developers' server.
   const url = request.issue_url ?? talk?.public_url;
+  const trouble = unsent ?? unread;
   const last = talk && (talk.messages.at(-1)?.at ?? request.created_at);
   return (
     <details className="sup-row sup-ticket">
@@ -89,7 +112,7 @@ function Request({ request }: { request: SupportRequestRow }) {
             {t(answered(talk) ? 'support.requests.answered' : 'support.requests.waiting')}
           </Badge>
         )}
-        {!talk && trouble && <Badge tone="warning">{t('support.requests.unknown')}</Badge>}
+        {!talk && unread && <Badge tone="warning">{t('support.requests.unknown')}</Badge>}
         <span className="sup-under">
           {request.receipt} · {t(`support.kind.${request.kind}`)}
           {last && (
@@ -148,7 +171,7 @@ function Request({ request }: { request: SupportRequestRow }) {
             </div>
           </Stack>
         ) : (
-          trouble && (
+          unread && (
             <div>
               <Button variant="outline" onClick={ask}>
                 {t('support.requests.again')}

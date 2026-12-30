@@ -466,6 +466,40 @@ test.describe('the requests that were sent', () => {
     });
   });
 
+  test.describe('and answered while the screen is open', () => {
+    test.use(config([row(1)], talk));
+
+    test('show the answer by themselves, and keep what is being written', async ({ page }) => {
+      let messages = talk.messages.slice(0, 0);
+      let gone = false;
+      let asked = 0;
+      await page.route(`**${LIST}/*`, (route) => {
+        asked += 1;
+        return gone
+          ? route.fulfill({ status: 404, json: { error: { code: 'support_request_not_found', message: 'm' } } })
+          : route.fulfill({ json: { ...talk, messages } });
+      });
+      await page.clock.install();
+      await page.goto(PATH);
+      await expect(page.getByText('Waiting for an answer')).toBeVisible();
+      await page.locator('.sup-row summary').click();
+      await page.getByLabel('Reply').fill('half a sen');
+      messages = talk.messages;
+      await page.clock.runFor(61_000);
+      await expect(page.getByText('Which version is it?')).toBeVisible();
+      await expect(page.getByText('Answered')).toBeVisible();
+      await expect(page.getByLabel('Reply')).toHaveValue('half a sen');
+
+      // Once the developers no longer keep it, it is not asked about again.
+      gone = true;
+      await page.clock.runFor(60_000);
+      await expect(page.getByText('The developers no longer keep this request.')).toBeVisible();
+      const until = asked;
+      await page.clock.runFor(180_000);
+      expect(asked).toBe(until);
+    });
+  });
+
   test.describe('and cannot be asked about', () => {
     test.use(config([row(1)], talk));
 

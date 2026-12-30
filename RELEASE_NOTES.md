@@ -53,7 +53,7 @@
   - The poller must run this version or later. API: `GET /api/v1/host-location?address=…`, and `fdb_enabled` / `fdb_interval_secs` in `/api/v1/settings/neighbors`. MCP: `locate_host`.
 - **Empty date and time boxes now show the format (YYYY-MM-DD, HH, MM) instead of an example date.**
 - **The Support screen shows what you sent and what the developers answered.** Below the form, "Requests sent" lists each request with its receipt number. Open one to read what you asked and the answers, newest first, and to write back. A long exchange or a long message is folded.
-  - Yagra asks `support.yagra.dev` for answers only while somebody opens the Support screen. It never asks in the background. An answer can take up to five minutes to appear.
+  - Yagra asks `support.yagra.dev` for answers when somebody opens the Support screen, and once a minute while it stays in view. It never asks in the background. An answer appears by itself, about six minutes after it was written at the latest.
   - A message that holds a stored credential, a token or a private key is refused.
   - When a request you made public has been published, its row links to the issue on GitHub.
   - Answers are kept for one year. API: `GET /api/v1/system/support-requests/{id}`, `POST /api/v1/system/support-requests/{id}/messages`.
