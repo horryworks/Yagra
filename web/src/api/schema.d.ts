@@ -9381,7 +9381,6 @@ export interface components {
              */
             rows: number;
             stopped?: null | components["schemas"]["DeviceReadEnd"];
-            values: components["schemas"]["MatchedValue"][];
             /** @description Whether the wider range was read. */
             wide: boolean;
         };
@@ -9393,6 +9392,10 @@ export interface components {
         /** @description What to monitor on one device, as the person who wants it says it. */
         DeviceRequest: {
             client?: null | components["schemas"]["ClientInfo"];
+            /** @description What kind of device it is. */
+            device_class: components["schemas"]["DeviceClass"];
+            /** @description Its model, when the person knows it. At most 100 characters. */
+            model?: string | null;
             /**
              * Format: uuid
              * @description The device: a node that is monitored over SNMP.
@@ -9400,8 +9403,10 @@ export interface components {
             node_id: string;
             /** @description Anything else to monitor, in the person's own words. At most 1000 characters. */
             other?: string | null;
-            /** @description The values to monitor. A value named twice counts once. */
-            wanted?: components["schemas"]["WantedValue"][];
+            /** @description Its maker, in the person's own words: Yagra may not know it. 1 to 100 characters. */
+            vendor: string;
+            /** @description The values to monitor, when some matter more than others. A value named twice counts once. */
+            wanted?: components["schemas"]["DeviceValue"][];
             /** @description Also read the rest of the standard range and other makers' ranges. */
             wide?: boolean;
         };
@@ -12328,12 +12333,6 @@ export interface components {
             priority: number;
             sysdescr_regex?: string | null;
             sysobjectid_prefix?: string | null;
-        };
-        /** @description One wanted value and the outcome. */
-        MatchedValue: {
-            result: components["schemas"]["ValueMatch"];
-            shown?: string | null;
-            value: components["schemas"]["DeviceValue"];
         };
         /** @description One rule that reaches a port, and whether it is the one in force there. */
         MatchingThreshold: {
@@ -18607,11 +18606,6 @@ export interface components {
             username: string;
         };
         /**
-         * @description Whether what the screen shows is among the answers.
-         * @enum {string}
-         */
-        ValueMatch: "found" | "not_found" | "unchecked";
-        /**
          * @description The answer for one series, and for one hypothesis.
          * @enum {string}
          */
@@ -18658,12 +18652,6 @@ export interface components {
          * @enum {string}
          */
         WaitReason: "login_limit" | "device_limit" | "no_answer" | "cancelled" | "other_backup";
-        /** @description One of them, with what the device's own screen shows for it now. */
-        WantedValue: {
-            /** @description What the device's own screen shows, as it is written there. */
-            shown?: string | null;
-            value: components["schemas"]["DeviceValue"];
-        };
         /** @description A certificate chain and its private key, in PEM. */
         WebTlsImport: {
             /**

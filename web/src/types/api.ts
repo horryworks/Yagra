@@ -2271,7 +2271,6 @@ export type SupportFailure = components['schemas']['SupportFailure'];
 export type DeviceOutcome = components['schemas']['DeviceOutcome'];
 export type DeviceValue = components['schemas']['DeviceValue'];
 export type DeviceReadEnd = components['schemas']['DeviceReadEnd'];
-export type ValueMatch = components['schemas']['ValueMatch'];
 
 /** What an import did: per-table counts plus what it skipped or changed and why. */
 export type ImportReport = components['schemas']['ImportReport'];

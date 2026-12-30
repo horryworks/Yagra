@@ -17,8 +17,8 @@
   - Each file has a receipt number, also in its name. `public.json` inside holds only the receipt number, the kind of file, the time and the Yagra version, so it can be posted publicly. The rest holds names and IP addresses.
   - "Report a problem…" in a node's menu opens the screen with that node chosen.
   - API: `POST /api/v1/system/support-files`, `GET` and `DELETE …/{id}`, `GET …/{id}/archive`. `GET /api/v1/system/support-bundle` still works.
-- **Settings ▸ Support can also ask for better support of a device.** Choose a device, tick the values you want monitored, and enter what the device's own screen shows for them now. The node's poller then reads what the device answers over SNMP and puts it in one file.
-  - The screen says whether each number you entered is among the answers. If one is not, "Read more of the device" reads a wider range.
+- **Settings ▸ Support can also ask for better support of a device.** Choose a device and press the button. What kind of device it is, its maker and its model are filled in when Yagra knows them; the model and the values you want monitored are optional. The node's poller then reads what the device answers over SNMP and puts it in one file.
+  - "Read more of the device" reads a wider range.
   - Routes, ARP, MAC tables, neighbors and the ranges known to hold passwords are never read. A value that holds a stored credential is left out; if one of the credentials cannot be read, no file is made. Names, addresses and serial numbers are replaced. This is a best effort: a name can remain in a maker's own range, so send the file privately.
   - A read stops at 50,000 values or 10 minutes, and the file and the screen say so. It can be stopped at any time.
   - Here `public.json` also holds the maker, the model, its SNMP model number and the OS version.

@@ -16,7 +16,7 @@ import { PageHeader } from '../components/ui/PageHeader';
 import { Page, Stack } from '../components/ui/Page';
 import { Card } from '../components/ui/Card';
 import { CheckField, Fields, FieldGroup, SaveNote } from '../components/ui/FormLayout';
-import { Field, RequiredMark, TextArea, TextInput } from '../components/ui/Field';
+import { Field, RequiredMark, Select, TextArea, TextInput } from '../components/ui/Field';
 import { DateTimeInput } from '../components/ui/WallTimeInput';
 import { Segmented } from '../components/ui/Segmented';
 import { Button } from '../components/ui/Button';
@@ -35,17 +35,17 @@ import { pollWhileVisible } from '../lib/sharedPoll';
 import { saveBlob } from '../lib/download';
 import { displayTimeZone } from '../lib/timeZone';
 import { formatBytes, formatCount, formatScheduleTime, unixToLocalInput } from '../lib/format';
-import type { DeviceOutcome, NodeGroup, SupportFile, SupportFileRequest, ValueMatch } from '../types/api';
+import { DEVICE_CLASSES, type NodeGroup, type SupportFile, type SupportFileRequest } from '../types/api';
 import {
-  canReadWider,
-  DEVICE_VALUE_UNITS,
   DEVICE_VALUES,
   deviceErrors,
   deviceRequest,
+  EMPTY_DEVICE,
   FILE_KEYS,
   isoOf,
   logsStartLate,
   logsWantedFrom,
+  NAME_MAX,
   nowS,
   OTHER_MAX,
   problemErrors,
@@ -53,10 +53,11 @@ import {
   PROGRESS_POLL_MS,
   SECTION_HOLDS,
   sectionRows,
-  SHOWN_MAX,
-  shownText,
   SUPPORT_KINDS,
+  withKnown,
+  withNode,
   type DeviceDraft,
+  type DeviceField,
   type ProblemDraft,
   type ProblemField,
   type SupportKind,
@@ -98,7 +99,7 @@ function SupportFileMaker() {
   const [params] = useSearchParams();
   const { nodeName } = useEntityNames();
   const [kind, setKind] = useState<SupportKind>('problem');
-  const [device, setDevice] = useState<DeviceDraft>({ node: null, wanted: {}, other: '' });
+  const [device, setDevice] = useState<DeviceDraft>(EMPTY_DEVICE);
   const [draft, setDraft] = useState<ProblemDraft>(() => {
     const id = params.get('node');
     return {
@@ -116,14 +117,16 @@ function SupportFileMaker() {
   /** The moment the logs of the file being made were asked from. */
   const wanted = useRef<number | null>(null);
 
-  /** Choose a node nobody picked from the list, if it is a device: only those can be read. */
+  /** Choose a node nobody picked from the list, if it is a device: only those can be read. What
+   *  Yagra knows it to be is filled in, unless something was typed meanwhile. */
   const chooseDevice = useCallback((id: string) => {
     api
       .getNode(id)
       .then((n) => {
-        if (n.kind === 'device') setDevice((d) => (d.node ? d : { ...d, node: { id, name: n.name } }));
+        if (n.kind !== 'device') return;
+        setDevice((d) => withKnown(d, n));
       })
-      // Left empty: the form asks for the node.
+      // Left empty: the form asks for what is missing.
       .catch(() => undefined);
   }, []);
   const opened = params.get('node');
@@ -266,8 +269,12 @@ function SupportFileMaker() {
               errors={tried ? deviceErrors(device) : {}}
               nodeLabel={labelOf(device.node)}
               onChange={(patch) => setDevice((d) => ({ ...d, ...patch }))}
+              onNode={(node) => {
+                setDevice((d) => withNode(d, node));
+                if (node) chooseDevice(node.id);
+              }}
               onAdded={(id) => {
-                setDevice((d) => ({ ...d, node: null }));
+                setDevice((d) => withNode(d, null));
                 chooseDevice(id);
               }}
             />
@@ -360,19 +367,22 @@ function DeviceForm({
   errors,
   nodeLabel,
   onChange,
+  onNode,
   onAdded,
 }: {
   draft: DeviceDraft;
   errors: ReturnType<typeof deviceErrors>;
   nodeLabel: string | undefined;
   onChange: (patch: Partial<DeviceDraft>) => void;
+  /** Another node, and so another device. */
+  onNode: (node: DeviceDraft['node']) => void;
   onAdded: (id: string) => void;
 }) {
   const { t } = useTranslation('system');
   const canAdd = useCan('manage_config');
   /** The folders for the add dialog; its being there is what opens the dialog. */
   const [adding, setAdding] = useState<NodeGroup[] | null>(null);
-  const said = (f: 'node' | 'wanted') => errors[f] && t(`support.device.error.${errors[f]}`);
+  const said = (f: DeviceField) => errors[f] && t(`support.device.error.${errors[f]}`);
   const openAdd = () => {
     api
       .listNodeGroups()
@@ -386,51 +396,58 @@ function DeviceForm({
         <NodePicker
           value={draft.node?.id ?? null}
           valueLabel={nodeLabel}
-          onChange={(node) => onChange({ node })}
+          onChange={onNode}
           placeholder={t('support.nodePick')}
           kind="device"
           action={canAdd ? { label: t('support.device.addNode'), onClick: openAdd } : undefined}
         />
       </Field>
-      <FieldGroup
-        label={
-          <>
-            {t('support.device.wanted')}
-            {/* Something written under "other" is enough on its own. */}
-            {draft.other.trim() === '' && <RequiredMark />}
-          </>
-        }
-        error={said('wanted')}
-      >
+      <Field label={t('nodes:field.deviceClass')} required error={said('class')}>
+        <Select
+          value={draft.deviceClass}
+          onChange={(e) => {
+            const picked = DEVICE_CLASSES.find((c) => c === e.target.value);
+            onChange({ deviceClass: picked ?? '' });
+          }}
+        >
+          <option value="">{t('support.device.classPick')}</option>
+          {DEVICE_CLASSES.map((c) => (
+            <option key={c} value={c}>
+              {t(`nodes:deviceClass.${c}`)}
+            </option>
+          ))}
+        </Select>
+      </Field>
+      <Field label={t('nodes:field.maker')} required error={said('vendor')}>
+        <TextInput
+          value={draft.vendor}
+          onChange={(e) => onChange({ vendor: e.target.value })}
+          maxLength={NAME_MAX}
+          placeholder={t('nodes:field.makerPlaceholder')}
+        />
+      </Field>
+      <Field label={t('nodes:field.model')}>
+        <TextInput
+          value={draft.model}
+          onChange={(e) => onChange({ model: e.target.value })}
+          maxLength={NAME_MAX}
+          placeholder={t('nodes:field.modelPlaceholder')}
+        />
+      </Field>
+      <FieldGroup label={t('support.device.wanted')}>
         <Stack gap={4}>
-          {DEVICE_VALUES.map((v) => {
-            const shown = draft.wanted[v];
-            const name = t(`support.device.value.${v}`);
-            return (
-              <div className="sup-want" key={v}>
-                <CheckField
-                  checked={shown !== undefined}
-                  onChange={(on) => {
-                    const wanted = { ...draft.wanted };
-                    if (on) wanted[v] = '';
-                    else delete wanted[v];
-                    onChange({ wanted });
-                  }}
-                  label={name}
-                />
-                {shown !== undefined && (
-                  <TextInput
-                    value={shown}
-                    onChange={(e) => onChange({ wanted: { ...draft.wanted, [v]: e.target.value } })}
-                    maxLength={SHOWN_MAX}
-                    placeholder={t('support.device.shown')}
-                    aria-label={`${name}: ${t('support.device.shown')}`}
-                    suffix={DEVICE_VALUE_UNITS[v]}
-                  />
-                )}
-              </div>
-            );
-          })}
+          {DEVICE_VALUES.map((v) => (
+            <CheckField
+              key={v}
+              checked={draft.wanted.includes(v)}
+              onChange={(on) =>
+                onChange({
+                  wanted: on ? [...draft.wanted, v] : draft.wanted.filter((w) => w !== v),
+                })
+              }
+              label={t(`support.device.value.${v}`)}
+            />
+          ))}
         </Stack>
       </FieldGroup>
       <Field label={t('support.device.other')}>
@@ -455,28 +472,6 @@ function DeviceForm({
         />
       )}
     </Fields>
-  );
-}
-
-const MATCH_TONE: Record<ValueMatch, 'up' | 'warning' | 'neutral'> = {
-  found: 'up',
-  not_found: 'warning',
-  unchecked: 'neutral',
-};
-
-/** Whether each number that was entered is among the device's answers. */
-function Values({ outcome }: { outcome: DeviceOutcome }) {
-  const { t } = useTranslation('system');
-  return (
-    <div className="sup-list">
-      {outcome.values.map((v) => (
-        <div className="sup-value" key={v.value}>
-          <span className="sup-name">{t(`support.device.value.${v.value}`)}</span>
-          {v.shown && <span className="sup-name">{shownText(v.value, v.shown)}</span>}
-          <Badge tone={MATCH_TONE[v.result]}>{t(`support.device.match.${v.result}`)}</Badge>
-        </div>
-      ))}
-    </div>
   );
 }
 
@@ -556,8 +551,7 @@ function Result({
               : []),
           ]}
         />
-        {device && device.values.length > 0 && <Values outcome={device} />}
-        {device && canReadWider(device) && (
+        {device && !device.wide && (
           <div>
             <Button variant="outline" onClick={onWider}>
               {t('support.device.wider')}

@@ -2,9 +2,9 @@
 //! Making a device support request (ADR-297 stage 4): what somebody wants monitored on one device,
 //! and what that device answers.
 //!
-//! The device is read by the poller that has it ([`yagra_ops::device_reads`]); what is in the
-//! answers is judged by [`yagra_ops::device_request`]; the route is in [`super::support`]. Nothing
-//! here names the node: the file says what the device is, never which one.
+//! The device is read by the poller that has it ([`yagra_ops::device_reads`]); the route is in
+//! [`super::support`]. Nothing here names the node: the file says what the device is, never which
+//! one.
 
 use super::error::{ApiError, ApiResult};
 use super::support::{json_file, not_assembled, ClientInfo, PublicDevice, PublicSummary};
@@ -15,14 +15,14 @@ use std::sync::Arc;
 use std::time::Instant;
 use yagra_base::repo::NodeWithNotes;
 use yagra_bus::DeviceReadRefusal;
-use yagra_common::NodeId;
+use yagra_common::{DeviceClass, NodeId};
 use yagra_ops::device_reads::NoRead;
-use yagra_ops::device_request::{DeviceOutcome, DeviceValue, Recording, WantedValue};
+use yagra_ops::device_request::{DeviceOutcome, DeviceValue, Recording};
 use yagra_ops::support_bundle::{self, BundleBuilder};
 use yagra_ops::support_files::{Ready, SupportFailure, SupportFileKind, SupportStep, Ticket};
 
-/// The longest text for what the device's screen shows, in characters.
-const MAX_SHOWN_CHARS: usize = 64;
+/// The longest maker and the longest model, in characters.
+const MAX_NAME_CHARS: usize = 100;
 /// The longest free text, in characters.
 const MAX_OTHER_CHARS: usize = 1000;
 
@@ -31,9 +31,15 @@ const MAX_OTHER_CHARS: usize = 1000;
 pub(crate) struct DeviceRequest {
     /// The device: a node that is monitored over SNMP.
     node_id: uuid::Uuid,
-    /// The values to monitor. A value named twice counts once.
+    /// What kind of device it is.
+    device_class: DeviceClass,
+    /// Its maker, in the person's own words: Yagra may not know it. 1 to 100 characters.
+    vendor: String,
+    /// Its model, when the person knows it. At most 100 characters.
+    model: Option<String>,
+    /// The values to monitor, when some matter more than others. A value named twice counts once.
     #[serde(default)]
-    wanted: Vec<WantedValue>,
+    wanted: Vec<DeviceValue>,
     /// Anything else to monitor, in the person's own words. At most 1000 characters.
     other: Option<String>,
     /// Also read the rest of the standard range and other makers' ranges.
@@ -46,56 +52,47 @@ pub(crate) struct DeviceRequest {
 /// The request as it goes into the file: without the node.
 #[derive(Serialize)]
 struct Entered<'a> {
-    wanted: &'a [WantedValue],
+    device_class: DeviceClass,
+    vendor: &'a str,
+    model: Option<&'a str>,
+    wanted: &'a [DeviceValue],
     other: Option<&'a str>,
     wide: bool,
     client: Option<&'a ClientInfo>,
 }
 
-fn blank_is_none(s: &mut Option<String>) {
-    *s = s
-        .take()
-        .map(|s| s.trim().to_owned())
-        .filter(|s| !s.is_empty());
-}
-
 impl DeviceRequest {
-    /// Tidy the entered text, and refuse a request that asks for nothing.
+    /// Tidy the entered text, and refuse one that is too long or does not say whose device it is.
     fn tidy(&mut self) -> ApiResult<()> {
         let mut seen: Vec<DeviceValue> = Vec::new();
         self.wanted.retain(|w| {
-            let first = !seen.contains(&w.value);
-            seen.push(w.value);
+            let first = !seen.contains(w);
+            seen.push(*w);
             first
         });
-        blank_is_none(&mut self.other);
-        for w in &mut self.wanted {
-            blank_is_none(&mut w.shown);
-            if w.shown
-                .as_ref()
-                .is_some_and(|s| s.chars().count() > MAX_SHOWN_CHARS)
-            {
+        for text in [&mut self.model, &mut self.other] {
+            *text = text
+                .take()
+                .map(|s| s.trim().to_owned())
+                .filter(|s| !s.is_empty());
+        }
+        self.vendor = self.vendor.trim().to_owned();
+        if self.vendor.is_empty() || self.vendor.chars().count() > MAX_NAME_CHARS {
+            return Err(ApiError::bad_request(
+                "invalid_vendor",
+                format!("vendor must be 1 to {MAX_NAME_CHARS} characters"),
+            ));
+        }
+        for (text, max, code, what) in [
+            (&self.model, MAX_NAME_CHARS, "invalid_model", "model"),
+            (&self.other, MAX_OTHER_CHARS, "invalid_other", "other"),
+        ] {
+            if text.as_ref().is_some_and(|s| s.chars().count() > max) {
                 return Err(ApiError::bad_request(
-                    "invalid_shown",
-                    format!("shown must be at most {MAX_SHOWN_CHARS} characters"),
+                    code,
+                    format!("{what} must be at most {max} characters"),
                 ));
             }
-        }
-        if self
-            .other
-            .as_ref()
-            .is_some_and(|s| s.chars().count() > MAX_OTHER_CHARS)
-        {
-            return Err(ApiError::bad_request(
-                "invalid_other",
-                format!("other must be at most {MAX_OTHER_CHARS} characters"),
-            ));
-        }
-        if self.wanted.is_empty() && self.other.is_none() {
-            return Err(ApiError::bad_request(
-                "nothing_wanted",
-                "name at least one value to monitor",
-            ));
         }
         if let Some(c) = &mut self.client {
             c.cut();
@@ -194,7 +191,6 @@ pub(super) async fn make(
             stopped: read.stopped.map(Into::into),
             left_out,
             wide: req.wide,
-            values: req.wanted.iter().map(|w| recording.find(w)).collect(),
         };
         let receipt = ticket.receipt();
         let device = PublicDevice {
@@ -203,21 +199,15 @@ pub(super) async fn make(
             sys_object_id: recording.sys_object_id(),
             os_version: node.os_version.as_deref(),
         };
-        let places: Vec<_> = outcome
-            .values
-            .iter()
-            .map(|v| {
-                serde_json::json!({
-                    "value": v.value, "shown": v.shown, "result": v.result, "found_at": v.places,
-                })
-            })
-            .collect();
         let mut b = BundleBuilder::for_device();
         for f in [
             json_file(
                 "request.json",
                 "What the person who asked entered",
                 &Entered {
+                    device_class: req.device_class,
+                    vendor: &req.vendor,
+                    model: req.model.as_deref(),
                     wanted: &req.wanted,
                     other: req.other.as_deref(),
                     wide: req.wide,
@@ -239,12 +229,6 @@ pub(super) async fn make(
                             .collect::<Vec<_>>()
                     }),
                 }),
-            )?,
-            json_file(
-                "device/values.json",
-                "Whether the numbers entered are among the answers, and at which OIDs. A guide \
-                 only: another reading can be equal, and a reading changes",
-                &places,
             )?,
             json_file(
                 "public.json",
@@ -290,43 +274,42 @@ mod tests {
     use axum::http::StatusCode;
     use yagra_common::Role;
 
-    fn request(wanted: Vec<WantedValue>, other: Option<&str>) -> DeviceRequest {
+    fn request(vendor: &str, model: Option<&str>, other: Option<&str>) -> DeviceRequest {
         DeviceRequest {
             node_id: uuid::Uuid::nil(),
-            wanted,
+            device_class: DeviceClass::Switch,
+            vendor: vendor.to_owned(),
+            model: model.map(str::to_owned),
+            wanted: Vec::new(),
             other: other.map(str::to_owned),
             wide: false,
             client: None,
         }
     }
 
-    fn cpu(shown: &str) -> WantedValue {
-        WantedValue {
-            value: DeviceValue::CpuPercent,
-            shown: Some(shown.to_owned()),
-        }
-    }
-
+    /// The maker is all that has to be written: the easier it is to ask, the more people do.
     #[test]
-    fn a_request_names_something_to_monitor() {
+    fn a_request_names_the_maker_and_nothing_else_is_needed() {
         let long = "x".repeat(MAX_OTHER_CHARS + 1);
+        let name = &long[..=MAX_NAME_CHARS];
         for (mut req, want) in [
-            (request(vec![], None), Some("nothing_wanted")),
-            (request(vec![], Some(" \n")), Some("nothing_wanted")),
-            (request(vec![], Some(&long)), Some("invalid_other")),
-            (
-                request(vec![cpu(&long[..MAX_SHOWN_CHARS + 1])], None),
-                Some("invalid_shown"),
-            ),
-            (request(vec![cpu(" ")], None), None),
-            (request(vec![], Some("fan speed")), None),
+            (request("Example", None, None), None),
+            (request("Example", Some("100"), Some("fan speed")), None),
+            (request(" ", None, None), Some("invalid_vendor")),
+            (request(name, None, None), Some("invalid_vendor")),
+            (request("Example", Some(name), None), Some("invalid_model")),
+            (request("Example", None, Some(&long)), Some("invalid_other")),
         ] {
             assert_eq!(req.tidy().err().map(|e| e.code()), want);
         }
-        let mut twice = request(vec![cpu("5"), cpu("6")], None);
-        twice.tidy().unwrap();
-        assert_eq!(twice.wanted.len(), 1);
-        assert_eq!(twice.wanted[0].shown.as_deref(), Some("5"));
+        let mut req = request(" Example ", Some(" "), Some(" \n"));
+        req.wanted = vec![DeviceValue::Fan, DeviceValue::Fan];
+        req.tidy().unwrap();
+        assert_eq!(
+            (req.vendor.as_str(), req.model, req.other),
+            ("Example", None, None)
+        );
+        assert_eq!(req.wanted, [DeviceValue::Fan]);
     }
 
     /// A node nobody polls ends with the reason, at once and through the router.
@@ -336,7 +319,7 @@ mod tests {
         const FILES: &str = "/api/v1/system/support-files";
         let st = live_state(pool).await;
         let token = tests_support::token(&st, Role::Admin);
-        let body = |node: &str| serde_json::json!({ "kind": "device", "node_id": node, "wanted": [{ "value": "cpu_percent", "shown": "12" }] });
+        let body = |node: &str| serde_json::json!({ "kind": "device", "node_id": node, "device_class": "switch", "vendor": "Example" });
         let missing = uuid::Uuid::new_v4().to_string();
         let (status, _) =
             tests_support::send(&st, "POST", FILES, &token, Some(body(&missing))).await;

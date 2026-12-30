@@ -2,17 +2,18 @@
 import { describe, expect, it } from 'vitest';
 import { unixToLocalInput } from '../lib/format';
 import {
-  canReadWider,
   deviceErrors,
   deviceRequest,
+  EMPTY_DEVICE,
   logsStartLate,
   logsWantedFrom,
   problemErrors,
   problemRequest,
   sectionRows,
-  shownText,
   supportHref,
   WHAT_MAX,
+  withKnown,
+  withNode,
   type DeviceDraft,
   type ProblemDraft,
 } from './supportFile';
@@ -82,25 +83,32 @@ describe('problemRequest', () => {
 describe('a device request', () => {
   const client = { userAgent: 'UA', language: 'ja', version: '1.0.0', timeZone: 'Asia/Tokyo' };
   const node = { id: 'n', name: 'sw-01' };
-  const draft: DeviceDraft = { node, wanted: { fan: ' ', cpu_percent: ' 12 ' }, other: ' ' };
+  const draft: DeviceDraft = {
+    node,
+    deviceClass: 'switch',
+    vendor: ' Example ',
+    model: ' ',
+    wanted: ['fan', 'cpu_percent'],
+    other: ' ',
+  };
 
-  it('needs a node and something to monitor, in words or by a tick', () => {
-    expect(deviceErrors({ node: null, wanted: {}, other: ' ' })).toEqual({
+  it('needs a node, what kind of device it is and its maker, and nothing more', () => {
+    expect(deviceErrors(EMPTY_DEVICE)).toEqual({
       node: 'nodeMissing',
-      wanted: 'wantedMissing',
+      class: 'classMissing',
+      vendor: 'vendorMissing',
     });
-    expect(deviceErrors(draft)).toEqual({});
-    expect(deviceErrors({ node, wanted: {}, other: 'VPN sessions' })).toEqual({});
+    expect(deviceErrors({ ...draft, wanted: [] })).toEqual({});
   });
 
-  it('sends the ticked values in the order of the form, an empty one without a number', () => {
+  it('sends the ticked values in the order of the form, and blanks as nothing', () => {
     expect(deviceRequest(draft, true, client)).toEqual({
       kind: 'device',
       node_id: 'n',
-      wanted: [
-        { value: 'cpu_percent', shown: '12' },
-        { value: 'fan', shown: null },
-      ],
+      device_class: 'switch',
+      vendor: 'Example',
+      model: null,
+      wanted: ['cpu_percent', 'fan'],
       other: null,
       wide: true,
       client: { user_agent: 'UA', language: 'ja', web_version: '1.0.0', time_zone: 'Asia/Tokyo' },
@@ -108,23 +116,14 @@ describe('a device request', () => {
     expect(deviceRequest({ ...draft, node: null }, false, client)).toBeNull();
   });
 
-  it('shows a bare number with its unit, and anything else as it was written', () => {
-    expect(shownText('cpu_percent', '12')).toBe('12 %');
-    expect(shownText('temperature', '38.5 °C')).toBe('38.5 °C');
-    expect(shownText('fan', '5400')).toBe('5400');
-  });
-
-  it('offers a wider read only while one could still find a number', () => {
-    const outcome = (wide: boolean, result: 'found' | 'not_found' | 'unchecked') => ({
-      rows: 1,
-      left_out: 0,
-      wide,
-      values: [{ value: 'fan' as const, result }],
-    });
-    expect(canReadWider(outcome(false, 'not_found'))).toBe(true);
-    expect(canReadWider(outcome(true, 'not_found'))).toBe(false);
-    expect(canReadWider(outcome(false, 'unchecked'))).toBe(false);
-    expect(canReadWider(outcome(false, 'found'))).toBe(false);
+  it('fills in what Yagra knows, over nothing that was entered', () => {
+    const known = { ...node, device_class: 'router' as const, vendor: 'Example', model: null };
+    const picked = withNode({ ...draft, model: '100' }, node);
+    expect(picked).toMatchObject({ node, deviceClass: '', vendor: '', model: '', wanted: draft.wanted });
+    expect(withKnown(picked, known)).toMatchObject({ deviceClass: 'router', vendor: 'Example', model: '' });
+    expect(withKnown({ ...picked, vendor: 'Other' }, known).vendor).toBe('Other');
+    // The answer for a node that is no longer the chosen one.
+    expect(withKnown(picked, { ...known, id: 'm' })).toBe(picked);
   });
 });
 

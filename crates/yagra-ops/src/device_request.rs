@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! What a device support request says about a device (ADR-297 stage 4): the values somebody wants
-//! monitored, the recording of what the device answers, and whether the one is in the other.
+//! monitored, and the recording of what the device answers.
 
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
 use yagra_bus::DeviceReadStop;
 use yagra_common::secret_scan::SecretScan;
 
@@ -16,37 +15,6 @@ pub enum DeviceValue {
     Temperature,
     PowerSupply,
     Fan,
-}
-
-/// One of them, with what the device's own screen shows for it now.
-#[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
-pub struct WantedValue {
-    pub value: DeviceValue,
-    /// What the device's own screen shows, as it is written there.
-    pub shown: Option<String>,
-}
-
-/// Whether what the screen shows is among the answers.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, utoipa::ToSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum ValueMatch {
-    /// The same number is in the answers. It may be another reading that happens to be equal.
-    Found,
-    /// It is not. The reading may also have changed since.
-    NotFound,
-    /// Nothing to compare: no number was entered, or one so small that it is everywhere.
-    Unchecked,
-}
-
-/// One wanted value and the outcome.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
-pub struct MatchedValue {
-    pub value: DeviceValue,
-    pub shown: Option<String>,
-    pub result: ValueMatch,
-    /// Where the number is, at most [`MAX_PLACES`]. For the maintainers; not part of the API.
-    #[serde(skip)]
-    pub places: Vec<String>,
 }
 
 /// Why the device was not read through.
@@ -82,15 +50,7 @@ pub struct DeviceOutcome {
     pub left_out: u32,
     /// Whether the wider range was read.
     pub wide: bool,
-    pub values: Vec<MatchedValue>,
 }
-
-/// How many places one value's number is listed at.
-pub const MAX_PLACES: usize = 50;
-/// A number below this is in every device many times over.
-const MIN_COMPARED: f64 = 2.0;
-/// The scales a reading is commonly sent at.
-const SCALES: [f64; 4] = [1.0, 10.0, 100.0, 1000.0];
 
 /// The answers of one device, in the format a simulated agent serves.
 pub struct Recording {
@@ -159,58 +119,6 @@ impl Recording {
             .find(|(oid, tag, _)| oid[..] == [1, 3, 6, 1, 2, 1, 1, 2, 0] && tag == "6")
             .map(|(_, _, value)| value.as_str())
     }
-
-    /// Whether the number the device's screen shows is among the answers.
-    #[must_use]
-    pub fn find(&self, wanted: &WantedValue) -> MatchedValue {
-        let number = wanted
-            .shown
-            .as_deref()
-            .and_then(|s| numbers(s).next())
-            .filter(|n| n.abs() >= MIN_COMPARED);
-        let places: Vec<String> = number.map_or_else(Vec::new, |n| {
-            self.rows
-                .iter()
-                .filter(|(_, tag, value)| holds(tag, value, n))
-                .take(MAX_PLACES)
-                .map(|(oid, _, _)| dotted(oid))
-                .collect()
-        });
-        MatchedValue {
-            value: wanted.value,
-            shown: wanted.shown.clone(),
-            result: match (number, places.is_empty()) {
-                (None, _) => ValueMatch::Unchecked,
-                (Some(_), true) => ValueMatch::NotFound,
-                (Some(_), false) => ValueMatch::Found,
-            },
-            places,
-        }
-    }
-}
-
-/// Whether an answer is `n`, or text holding it.
-fn holds(tag: &str, value: &str, n: f64) -> bool {
-    match tag {
-        "2" | "66" => value
-            .parse::<f64>()
-            .is_ok_and(|v| SCALES.iter().any(|s| (v - n * s).abs() < 0.001)),
-        "4" => numbers(value).any(|v| (v - n).abs() < 0.001),
-        "4x" => {
-            numbers(&String::from_utf8_lossy(&bytes_of(tag, value))).any(|v| (v - n).abs() < 0.001)
-        }
-        // Counters, clocks, addresses and OIDs are never what a screen shows as a level.
-        _ => false,
-    }
-}
-
-/// The numbers written in a text. A dotted version or address is not one.
-fn numbers(s: &str) -> impl Iterator<Item = f64> + '_ {
-    let mut seen = HashSet::new();
-    s.split(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-'))
-        .map(|w| w.trim_end_matches(['.', '-']))
-        .filter_map(|w| w.parse::<f64>().ok())
-        .filter(move |n| seen.insert(n.to_bits()))
 }
 
 fn arcs(s: &str) -> Option<Vec<u32>> {
@@ -265,36 +173,5 @@ mod tests {
             "in a text, in bytes, and spelled out in an index"
         );
         assert_eq!(r.to_bytes(), b"1.3|2|5\n");
-    }
-
-    #[test]
-    fn a_value_is_found_at_the_scales_a_device_sends_it_at() {
-        let r = Recording::parse(
-            "1.1|2|385\n1.2|66|42\n1.3|4|Fan 3 at 5400 rpm\n1.4|65|77\n1.5|64|10.0.0.88\n",
-        );
-        let find = |shown: Option<&str>| {
-            r.find(&WantedValue {
-                value: DeviceValue::Temperature,
-                shown: shown.map(str::to_owned),
-            })
-        };
-        for (shown, want, at) in [
-            (Some("38.5 °C"), ValueMatch::Found, vec!["1.1"]),
-            (Some("42%"), ValueMatch::Found, vec!["1.2"]),
-            (Some("5400"), ValueMatch::Found, vec!["1.3"]),
-            // Only a counter holds it, and an address.
-            (Some("77"), ValueMatch::NotFound, vec![]),
-            (Some("88"), ValueMatch::NotFound, vec![]),
-            (Some("OK"), ValueMatch::Unchecked, vec![]),
-            (Some("0"), ValueMatch::Unchecked, vec![]),
-            (None, ValueMatch::Unchecked, vec![]),
-        ] {
-            let got = find(shown);
-            assert_eq!(
-                (got.result, got.places),
-                (want, at.into_iter().map(str::to_owned).collect()),
-                "{shown:?}"
-            );
-        }
     }
 }

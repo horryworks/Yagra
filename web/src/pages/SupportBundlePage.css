@@ -34,13 +34,11 @@
   border-radius: var(--radius-sm);
 }
 
-.sup-row + .sup-row,
-.sup-value + .sup-value {
+.sup-row + .sup-row {
   border-top: 1px solid var(--border-color);
 }
 
-.sup-row > summary,
-.sup-value {
+.sup-row > summary {
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -99,19 +97,4 @@
 
 .sup-notices p {
   margin: 0;
-}
-
-/* A wanted value: as high without its field as with it, so ticking one moves nothing. */
-.sup-want {
-  display: flex;
-  align-items: center;
-  min-height: var(--control-h);
-}
-
-.sup-want > .ui-check {
-  flex: 0 0 160px;
-}
-
-.sup-value > .badge {
-  margin-left: auto;
 }

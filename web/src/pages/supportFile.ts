@@ -3,9 +3,10 @@
 // form needs before it can be sent, how far back the logs reach, and what each file is called.
 
 import type {
-  DeviceOutcome,
+  DeviceClass,
   DeviceReadEnd,
   DeviceValue,
+  NodeDetail,
   SupportFailure,
   SupportFile,
   SupportFileEntry,
@@ -13,7 +14,6 @@ import type {
   SupportNotice,
   SupportSection,
   SupportStep,
-  ValueMatch,
 } from '../types/api';
 import { localInputToUnix } from '../lib/format';
 
@@ -99,7 +99,7 @@ export function problemRequest(
 export const SUPPORT_KINDS = ['problem', 'device'] as const satisfies readonly SupportFile['kind'][];
 export type SupportKind = (typeof SUPPORT_KINDS)[number];
 
-/** The values a device request can name, each with the unit its field ends in. */
+/** The values a device request can name. */
 export const DEVICE_VALUES = [
   'cpu_percent',
   'memory_percent',
@@ -107,30 +107,61 @@ export const DEVICE_VALUES = [
   'power_supply',
   'fan',
 ] as const satisfies readonly DeviceValue[];
-export const DEVICE_VALUE_UNITS: Record<DeviceValue, string | undefined> = {
-  cpu_percent: '%',
-  memory_percent: '%',
-  temperature: '°C',
-  power_supply: undefined,
-  fan: undefined,
-};
 /** The longest texts core takes, in characters. */
-export const SHOWN_MAX = 64;
+export const NAME_MAX = 100;
 export const OTHER_MAX = 1000;
 
 export interface DeviceDraft {
   node: { id: string; name: string } | null;
-  /** The values ticked, each with what the device's own screen shows for it. */
-  wanted: Partial<Record<DeviceValue, string>>;
+  deviceClass: DeviceClass | '';
+  vendor: string;
+  model: string;
+  wanted: readonly DeviceValue[];
   other: string;
 }
 
+export const EMPTY_DEVICE: DeviceDraft = {
+  node: null,
+  deviceClass: '',
+  vendor: '',
+  model: '',
+  wanted: [],
+  other: '',
+};
+
+export type DeviceField = 'node' | 'class' | 'vendor';
+
 /** The fields still wrong, each with the last part of its `support.device.error.*` key. */
-export function deviceErrors(d: DeviceDraft): Partial<Record<'node' | 'wanted', string>> {
-  const out: Partial<Record<'node' | 'wanted', string>> = {};
+export function deviceErrors(d: DeviceDraft): Partial<Record<DeviceField, string>> {
+  const out: Partial<Record<DeviceField, string>> = {};
   if (d.node === null) out.node = 'nodeMissing';
-  if (Object.keys(d.wanted).length === 0 && d.other.trim() === '') out.wanted = 'wantedMissing';
+  if (d.deviceClass === '') out.class = 'classMissing';
+  if (d.vendor.trim() === '') out.vendor = 'vendorMissing';
   return out;
+}
+
+/** Another node, and so another device: what described the last one goes. */
+export const withNode = (d: DeviceDraft, node: DeviceDraft['node']): DeviceDraft => ({
+  ...d,
+  node,
+  deviceClass: '',
+  vendor: '',
+  model: '',
+});
+
+/** Fill in what Yagra knows the chosen node to be, over nothing that was entered meanwhile. */
+export function withKnown(
+  d: DeviceDraft,
+  n: Pick<NodeDetail, 'id' | 'name' | 'device_class' | 'vendor' | 'model'>,
+): DeviceDraft {
+  if (d.node && d.node.id !== n.id) return d;
+  return {
+    ...d,
+    node: { id: n.id, name: n.name },
+    deviceClass: d.deviceClass || (n.device_class ?? ''),
+    vendor: d.vendor || (n.vendor ?? ''),
+    model: d.model || (n.model ?? ''),
+  };
 }
 
 /** The request for a draft with no errors left. */
@@ -139,33 +170,20 @@ export function deviceRequest(
   wide: boolean,
   client: Client,
 ): SupportFileRequest | null {
-  if (d.node === null) return null;
+  if (d.node === null || d.deviceClass === '') return null;
   return {
     kind: 'device',
     node_id: d.node.id,
-    wanted: DEVICE_VALUES.flatMap((value) => {
-      const shown = d.wanted[value];
-      return shown === undefined ? [] : [{ value, shown: shown.trim() || null }];
-    }),
+    device_class: d.deviceClass,
+    vendor: d.vendor.trim(),
+    model: d.model.trim() || null,
+    wanted: DEVICE_VALUES.filter((v) => d.wanted.includes(v)),
     other: d.other.trim() || null,
     wide,
     client: clientBody(client),
   };
 }
 
-/** What was entered, with its unit unless the person wrote one. */
-export const shownText = (value: DeviceValue, shown: string): string =>
-  /^[\d.]+$/.test(shown) ? `${shown} ${DEVICE_VALUE_UNITS[value] ?? ''}`.trim() : shown;
-
-/** Whether reading more of the device could still find a number that was entered. */
-export const canReadWider = (o: DeviceOutcome): boolean =>
-  !o.wide && o.values.some((v) => v.result === 'not_found');
-
-export const VALUE_MATCHES = [
-  'found',
-  'not_found',
-  'unchecked',
-] as const satisfies readonly ValueMatch[];
 export const DEVICE_READ_ENDS = [
   'rows',
   'time',
@@ -235,7 +253,6 @@ export const FILE_KEYS: Readonly<Record<string, string>> = {
   'request.json': 'request',
   'public.json': 'public',
   'device/identity.json': 'deviceIdentity',
-  'device/values.json': 'deviceValues',
   'device/walk.snmprec': 'deviceWalk',
   'node/identity.json': 'nodeIdentity',
   'node/interfaces.json': 'nodeInterfaces',

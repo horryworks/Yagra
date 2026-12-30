@@ -105,7 +105,15 @@ test.describe('when the file is there', () => {
 test.describe('a device support request', () => {
   const NODE = '00000000-0000-4000-8000-000000000001';
   const nodeOf = (kind: string) => ({
-    '/api/v1/nodes/{node_id}': { ...(defaultBodyFor('/api/v1/nodes/{node_id}') as object), kind },
+    '/api/v1/nodes/{node_id}': {
+      ...(defaultBodyFor('/api/v1/nodes/{node_id}') as object),
+      id: NODE,
+      kind,
+      device_class: 'switch',
+      vendor: 'Example',
+      model: '100',
+    },
+    '/api/v1/nodes': { nodes: [{ id: NODE, name: 'sw-01', address: '192.0.2.10', kind }], next_cursor: null },
   });
   const device = {
     ...ready,
@@ -121,10 +129,6 @@ test.describe('a device support request', () => {
       stopped: 'time',
       left_out: 2,
       wide: false,
-      values: [
-        { value: 'cpu_percent', shown: '12', result: 'found' },
-        { value: 'temperature', shown: '38.5', result: 'not_found' },
-      ],
     },
   };
   test.use({
@@ -133,17 +137,21 @@ test.describe('a device support request', () => {
     },
   });
 
-  test('says what was found, what is missing, and reads more when asked', async ({ page, mock }) => {
+  test('fills in what the device is, says what is missing, and reads more when asked', async ({ page, mock }) => {
     await page.goto(`${PATH}?node=${NODE}`);
     await page.getByRole('button', { name: 'Request device support' }).click();
+    await expect(page.getByLabel(/^Device class/)).toHaveValue('switch');
+    await expect(page.getByLabel(/^Maker/)).toHaveValue('Example');
+    await expect(page.getByLabel('Model', { exact: true })).toHaveValue('100');
+    const sent = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith(FILES));
     await page.getByRole('button', { name: 'Make file' }).click();
-    await expect(page.getByText('Choose at least one value')).toBeVisible();
-    await page.getByLabel('CPU', { exact: true }).check();
-    await page.getByLabel('CPU: Value now').fill('12');
-    await page.getByRole('button', { name: 'Make file' }).click();
+    expect((await sent).postDataJSON()).toMatchObject({
+      device_class: 'switch',
+      vendor: 'Example',
+      model: '100',
+      wanted: [],
+    });
 
-    await expect(page.locator('.sup-value').filter({ hasText: 'CPU' }).getByText('Found')).toBeVisible();
-    await expect(page.getByText('Not found')).toBeVisible();
     await expect(page.getByText(/time limit was reached/)).toBeVisible();
     await expect(page.getByText(/^2 values are left out/)).toBeVisible();
     await expect(page.getByText('Names may remain')).toBeVisible();
@@ -151,6 +159,21 @@ test.describe('a device support request', () => {
     await expect
       .poll(() => mock.served.filter((r) => r === `POST ${FILES}`).length)
       .toBe(2);
+  });
+
+  test('another device takes the place of the one that was filled in', async ({ page }) => {
+    await page.goto(`${PATH}?node=${NODE}`);
+    await page.getByRole('button', { name: 'Request device support' }).click();
+    const maker = page.getByLabel(/^Maker/);
+    await expect(maker).toHaveValue('Example');
+    await maker.fill('something else');
+    await page.locator('.nodepick-clear').click();
+    await expect(maker).toHaveValue('');
+    await page.getByRole('button', { name: 'Make file' }).click();
+    await expect(page.getByText('Enter the maker')).toBeVisible();
+    await page.locator('.nodepick-trigger').click();
+    await page.getByRole('option').first().click();
+    await expect(maker).toHaveValue('Example');
   });
 
   test('only devices are offered', async ({ page }) => {

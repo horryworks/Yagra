@@ -191,7 +191,6 @@ import {
   SUPPORT_NOTICES,
   SUPPORT_SECTIONS,
   SUPPORT_STEPS,
-  VALUE_MATCHES,
 } from './pages/supportFile';
 import { RETENTION_FIELDS, RETENTION_SUBJECTS } from './pages/retentionSettings';
 import {
@@ -1094,7 +1093,6 @@ describe('i18n coverage for enum-driven dynamic keys', () => {
     expectKeys('support failure', locales, 'support.failure.', [...SUPPORT_FAILURES, 'gone', 'download']);
     expectKeys('support kind', locales, 'support.kind.', SUPPORT_KINDS);
     expectKeys('device value', locales, 'support.device.value.', DEVICE_VALUES);
-    expectKeys('device value match', locales, 'support.device.match.', VALUE_MATCHES);
     expectKeys('device read end', locales, 'support.device.stopped.', DEVICE_READ_ENDS);
   });
 

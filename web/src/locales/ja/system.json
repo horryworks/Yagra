@@ -361,7 +361,7 @@
     "device": {
       "addNode": "ノードを追加",
       "wanted": "監視したい値",
-      "shown": "今の値",
+      "classPick": "選んでください",
       "other": "ほかに監視したい値",
       "otherExample": "例: VPN のセッション数",
       "rows": "{{n}} 件",
@@ -374,11 +374,6 @@
         "power_supply": "電源",
         "fan": "ファン"
       },
-      "match": {
-        "found": "見つかりました",
-        "not_found": "見つかりません",
-        "unchecked": "照合していません"
-      },
       "stopped": {
         "rows": "大きさの上限に達したので、途中までです。",
         "time": "時間の上限に達したので、途中までです。",
@@ -387,7 +382,8 @@
       "leftOutRows": "{{n}} 件は入っていません。秘密の値が見つかりました。",
       "error": {
         "nodeMissing": "ノードを選んでください",
-        "wantedMissing": "1 つ以上選んでください"
+        "classMissing": "機器の種類を選んでください",
+        "vendorMissing": "メーカーを入力してください"
       }
     },
     "step": {
@@ -469,7 +465,6 @@
       "coreMetrics": "core の内部カウンター",
       "request": "監視したい値",
       "deviceIdentity": "メーカー・機種・OS と、今集めている項目",
-      "deviceValues": "入力した値が見つかった場所",
       "deviceWalk": "機器の SNMP の応答"
     }
   },

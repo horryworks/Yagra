@@ -369,7 +369,7 @@
     "device": {
       "addNode": "Add node",
       "wanted": "Values to monitor",
-      "shown": "Value now",
+      "classPick": "Choose one",
       "other": "Anything else",
       "otherExample": "Example: number of VPN sessions",
       "rows": "{{n}} values",
@@ -382,11 +382,6 @@
         "power_supply": "Power supply",
         "fan": "Fan"
       },
-      "match": {
-        "found": "Found",
-        "not_found": "Not found",
-        "unchecked": "Not compared"
-      },
       "stopped": {
         "rows": "The device was not read to the end: the size limit was reached.",
         "time": "The device was not read to the end: the time limit was reached.",
@@ -395,7 +390,8 @@
       "leftOutRows": "{{n}} values are left out: a secret was found in them.",
       "error": {
         "nodeMissing": "Choose a node",
-        "wantedMissing": "Choose at least one value"
+        "classMissing": "Choose what kind of device it is",
+        "vendorMissing": "Enter the maker"
       }
     },
     "step": {
@@ -477,7 +473,6 @@
       "coreMetrics": "Internal counters of core",
       "request": "Values to monitor",
       "deviceIdentity": "Maker, model, OS and what is collected today",
-      "deviceValues": "Where the entered values were found",
       "deviceWalk": "What the device answers over SNMP"
     }
   },
