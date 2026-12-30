@@ -806,7 +806,9 @@ mod tests {
     use std::sync::{Arc, Mutex};
     use yagra_cloud::sync::CloudDirectory;
     use yagra_common::Role;
-    use yagra_transport::{CloudInventory, CloudListedDevice, CloudSiteInfo, CloudUsage};
+    use yagra_transport::{
+        CloudInventory, CloudListedDevice, CloudSiteInfo, CloudUsage, ReadShape,
+    };
 
     const ORGS: &str = "/api/v1/cloud/orgs";
 
@@ -878,6 +880,13 @@ mod tests {
         }
         async fn usage(&self, _: &CloudOrg, _: &str) -> Result<CloudUsage, CloudFetchError> {
             Err(CloudFetchError::Network)
+        }
+        async fn shapes(&self, _: &CloudOrg, _: &str) -> Result<Vec<ReadShape>, CloudFetchError> {
+            Ok(vec![ReadShape {
+                read: "self",
+                outcome: "ok",
+                ..ReadShape::default()
+            }])
         }
     }
 
@@ -1006,6 +1015,21 @@ mod tests {
         assert_eq!(list[0]["sync_requested"], false);
         assert_eq!(list[0]["usage"], serde_json::Value::Null);
 
+        // A problem report asks each, and says nothing of whose they are.
+        let mut b = yagra_ops::support_bundle::BundleBuilder::new(1);
+        super::super::support_cloud::add(&mut b, admin)
+            .await
+            .unwrap();
+        let text = String::from_utf8(b.bytes_of("cloud/organizations.json").unwrap().to_vec());
+        let text = text.unwrap();
+        let file: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(file.as_array().unwrap().len(), 2, "{file}");
+        assert_eq!(file[0]["reads"][0]["read"], "self");
+        assert_eq!(file[0]["devices_listed"], 1);
+        for no in ["Acme", "Globex", "org-1", "typed", id.as_str()] {
+            assert!(!text.contains(no), "{no}: {text}");
+        }
+
         // Paused: the button is refused, and the interval is held to its band.
         let put =
             |enabled: bool, secs: u32| Some(json!({ "enabled": enabled, "interval_secs": secs }));
@@ -1015,6 +1039,10 @@ mod tests {
         assert_eq!(status, StatusCode::NO_CONTENT);
         let (status, _) = send(&st, "POST", &format!("{one}/sync"), &operator, None).await;
         assert_eq!(status, StatusCode::CONFLICT);
+        let asked = super::super::support_cloud::organizations(admin).await;
+        let asked = serde_json::to_value(asked.unwrap()).unwrap();
+        assert_eq!(asked[0]["reads"], json!([]), "a disabled one is left alone");
+        assert_eq!(asked[1]["reads"][0]["outcome"], "ok");
 
         // What the request leaves out stays as it was.
         let mut more = put(false, 600).unwrap();

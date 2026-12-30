@@ -218,6 +218,13 @@ impl yagra_cloud::sync::CloudDirectory for NoCloud {
     ) -> Result<yagra_transport::CloudUsage, yagra_transport::CloudFetchError> {
         Err(yagra_transport::CloudFetchError::Network)
     }
+    async fn shapes(
+        &self,
+        _: &yagra_cloud::CloudOrg,
+        _: &str,
+    ) -> Result<Vec<yagra_transport::ReadShape>, yagra_transport::CloudFetchError> {
+        Err(yagra_transport::CloudFetchError::Network)
+    }
 }
 
 /// The Meraki Dashboard the live fixture talks to: reachable, and empty.

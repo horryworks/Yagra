@@ -19,7 +19,7 @@ use yagra_base::device_import::sync::{RunningSyncs, SyncError, SyncFailure, Sync
 use yagra_base::secrets::CredentialStore;
 use yagra_common::cloud::CloudProvider;
 use yagra_transport::{
-    CloudApi, CloudFetchError, CloudInventory, CloudOrgInfo, CloudUsage, WireOrigin,
+    CloudApi, CloudFetchError, CloudInventory, CloudOrgInfo, CloudUsage, ReadShape, WireOrigin,
 };
 
 use crate::import::{pick_automatic, CloudImporter};
@@ -76,6 +76,9 @@ pub trait CloudDirectory: Send + Sync {
     ) -> Result<CloudInventory, CloudFetchError>;
 
     async fn usage(&self, org: &CloudOrg, token: &str) -> Result<CloudUsage, CloudFetchError>;
+
+    /// The shape of what the service answers for `org`, for a problem report.
+    async fn shapes(&self, org: &CloudOrg, token: &str) -> Result<Vec<ReadShape>, CloudFetchError>;
 }
 
 /// The real services, through `yagra-transport`.
@@ -136,6 +139,12 @@ impl CloudDirectory for ServiceApi {
 
     async fn usage(&self, org: &CloudOrg, token: &str) -> Result<CloudUsage, CloudFetchError> {
         self.api(org.provider, &org.api_host, token).usage().await
+    }
+
+    async fn shapes(&self, org: &CloudOrg, token: &str) -> Result<Vec<ReadShape>, CloudFetchError> {
+        self.api(org.provider, &org.api_host, token)
+            .shapes(&org.org_id)
+            .await
     }
 }
 

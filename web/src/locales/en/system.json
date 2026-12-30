@@ -753,7 +753,12 @@
       "notConfigured": "Not configured",
       "pollingPaused": "Connected · polling paused",
       "connected_one": "Connected · {{count}} org",
-      "connected_other": "Connected · {{count}} orgs"
+      "connected_other": "Connected · {{count}} orgs",
+      "readFailed": "Last read failed"
+    },
+    "beta": "Beta",
+    "mist": {
+      "desc": "Read-only API monitoring of your Juniper Mist devices"
     },
     "meraki": {
       "desc": "Read-only Dashboard API monitoring of your Meraki organizations"

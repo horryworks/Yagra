@@ -16,11 +16,12 @@ import type { Chip } from './chip';
 import { merakiChip, type MerakiStatus } from './merakiStatus';
 import { netboxChip, type NetboxStatus } from './netboxStatus';
 import { censusChip, type CensusStatus } from './censusStatus';
+import { cloudChip, cloudProviderPath } from './cloudOrgs';
 import { GIT_REMOTE_PATH, gitRemoteChip } from './gitRemote';
 
 /** Every integration with a tile. `as const` so it is iterable at runtime — the property the i18n
  *  key coverage test needs, and the reason `extensibility.md` §4 asks for this shape. */
-export const INTEGRATION_IDS = ['meraki', 'netbox', 'census', 'git'] as const;
+export const INTEGRATION_IDS = ['meraki', 'mist', 'netbox', 'census', 'git'] as const;
 export type IntegrationId = (typeof INTEGRATION_IDS)[number];
 
 /** One catalogue tile. */
@@ -32,6 +33,9 @@ export interface IntegrationCard {
   nameKey: string;
   /** One line saying what integrating it does — ADR-055 R3, at the tile rather than on hover. */
   descKey: string;
+  /** Shown as "Beta" on the tile: built from the published API and not yet confirmed against a real
+   *  account (ADR-299 names what takes the mark off). */
+  beta?: true;
   /** Read this integration's current state and reduce it to a chip.
    *
    *  Rejections are the caller's to classify: a load failure is the *page's* concern and is
@@ -60,6 +64,14 @@ export const INTEGRATIONS: Record<IntegrationId, IntegrationCard> = {
           : { kind: 'connected', orgs: orgs.length, pollingOn: polling.enabled };
       return merakiChip(status);
     },
+  },
+  mist: {
+    id: 'mist',
+    path: cloudProviderPath('mist'),
+    nameKey: 'cloud.provider.mist',
+    descKey: 'integrations.mist.desc',
+    beta: true,
+    probe: async (): Promise<Chip> => cloudChip('mist', await api.listCloudOrgs()),
   },
   netbox: {
     id: 'netbox',

@@ -9,6 +9,7 @@
 import type { TFunction } from 'i18next';
 import type { ColumnFilterSpec } from '../../lib/columnFilter';
 import { sortRows } from '../../lib/tableSort';
+import type { Chip } from './chip';
 import {
   CLOUD_PROVIDERS,
   MERAKI_DEVICE_STATES,
@@ -37,6 +38,23 @@ export function cloudOrgPath(org: Pick<CloudOrg, 'provider' | 'id'>): string {
  *  collection fault. The page reads the service off the organization. */
 export function cloudOrgPathById(id: string): string {
   return `/settings/integrations/cloud/org/${encodeURIComponent(id)}`;
+}
+
+/** The catalogue tile's chip. A failure comes before a pause, and a pause before the count: the
+ *  other order lets "3 orgs" cover one that cannot be read. */
+export function cloudChip(
+  provider: CloudProvider,
+  orgs: readonly Pick<CloudOrg, 'provider' | 'enabled' | 'last_sync_ok' | 'collect_failure'>[],
+): Chip {
+  const mine = orgs.filter((o) => o.provider === provider);
+  const on = mine.filter((o) => o.enabled);
+  if (mine.length === 0) return { labelKey: 'integrations.status.notConfigured', tone: 'idle' };
+  // `=== false`: null is an organization that has not been read yet.
+  if (on.some((o) => o.last_sync_ok === false || o.collect_failure != null)) {
+    return { labelKey: 'integrations.status.readFailed', tone: 'muted' };
+  }
+  if (on.length === 0) return { labelKey: 'integrations.status.pollingPaused', tone: 'paused' };
+  return { labelKey: 'integrations.status.connected', count: mine.length, tone: 'ok' };
 }
 
 /** The one token field a request carries, or `null` while it cannot be sent. Never both: the server

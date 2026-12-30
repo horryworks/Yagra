@@ -7,7 +7,7 @@ use std::time::Duration;
 use yagra_common::cloud::{CloudDeviceKind, CloudProvider};
 use yagra_common::WlanBand;
 
-use crate::{mist, WireOrigin};
+use crate::{mist, ReadShape, WireOrigin};
 
 /// Why a read of a service's API failed. Closed, so the reason can be stored and shown: a string
 /// would carry whatever the service wrote in its answer.
@@ -51,6 +51,16 @@ impl CloudFetchError {
             Self::Network => "unreachable",
             Self::Malformed => "malformed",
             Self::Truncated => "truncated",
+        }
+    }
+
+    /// The HTTP status, when the service answered with one that is no success.
+    #[must_use]
+    pub const fn http_status(self) -> Option<u16> {
+        match self {
+            Self::Auth(s) | Self::Status(s) => Some(s),
+            Self::RateLimited => Some(429),
+            Self::Config | Self::Network | Self::Malformed | Self::Truncated => None,
         }
     }
 
@@ -212,6 +222,14 @@ impl CloudApi<'_> {
     pub async fn usage(&self) -> Result<CloudUsage, CloudFetchError> {
         match self.provider {
             CloudProvider::Mist => mist::Session::new(self)?.usage().await,
+        }
+    }
+
+    /// The shape of one page of everything this reads, for a problem report. A read that fails is in
+    /// the answer; `Err` is a session that could not be built.
+    pub async fn shapes(&self, org_id: &str) -> Result<Vec<ReadShape>, CloudFetchError> {
+        match self.provider {
+            CloudProvider::Mist => mist::Session::new(self)?.shapes(org_id).await,
         }
     }
 

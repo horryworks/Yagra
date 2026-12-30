@@ -6,6 +6,7 @@
 // claim the same path, and that the placeholder tile really is gone rather than moved.
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
+import { matchPath } from 'react-router-dom';
 import { INTEGRATION_IDS, INTEGRATIONS, integrationCards } from './registry';
 import { CHIP_TONES, blockedChip, chipLabel, loadingChip } from './chip';
 import { merakiChip } from './merakiStatus';
@@ -29,13 +30,21 @@ describe('the integrations registry', () => {
   it('links every tile at a route the settings group actually serves', () => {
     // A tile that links nowhere renders as a card that does nothing when clicked — no compile
     // error, no runtime error, and nothing else in the tree compares these two lists.
-    const routes = readFileSync('src/routeGroups/settings.tsx', 'utf8');
+    // Matched, not searched for: a cloud service's page is one route with a parameter.
+    const source = readFileSync('src/routeGroups/settings.tsx', 'utf8');
+    const routes = [...source.matchAll(/ path="([^"]+)"/g)].map((m) => m[1]);
+    expect(routes.length).toBeGreaterThan(20);
     for (const card of integrationCards()) {
       const relative = card.path.replace('/settings/', '');
-      expect(routes, `${card.id} links to ${card.path}, which settings.tsx does not route`).toContain(
-        `path="${relative}"`,
-      );
+      expect(
+        routes.some((r) => matchPath(r, `/${relative}`) !== null),
+        `${card.id} links to ${card.path}, which settings.tsx does not route`,
+      ).toBe(true);
     }
+  });
+
+  it('marks as beta only what no real account has confirmed', () => {
+    expect(integrationCards().filter((c) => c.beta).map((c) => c.id)).toEqual(['mist']);
   });
 
   it('gives no two tiles the same destination', () => {
@@ -47,7 +56,7 @@ describe('the integrations registry', () => {
     // The point of the registry: adding a third integration must not mean editing the page.
     // ⚠️ Read as text because there is nothing else that could notice the JSX growing a tile back.
     const page = readFileSync('src/pages/integrations/IntegrationsCatalogPage.tsx', 'utf8');
-    for (const vendor of ['meraki', 'netbox']) {
+    for (const vendor of ['meraki', 'netbox', 'cloud']) {
       expect(page.toLowerCase(), `the catalogue page names ${vendor} directly again`).not.toContain(
         `/settings/integrations/${vendor}`,
       );

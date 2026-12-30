@@ -9,10 +9,13 @@
 //!   the specification, so they are used when they are there and never relied on: without them a
 //!   listing ends at an empty page. A short page is not an end — the service may grant fewer rows
 //!   than asked for.
-//! * **Unknown fields are never read into memory.** The rows below name the few this needs. In
-//!   particular an inventory row's `magic` is the device's claim code, and is not one of them.
+//! * **Only named fields are read.** The rows below name the few this needs. In particular an
+//!   inventory row's `magic` is the device's claim code, and is not one of them. The one place that
+//!   looks at whole answers is [`Session::shapes`], which keeps types and counts, not values.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::LazyLock;
+use std::time::{Duration, Instant};
 
 use reqwest::header::{HeaderMap, HeaderValue, ACCEPT, AUTHORIZATION};
 use serde::de::DeserializeOwned;
@@ -26,6 +29,7 @@ use crate::cloud::{
     CloudApi, CloudCollected, CloudFetchError, CloudHealth, CloudInventory, CloudListedDevice,
     CloudOrgInfo, CloudRadio, CloudReading, CloudSiteInfo, CloudUsage,
 };
+use crate::shape::{is_word, Describer, Keep, ReadShape};
 use crate::WireOrigin;
 
 /// Rows asked for per page. What the service grants may be fewer.
@@ -45,11 +49,15 @@ pub(crate) struct Session {
     wire: Option<WireOrigin>,
 }
 
+type Query<'a> = &'a [(&'a str, &'a str)];
+
 /// What one request came back with.
 struct Answer {
     body: Vec<u8>,
     /// The listing's whole size, when the service says it.
     total: Option<usize>,
+    /// The page size it granted, when it says that.
+    limit: Option<usize>,
 }
 
 impl Session {
@@ -101,11 +109,11 @@ impl Session {
             _ if !status.is_success() => return Err(CloudFetchError::Status(status.as_u16())),
             _ => {}
         }
-        let total = resp
-            .headers()
-            .get("x-page-total")
-            .and_then(|v| v.to_str().ok())
-            .and_then(|v| v.trim().parse().ok());
+        let said = |header: &str| {
+            let v = resp.headers().get(header)?.to_str().ok()?;
+            v.trim().parse().ok()
+        };
+        let (total, limit) = (said("x-page-total"), said("x-page-limit"));
         let mut body = Vec::new();
         loop {
             match resp.chunk().await {
@@ -114,7 +122,7 @@ impl Session {
                     return Err(CloudFetchError::Malformed);
                 }
                 Ok(Some(chunk)) => body.extend_from_slice(&chunk),
-                Ok(None) => return Ok(Answer { body, total }),
+                Ok(None) => return Ok(Answer { body, total, limit }),
                 Err(e) => {
                     tracing::debug!(error = %e.without_url(), path, "mist answer was cut off");
                     return Err(CloudFetchError::Network);
@@ -238,6 +246,70 @@ impl Session {
         .await
     }
 
+    /// One page of each thing read here, as its shape. One read failing leaves the others, unless it
+    /// says the next would fail too.
+    pub(crate) async fn shapes(&self, org_id: &str) -> Result<Vec<ReadShape>, CloudFetchError> {
+        let org = checked_id(org_id)?;
+        let page = [("limit", PAGE_LIMIT), ("page", "1")];
+        let stats = [page[0], page[1], ("type", "all")];
+        let reads: [(&'static str, String, Query<'_>); 5] = [
+            ("self", "/api/v1/self".to_owned(), &[]),
+            ("self/usage", "/api/v1/self/usage".to_owned(), &[]),
+            ("sites", format!("/api/v1/orgs/{org}/sites"), &page),
+            ("inventory", format!("/api/v1/orgs/{org}/inventory"), &page),
+            (
+                "stats/devices",
+                format!("/api/v1/orgs/{org}/stats/devices"),
+                &stats,
+            ),
+        ];
+        let began = Instant::now();
+        let mut out = Vec::new();
+        for (read, path, query) in reads {
+            if began.elapsed() > SHAPES_BUDGET {
+                break;
+            }
+            let asked = Instant::now();
+            let answer = self.get(&path, query).await;
+            let mut shape = ReadShape {
+                read,
+                outcome: "ok",
+                millis: u64::try_from(asked.elapsed().as_millis()).unwrap_or(u64::MAX),
+                ..ReadShape::default()
+            };
+            let failed = match answer {
+                Ok(answer) => {
+                    shape.bytes = answer.body.len();
+                    shape.header_total = answer.total;
+                    shape.header_limit = answer.limit;
+                    let now = yagra_common::clock::now_unix_s();
+                    // A page of statistics is megabytes, and every field of it is looked at.
+                    let (described, done) = tokio::task::spawn_blocking(move || {
+                        let done = describe(&answer.body, &mut shape, now);
+                        (shape, done)
+                    })
+                    .await
+                    .map_err(|_| CloudFetchError::Malformed)?;
+                    shape = described;
+                    done.err()
+                }
+                Err(why) => Some(why),
+            };
+            if let Some(why) = failed {
+                shape.outcome = why.token();
+                shape.http_status = why.http_status();
+            }
+            out.push(shape);
+            if matches!(
+                failed,
+                Some(CloudFetchError::Network | CloudFetchError::RateLimited)
+            ) {
+                break;
+            }
+        }
+        Ok(out)
+    }
+
     /// What the asked-for devices are doing.
     ///
     /// The specification does not say whether a device that has been gone for long stays in the
@@ -320,6 +392,73 @@ impl Session {
         }
         Ok(out)
     }
+}
+
+/// How long [`Session::shapes`] goes on starting reads.
+const SHAPES_BUDGET: Duration = Duration::from_secs(90);
+
+/// Every field name in the published answers this reads, so that a name that is not one can be told
+/// from a port or a name somebody chose.
+static FIELDS: LazyLock<HashSet<&str>> =
+    LazyLock::new(|| include_str!("mist_fields.txt").split_whitespace().collect());
+
+/// The fields whose values a problem report carries: states, models, versions and measurements.
+/// 🚨 Nothing that names a device, a place, a person or an address belongs here.
+fn kept(path: &str) -> Option<Keep> {
+    match path {
+        "status" | "type" | "model" | "version" | "connected" | "privileges[].scope"
+        | "privileges[].role" => return Some(Keep::Word),
+        "last_seen" => return Some(Keep::Age),
+        "cpu_util" | "mem_total_kb" | "mem_used_kb" | "num_clients" | "num_wlans" | "uptime"
+        | "requests" | "request_limit" => return Some(Keep::Number),
+        _ => {}
+    }
+    let (stat, field) = path.rsplit_once('.')?;
+    let number = match stat {
+        "cpu_stat" | "cpu2_stat" => matches!(field, "idle" | "system" | "usage" | "user"),
+        "memory_stat" | "memory2_stat" => field == "usage",
+        "radio_stat.band_24" | "radio_stat.band_5" | "radio_stat.band_6" => {
+            if field == "usage" {
+                return Some(Keep::Word);
+            }
+            matches!(
+                field,
+                "bandwidth"
+                    | "channel"
+                    | "noise_floor"
+                    | "num_clients"
+                    | "power"
+                    | "util_all"
+                    | "util_non_wifi"
+            )
+        }
+        _ => false,
+    };
+    number.then_some(Keep::Number)
+}
+
+/// Describe one answer: by its rows' `type` when it is a listing, as one row when it is not.
+fn describe(body: &[u8], to: &mut ReadShape, now_unix: i64) -> Result<(), CloudFetchError> {
+    let answer: Value = parse(body, to.read)?;
+    let describer = Describer {
+        known: &|name| FIELDS.contains(name),
+        keep: &kept,
+        now_unix,
+    };
+    let rows = match &answer {
+        Value::Array(rows) => rows.as_slice(),
+        one => std::slice::from_ref(one),
+    };
+    for row in rows {
+        let kind = row
+            .get("type")
+            .and_then(Value::as_str)
+            .filter(|k| is_word(k))
+            .unwrap_or("(no type)");
+        describer.add(to.rows.entry(kind.to_owned()).or_default(), row);
+    }
+    to.rows.values_mut().for_each(crate::RowsShape::finish);
+    Ok(())
 }
 
 /// An id that goes into a path. Every Mist id is a UUID, so nothing else is let near one.

@@ -104,6 +104,7 @@ pub(crate) mod scope;
 mod session;
 pub(crate) mod subnet_overlaps;
 mod support;
+mod support_cloud;
 mod support_collect;
 mod support_device;
 mod support_history;

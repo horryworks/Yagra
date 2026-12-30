@@ -237,6 +237,9 @@ pub(super) async fn build(
         ),
     }
 
+    // ── What the cloud services answer ────────────────────────────────────────────────────────
+    super::support_cloud::add(&mut b, admin).await?;
+
     // ── Remote-site poller logs, over the bus (ADR-045 Inc.4) ─────────────────────────────────
     // Asked for here, before the blocking section, because it is the last thing in `build` that
     // awaits: a fan-out to every site plus a bounded wait for the answers. The result is moved into

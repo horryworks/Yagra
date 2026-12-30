@@ -30,7 +30,8 @@ polling**. Users access it through the WebUI.
 
 > Status: **v0.3.116 — Alert notifications that failed are sent again, incidents close when an alert changes severity, and a cleared alert shows when it cleared**
 > A functional stack (ICMP / SNMP v2c+v3 / URL monitoring / DNS monitoring / Cisco Meraki via
-> the read-only Dashboard API, a folder tree pulled read-only from NetBox or Yagra Census, passive event
+> the read-only Dashboard API, Juniper Mist via its read-only API (Beta: not yet confirmed against a real
+> Mist organization), a folder tree pulled read-only from NetBox or Yagra Census, passive event
 > monitoring, discovery & classification, alerting, dashboards, and reports) over PostgreSQL,
 > Redis, NATS, and VictoriaMetrics via Docker Compose.
 > Single-node by default, it now scales out with **distributed poller pools** — remote pollers at

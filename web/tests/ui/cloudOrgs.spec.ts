@@ -89,3 +89,15 @@ test('the page an alert links to is the organization’s, and saves what was cha
   expect(request.postDataJSON()).toMatchObject({ enabled: true, max_devices: 77 });
   expect(errors.uncaught).toEqual([]);
 });
+
+test('only the Mist tile is marked Beta, and it says the organization cannot be read', async ({ page }) => {
+  await page.goto('/settings/integrations');
+  const tiles = page.locator('.integration-card');
+  const mist = tiles.filter({ hasText: 'Juniper Mist' });
+  await expect(mist.getByText('Beta', { exact: true })).toBeVisible();
+  await expect(mist.locator('.integration-chip')).toHaveText('Last read failed');
+  await expect(tiles.getByText('Beta', { exact: true })).toHaveCount(1);
+  expect(await tiles.count()).toBeGreaterThan(3);
+  await mist.click();
+  await expect(page).toHaveURL(/\/settings\/integrations\/cloud\/mist$/);
+});

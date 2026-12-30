@@ -408,3 +408,115 @@ async fn a_collect_that_is_refused_reads_nothing() {
         assert!(got.is_err(), "{status}: {got:?}");
     }
 }
+
+/// 🚨 A problem report leaves the building: nothing in it may say whose organization this is.
+#[tokio::test]
+async fn the_shape_of_the_answers_holds_no_name_address_or_id() {
+    let secret = |target: &str| {
+        if target.contains("/self/usage") {
+            json!({"requests": 12, "request_limit": 5000})
+        } else if target.contains("/self") {
+            json!({"email": "user@example.com", "first_name": "PRIVATE", "privileges": [
+                {"scope": "org", "role": "read", "org_id": ORG, "name": "PRIVATE org"}]})
+        } else if target.contains("/sites?") {
+            json!([{"id": ORG, "name": "PRIVATE site", "address": "PRIVATE road",
+                    "latlng": {"lat": 1.5, "lng": 2.5}}])
+        } else if target.contains("/inventory?") {
+            json!([device(1), device(2)])
+        } else {
+            json!([
+                {"type": "ap", "mac": "020000000001", "name": "PRIVATE ap", "ip": "192.0.2.77",
+                 "serial": "SN00001", "model": "AP43", "version": "0.14.29313",
+                 "status": "connected", "cpu_util": 5, "last_seen": 1.0e9,
+                 "radio_stat": {"band_5": {"channel": 36, "mac": "020000000002"}},
+                 "port_stat": {"eth0": {"up": true}},
+                 "PRIVATE": 1},
+                {"type": "switch", "status": "upgrading", "cpu_stat": {"idle": "80"},
+                 "if_stat": {"ge-0/0/1.0": {"ips": ["192.0.2.78/24"]}, "PRIVATE-if": {}}},
+            ])
+        }
+    };
+    let (wire, seen) = serve(move |t| {
+        Reply(
+            200,
+            "X-Page-Total: 2\r\nX-Page-Limit: 1000\r\n".to_owned(),
+            secret(t).to_string(),
+        )
+    })
+    .await;
+    let shapes = api(&wire).shapes(ORG).await.unwrap();
+    assert_eq!(seen.lock().unwrap().len(), 5);
+    let reads: Vec<_> = shapes.iter().map(|s| (s.read, s.outcome)).collect();
+    assert_eq!(
+        reads,
+        [
+            ("self", "ok"),
+            ("self/usage", "ok"),
+            ("sites", "ok"),
+            ("inventory", "ok"),
+            ("stats/devices", "ok")
+        ]
+    );
+    let stats = &shapes[4];
+    assert_eq!(
+        (stats.header_total, stats.header_limit),
+        (Some(2), Some(1000))
+    );
+    let ap = &stats.rows["ap"].fields;
+    assert_eq!(ap["cpu_util"].max, Some(5.0));
+    assert_eq!(ap["model"].words["AP43"], 1);
+    assert_eq!(ap["radio_stat.band_5.channel"].min, Some(36.0));
+    assert!(ap["last_seen"].age_secs.unwrap()[0] > 500_000_000);
+    let switch = &stats.rows["switch"].fields;
+    assert_eq!(switch["status"].words["upgrading"], 1);
+    assert_eq!(switch["cpu_stat.idle"].types["text"], 1);
+    assert_eq!(switch["if_stat.*.ips[]"].types["text"], 1);
+
+    let text = serde_json::to_string(&shapes).unwrap();
+    for no in [
+        "PRIVATE",
+        "example.com",
+        "192.0.2",
+        "02000000",
+        "SN0000",
+        "CLAIM",
+        "00000000-",
+        "ge-0",
+        "eth0",
+        "ap-1",
+        TOKEN,
+    ] {
+        assert!(!text.contains(no), "{no} is in the shape: {text}");
+    }
+}
+
+#[tokio::test]
+async fn a_read_that_fails_is_in_the_shape_and_a_spent_allowance_ends_it() {
+    let (wire, seen) = serve(|t| {
+        if t.contains("/sites?") {
+            Reply(403, String::new(), "{}".to_owned())
+        } else if t.contains("/inventory?") {
+            Reply(429, String::new(), "{}".to_owned())
+        } else if t.contains("/usage") {
+            Reply(200, String::new(), "not json".to_owned())
+        } else {
+            ok(&json!({}))
+        }
+    })
+    .await;
+    let shapes = api(&wire).shapes(ORG).await.unwrap();
+    let got: Vec<_> = shapes
+        .iter()
+        .map(|s| (s.read, s.outcome, s.http_status))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("self", "ok", None),
+            ("self/usage", "malformed", None),
+            ("sites", "auth", Some(403)),
+            ("inventory", "rate_limited", Some(429)),
+        ]
+    );
+    assert_eq!(seen.lock().unwrap().len(), 4);
+}

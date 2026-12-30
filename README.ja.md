@@ -28,7 +28,7 @@ Yagra は、ネットワークデバイスやサーバを **ICMP / SNMP / API �
 
 > ステータス: **v0.3.116 — 届かなかったアラート通知を送り直し、重大度が変わったアラートの古いインシデントを閉じ、解消した時刻を履歴に表示**
 > ICMP / SNMP v2c+v3 / URL 監視 / DNS 監視 / Cisco Meraki（読み取り専用 Dashboard
-> API）、NetBox か Yagra Census からのフォルダーツリー同期（読み取り専用）、受動イベント監視、探索・分類、
+> API）、Juniper Mist（読み取り専用 API。Beta：本物の Mist の組織ではまだ確認していません）、NetBox か Yagra Census からのフォルダーツリー同期（読み取り専用）、受動イベント監視、探索・分類、
 > アラート、ダッシュボード、レポートを備えたスタックが、
 > PostgreSQL / Redis / NATS / VictoriaMetrics 上で Docker Compose により動作します。既定は単一
 > ノードですが、**分散ポーラプール**（拠点に配置したリモートポーラをロケーション親和で割り当て、

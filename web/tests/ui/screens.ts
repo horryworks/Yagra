@@ -135,7 +135,7 @@ export const PROSE_CEILING: Record<string, number> = {
   '/settings/about': 49,
   '/settings/config-bundle': 94,
   // + the Yagra Census tile's one line, the same shape as the Meraki and NetBox ones (ADR-286).
-  '/settings/integrations': 211,
+  '/settings/integrations': 264,
   '/settings/integrations/meraki': 130,
   // Why the last sync failed, when one last worked, and why the devices are not being collected; on
   // the organization's own page also that it reached its device limit. State lines, the ones a

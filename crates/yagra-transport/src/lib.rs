@@ -33,6 +33,7 @@ mod mist_http_tests;
 #[cfg(test)]
 mod module_source;
 mod raw_read;
+mod shape;
 mod snmp;
 mod snmp_v2c;
 mod snmp_v3;
@@ -62,6 +63,7 @@ pub use meraki_neighbors::MERAKI_NEIGHBOR_FORMAT;
 #[cfg(any(test, feature = "test-util"))]
 pub use raw_read::FakeAgent;
 pub use raw_read::{RawPage, RawReadError, RawRow, RawSnmpSession, RawValue};
+pub use shape::{FieldShape, ReadShape, RowsShape};
 pub use walk_budget::{
     ColumnEnd, ColumnReport, TableWalk, Truncation, WalkLimits, WALK_BUDGET_TIMEOUTS,
 };

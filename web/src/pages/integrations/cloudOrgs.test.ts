@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   addOrgStep,
+  cloudChip,
   cloudDeviceName,
   cloudOrgPath,
   cloudProviderOf,
@@ -17,6 +18,29 @@ describe('a cloud service screen', () => {
     expect(cloudProviderOf('meraki')).toBeNull();
     expect(cloudProviderOf(undefined)).toBeNull();
     expect(cloudOrgPath({ provider: 'mist', id: 'abc' })).toBe('/settings/integrations/cloud/mist/abc');
+  });
+
+  it('says on the tile what most needs seeing', () => {
+    const org = (over: Partial<Parameters<typeof cloudChip>[1][number]> = {}) => ({
+      provider: 'mist' as const,
+      enabled: true,
+      last_sync_ok: true,
+      collect_failure: null,
+      ...over,
+    });
+    expect(cloudChip('mist', []).labelKey).toBe('integrations.status.notConfigured');
+    expect(cloudChip('mist', [org(), org({ last_sync_ok: null })])).toEqual({
+      labelKey: 'integrations.status.connected',
+      count: 2,
+      tone: 'ok',
+    });
+    expect(cloudChip('mist', [org(), org({ last_sync_ok: false })]).labelKey).toBe(
+      'integrations.status.readFailed',
+    );
+    // A paused organization's old failure is not a failure now.
+    expect(cloudChip('mist', [org({ enabled: false, last_sync_ok: false })]).labelKey).toBe(
+      'integrations.status.pollingPaused',
+    );
   });
 
   it('sends one token field, and none it cannot use', () => {

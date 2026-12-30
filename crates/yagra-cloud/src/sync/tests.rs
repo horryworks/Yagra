@@ -55,6 +55,9 @@ impl CloudDirectory for Fake {
             limit: 5000,
         })
     }
+    async fn shapes(&self, _: &CloudOrg, _: &str) -> Result<Vec<ReadShape>, CloudFetchError> {
+        Ok(Vec::new())
+    }
 }
 
 fn device(id: &str, connected: bool) -> CloudListedDevice {

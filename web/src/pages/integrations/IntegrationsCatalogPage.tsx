@@ -12,6 +12,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
+import { Badge } from '../../components/ui/Badge';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { Page } from '../../components/ui/Page';
 import { classifyLoadError } from '../../lib/loadState';
@@ -71,6 +72,7 @@ export function IntegrationsCatalogPage() {
             <Link key={card.id} className="integration-card" to={card.path}>
               <div className="integration-card-head">
                 <span className="integration-card-name">{t(card.nameKey)}</span>
+                {card.beta && <Badge>{t('integrations.beta')}</Badge>}
                 <span className={`integration-chip ${chip.tone}`}>{chipLabel(chip, t)}</span>
               </div>
               <p className="integration-card-desc">{t(card.descKey)}</p>

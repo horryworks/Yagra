@@ -740,7 +740,12 @@
       "forbidden": "権限なし",
       "notConfigured": "未設定",
       "pollingPaused": "接続済み · ポーリング停止中",
-      "connected_other": "接続済み · {{count}} 組織"
+      "connected_other": "接続済み · {{count}} 組織",
+      "readFailed": "前回の読み取りに失敗"
+    },
+    "beta": "Beta",
+    "mist": {
+      "desc": "Juniper Mist のデバイスを API で読み取り専用に監視"
     },
     "meraki": {
       "desc": "Meraki 組織を Dashboard API で読み取り専用に監視"
