@@ -33,6 +33,7 @@
 
 import {
   NODE_KINDS,
+  type CloudDeviceKind,
   type InterfaceRow,
   type NodeKind,
   type NodeState,
@@ -124,7 +125,7 @@ const DEVICE_ONLY: readonly NodeKind[] = ['device'];
  *
  *  ⚠️ Necessary and **not sufficient** for a Meraki node: only a switch has ports and only an access
  *  point has radios. An MX passes this list, and [`interfacesFed`] is what keeps the tab off it. */
-const INTERFACE_KINDS: readonly NodeKind[] = ['device', 'wireless_ap', 'meraki'];
+const INTERFACE_KINDS: readonly NodeKind[] = ['device', 'wireless_ap', 'meraki', 'cloud'];
 
 /** Every kind whose `node_neighbors` row something writes: an ordinary device (its own CDP/LLDP
  *  walk) and a Meraki node — whose switch-port collect reads each port's LLDP/CDP from the
@@ -157,6 +158,9 @@ export interface NodeDetailSubject {
    *  ports and only an access point has radios for the Interfaces tab to list (ADR-167 decision 13,
    *  ADR-168 decision 11). */
   merakiProductType: string | null;
+  /** What a cloud-managed device is to its service, and `null` on every other node. Only an access
+   *  point's radios are read, so only it has rows for the Interfaces tab (ADR-299). */
+  cloudDeviceKind: CloudDeviceKind | null;
   /** Whether this node's VLANs are read — `NodeDetail.vlans_read` (ADR-257 decision 8). The
    *  server's answer, never re-derived from the vendor here: which makers have a VLAN walk is decided
    *  in one place, `api::vlans::vlans_read_for`. */
@@ -382,6 +386,7 @@ export const NODE_DETAIL_TAB_META: Record<NodeDetailTab, NodeDetailTabMeta> = {
  *    for an access point, whose radios are rows as a controller-walked AP's are (ADR-168). An MX has
  *    neither. `snmpConfigured` is not asked: it is true of every node on a deployment with a
  *    default community in its environment, and asking it offered every Meraki node an empty tab.
+ *  * A cloud-managed device: its organization's collect for an access point's radios (ADR-299).
  *  * A URL or DNS monitor: nothing. */
 export function interfacesFed(node: NodeDetailSubject): boolean {
   switch (node.kind) {
@@ -395,6 +400,7 @@ export function interfacesFed(node: NodeDetailSubject): boolean {
         isMerakiAccessPoint(node.merakiProductType)
       );
     case 'cloud':
+      return node.cloudDeviceKind === 'access_point';
     case 'url':
     case 'dns':
       return false;

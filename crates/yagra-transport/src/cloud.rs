@@ -5,6 +5,7 @@
 use std::time::Duration;
 
 use yagra_common::cloud::{CloudDeviceKind, CloudProvider};
+use yagra_common::WlanBand;
 
 use crate::{mist, WireOrigin};
 
@@ -116,17 +117,50 @@ pub struct CloudInventory {
 }
 
 /// What a collect reads of one device.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct CloudReading {
     /// The key it was asked for by.
     pub key: String,
     /// Whether the service says it is connected. `None` when the service names it nowhere, or says
     /// something about it this build does not know: that is no evidence that it is down.
     pub up: Option<bool>,
+    /// `None` for a type this build does not know.
+    pub kind: Option<CloudDeviceKind>,
+    /// Empty for a device that is not connected, whatever the service still answers about it.
+    pub health: CloudHealth,
+}
+
+/// A connected device's numbers. One the service did not give, or gave outside its range, is `None`
+/// and never zero.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct CloudHealth {
+    /// Of the busier member, on a pair.
+    pub cpu_pct: Option<f64>,
+    /// Of the fuller member, on a pair.
+    pub mem_pct: Option<f64>,
+    /// Wireless clients on an access point.
+    pub clients: Option<f64>,
+    /// Wireless networks an access point carries.
+    pub ssids: Option<f64>,
+    pub radios: Vec<CloudRadio>,
+}
+
+/// One radio of an access point.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CloudRadio {
+    /// Its row key on the node, as [`WlanBand::slot_base`] numbers them.
+    pub slot: u32,
+    pub band: WlanBand,
+    pub clients: Option<f64>,
+    pub channel: Option<u32>,
+    pub channel_util_pct: Option<f64>,
+    pub non_wifi_util_pct: Option<f64>,
+    pub noise_dbm: Option<f64>,
+    pub tx_power_dbm: Option<f64>,
 }
 
 /// What one collect of an organization brought back.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct CloudCollected {
     /// One per device asked for that the service was asked about. One left out by [`Self::failed`]
     /// is absent.

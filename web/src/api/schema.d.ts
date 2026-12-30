@@ -744,8 +744,8 @@ export interface paths {
         put: operations["update_cloud_org"];
         post?: never;
         /**
-         * Stop reading an organization, and remove its nodes and its folders with the sites and devices
-         *     recorded for it. A folder that also holds something else is kept.
+         * Delete an organization with its nodes, and its folder tree with everything filed in it (ADR-174):
+         *     a node or a sub-folder an operator put there goes too.
          */
         delete: operations["delete_cloud_org"];
         options?: never;
@@ -8358,6 +8358,18 @@ export interface components {
             /** @description The service's own name for the region. */
             name: string;
         };
+        /** @description Where a cloud-managed node sits, in its service's own terms. */
+        CloudSite: {
+            /**
+             * Format: uuid
+             * @description The organization's id here (`GET /api/v1/cloud/orgs`).
+             */
+            org_id: string;
+            /** @description The organization's name as it was recorded when the organization was registered. */
+            org_name: string;
+            /** @description `null` for a device assigned to no site, or one the last sync did not name a site for. */
+            site_name?: string | null;
+        };
         /** @description The token's request allowance, as the service last gave it. */
         CloudUsageView: {
             /** Format: int32 */
@@ -14100,6 +14112,7 @@ export interface components {
             /** @description The node's address; `0.0.0.0` (or `::`) means it has none (see `NodeSummary.address`). */
             address: string;
             cloud_device?: null | components["schemas"]["NodeCloudDevice"];
+            cloud_site?: null | components["schemas"]["CloudSite"];
             /** Format: uuid */
             credential_id?: string | null;
             delivery?: null | components["schemas"]["DeliveryNow"];
@@ -22370,7 +22383,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Removed, with its nodes. Its credential is kept */
+            /** @description Removed, with its nodes and with everything in its folder tree, including nodes and sub-folders an operator put there. Its credential is kept */
             204: {
                 headers: {
                     [name: string]: unknown;

@@ -12,7 +12,7 @@
 //! * **Unknown fields are never read into memory.** The rows below name the few this needs. In
 //!   particular an inventory row's `magic` is the device's claim code, and is not one of them.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use reqwest::header::{HeaderMap, HeaderValue, ACCEPT, AUTHORIZATION};
 use serde::de::DeserializeOwned;
@@ -20,10 +20,11 @@ use serde::Deserialize;
 use serde_json::Value;
 use yagra_common::cloud::CloudDeviceKind;
 use yagra_common::mac::{parse_mac, render_mac};
+use yagra_common::{WlanBand, WLAN_RADIO_SLOT_STRIDE};
 
 use crate::cloud::{
-    CloudApi, CloudCollected, CloudFetchError, CloudInventory, CloudListedDevice, CloudOrgInfo,
-    CloudReading, CloudSiteInfo, CloudUsage,
+    CloudApi, CloudCollected, CloudFetchError, CloudHealth, CloudInventory, CloudListedDevice,
+    CloudOrgInfo, CloudRadio, CloudReading, CloudSiteInfo, CloudUsage,
 };
 use crate::WireOrigin;
 
@@ -255,6 +256,7 @@ impl Session {
             .collect();
         let mut out = CloudCollected::default();
         let mut odd: HashMap<String, usize> = HashMap::new();
+        let mut refused = Refused::default();
         let mut absent: Vec<&str> = Vec::new();
         for &key in keys {
             let Some(row) = stats.get(key) else {
@@ -273,7 +275,16 @@ impl Session {
             out.readings.push(CloudReading {
                 key: key.to_owned(),
                 up,
+                kind: text(&row.kind).and_then(|k| device_kind(&k)),
+                health: if up == Some(true) {
+                    row.health(&mut refused)
+                } else {
+                    CloudHealth::default()
+                },
             });
+        }
+        if !refused.0.is_empty() {
+            tracing::warn!(fields = ?refused.0, "mist gave numbers outside their range");
         }
         if !odd.is_empty() {
             tracing::warn!(words = ?odd, "mist gave devices a status this build does not know");
@@ -302,6 +313,7 @@ impl Session {
                     .extend(absent.into_iter().map(|key| CloudReading {
                         key: key.to_owned(),
                         up: connected.get(key).copied().flatten(),
+                        ..CloudReading::default()
                     }));
             }
             Err(why) => out.failed = Some(why),
@@ -424,6 +436,20 @@ struct StatsRow {
     mac: Option<Value>,
     ip: Option<Value>,
     status: Option<Value>,
+    #[serde(rename = "type")]
+    kind: Option<Value>,
+    // An access point's.
+    cpu_util: Option<Value>,
+    mem_total_kb: Option<Value>,
+    mem_used_kb: Option<Value>,
+    num_clients: Option<Value>,
+    num_wlans: Option<Value>,
+    radio_stat: Option<Value>,
+    // A switch's or a gateway's; the second of each is a pair's other member.
+    cpu_stat: Option<Value>,
+    cpu2_stat: Option<Value>,
+    memory_stat: Option<Value>,
+    memory2_stat: Option<Value>,
 }
 
 impl StatsRow {
@@ -431,6 +457,133 @@ impl StatsRow {
     /// in the statistics, and both ids end in the MAC.
     fn key(&self) -> Option<String> {
         mac(&self.mac).or_else(|| text(&self.id))
+    }
+
+    /// The fields of the other types are absent from a row, so none has to be told apart here.
+    ///
+    /// `cpu_system` is not read: the published example is 21,921,854, which is no percentage.
+    fn health(&self, refused: &mut Refused) -> CloudHealth {
+        let mut cpu = refused.percent("cpu_util", number(self.cpu_util.as_ref()));
+        for stat in [&self.cpu_stat, &self.cpu2_stat].into_iter().flatten() {
+            // The published examples carry no `usage`.
+            let used = number(stat.get("usage"))
+                .or_else(|| number(stat.get("idle")).map(|idle| 100.0 - idle));
+            cpu = larger(cpu, refused.percent("cpu_stat", used));
+        }
+        let of_total = match (
+            number(self.mem_used_kb.as_ref()),
+            number(self.mem_total_kb.as_ref()),
+        ) {
+            (Some(used), Some(total)) if total > 0.0 => Some(used / total * 100.0),
+            _ => None,
+        };
+        let mut mem = refused.percent("mem_used_kb", of_total);
+        for stat in [&self.memory_stat, &self.memory2_stat]
+            .into_iter()
+            .flatten()
+        {
+            mem = larger(
+                mem,
+                refused.percent("memory_stat", number(stat.get("usage"))),
+            );
+        }
+        CloudHealth {
+            cpu_pct: cpu,
+            mem_pct: mem,
+            clients: refused.count("num_clients", number(self.num_clients.as_ref())),
+            ssids: refused.count("num_wlans", number(self.num_wlans.as_ref())),
+            radios: self
+                .radio_stat
+                .as_ref()
+                .map_or_else(Vec::new, |r| radios(r, refused)),
+        }
+    }
+}
+
+/// The radios that reported something, in slot order.
+fn radios(stat: &Value, refused: &mut Refused) -> Vec<CloudRadio> {
+    let mut nth: BTreeMap<WlanBand, u32> = BTreeMap::new();
+    let mut out = Vec::new();
+    for (key, own) in [
+        ("band_24", WlanBand::Band2G4),
+        ("band_5", WlanBand::Band5G),
+        ("band_6", WlanBand::Band6G),
+    ] {
+        let Some(r) = stat.get(key) else { continue };
+        // A dual-band radio works in the band `usage` names, whichever key it is under.
+        let band = match text(&r.get("usage").cloned()).as_deref() {
+            Some("24") => WlanBand::Band2G4,
+            Some("5") => WlanBand::Band5G,
+            Some("6") => WlanBand::Band6G,
+            _ => own,
+        };
+        let radio = CloudRadio {
+            slot: 0,
+            band,
+            clients: refused.count("radio num_clients", number(r.get("num_clients"))),
+            channel: count(&r.get("channel").cloned()).filter(|c| *c > 0),
+            channel_util_pct: refused.percent("util_all", number(r.get("util_all"))),
+            non_wifi_util_pct: refused.percent("util_non_wifi", number(r.get("util_non_wifi"))),
+            // A noise floor of 0 dBm would read as a radio being drowned.
+            noise_dbm: refused.within("noise_floor", number(r.get("noise_floor")), -150.0..=-1.0),
+            tx_power_dbm: refused.within("power", number(r.get("power")), -50.0..=50.0),
+        };
+        let silent = CloudRadio {
+            slot: 0,
+            band,
+            clients: None,
+            channel: None,
+            channel_util_pct: None,
+            non_wifi_util_pct: None,
+            noise_dbm: None,
+            tx_power_dbm: None,
+        };
+        if radio == silent {
+            continue;
+        }
+        let n = nth.entry(band).or_default();
+        out.push(CloudRadio {
+            slot: band.slot_base() + *n * WLAN_RADIO_SLOT_STRIDE,
+            ..radio
+        });
+        *n += 1;
+    }
+    out.sort_by_key(|r| r.slot);
+    out
+}
+
+/// How many numbers of each field were outside what the field can be, for one line in the log.
+#[derive(Default)]
+struct Refused(HashMap<&'static str, usize>);
+
+impl Refused {
+    fn within(
+        &mut self,
+        field: &'static str,
+        value: Option<f64>,
+        range: std::ops::RangeInclusive<f64>,
+    ) -> Option<f64> {
+        let v = value?;
+        if range.contains(&v) {
+            return Some(v);
+        }
+        *self.0.entry(field).or_default() += 1;
+        None
+    }
+
+    fn percent(&mut self, field: &'static str, value: Option<f64>) -> Option<f64> {
+        self.within(field, value, 0.0..=100.0)
+    }
+
+    fn count(&mut self, field: &'static str, value: Option<f64>) -> Option<f64> {
+        self.within(field, value, 0.0..=1_000_000.0)
+    }
+}
+
+fn larger(a: Option<f64>, b: Option<f64>) -> Option<f64> {
+    match (a, b) {
+        (Some(a), Some(b)) => Some(a.max(b)),
+        (one, other) => one.or(other),
     }
 }
 
@@ -525,6 +678,16 @@ fn mac(v: &Option<Value>) -> Option<String> {
     render_mac(&octets)
 }
 
+/// A number, spelled as one or as text.
+fn number(v: Option<&Value>) -> Option<f64> {
+    match v? {
+        Value::Number(n) => n.as_f64(),
+        Value::String(s) => s.trim().parse().ok(),
+        _ => None,
+    }
+    .filter(|n| n.is_finite())
+}
+
 /// A non-negative whole number, spelled as a number or as text.
 fn count(v: &Option<Value>) -> Option<u32> {
     match v.as_ref()? {
@@ -601,6 +764,111 @@ mod tests {
                     "00000000-0000-0000-0000-0000000000a1".into(),
                     "Example".to_owned()
                 ),
+            ]
+        );
+    }
+
+    fn health(row: Value) -> (CloudHealth, Refused) {
+        let row: StatsRow = serde_json::from_value(row).unwrap();
+        let mut refused = Refused::default();
+        (row.health(&mut refused), refused)
+    }
+
+    /// The numbers of the specification's access-point example, value by value.
+    #[test]
+    fn an_access_points_numbers_are_read_as_the_published_example_gives_them() {
+        let (h, refused) = health(serde_json::json!({
+            "type": "ap", "cpu_util": 14, "cpu_system": 21_921_854, "cpu_user": 7_496_631,
+            "mem_total_kb": 1_000_000, "mem_used_kb": 250_000, "num_clients": 10, "num_wlans": 1,
+            "radio_stat": {
+                "band_24": {"bandwidth": 20, "channel": 11, "noise_floor": -80, "num_clients": 0,
+                    "power": 17, "usage": "24", "util_all": 24, "util_non_wifi": 2},
+                "band_5": {"bandwidth": 40, "channel": 36, "noise_floor": -90, "num_clients": 1,
+                    "power": 17, "usage": "5", "util_all": 13, "util_non_wifi": 0},
+            },
+        }));
+        assert!(refused.0.is_empty());
+        assert_eq!((h.cpu_pct, h.mem_pct), (Some(14.0), Some(25.0)));
+        assert_eq!((h.clients, h.ssids), (Some(10.0), Some(1.0)));
+        let radio = |slot, band, clients, channel, util, other, noise| CloudRadio {
+            slot,
+            band,
+            clients: Some(clients),
+            channel: Some(channel),
+            channel_util_pct: Some(util),
+            non_wifi_util_pct: Some(other),
+            noise_dbm: Some(noise),
+            tx_power_dbm: Some(17.0),
+        };
+        assert_eq!(
+            h.radios,
+            [
+                radio(1, WlanBand::Band2G4, 0.0, 11, 24.0, 2.0, -80.0),
+                radio(2, WlanBand::Band5G, 1.0, 36, 13.0, 0.0, -90.0),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_switch_and_a_pair_of_gateways_are_read_with_and_without_a_usage() {
+        let (h, _) = health(serde_json::json!({
+            "cpu_stat": {"idle": 88, "system": 5, "user": 7}, "memory_stat": {"usage": 41.5},
+        }));
+        assert_eq!((h.cpu_pct, h.mem_pct), (Some(12.0), Some(41.5)));
+        assert!(h.clients.is_none() && h.radios.is_empty());
+        // The busier member speaks for the pair, whichever it is.
+        let (h, _) = health(serde_json::json!({
+            "cpu_stat": {"usage": 9, "idle": 1}, "cpu2_stat": {"idle": 30},
+            "memory_stat": {"usage": 60}, "memory2_stat": {"usage": 33},
+        }));
+        assert_eq!((h.cpu_pct, h.mem_pct), (Some(70.0), Some(60.0)));
+    }
+
+    /// One unreadable field costs that field, and a number out of its range is none and is counted.
+    #[test]
+    fn a_number_is_read_from_text_and_refused_outside_its_range() {
+        let (h, refused) = health(serde_json::json!({
+            "cpu_util": "31", "mem_total_kb": 0, "mem_used_kb": 5, "num_clients": null,
+            "num_wlans": -2, "cpu_stat": "n/a", "memory_stat": {"usage": 5000},
+            "radio_stat": {"band_24": {"channel": 0, "noise_floor": 0, "util_all": "101"},
+                "band_5": {"channel": "44"}, "band_6": null},
+        }));
+        assert_eq!(h.cpu_pct, Some(31.0));
+        assert_eq!((h.mem_pct, h.clients, h.ssids), (None, None, None));
+        // A radio that says nothing is not one.
+        assert_eq!(h.radios.len(), 1);
+        assert_eq!((h.radios[0].slot, h.radios[0].channel), (2, Some(44)));
+        let mut fields: Vec<_> = refused.0.into_iter().collect();
+        fields.sort_unstable();
+        assert_eq!(
+            fields,
+            [
+                ("memory_stat", 1),
+                ("noise_floor", 1),
+                ("num_wlans", 1),
+                ("util_all", 1)
+            ]
+        );
+        let (h, _) = health(serde_json::json!({"radio_stat": [], "cpu_stat": null}));
+        assert_eq!(h, CloudHealth::default());
+    }
+
+    /// Two radios in one band take two slots, so neither writes over the other.
+    #[test]
+    fn a_dual_band_radio_is_filed_under_the_band_it_works_in() {
+        let (h, _) = health(serde_json::json!({"radio_stat": {
+            "band_24": {"usage": "5", "channel": 149}, "band_5": {"usage": "5", "channel": 36},
+        }}));
+        let got: Vec<_> = h
+            .radios
+            .iter()
+            .map(|r| (r.slot, r.band, r.channel))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                (2, WlanBand::Band5G, Some(149)),
+                (2 + WLAN_RADIO_SLOT_STRIDE, WlanBand::Band5G, Some(36)),
             ]
         );
     }

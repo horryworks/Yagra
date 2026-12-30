@@ -16,7 +16,7 @@ import { addressText, hasAddress } from '../../lib/nodeAddress';
 
 export interface SubLinePart {
   /** Stable key for the React list — the fact this part states, not its text. */
-  id: 'address' | 'device' | 'url' | 'dnsName' | 'recordType' | 'merakiSite';
+  id: 'address' | 'device' | 'url' | 'dnsName' | 'recordType' | 'merakiSite' | 'cloudSite';
   text: string;
   /** Render in the monospace family (addresses, URLs, hostnames — `ui-conventions.md`). */
   mono?: boolean;
@@ -46,8 +46,11 @@ export function nodeSubLineParts(node: NodeDetail, t: TFunction): SubLinePart[] 
     }
     case 'device':
     case 'wireless_ap':
-    case 'cloud':
       return deviceParts(node, t);
+    case 'cloud': {
+      const site = cloudSiteText(node.cloud_site);
+      return site ? [...deviceParts(node, t), { id: 'cloudSite', text: site }] : deviceParts(node, t);
+    }
     case 'meraki': {
       // Which organization and network it sits in (ADR-185) — the one thing the Dashboard knows
       // about a Meraki device that the address and the model do not say.
@@ -71,6 +74,12 @@ function deviceParts(node: NodeDetail, t: TFunction): SubLinePart[] {
       text: [node.vendor, node.model].filter(Boolean).join(' ') || t('detail.unknownDevice'),
     },
   ];
+}
+
+/** `Organization / Site`, or the organization alone for a device assigned to no site. */
+export function cloudSiteText(site: NodeDetail['cloud_site']): string | null {
+  if (!site) return null;
+  return [site.org_name, site.site_name].filter(Boolean).join(' / ') || null;
 }
 
 /** `Organization / Network`, or the organization alone when no sync has named the network yet.

@@ -107,6 +107,10 @@ pub struct InventoryRow {
     pub meraki_mac: Option<String>,
     /// The product type of the node's Meraki binding; `None` ⇒ not a Meraki node (ADR-284).
     pub meraki_product_type: Option<String>,
+    /// The serial the node's cloud service lists; `None` ⇒ not a cloud-managed node, or none given.
+    pub cloud_serial: Option<String>,
+    /// The MAC that service lists, as [`Self::cloud_serial`].
+    pub cloud_mac: Option<String>,
     /// The stored category token of the node's profile; `None` ⇒ the node has no profile
     /// (ADR-284).
     pub profile_category: Option<String>,
@@ -418,6 +422,7 @@ impl NodeRepo {
         let rows = sqlx::query(&format!(
             "SELECT {cols}, n.os_version, n.sys_name, n.serial_number, \
                     mk.meraki_serial, mk.meraki_mac, mk.meraki_product_type, \
+                    cl.cloud_serial, cl.cloud_mac, \
                     ap.ap_serial, ap.ap_mac, ap.ap_sw_version, pc.profile_category \
              FROM nodes n \
              LEFT JOIN LATERAL ( \
@@ -434,6 +439,12 @@ impl NodeRepo {
                  LEFT JOIN meraki_inventory i ON i.org_id = d.org_id AND i.serial = d.serial \
                  WHERE d.node_id = n.id \
              ) mk ON true \
+             LEFT JOIN LATERAL ( \
+                 SELECT ci.serial AS cloud_serial, ci.mac AS cloud_mac \
+                 FROM cloud_devices cd JOIN cloud_inventory ci \
+                   ON ci.org_id = cd.org_id AND ci.device_id = cd.device_id \
+                 WHERE cd.node_id = n.id \
+             ) cl ON true \
              WHERE {scope} AND ($2::uuid IS NULL OR n.id > $2) \
              ORDER BY n.id LIMIT $3",
             cols = Self::NODE_COLUMNS,
@@ -457,6 +468,8 @@ impl NodeRepo {
                     ap_sw_version: row.try_get("ap_sw_version")?,
                     meraki_mac: row.try_get("meraki_mac")?,
                     meraki_product_type: row.try_get("meraki_product_type")?,
+                    cloud_serial: row.try_get("cloud_serial")?,
+                    cloud_mac: row.try_get("cloud_mac")?,
                     profile_category: row.try_get("profile_category")?,
                 })
             })
@@ -504,11 +517,13 @@ impl NodeRepo {
     }
 
     /// Every serial number a `nodes n` row's device is known by, as one text value: the serial the
-    /// device reported (`nodes.serial_number`, a stack's members joined with `, `) and a Meraki
-    /// device's, joined the same way, or `NULL` when there is neither (ADR-139 Inc.5). The reader
+    /// device reported (`nodes.serial_number`, a stack's members joined with `, `) and the one its
+    /// Meraki Dashboard or its cloud service lists, joined the same way, or `NULL` when there is neither (ADR-139 Inc.5). The reader
     /// splits it as `duplicates::serial_parts` does, the rule Nodes ▸ Duplicates keeps.
     pub const DEVICE_SERIAL_SQL: &'static str = "NULLIF(concat_ws(', ', n.serial_number, \
-         (SELECT m.serial FROM meraki_devices m WHERE m.node_id = n.id)), '')";
+         (SELECT m.serial FROM meraki_devices m WHERE m.node_id = n.id), \
+         (SELECT ci.serial FROM cloud_devices cd JOIN cloud_inventory ci \
+          ON ci.org_id = cd.org_id AND ci.device_id = cd.device_id WHERE cd.node_id = n.id)), '')";
 
     /// "This `nodes n` row is a **device**": no URL monitor and no DNS monitor is bound to it
     /// (ADR-139 decision 1). Interpolated after an `AND`; the row must be aliased `n`.

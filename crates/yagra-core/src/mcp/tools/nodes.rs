@@ -787,7 +787,16 @@ impl YagraMcp {
         // The fallback the REST detail applies (ADR-147 decision 7), from the same function. Best
         // effort for the reason it is there: a failed Meraki lookup reads as "no binding".
         let meraki = admin.meraki_devices.get(p.node_id).await.unwrap_or(None);
-        let serial_number = crate::api::nodes::serial_number_of(serial_number, meraki.as_ref());
+        let (cloud_site, cloud_serial) = if kind == NodeKind::Cloud {
+            crate::api::nodes::node_cloud_site(admin, p.node_id).await
+        } else {
+            (None, None)
+        };
+        let serial_number = crate::api::nodes::serial_number_of(
+            serial_number,
+            meraki.as_ref(),
+            cloud_serial.as_deref(),
+        );
         let wireless =
             crate::api::wireless::node_wireless(&self.state, admin, scope, p.node_id).await;
         // The same pair, from the same function, narrowed to the same scope (ADR-164 decision 26).
@@ -853,6 +862,7 @@ impl YagraMcp {
             wireless,
             meraki_pair,
             meraki_site,
+            cloud_site,
             config_backup: crate::api::config_backup::summary_of(admin, p.node_id).await,
             collection_fault: crate::api::nodes::collection_fault_of(&self.state, node.id).await,
             // Every alert here is on this node, so its name is this node's name.

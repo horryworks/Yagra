@@ -45,6 +45,7 @@ function nodeOf(subject: NodeDetailSubject): Json {
     vlans_read: boolean;
     wireless: unknown;
     meraki_device: unknown;
+    cloud_device: unknown;
   };
   // Stated like `snmp_configured`: the generator answers every boolean `false` (ADR-257).
   body.vlans_read = subject.vlansRead;
@@ -82,6 +83,9 @@ function nodeOf(subject: NodeDetailSubject): Json {
         model: null,
       }
     : null;
+  body.cloud_device = subject.cloudDeviceKind
+    ? { provider: 'mist', kind: subject.cloudDeviceKind, org: '00000000-0000-4000-8000-0000000000cc' }
+    : null;
   return body as unknown as Json;
 }
 
@@ -98,7 +102,7 @@ const SNMP_STATES = [
 const SUBJECTS: { subject: NodeDetailSubject; name: string }[] = [
   ...NODE_KINDS.flatMap((kind) =>
     SNMP_STATES.map(({ snmpConfigured, name }) => ({
-      subject: { kind, snmpConfigured, isWlanController: false, merakiProductType: null, vlansRead: false },
+      subject: { kind, snmpConfigured, isWlanController: false, merakiProductType: null, cloudDeviceKind: null, vlansRead: false },
       name: `a ${kind} node (${name})`,
     })),
   ),
@@ -108,6 +112,7 @@ const SUBJECTS: { subject: NodeDetailSubject; name: string }[] = [
       snmpConfigured: true,
       isWlanController: true,
       merakiProductType: null,
+      cloudDeviceKind: null,
       vlansRead: false,
     },
     name: 'a device that is a wireless controller',
@@ -119,6 +124,7 @@ const SUBJECTS: { subject: NodeDetailSubject; name: string }[] = [
       snmpConfigured: true,
       isWlanController: false,
       merakiProductType: null,
+      cloudDeviceKind: null,
       vlansRead: true,
     },
     name: 'a device whose VLANs are read',
@@ -131,6 +137,7 @@ const SUBJECTS: { subject: NodeDetailSubject; name: string }[] = [
       snmpConfigured: false,
       isWlanController: false,
       merakiProductType: 'switch',
+      cloudDeviceKind: null,
       vlansRead: true,
     },
     name: 'a Meraki switch',
@@ -142,6 +149,7 @@ const SUBJECTS: { subject: NodeDetailSubject; name: string }[] = [
       snmpConfigured: false,
       isWlanController: false,
       merakiProductType: 'wireless',
+      cloudDeviceKind: null,
       vlansRead: false,
     },
     name: 'a Meraki access point',
@@ -152,9 +160,22 @@ const SUBJECTS: { subject: NodeDetailSubject; name: string }[] = [
       snmpConfigured: true,
       isWlanController: false,
       merakiProductType: 'appliance',
+      cloudDeviceKind: null,
       vlansRead: true,
     },
     name: 'a Meraki appliance',
+  },
+  // ADR-299: a cloud-managed access point's radios are rows too.
+  {
+    subject: {
+      kind: 'cloud',
+      snmpConfigured: false,
+      isWlanController: false,
+      merakiProductType: null,
+      cloudDeviceKind: 'access_point',
+      vlansRead: false,
+    },
+    name: 'a cloud-managed access point',
   },
 ];
 
@@ -214,6 +235,7 @@ const SNMP_DEVICE: NodeDetailSubject = {
   snmpConfigured: true,
   isWlanController: false,
   merakiProductType: null,
+  cloudDeviceKind: null,
   // So the widest device here clicks the VLANs tab too (ADR-257).
   vlansRead: true,
 };

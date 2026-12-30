@@ -47,11 +47,14 @@ pub enum SeedRange {
     /// failed WAN uplink, and — from 13c — an Auto VPN site that cannot reach its hubs. Profile-scoped
     /// like the URL and DNS sets, because only an MX reports either.
     MerakiThresholds,
+    /// `thresholds` seeded for the built-in profiles of cloud-managed devices (ADR-299): CPU and
+    /// memory. No built-in metric set collects them, so they are not in the fleet defaults' table.
+    CloudThresholds,
 }
 
 impl SeedRange {
     /// Every declared range. Iterated by [`is_builtin`] and by the disjointness test.
-    pub const ALL: [SeedRange; 7] = [
+    pub const ALL: [SeedRange; 8] = [
         SeedRange::Profiles,
         SeedRange::CollectionTemplates,
         SeedRange::ClassificationRules,
@@ -59,6 +62,7 @@ impl SeedRange {
         SeedRange::DnsThresholds,
         SeedRange::DefaultThresholds,
         SeedRange::MerakiThresholds,
+        SeedRange::CloudThresholds,
     ];
 
     /// The first id of the range.
@@ -72,6 +76,7 @@ impl SeedRange {
             SeedRange::DnsThresholds => 0x0000_0000_0000_0000_0000_0000_5eed_b000,
             SeedRange::DefaultThresholds => 0x0000_0000_0000_0000_0000_0000_5eed_c000,
             SeedRange::MerakiThresholds => 0x0000_0000_0000_0000_0000_0000_5eed_d000,
+            SeedRange::CloudThresholds => 0x0000_0000_0000_0000_0000_0000_5eed_e000,
         }
     }
 

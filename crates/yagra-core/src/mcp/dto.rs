@@ -606,6 +606,9 @@ pub struct NodeStatusDto {
     /// The Meraki organization and network this node sits in, by name (ADR-185). Mirrors
     /// `NodeDetail.meraki_site`, from the same function.
     pub meraki_site: Option<yagra_meraki::MerakiSite>,
+    /// The cloud service's organization and site this node sits in, by name (ADR-299). Mirrors
+    /// `NodeDetail.cloud_site`, from the same function.
+    pub cloud_site: Option<yagra_cloud::devices::CloudSite>,
     /// Config backup through the bundled oxidized (ADR-210 stage 2): whether the node is fetched,
     /// or the one thing to fix, and the last result. Mirrors `GET
     /// /api/v1/nodes/{node_id}/config-backup`, from the same function. The configuration text is
@@ -1424,6 +1427,11 @@ mod tests {
                 org_name: "Example Org".to_owned(),
                 network_id: "N_1".to_owned(),
                 network_name: Some("site-a".to_owned()),
+            }),
+            cloud_site: Some(yagra_cloud::devices::CloudSite {
+                org_id: uuid::Uuid::nil(),
+                org_name: "Example Org".to_owned(),
+                site_name: Some("site-a".to_owned()),
             }),
             interfaces: vec![InterfaceDto {
                 ifindex: 1,

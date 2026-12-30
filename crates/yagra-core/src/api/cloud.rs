@@ -635,13 +635,13 @@ async fn update_cloud_org(
     }
 }
 
-/// Stop reading an organization, and remove its nodes and its folders with the sites and devices
-/// recorded for it. A folder that also holds something else is kept.
+/// Delete an organization with its nodes, and its folder tree with everything filed in it (ADR-174):
+/// a node or a sub-folder an operator put there goes too.
 #[utoipa::path(
     delete, path = "/api/v1/cloud/orgs/{id}", tag = "cloud",
     params(("id" = Uuid, Path, description = "Organization row id")),
     responses(
-        (status = 204, description = "Removed, with its nodes. Its credential is kept"),
+        (status = 204, description = "Removed, with its nodes and with everything in its folder tree, including nodes and sub-folders an operator put there. Its credential is kept"),
         (status = 401, description = "No valid bearer token", body = super::error::ErrorBody),
         (status = 403, description = "Role lacks ManageConfig, or the account is restricted to folders (`scope_unsupported`)", body = super::error::ErrorBody),
         (status = 404, description = "No such organization", body = super::error::ErrorBody),

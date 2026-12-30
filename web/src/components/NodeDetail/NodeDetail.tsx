@@ -154,6 +154,7 @@ export function NodeDetail({
             snmpConfigured: node.snmp_configured,
             isWlanController: node.wireless?.controller != null,
             merakiProductType: node.meraki_device?.product_type ?? null,
+            cloudDeviceKind: node.cloud_device?.kind ?? null,
             vlansRead: node.vlans_read,
           }
         : null,

@@ -92,6 +92,15 @@ describe('node header sub line', () => {
     expect(meraki(undefined).map((p) => p.id)).toEqual(['address', 'device']);
   });
 
+  it("names a cloud-managed node's organization and site after its model", () => {
+    const site = { org_id: '00000000-0000-0000-0000-000000000009', org_name: 'Example Org', site_name: 'site-a' };
+    const cloud = (cloud_site: NodeDetail['cloud_site']) =>
+      nodeSubLineParts(node({ kind: 'cloud', vendor: 'Juniper', model: 'AP43', cloud_site }), t);
+    expect(cloud(site).at(-1)).toEqual({ id: 'cloudSite', text: 'Example Org / site-a' });
+    expect(cloud({ ...site, site_name: null }).at(-1)?.text).toBe('Example Org');
+    expect(cloud(null).map((p) => p.id)).not.toContain('cloudSite');
+  });
+
   it('never gives the site to a kind that is not Meraki', () => {
     const site = { org_id: 'x', org_name: 'Example Org', network_id: 'N_1', network_name: 'Branch One' };
     for (const kind of NODE_KINDS.filter((k) => k !== 'meraki')) {

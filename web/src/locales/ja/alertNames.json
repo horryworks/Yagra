@@ -30,6 +30,8 @@
   "cisco_wlc_mem_total_kb": "搭載メモリ",
   "cisco_wlc_mem_used_pct": "メモリ使用率（計算値）",
   "cloud_api_collect": "クラウドのサービスからの収集に失敗",
+  "cloud_device_cpu_pct": "CPU 使用率",
+  "cloud_device_mem_pct": "メモリ使用率",
   "cloud_device_up": "クラウド管理の機器がオフライン",
   "config_backup_push": "config のバックアップを Git に送れない",
   "config_backup_stale": "config を 2 日取れていない",

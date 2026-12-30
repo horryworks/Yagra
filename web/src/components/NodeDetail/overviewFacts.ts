@@ -65,7 +65,7 @@ export const FACT_ROWS_BY_KIND: Record<NodeKind, readonly FactRow[]> = {
   device: [...PLACEMENT, ...DEVICE_IDENTITY, 'osVersion', 'uptime'],
   meraki: [...PLACEMENT, ...DEVICE_IDENTITY, 'osVersion'],
   // Another cloud service's device (ADR-299): what its sync recorded.
-  cloud: [...PLACEMENT, 'address', 'maker', 'model', 'deviceClass'],
+  cloud: [...PLACEMENT, 'address', 'maker', 'model', 'deviceClass', 'serialNumber'],
   // An imported AP (ADR-064): its address, maker and model follow what its controller reports. No
   // credential — nothing polls it — and no serial row, because the node-level serial is read from
   // ENTITY-MIB, which nobody walks on an AP; the AP list carries the controller's serial instead.

@@ -23,7 +23,10 @@ use std::collections::HashMap;
 
 use sqlx::Row;
 use uuid::Uuid;
-use yagra_common::MetricKind;
+use yagra_common::cloud::{
+    CloudDeviceKind, CloudProvider, METRIC_CLOUD_DEVICE_CPU_PCT, METRIC_CLOUD_DEVICE_MEM_PCT,
+};
+use yagra_common::{MetricKind, METRIC_WLAN_AP_CPU_PCT, METRIC_WLAN_AP_MEM_PCT};
 
 // Only the settings struct: `retention::Row` would collide with `sqlx::Row` above.
 
@@ -32,6 +35,16 @@ use super::*;
 
 /// Fixed id for the seeded demo node the walking-skeleton WebUI queries.
 pub(super) const DEMO_NODE_ID: Uuid = Uuid::nil();
+
+/// CPU and memory of cloud-managed devices (ADR-299): (offset, metric, the kinds of device that
+/// report it). Every row is 80 / 90 percent.
+const CLOUD_THRESHOLDS: [(usize, &str, &[CloudDeviceKind]); 4] = [
+    (0, METRIC_CLOUD_DEVICE_CPU_PCT, CLOUD_WIRED),
+    (1, METRIC_CLOUD_DEVICE_MEM_PCT, CLOUD_WIRED),
+    (2, METRIC_WLAN_AP_CPU_PCT, &[CloudDeviceKind::AccessPoint]),
+    (3, METRIC_WLAN_AP_MEM_PCT, &[CloudDeviceKind::AccessPoint]),
+];
+const CLOUD_WIRED: &[CloudDeviceKind] = &[CloudDeviceKind::Switch, CloudDeviceKind::Gateway];
 
 impl NodeRepo {
     /// If the inventory is empty, seed a few demo nodes so the walking skeleton shows
@@ -395,6 +408,34 @@ impl NodeRepo {
                 .await?;
             }
         }
+        // 6c. CPU and memory of cloud-managed devices (ADR-299), three collects in a row. An access
+        //    point's are under the names every access point's are, so its profile has rows of its own.
+        //
+        //    Offsets are explicit and append-only, for the reason given at 7 below.
+        for (offset, metric, kinds) in CLOUD_THRESHOLDS {
+            let scope_ids: Vec<String> = CloudProvider::ALL
+                .iter()
+                .flat_map(|p| kinds.iter().map(|k| p.profile_name(*k)))
+                .filter_map(|name| profile_id_by_name.get(name))
+                .map(ToString::to_string)
+                .collect();
+            let Some(first) = scope_ids.first() else {
+                continue;
+            };
+            sqlx::query(
+                "INSERT INTO thresholds \
+                    (id, scope_level, scope_id, scope_ids, metric, direction, warning, critical, \
+                     dwell_samples) \
+                 VALUES ($1, 'profile', $2, $3, $4, 'above', 80, 90, 3) \
+                 ON CONFLICT (id) DO NOTHING",
+            )
+            .bind(SeedRange::CloudThresholds.id(offset))
+            .bind(first)
+            .bind(&scope_ids)
+            .bind(metric)
+            .execute(&self.pool)
+            .await?;
+        }
         // 7. The fleet defaults (ADR-075) — `global` scope, so they reach every node including
         //    the ones no profile-scoped rule can: a node with no profile, and a node on a profile
         //    the operator created. Three rows, and each is an ordinary row: editable per scope,
@@ -656,6 +697,45 @@ mod tests {
                 3
             )
         );
+    }
+
+    /// Each profile of a cloud-managed device has one CPU rule and one memory rule, on the metric its
+    /// collect writes.
+    #[sqlx::test(migrator = "crate::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn a_cloud_managed_device_gets_one_rule_for_cpu_and_one_for_memory(pool: sqlx::PgPool) {
+        let repo = crate::pgtest::repo(pool.clone());
+        repo.seed_builtin_profiles().await.expect("seed");
+        for (kind, want) in [
+            (
+                CloudDeviceKind::AccessPoint,
+                ["wlan_ap_cpu_pct", "wlan_ap_mem_pct"],
+            ),
+            (
+                CloudDeviceKind::Switch,
+                ["cloud_device_cpu_pct", "cloud_device_mem_pct"],
+            ),
+            (
+                CloudDeviceKind::Gateway,
+                ["cloud_device_cpu_pct", "cloud_device_mem_pct"],
+            ),
+        ] {
+            let profile = repo
+                .profile_id_for_name(CloudProvider::Mist.profile_name(kind))
+                .await
+                .expect("read")
+                .expect("a built-in profile");
+            let got: Vec<(String, String, f64, f64, i32)> = sqlx::query_as(
+                "SELECT metric, direction, warning, critical, dwell_samples FROM thresholds \
+                 WHERE scope_level = 'profile' AND $1 = ANY(scope_ids) ORDER BY metric",
+            )
+            .bind(profile.to_string())
+            .fetch_all(&pool)
+            .await
+            .expect("rules");
+            let want = want.map(|m| (m.to_owned(), "above".to_owned(), 80.0, 90.0, 3));
+            assert_eq!(got, want, "{kind:?}");
+        }
     }
 
     /// Migration 0203 (ADR-287): a node polled over SNMP on a ping-only profile keeps being polled,

@@ -205,6 +205,20 @@
   {
     "family": "cloud",
     "metric_kind": "gauge",
+    "metric_name": "cloud_device_cpu_pct",
+    "per_interface": false,
+    "source": "check"
+  },
+  {
+    "family": "cloud",
+    "metric_kind": "gauge",
+    "metric_name": "cloud_device_mem_pct",
+    "per_interface": false,
+    "source": "check"
+  },
+  {
+    "family": "cloud",
+    "metric_kind": "gauge",
     "metric_name": "cloud_device_up",
     "per_interface": false,
     "source": "check"

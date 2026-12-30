@@ -22,6 +22,17 @@ pub struct CloudBinding {
     pub kind: Option<CloudDeviceKind>,
 }
 
+/// Where a cloud-managed node sits, in its service's own terms.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, utoipa::ToSchema)]
+pub struct CloudSite {
+    /// The organization's id here (`GET /api/v1/cloud/orgs`).
+    pub org_id: Uuid,
+    /// The organization's name as it was recorded when the organization was registered.
+    pub org_name: String,
+    /// `null` for a device assigned to no site, or one the last sync did not name a site for.
+    pub site_name: Option<String>,
+}
+
 /// Which device a node is, for telling two nodes apart.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CloudIdentity {
@@ -78,6 +89,31 @@ impl CloudDeviceRepo {
                 ))
             })
             .collect()
+    }
+
+    /// Where `node` sits and its serial number; `None` for a node that is not such a device.
+    pub async fn site(&self, node: Uuid) -> anyhow::Result<Option<(CloudSite, Option<String>)>> {
+        let row = sqlx::query(
+            "SELECT o.id, o.name, NULLIF(btrim(s.name), '') AS site_name, i.serial \
+             FROM cloud_devices d JOIN cloud_orgs o ON o.id = d.org_id \
+             LEFT JOIN cloud_inventory i ON i.org_id = d.org_id AND i.device_id = d.device_id \
+             LEFT JOIN cloud_sites s ON s.org_id = d.org_id AND s.site_id = i.site_id \
+             WHERE d.node_id = $1",
+        )
+        .bind(node)
+        .fetch_optional(&self.pool)
+        .await?;
+        row.map(|r| {
+            Ok((
+                CloudSite {
+                    org_id: r.try_get("id")?,
+                    org_name: r.try_get("name")?,
+                    site_name: r.try_get("site_name")?,
+                },
+                r.try_get("serial")?,
+            ))
+        })
+        .transpose()
     }
 
     /// Which device every such node is.
@@ -166,13 +202,18 @@ mod tests {
             .expect("bind");
         }
         sqlx::query(
-            "INSERT INTO cloud_inventory (org_id, device_id, name, kind, mac, serial) \
-             VALUES ($1, 'dev-1', 'sw-01', 'switch', '02:00:00:00:00:01', 'SN-1')",
+            "INSERT INTO cloud_inventory (org_id, device_id, name, kind, mac, serial, site_id) \
+             VALUES ($1, 'dev-1', 'sw-01', 'switch', '02:00:00:00:00:01', 'SN-1', 's-1')",
         )
         .bind(org)
         .execute(&pool)
         .await
         .expect("listing");
+        sqlx::query("INSERT INTO cloud_sites (org_id, site_id, name) VALUES ($1, 's-1', 'site-a')")
+            .bind(org)
+            .execute(&pool)
+            .await
+            .expect("site");
 
         let repo = CloudDeviceRepo::new(pool);
         assert_eq!(
@@ -194,6 +235,13 @@ mod tests {
         let identities = repo.identities().await.expect("identities");
         assert_eq!(identities[&listed].serial.as_deref(), Some("SN-1"));
         assert_ne!(identities[&listed].key, identities[&unlisted].key);
+        let (site, serial) = repo.site(listed).await.expect("read").expect("a device");
+        assert_eq!((site.org_id, site.org_name.as_str()), (org, "Example"));
+        assert_eq!(site.site_name.as_deref(), Some("site-a"));
+        assert_eq!(serial.as_deref(), Some("SN-1"));
+        let (site, serial) = repo.site(unlisted).await.expect("read").expect("a device");
+        assert_eq!((site.site_name, serial), (None, None));
+        assert_eq!(repo.site(stranger).await.expect("read"), None);
         let refs = repo.device_refs(org).await.expect("refs");
         let keys: Vec<&str> = refs.iter().map(|r| r.key.as_str()).collect();
         assert_eq!(keys, ["02:00:00:00:00:01", "dev-2"]);

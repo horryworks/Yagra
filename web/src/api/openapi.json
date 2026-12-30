@@ -3633,7 +3633,7 @@
         "tags": [
           "cloud"
         ],
-        "summary": "Stop reading an organization, and remove its nodes and its folders with the sites and devices\nrecorded for it. A folder that also holds something else is kept.",
+        "summary": "Delete an organization with its nodes, and its folder tree with everything filed in it (ADR-174):\na node or a sub-folder an operator put there goes too.",
         "operationId": "delete_cloud_org",
         "parameters": [
           {
@@ -3649,7 +3649,7 @@
         ],
         "responses": {
           "204": {
-            "description": "Removed, with its nodes. Its credential is kept"
+            "description": "Removed, with its nodes and with everything in its folder tree, including nodes and sub-folders an operator put there. Its credential is kept"
           },
           "401": {
             "description": "No valid bearer token",
@@ -36029,6 +36029,32 @@
           }
         }
       },
+      "CloudSite": {
+        "type": "object",
+        "description": "Where a cloud-managed node sits, in its service's own terms.",
+        "required": [
+          "org_id",
+          "org_name"
+        ],
+        "properties": {
+          "org_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The organization's id here (`GET /api/v1/cloud/orgs`)."
+          },
+          "org_name": {
+            "type": "string",
+            "description": "The organization's name as it was recorded when the organization was registered."
+          },
+          "site_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` for a device assigned to no site, or one the last sync did not name a site for."
+          }
+        }
+      },
       "CloudUsageView": {
         "type": "object",
         "description": "The token's request allowance, as the service last gave it.",
@@ -47763,6 +47789,17 @@
               {
                 "$ref": "#/components/schemas/NodeCloudDevice",
                 "description": "What the device is to the cloud service that manages it; `null` for a node that is not of\nkind `cloud`."
+              }
+            ]
+          },
+          "cloud_site": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CloudSite",
+                "description": "The cloud service's organization and site this node sits in, by name. `null` for a node that\nis not of kind `cloud`."
               }
             ]
           },

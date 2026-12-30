@@ -39,8 +39,8 @@ mod snmp_v3;
 mod walk_budget;
 mod wire_origin;
 pub use cloud::{
-    CloudApi, CloudCollectSpec, CloudCollected, CloudFetchError, CloudInventory, CloudListedDevice,
-    CloudOrgInfo, CloudReading, CloudSiteInfo, CloudUsage,
+    CloudApi, CloudCollectSpec, CloudCollected, CloudFetchError, CloudHealth, CloudInventory,
+    CloudListedDevice, CloudOrgInfo, CloudRadio, CloudReading, CloudSiteInfo, CloudUsage,
 };
 pub use icmp::LiveTransport;
 pub use meraki::{

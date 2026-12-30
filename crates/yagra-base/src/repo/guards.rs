@@ -94,6 +94,10 @@ const TABLE_OWNERSHIP: &[(&str, &[&str])] = &[
             // Named only by `inventory_page` too (ADR-249 Inc.2): the MAC the Dashboard lists for a
             // Meraki node's device. Read, never written — the inventory is `yagra-meraki`'s.
             "meraki_inventory",
+            // Named by `DEVICE_SERIAL_SQL` and `inventory_page` as the two Meraki tables are: a
+            // cloud-managed device's serial and MAC (ADR-299). Read, never written.
+            "cloud_devices",
+            "cloud_inventory",
         ],
     ),
     // Which nodes claim an address, by inventory address or by an interface address (ADR-180).

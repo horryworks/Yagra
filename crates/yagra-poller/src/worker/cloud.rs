@@ -3,8 +3,16 @@
 //! and for the reasons of [`super::meraki`].
 
 use super::*;
-use yagra_bus::CloudCollectReport;
-use yagra_common::cloud::METRIC_CLOUD_DEVICE_UP;
+use yagra_bus::{CloudCollectReport, RadioReadings};
+use yagra_common::cloud::{
+    CloudDeviceKind, METRIC_CLOUD_DEVICE_CPU_PCT, METRIC_CLOUD_DEVICE_MEM_PCT,
+    METRIC_CLOUD_DEVICE_UP,
+};
+use yagra_common::{
+    METRIC_WLAN_AP_CLIENT_COUNT, METRIC_WLAN_AP_CPU_PCT, METRIC_WLAN_AP_MEM_PCT,
+    METRIC_WLAN_AP_SSID_COUNT,
+};
+use yagra_transport::{CloudRadio, CloudReading};
 
 /// Ask the service about the organization's devices.
 ///
@@ -53,23 +61,55 @@ pub async fn execute_cloud(
     };
     let devices = readings.into_iter().filter_map(|r| {
         let node = *nodes.get(r.key.as_str())?;
-        let (outcome, samples) = match r.up {
-            Some(up) => (
-                if up {
-                    CheckOutcome::Reachable
-                } else {
-                    CheckOutcome::Unreachable
-                },
-                vec![Sample::gauge(METRIC_CLOUD_DEVICE_UP, f64::from(up))],
-            ),
-            None => (CheckOutcome::Error, Vec::new()),
+        let outcome = match r.up {
+            Some(true) => CheckOutcome::Reachable,
+            Some(false) => CheckOutcome::Unreachable,
+            None => CheckOutcome::Error,
         };
+        let radios: Vec<RadioReadings> = r.health.radios.iter().map(radio_readings).collect();
         Some(PollResult {
-            samples,
+            samples: device_samples(&r)
+                .chain(radios.iter().flat_map(RadioReadings::samples))
+                .collect(),
+            interfaces: radios.iter().map(RadioReadings::interface).collect(),
             ..PollResult::new(job.job_id, node, at_unix_ms, outcome)
         })
     });
     std::iter::once(report).chain(devices).collect()
+}
+
+/// A device's own numbers. An access point's go out under the names every access point's do.
+fn device_samples(r: &CloudReading) -> impl Iterator<Item = Sample> {
+    let (cpu, mem) = match r.kind {
+        Some(CloudDeviceKind::AccessPoint) => (METRIC_WLAN_AP_CPU_PCT, METRIC_WLAN_AP_MEM_PCT),
+        Some(CloudDeviceKind::Switch | CloudDeviceKind::Gateway) | None => {
+            (METRIC_CLOUD_DEVICE_CPU_PCT, METRIC_CLOUD_DEVICE_MEM_PCT)
+        }
+    };
+    [
+        (METRIC_CLOUD_DEVICE_UP, r.up.map(f64::from)),
+        (cpu, r.health.cpu_pct),
+        (mem, r.health.mem_pct),
+        (METRIC_WLAN_AP_CLIENT_COUNT, r.health.clients),
+        (METRIC_WLAN_AP_SSID_COUNT, r.health.ssids),
+    ]
+    .into_iter()
+    .filter_map(|(metric, value)| Some(Sample::gauge(metric, value?)))
+}
+
+/// `up` stays `None`: no service says whether a radio is on.
+fn radio_readings(r: &CloudRadio) -> RadioReadings {
+    RadioReadings {
+        slot: r.slot,
+        band: Some(r.band),
+        clients: r.clients,
+        channel: r.channel,
+        channel_util_pct: r.channel_util_pct,
+        non_wifi_util_pct: r.non_wifi_util_pct,
+        noise_dbm: r.noise_dbm,
+        tx_power_dbm: r.tx_power_dbm,
+        ..RadioReadings::default()
+    }
 }
 
 #[cfg(test)]
@@ -78,7 +118,8 @@ mod tests {
     use uuid::Uuid;
     use yagra_bus::{CloudCollectCheck, CloudDeviceRef};
     use yagra_common::cloud::CloudProvider;
-    use yagra_transport::{CloudCollected, CloudFetchError, CloudReading, FakeTransport};
+    use yagra_common::WlanBand;
+    use yagra_transport::{CloudCollected, CloudFetchError, CloudHealth, FakeTransport};
 
     fn job() -> PollJob {
         let device = |key: &str, node| CloudDeviceRef {
@@ -109,7 +150,86 @@ mod tests {
         CloudReading {
             key: key.to_owned(),
             up,
+            ..CloudReading::default()
         }
+    }
+
+    #[tokio::test]
+    async fn an_access_points_numbers_take_an_access_points_names_and_a_switchs_its_own() {
+        let health = CloudHealth {
+            cpu_pct: Some(7.0),
+            mem_pct: Some(40.0),
+            ..CloudHealth::default()
+        };
+        let got = run(Ok(CloudCollected {
+            readings: vec![
+                CloudReading {
+                    kind: Some(CloudDeviceKind::AccessPoint),
+                    health: CloudHealth {
+                        clients: Some(3.0),
+                        ssids: Some(2.0),
+                        radios: vec![CloudRadio {
+                            slot: 2,
+                            band: WlanBand::Band5G,
+                            clients: Some(3.0),
+                            channel: Some(44),
+                            channel_util_pct: Some(12.0),
+                            non_wifi_util_pct: Some(1.0),
+                            noise_dbm: Some(-90.0),
+                            tx_power_dbm: Some(15.0),
+                        }],
+                        ..health.clone()
+                    },
+                    ..reading("a", Some(true))
+                },
+                CloudReading {
+                    kind: Some(CloudDeviceKind::Switch),
+                    health,
+                    ..reading("b", Some(true))
+                },
+            ],
+            failed: None,
+        }))
+        .await;
+        let named = |r: &PollResult| -> Vec<(String, Option<u32>, f64)> {
+            r.samples
+                .iter()
+                .map(|s| (s.metric.clone(), s.ifindex.map(|i| i.0), s.value))
+                .collect()
+        };
+        let own = |m: &str, v| (m.to_owned(), None, v);
+        let radio = |m: &str, v| (m.to_owned(), Some(2), v);
+        assert_eq!(
+            named(&got[1]),
+            [
+                own("cloud_device_up", 1.0),
+                own("wlan_ap_cpu_pct", 7.0),
+                own("wlan_ap_mem_pct", 40.0),
+                own("wlan_ap_client_count", 3.0),
+                own("wlan_ap_ssid_count", 2.0),
+                radio("wlan_radio_client_count", 3.0),
+                radio("wlan_radio_channel_util_pct", 12.0),
+                radio("wlan_radio_non_wifi_util_pct", 1.0),
+                radio("wlan_radio_noise_dbm", -90.0),
+                radio("wlan_radio_tx_power_dbm", 15.0),
+                radio("wlan_radio_channel", 44.0),
+            ]
+        );
+        let rows: Vec<_> = got[1]
+            .interfaces
+            .iter()
+            .map(|i| (i.ifindex.0, i.if_name.as_deref(), i.if_alias.as_deref()))
+            .collect();
+        assert_eq!(rows, [(2, Some("5 GHz"), Some("channel 44"))]);
+        assert_eq!(
+            named(&got[2]),
+            [
+                own("cloud_device_up", 1.0),
+                own("cloud_device_cpu_pct", 7.0),
+                own("cloud_device_mem_pct", 40.0),
+            ]
+        );
+        assert!(got[2].interfaces.is_empty());
     }
 
     #[tokio::test]

@@ -30,6 +30,8 @@
   "cisco_wlc_mem_total_kb": "Installed memory",
   "cisco_wlc_mem_used_pct": "Memory usage (computed)",
   "cloud_api_collect": "Cloud service collection failing",
+  "cloud_device_cpu_pct": "CPU usage",
+  "cloud_device_mem_pct": "Memory usage",
   "cloud_device_up": "Cloud-managed device offline",
   "config_backup_push": "Config backup not reaching its Git destination",
   "config_backup_stale": "Config backup not fetched for 2 days",

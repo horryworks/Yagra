@@ -13,6 +13,11 @@ use crate::ProfileCategory;
 /// 1 when the service says the device is connected to it, 0 when it says it is not. A node's
 /// liveness (ADR-299): the service is asked, and the device never is.
 pub const METRIC_CLOUD_DEVICE_UP: &str = "cloud_device_up";
+/// CPU in use on a switch or a gateway, percent. An access point's is
+/// [`crate::METRIC_WLAN_AP_CPU_PCT`], whoever reports it.
+pub const METRIC_CLOUD_DEVICE_CPU_PCT: &str = "cloud_device_cpu_pct";
+/// Memory in use on a switch or a gateway, percent, as [`METRIC_CLOUD_DEVICE_CPU_PCT`] is.
+pub const METRIC_CLOUD_DEVICE_MEM_PCT: &str = "cloud_device_mem_pct";
 
 /// Built-in profile name: a Juniper Mist access point.
 pub const PROFILE_MIST_AP_API: &str = "Juniper Mist AP (API)";

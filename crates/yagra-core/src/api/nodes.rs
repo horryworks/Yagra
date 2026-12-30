@@ -912,10 +912,17 @@ async fn list_node_inventory(
                 .unwrap_or(NodeKind::Device),
             // The detail page's rule (ADR-147 decision 7), then the access point's own entry.
             serial_number: or_nonblank(
-                or_nonblank(r.serial_number, r.meraki_serial.as_deref()),
+                or_nonblank(
+                    or_nonblank(r.serial_number, r.meraki_serial.as_deref()),
+                    r.cloud_serial.as_deref(),
+                ),
                 r.ap_serial.as_deref(),
             ),
-            mac: inventory_mac(r.ap_mac.as_deref(), r.meraki_mac.as_deref()),
+            mac: inventory_mac([
+                r.ap_mac.as_deref(),
+                r.meraki_mac.as_deref(),
+                r.cloud_mac.as_deref(),
+            ]),
             // The node's own reading, then the access point's entry (ADR-249 decision 9) — what
             // the detail shows as `os_version`, or else as `wireless.ap.sw_version`.
             os_version: or_nonblank(r.os_version, r.ap_sw_version.as_deref()),
@@ -1005,10 +1012,10 @@ pub(crate) async fn device_classes<'a>(
 }
 
 /// The MAC an inventory row carries (ADR-249 decision 10): an access point's entry first, then a
-/// Meraki device's Dashboard listing, trimmed and lower-cased so both read the same way. A node
-/// has at most one of the two — an imported AP is a controller's AP, a Meraki node is not.
-fn inventory_mac(ap: Option<&str>, meraki: Option<&str>) -> Option<String> {
-    [ap, meraki]
+/// Meraki device's Dashboard listing, then a cloud service's, trimmed and lower-cased so all read
+/// the same way. A node has at most one of them.
+fn inventory_mac(listed: [Option<&str>; 3]) -> Option<String> {
+    listed
         .into_iter()
         .flatten()
         .map(str::trim)
@@ -1733,6 +1740,9 @@ pub(crate) struct NodeDetail {
     /// The Meraki organization and network this node sits in, by name (ADR-185). `null` for a node
     /// with no Meraki binding.
     meraki_site: Option<yagra_meraki::MerakiSite>,
+    /// The cloud service's organization and site this node sits in, by name. `null` for a node that
+    /// is not of kind `cloud`.
+    cloud_site: Option<yagra_cloud::devices::CloudSite>,
     /// Whether SNMP polling is **configured** for this node — not whether it is answering.
     ///
     /// 🚨 **Do not re-derive this from `credential_id`.** The scheduler falls back to the
@@ -1823,7 +1833,8 @@ pub(crate) async fn device_class_of(
 }
 
 /// The serial number a node's detail shows (ADR-147 decision 7): what the identity probe stored,
-/// or — for a node that has none — the serial its Meraki binding was imported with.
+/// or — for a node that has none — the serial its Meraki binding was imported with, or the one its
+/// cloud service lists.
 ///
 /// One function because two surfaces answer the question: `GET /api/v1/nodes/{node_id}` and the MCP
 /// `get_node_status` tool that folds it. Written out in each, the fallback is the half that would go
@@ -1831,13 +1842,32 @@ pub(crate) async fn device_class_of(
 pub(crate) fn serial_number_of(
     stored: Option<String>,
     meraki: Option<&yagra_common::MerakiDeviceConfig>,
+    cloud: Option<&str>,
 ) -> Option<String> {
-    or_nonblank(stored, meraki.map(|m| m.serial.as_str()))
+    or_nonblank(
+        or_nonblank(stored, meraki.map(|m| m.serial.as_str())),
+        cloud,
+    )
+}
+
+/// Where a cloud-managed node sits and the serial its service lists, for the node detail and the MCP
+/// tool that folds it. Best effort: a failed read leaves the detail without them.
+pub(crate) async fn node_cloud_site(
+    admin: &super::AdminState,
+    node: Uuid,
+) -> (Option<yagra_cloud::devices::CloudSite>, Option<String>) {
+    match admin.cloud_devices.site(node).await {
+        Ok(found) => found.map_or((None, None), |(site, serial)| (Some(site), serial)),
+        Err(e) => {
+            tracing::warn!(node = %node, error = %e, "cloud site read failed");
+            (None, None)
+        }
+    }
 }
 
 /// `stored`, or else `fallback` when it is not blank — the one step [`serial_number_of`] takes.
-/// The inventory read takes it twice for the serial (Meraki, then an access point's entry) and
-/// once for the OS version (an access point's `sw_version`, ADR-249 decision 9).
+/// The inventory read takes it for the serial (Meraki, a cloud service, then an access point's
+/// entry) and once for the OS version (an access point's `sw_version`, ADR-249 decision 9).
 fn or_nonblank(stored: Option<String>, fallback: Option<&str>) -> Option<String> {
     stored.or_else(|| {
         fallback
@@ -1913,7 +1943,15 @@ async fn get_node(
         Some(_) => super::meraki::node_meraki_site(admin, node_id).await,
         None => None,
     };
-    let serial_number = serial_number_of(serial_number, meraki_device.as_ref());
+    let (cloud_site, cloud_serial) = match cloud_device {
+        Some(_) => node_cloud_site(admin, node_id).await,
+        None => (None, None),
+    };
+    let serial_number = serial_number_of(
+        serial_number,
+        meraki_device.as_ref(),
+        cloud_serial.as_deref(),
+    );
     // Asked of the dispatcher, which is the only holder of the environment community — before the
     // struct literal below moves `node`'s fields out.
     let snmp_configured = admin.dispatcher.snmp_configured_for(&node).await;
@@ -1950,6 +1988,7 @@ async fn get_node(
         wireless,
         meraki_pair,
         meraki_site,
+        cloud_site,
         id: node.id,
         name: node.name,
         address: node.address.to_string(),
@@ -5629,17 +5668,22 @@ mod tests {
         assert_eq!(
             serial_number_of(
                 Some("FCW1929B68S".to_owned()),
-                Some(&meraki("Q2XX-AAAA-BBBB"))
+                Some(&meraki("Q2XX-AAAA-BBBB")),
+                Some("SN-1")
             )
             .as_deref(),
             Some("FCW1929B68S")
         );
         assert_eq!(
-            serial_number_of(None, Some(&meraki("Q2XX-AAAA-BBBB"))).as_deref(),
+            serial_number_of(None, Some(&meraki("Q2XX-AAAA-BBBB")), None).as_deref(),
             Some("Q2XX-AAAA-BBBB")
         );
-        assert_eq!(serial_number_of(None, Some(&meraki("  "))), None);
-        assert_eq!(serial_number_of(None, None), None);
+        assert_eq!(
+            serial_number_of(None, None, Some("SN-1")).as_deref(),
+            Some("SN-1")
+        );
+        assert_eq!(serial_number_of(None, Some(&meraki("  ")), Some(" ")), None);
+        assert_eq!(serial_number_of(None, None, None), None);
     }
 
     /// ADR-249: the inventory read gives each kind of node the serial its detail page gives —
@@ -5660,6 +5704,39 @@ mod tests {
         let mx = pgtest::node(&pool, "mx-1", 2, None).await;
         let ap = pgtest::node(&pool, "ap-1", 3, None).await;
         let plain = pgtest::node(&pool, "rt-1", 4, None).await;
+        let cloud = pgtest::node(&pool, "sw-cloud", 5, None).await;
+        let token_id = pgtest::credential(&pool, "mist-token", "mist_api").await;
+        let cloud_org = Uuid::from_u128(0xACE);
+        sqlx::query(
+            "INSERT INTO cloud_orgs (id, provider, org_id, name, api_host, credential_id) \
+             VALUES ($1, 'mist', 'org-1', 'Example', 'api.mist.com', $2)",
+        )
+        .bind(cloud_org)
+        .bind(token_id)
+        .execute(&pool)
+        .await
+        .expect("cloud org");
+        sqlx::query(
+            "INSERT INTO cloud_inventory (org_id, device_id, name, kind, mac, serial, site_id) \
+             VALUES ($1, 'dev-1', 'sw-cloud', 'switch', '02:00:00:00:00:01', 'SN-1', 's-1')",
+        )
+        .bind(cloud_org)
+        .execute(&pool)
+        .await
+        .expect("cloud listing");
+        sqlx::query("INSERT INTO cloud_sites (org_id, site_id, name) VALUES ($1, 's-1', 'site-a')")
+            .bind(cloud_org)
+            .execute(&pool)
+            .await
+            .expect("cloud site");
+        sqlx::query(
+            "INSERT INTO cloud_devices (node_id, org_id, device_id) VALUES ($1, $2, 'dev-1')",
+        )
+        .bind(cloud)
+        .bind(cloud_org)
+        .execute(&pool)
+        .await
+        .expect("cloud binding");
         let repo = pgtest::repo(pool.clone());
         repo.update_serial_number_batch(&[(stack, "FCW0000A001, FCW0000A002".to_owned())])
             .await
@@ -5707,7 +5784,7 @@ mod tests {
         let (status, page) = send(&st, "GET", "/api/v1/nodes/inventory", &tok, None).await;
         assert_eq!(status, axum::http::StatusCode::OK, "{page}");
         let rows = page["nodes"].as_array().expect("nodes");
-        assert_eq!(rows.len(), 4, "{page}");
+        assert_eq!(rows.len(), 5, "{page}");
         assert_eq!(page["next_cursor"], serde_json::Value::Null, "{page}");
         let row = |id: Uuid| {
             rows.iter()
@@ -5715,10 +5792,15 @@ mod tests {
                 .unwrap_or_else(|| panic!("{id} missing from {page}"))
         };
 
-        for id in [stack, mx, plain] {
+        for id in [stack, mx, plain, cloud] {
             let (status, detail) =
                 send(&st, "GET", &format!("/api/v1/nodes/{id}"), &tok, None).await;
             assert_eq!(status, axum::http::StatusCode::OK, "{detail}");
+            assert_eq!(
+                detail["cloud_site"]["site_name"].as_str(),
+                (id == cloud).then_some("site-a"),
+                "{detail}"
+            );
             assert_eq!(
                 row(id)["serial_number"],
                 detail["serial_number"],
@@ -5745,6 +5827,8 @@ mod tests {
         assert_eq!(row(stack)["os_version"], "15.2(7)E4");
         assert_eq!(row(mx)["serial_number"], "Q2XX-AAAA-BBBB");
         assert_eq!(row(mx)["kind"], "meraki");
+        assert_eq!(row(cloud)["serial_number"], "SN-1");
+        assert_eq!(row(cloud)["mac"], "02:00:00:00:00:01");
         assert_eq!(row(plain)["serial_number"], serde_json::Value::Null);
         assert_eq!(row(ap)["serial_number"], "AP0000000001");
         assert_eq!(row(ap)["mac"], "00:00:5e:00:53:01");
@@ -5984,19 +6068,19 @@ mod tests {
     #[test]
     fn the_inventory_mac_is_the_aps_then_merakis_lower_cased() {
         assert_eq!(
-            inventory_mac(Some("00:00:5e:00:53:01"), None).as_deref(),
+            inventory_mac([Some("00:00:5e:00:53:01"), None, None]).as_deref(),
             Some("00:00:5e:00:53:01")
         );
         assert_eq!(
-            inventory_mac(None, Some(" 00:00:5E:00:53:02 ")).as_deref(),
+            inventory_mac([None, Some(" 00:00:5E:00:53:02 "), None]).as_deref(),
             Some("00:00:5e:00:53:02")
         );
         assert_eq!(
-            inventory_mac(Some(""), Some("00:00:5E:00:53:02")).as_deref(),
+            inventory_mac([Some(""), None, Some("00:00:5E:00:53:02")]).as_deref(),
             Some("00:00:5e:00:53:02")
         );
-        assert_eq!(inventory_mac(None, Some("  ")), None);
-        assert_eq!(inventory_mac(None, None), None);
+        assert_eq!(inventory_mac([None, Some("  "), None]), None);
+        assert_eq!(inventory_mac([None, None, None]), None);
     }
 
     /// A bulk tag edit is **accepted**, it **merges**, and the node detail shows the result.

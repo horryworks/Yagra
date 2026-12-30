@@ -169,12 +169,20 @@ pub(super) const RUNNING_OUT_METRICS: &[(&str, Hypothesis)] = &[
     ("juniper_cpu_1min", Hypothesis::Cpu),
     ("hr_processor_load", Hypothesis::Cpu),
     (yagra_common::wlan::METRIC_WLAN_AP_CPU_PCT, Hypothesis::Cpu),
+    (
+        yagra_common::cloud::METRIC_CLOUD_DEVICE_CPU_PCT,
+        Hypothesis::Cpu,
+    ),
     ("ucd_cpu_used_pct", Hypothesis::Cpu),
     ("huawei_mem_usage", Hypothesis::Memory),
     ("nxos_mem_util", Hypothesis::Memory),
     ("fortinet_mem_usage", Hypothesis::Memory),
     (
         yagra_common::wlan::METRIC_WLAN_AP_MEM_PCT,
+        Hypothesis::Memory,
+    ),
+    (
+        yagra_common::cloud::METRIC_CLOUD_DEVICE_MEM_PCT,
         Hypothesis::Memory,
     ),
     ("cisco_mem_used_pct", Hypothesis::Memory),
@@ -475,6 +483,8 @@ mod tests {
             .chain([
                 yagra_common::wlan::METRIC_WLAN_AP_CPU_PCT.to_owned(),
                 yagra_common::wlan::METRIC_WLAN_AP_MEM_PCT.to_owned(),
+                yagra_common::cloud::METRIC_CLOUD_DEVICE_CPU_PCT.to_owned(),
+                yagra_common::cloud::METRIC_CLOUD_DEVICE_MEM_PCT.to_owned(),
             ])
             .collect();
         for (name, _) in RUNNING_OUT_METRICS {

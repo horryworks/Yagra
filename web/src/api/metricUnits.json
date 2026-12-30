@@ -73,6 +73,8 @@
     "cisco_temp_c": "°C",
     "cisco_wlc_cpu_usage": "%",
     "cisco_wlc_mem_used_pct": "%",
+    "cloud_device_cpu_pct": "%",
+    "cloud_device_mem_pct": "%",
     "dns_resolve_ms": "ms",
     "fortinet_cpu_usage": "%",
     "fortinet_mem_usage": "%",

@@ -68,13 +68,15 @@ describe('node-detail tabs', () => {
  *  ping-only device — the whole case ADR-119 exists for — unexercised while every one of them
  *  still passes. Cross the two axes here, once, so no test below can forget the second. */
 const SUBJECTS: NodeDetailSubject[] = NODE_KINDS.flatMap((kind) => [
-  { kind, snmpConfigured: true, isWlanController: false, merakiProductType: null, vlansRead: false },
-  { kind, snmpConfigured: false, isWlanController: false, merakiProductType: null, vlansRead: false },
+  { kind, snmpConfigured: true, isWlanController: false, merakiProductType: null, cloudDeviceKind: null, vlansRead: false },
+  { kind, snmpConfigured: false, isWlanController: false, merakiProductType: null, cloudDeviceKind: null, vlansRead: false },
   // The third axis is a device that is also a wireless controller — the only subject that sees
   // the AP tab, and the one every "is this tab reachable at all" assertion needs in the set.
-  { kind, snmpConfigured: true, isWlanController: true, merakiProductType: null, vlansRead: false },
+  { kind, snmpConfigured: true, isWlanController: true, merakiProductType: null, cloudDeviceKind: null, vlansRead: false },
   // The fifth (ADR-257): a maker whose VLANs are read — the server's `vlans_read`.
-  { kind, snmpConfigured: true, isWlanController: false, merakiProductType: null, vlansRead: true },
+  { kind, snmpConfigured: true, isWlanController: false, merakiProductType: null, cloudDeviceKind: null, vlansRead: true },
+  // A cloud-managed access point, whose radios are rows (ADR-299).
+  { kind, snmpConfigured: false, isWlanController: false, merakiProductType: null, cloudDeviceKind: 'access_point', vlansRead: false },
   // The fourth: a Meraki node is a switch, an appliance or an access point, and only the first
   // has ports (ADR-167). Crossed with SNMP, because a default community makes it read true.
   ...(['switch', 'appliance', 'wireless'] as const).flatMap((merakiProductType) =>
@@ -83,13 +85,15 @@ const SUBJECTS: NodeDetailSubject[] = NODE_KINDS.flatMap((kind) => [
       snmpConfigured,
       isWlanController: false,
       merakiProductType,
+      cloudDeviceKind: null,
       vlansRead: merakiProductType !== 'wireless',
     })),
   ),
 ]);
 const label = (n: NodeDetailSubject) =>
   `${n.kind}/${n.snmpConfigured ? 'snmp' : 'ping-only'}${n.isWlanController ? '/wlc' : ''}` +
-  (n.merakiProductType ? `/${n.merakiProductType}` : '');
+  (n.merakiProductType ? `/${n.merakiProductType}` : '') +
+  (n.cloudDeviceKind ? `/${n.cloudDeviceKind}` : '');
 
 describe('node-detail tab visibility', () => {
   // ADR-064 Inc.C. An access point is never polled itself, so `snmpConfigured` is false on every
@@ -97,7 +101,7 @@ describe('node-detail tab visibility', () => {
   // collected. The two halves are separate and both are needed: `kinds` lets the tab through for
   // this node kind, and `interfacesFed` lets it through despite the node having no credential.
   it('shows Interfaces on an access point, whose rows come from its controller', () => {
-    const ap = { kind: 'wireless_ap' as const, snmpConfigured: false, isWlanController: false, merakiProductType: null, vlansRead: false };
+    const ap = { kind: 'wireless_ap' as const, snmpConfigured: false, isWlanController: false, merakiProductType: null, cloudDeviceKind: null, vlansRead: false };
     expect(visibleNodeDetailTabs(ap)).toContain('interfaces');
     // And only Interfaces: neighbours and flow have no controller-side equivalent, so opening
     // them would promise a tab nothing can ever fill.
@@ -117,6 +121,7 @@ describe('node-detail tab visibility', () => {
         snmpConfigured,
         isWlanController: false,
         merakiProductType,
+        cloudDeviceKind: null,
         vlansRead: false,
       });
       expect(visibleNodeDetailTabs(node('switch'))).toContain('interfaces');
@@ -144,7 +149,7 @@ describe('node-detail tab visibility', () => {
   });
 
   it('asks every kind whether its ports are walked, and the answer is per kind', () => {
-    const base = { snmpConfigured: false, isWlanController: false, merakiProductType: null, vlansRead: false };
+    const base = { snmpConfigured: false, isWlanController: false, merakiProductType: null, cloudDeviceKind: null, vlansRead: false };
     expect(interfacesFed({ ...base, kind: 'device' })).toBe(false);
     expect(interfacesFed({ ...base, kind: 'device', snmpConfigured: true })).toBe(true);
     expect(interfacesFed({ ...base, kind: 'wireless_ap' })).toBe(true);
@@ -152,12 +157,17 @@ describe('node-detail tab visibility', () => {
     expect(interfacesFed({ ...base, kind: 'meraki', merakiProductType: 'switch' })).toBe(true);
     expect(interfacesFed({ ...base, kind: 'meraki', merakiProductType: 'wireless' })).toBe(true);
     expect(interfacesFed({ ...base, kind: 'meraki', merakiProductType: 'appliance' })).toBe(false);
+    // ADR-299: only an access point's radios are read, whatever a default community says.
+    expect(interfacesFed({ ...base, kind: 'cloud', cloudDeviceKind: 'access_point' })).toBe(true);
+    expect(interfacesFed({ ...base, kind: 'cloud', cloudDeviceKind: 'switch', snmpConfigured: true })).toBe(false);
+    expect(interfacesFed({ ...base, kind: 'cloud', cloudDeviceKind: 'gateway', snmpConfigured: true })).toBe(false);
+    expect(interfacesFed({ ...base, kind: 'cloud', snmpConfigured: true })).toBe(false);
     expect(interfacesFed({ ...base, kind: 'url', snmpConfigured: true })).toBe(false);
     expect(interfacesFed({ ...base, kind: 'dns', snmpConfigured: true })).toBe(false);
   });
 
   it('still hides Interfaces on a ping-only device', () => {
-    const pingOnly = { kind: 'device' as const, snmpConfigured: false, isWlanController: false, merakiProductType: null, vlansRead: false };
+    const pingOnly = { kind: 'device' as const, snmpConfigured: false, isWlanController: false, merakiProductType: null, cloudDeviceKind: null, vlansRead: false };
     expect(visibleNodeDetailTabs(pingOnly)).not.toContain('interfaces');
   });
 
@@ -173,8 +183,8 @@ describe('node-detail tab visibility', () => {
   // The recognition test for the second axis. Without it every assertion here is satisfiable by a
   // `needsSnmp` nothing reads — which is exactly what an under-reporting check looks like.
   it('actually narrows a device when SNMP is not configured', () => {
-    const withSnmp = visibleNodeDetailTabs({ kind: 'device', snmpConfigured: true, isWlanController: false, merakiProductType: null, vlansRead: false });
-    const without = visibleNodeDetailTabs({ kind: 'device', snmpConfigured: false, isWlanController: false, merakiProductType: null, vlansRead: false });
+    const withSnmp = visibleNodeDetailTabs({ kind: 'device', snmpConfigured: true, isWlanController: false, merakiProductType: null, cloudDeviceKind: null, vlansRead: false });
+    const without = visibleNodeDetailTabs({ kind: 'device', snmpConfigured: false, isWlanController: false, merakiProductType: null, cloudDeviceKind: null, vlansRead: false });
     expect(without.length).toBeLessThan(withSnmp.length);
     for (const tab of without) expect(withSnmp, tab).toContain(tab);
     expect(NODE_DETAIL_TABS.filter((t) => NODE_DETAIL_TAB_META[t].needsSnmp).length).toBeGreaterThan(
@@ -205,7 +215,7 @@ describe('node-detail tab visibility', () => {
       merakiProductType: string | null = null,
       vlansRead = false,
     ) => [
-      ...visibleNodeDetailTabs({ kind, snmpConfigured, isWlanController, merakiProductType, vlansRead }),
+      ...visibleNodeDetailTabs({ kind, snmpConfigured, isWlanController, merakiProductType, cloudDeviceKind: null, vlansRead }),
     ];
     // An ordinary SNMP device sees everything EXCEPT the AP tab, and that exclusion is the whole
     // point of the third axis: a switch passes `kinds` and `needsSnmp` exactly as a controller
@@ -298,19 +308,19 @@ describe('resolveNodeDetailTab', () => {
   // ping-only device — would paint a body whose button is not in the bar, the mirror image of the
   // ADR-031 Flow-tab bug.
   it('falls back to overview for a tab this node cannot show', () => {
-    const snmpDevice: NodeDetailSubject = { kind: 'device', snmpConfigured: true, isWlanController: false, merakiProductType: null, vlansRead: false };
-    const pingOnly: NodeDetailSubject = { kind: 'device', snmpConfigured: false, isWlanController: false, merakiProductType: null, vlansRead: false };
-    expect(resolveNodeDetailTab('flow', { kind: 'dns', snmpConfigured: false, isWlanController: false, merakiProductType: null, vlansRead: false })).toBe('overview');
-    expect(resolveNodeDetailTab('interfaces', { kind: 'url', snmpConfigured: true, isWlanController: false, merakiProductType: null, vlansRead: false })).toBe(
+    const snmpDevice: NodeDetailSubject = { kind: 'device', snmpConfigured: true, isWlanController: false, merakiProductType: null, cloudDeviceKind: null, vlansRead: false };
+    const pingOnly: NodeDetailSubject = { kind: 'device', snmpConfigured: false, isWlanController: false, merakiProductType: null, cloudDeviceKind: null, vlansRead: false };
+    expect(resolveNodeDetailTab('flow', { kind: 'dns', snmpConfigured: false, isWlanController: false, merakiProductType: null, cloudDeviceKind: null, vlansRead: false })).toBe('overview');
+    expect(resolveNodeDetailTab('interfaces', { kind: 'url', snmpConfigured: true, isWlanController: false, merakiProductType: null, cloudDeviceKind: null, vlansRead: false })).toBe(
       'overview',
     );
-    expect(resolveNodeDetailTab('events', { kind: 'url', snmpConfigured: false, isWlanController: false, merakiProductType: null, vlansRead: false })).toBe('overview');
-    expect(resolveNodeDetailTab('neighbors', { kind: 'dns', snmpConfigured: false, isWlanController: false, merakiProductType: null, vlansRead: false })).toBe(
+    expect(resolveNodeDetailTab('events', { kind: 'url', snmpConfigured: false, isWlanController: false, merakiProductType: null, cloudDeviceKind: null, vlansRead: false })).toBe('overview');
+    expect(resolveNodeDetailTab('neighbors', { kind: 'dns', snmpConfigured: false, isWlanController: false, merakiProductType: null, cloudDeviceKind: null, vlansRead: false })).toBe(
       'overview',
     );
-    expect(resolveNodeDetailTab('flow', { kind: 'meraki', snmpConfigured: false, isWlanController: false, merakiProductType: null, vlansRead: false })).toBe('overview');
+    expect(resolveNodeDetailTab('flow', { kind: 'meraki', snmpConfigured: false, isWlanController: false, merakiProductType: null, cloudDeviceKind: null, vlansRead: false })).toBe('overview');
     // Meraki appliances do export syslog, so Events is not hidden for them.
-    expect(resolveNodeDetailTab('events', { kind: 'meraki', snmpConfigured: false, isWlanController: false, merakiProductType: null, vlansRead: false })).toBe('events');
+    expect(resolveNodeDetailTab('events', { kind: 'meraki', snmpConfigured: false, isWlanController: false, merakiProductType: null, cloudDeviceKind: null, vlansRead: false })).toBe('events');
     expect(resolveNodeDetailTab('flow', snmpDevice)).toBe('flow');
 
     // ADR-119: the two SNMP-fed tabs bounce on a ping-only device, and the two address-attributed
@@ -460,7 +470,7 @@ describe('which tab a host requests (ADR-134)', () => {
   // Deciding *whether the node offers* the tab is `resolveNodeDetailTab`'s job and needs the loaded
   // node, which no host has when this runs. Pinned so the two are not folded together later.
   it('does not ask whether the node offers the tab', () => {
-    const pingOnly: NodeDetailSubject = { kind: 'device', snmpConfigured: false, isWlanController: false, merakiProductType: null, vlansRead: false };
+    const pingOnly: NodeDetailSubject = { kind: 'device', snmpConfigured: false, isWlanController: false, merakiProductType: null, cloudDeviceKind: null, vlansRead: false };
     expect(requestedNodeDetailTab('', 'interfaces')).toBe('interfaces');
     expect(resolveNodeDetailTab(requestedNodeDetailTab('', 'interfaces'), pingOnly)).toBe('overview');
   });
@@ -487,6 +497,7 @@ describe('the Alerts tab', () => {
           snmpConfigured,
           isWlanController: false,
           merakiProductType: null,
+          cloudDeviceKind: null,
           vlansRead: false,
         });
         expect(tabs, `${kind} snmp=${snmpConfigured}`).toContain('alerts');

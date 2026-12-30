@@ -332,9 +332,10 @@ async fn a_collect_takes_the_state_from_the_statistics_alone_when_they_name_ever
             return ok(&json!([]));
         }
         ok(&json!([
-            {"mac": "020000000001", "status": "connected"},
-            {"mac": "020000000002", "status": "disconnected"},
-            {"mac": "020000000003", "status": "upgrading"},
+            {"mac": "020000000001", "status": "connected", "type": "ap", "cpu_util": 9},
+            {"mac": "020000000002", "status": "disconnected", "type": "ap", "cpu_util": 9,
+                "num_clients": 4, "radio_stat": {"band_5": {"channel": 36}}},
+            {"mac": "020000000003", "status": "upgrading", "type": "ap", "cpu_util": 9},
             {"mac": "020000000004"},
             {"mac": "020000000009", "status": "connected"},
         ]))
@@ -347,6 +348,11 @@ async fn a_collect_takes_the_state_from_the_statistics_alone_when_they_name_ever
     // A word nobody has seen is not "down", and neither is none.
     assert_eq!(up, [Some(true), Some(false), None, None]);
     assert_eq!(got.failed, None);
+    // What the service still answers about a device that is not connected is its last word.
+    assert_eq!(got.readings[0].health.cpu_pct, Some(9.0));
+    for r in &got.readings[1..] {
+        assert_eq!(r.health, crate::CloudHealth::default());
+    }
     let seen = seen.lock().unwrap();
     assert!(seen.iter().all(|h| h.contains("/stats/devices?type=all")));
 }
