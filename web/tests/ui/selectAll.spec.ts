@@ -119,11 +119,23 @@ test('a press on the row ticks it, Shift takes a run and Ctrl one more, on the b
   await expectTicked([true, false, true]);
 });
 
-test('Ctrl+click on a name in a row opens the link and leaves the row alone', async ({ page, context }) => {
+// Read off the click itself, not off a new tab: Playwright reports that tab late about one time in ten.
+// A link click nobody cancelled is the browser's to open; the router cancels the ones it takes over.
+test('Ctrl+click on a name in a row opens the link and leaves the row alone', async ({ page }) => {
   await page.goto('/nodes/collection/reclassify');
-  const opened = context.waitForEvent('page');
-  await page.getByRole('link', { name: 'ymock-node-2' }).click({ modifiers: ['Control'] });
-  await (await opened).close();
+  const link = page.getByRole('link', { name: 'ymock-node-2' });
+  await expect(link).toHaveAttribute('href', `/nodes/${proposal(2).node_id}`);
+  await page.evaluate(() => {
+    // On `window`, so it runs after every handler of the app; then it cancels, so no tab opens.
+    window.addEventListener('click', (e) => {
+      const onLink = e.target instanceof Element && e.target.closest('a') !== null;
+      document.body.dataset.click = `${onLink ? 'link' : 'other'}, ${e.defaultPrevented ? 'taken over' : 'left to the browser'}`;
+      e.preventDefault();
+    });
+  });
+  await link.click({ modifiers: ['Control'] });
+  await expect(page.locator('body')).toHaveAttribute('data-click', 'link, left to the browser');
+  await expect(page).toHaveURL(/\/nodes\/collection\/reclassify$/);
   await expect(page.getByRole('checkbox', { name: 'Select ymock-node-2' })).not.toBeChecked();
 });
 
