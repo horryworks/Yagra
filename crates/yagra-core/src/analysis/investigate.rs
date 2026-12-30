@@ -162,6 +162,7 @@ pub(super) struct Judgement {
 /// built-in templates do not collect fails `every_running_out_metric_is_a_catalog_or_derived_metric`.
 pub(super) const RUNNING_OUT_METRICS: &[(&str, Hypothesis)] = &[
     ("cisco_cpu_5min", Hypothesis::Cpu),
+    ("cisco_wlc_cpu_usage", Hypothesis::Cpu),
     ("huawei_cpu_usage", Hypothesis::Cpu),
     ("nxos_cpu_util", Hypothesis::Cpu),
     ("fortinet_cpu_usage", Hypothesis::Cpu),
@@ -179,6 +180,7 @@ pub(super) const RUNNING_OUT_METRICS: &[(&str, Hypothesis)] = &[
     ("cisco_mem_used_pct", Hypothesis::Memory),
     ("cisco_cemp_mem_used_pct", Hypothesis::Memory),
     ("cisco_cpu_mem_used_pct", Hypothesis::Memory),
+    ("cisco_wlc_mem_used_pct", Hypothesis::Memory),
     ("huawei_mem_used_pct", Hypothesis::Memory),
     ("ucd_mem_used_pct", Hypothesis::Memory),
     ("ucd_disk_used_pct", Hypothesis::Disk),

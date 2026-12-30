@@ -685,6 +685,8 @@ const T_NETSNMP: &str = "Linux Net-SNMP (UCD)";
 const T_HPE_PROVISION: &str = "HPE ProVision health";
 /// The clock alone, for a Cisco profile that carries no IOS health template (ADR-280 decision 7).
 const T_CISCO_CLOCK: &str = "Cisco device clock";
+/// CPU and memory of a Cisco wireless controller, whichever OS it runs (ADR-298 decision 5).
+const T_CISCO_WLC: &str = "Cisco WLC health";
 /// How long the SNMP engine has been up, in seconds (ADR-048 Inc.2 decision I).
 const T_ENGINE_UPTIME: &str = "SNMP engine uptime";
 
@@ -1242,6 +1244,26 @@ pub fn builtin_templates() -> Vec<BuiltinTemplate> {
                 crate::device_restart::ENGINE_TIME_OID,
             )],
         },
+        // ADR-298 decision 5 (2026-12-30). Appended at the end: seed ids are array positions.
+        //
+        // Two OS families on one profile, and neither answers the other's objects. AireOS (measured
+        // on a controller and on an access point that runs one) has the AIRESPACE-SWITCHING-MIB
+        // scalars, with memory in kilobytes. A recorded Catalyst 9800 has none of them and answers
+        // the IOS-XE tables instead. Both also answer nothing for `hrProcessorLoad`.
+        BuiltinTemplate {
+            name: T_CISCO_WLC,
+            description: "Cisco wireless controller CPU usage % and memory. AireOS answers \
+                 AIRESPACE-SWITCHING-MIB; the Catalyst 9800 answers the IOS-XE process and \
+                 memory-pool tables.",
+            items: vec![
+                vendor_scalar("cisco_wlc_cpu_usage", "1.3.6.1.4.1.14179.1.1.5.1.0"),
+                vendor_scalar("cisco_wlc_mem_total_kb", "1.3.6.1.4.1.14179.1.1.5.2.0"),
+                vendor_scalar("cisco_wlc_mem_free_kb", "1.3.6.1.4.1.14179.1.1.5.3.0"),
+                vendor_table("cisco_cpu_5min", "1.3.6.1.4.1.9.9.109.1.1.1.1.8"),
+                vendor_table("cisco_cemp_mem_used", "1.3.6.1.4.1.9.9.221.1.1.1.1.18"),
+                vendor_table("cisco_cemp_mem_free", "1.3.6.1.4.1.9.9.221.1.1.1.1.20"),
+            ],
+        },
     ]
 }
 
@@ -1454,7 +1476,8 @@ fn optical_template(flavor: OpticalFlavor) -> BuiltinTemplate {
 }
 
 /// The built-in device profiles: split by **functional role (category) × vendor-NOS family**,
-/// each composing reusable templates (role-base + optional vendor-health + role-KPI).
+/// each composing reusable templates (role-base + optional vendor-health + role-KPI). **Never one
+/// per model** — a value a model lacks goes in a metric set on the profile it already has (ADR-298).
 /// 🚨 **Append only.** A profile's seed id is its index here (`SeedRange::Profiles`), so inserting
 /// one mid-array re-keys every later profile and breaks node→profile bindings in production. The
 /// entries up to "Generic ping" are ordered by category; everything after it is in the order it was
@@ -1797,6 +1820,7 @@ pub fn builtin_profiles() -> Vec<BuiltinProfile> {
                 WlanFlavor::CiscoAirespace.radio_template_name(),
                 T_CISCO_CLOCK,
                 T_ENGINE_UPTIME,
+                T_CISCO_WLC,
             ],
         ),
         prof(
@@ -2081,7 +2105,10 @@ mod tests {
         assert_eq!(
             profiles.last().map(|p| p.name),
             Some(HPE_PROVISION_PROFILE),
-            "append new built-in profiles; never insert mid-array"
+            "append new built-in profiles; never insert mid-array. And first ask whether a profile \
+             is what is needed: one stands for a role on an OS family, never for a model. A value \
+             a model lacks goes in a metric set on the profile it already has \
+             (monitoring-conventions.md, ADR-298)"
         );
     }
 
@@ -2451,6 +2478,8 @@ mod tests {
             T_CISCO_CLOCK,
             // ── ADR-048 Inc.2 appended from here ──
             T_ENGINE_UPTIME,
+            // ── ADR-298 appended from here ──
+            T_CISCO_WLC,
         ];
         let actual: Vec<&str> = builtin_templates().iter().map(|t| t.name).collect();
         assert_eq!(
@@ -2765,6 +2794,7 @@ mod tests {
                 WlanFlavor::CiscoAirespace.radio_template_name(),
                 T_CISCO_CLOCK,
                 T_ENGINE_UPTIME,
+                T_CISCO_WLC,
             ]
         );
 

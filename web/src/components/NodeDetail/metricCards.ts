@@ -85,7 +85,13 @@ export const METRIC_CARDS = [
     // by the shared `max` rule below.
     id: 'cpu',
     labelKey: 'overview.cpu',
-    candidates: ['huawei_cpu_usage', 'cisco_cpu_5min', 'hp_cpu_usage', 'hr_processor_load'],
+    candidates: [
+      'huawei_cpu_usage',
+      'cisco_cpu_5min',
+      'cisco_wlc_cpu_usage',
+      'hp_cpu_usage',
+      'hr_processor_load',
+    ],
     scale: 'percent',
   },
   {
@@ -234,6 +240,12 @@ export const MEM_SPECS = [
   { id: 'cisco-cemp', metrics: ['cisco_cemp_mem_used', 'cisco_cemp_mem_free'], unitToBytes: 1 },
   // cpmCPUMemory is reported in kilobytes, unlike the two byte-valued families above.
   { id: 'cisco-cpu', metrics: ['cisco_cpu_mem_used', 'cisco_cpu_mem_free'], unitToBytes: 1024 },
+  // A wireless controller running AireOS, in kilobytes (ADR-298).
+  {
+    id: 'cisco-wlc',
+    metrics: ['cisco_wlc_mem_total_kb', 'cisco_wlc_mem_free_kb'],
+    unitToBytes: 1024,
+  },
   { id: 'ucd', metrics: ['ucd_mem_total_kb', 'ucd_mem_avail_kb'], unitToBytes: 1024 },
   // HP ProVision NETSWITCH-MIB, one row per slot, in bytes (ADR-273).
   { id: 'hp', metrics: ['hp_mem_total', 'hp_mem_free'], unitToBytes: 1 },

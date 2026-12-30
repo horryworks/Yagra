@@ -182,6 +182,27 @@
     "source": "collected"
   },
   {
+    "family": "Cisco WLC health",
+    "metric_kind": "gauge",
+    "metric_name": "cisco_wlc_cpu_usage",
+    "per_interface": false,
+    "source": "collected"
+  },
+  {
+    "family": "Cisco WLC health",
+    "metric_kind": "gauge",
+    "metric_name": "cisco_wlc_mem_free_kb",
+    "per_interface": false,
+    "source": "collected"
+  },
+  {
+    "family": "Cisco WLC health",
+    "metric_kind": "gauge",
+    "metric_name": "cisco_wlc_mem_total_kb",
+    "per_interface": false,
+    "source": "collected"
+  },
+  {
     "family": "Cisco IOS/IOS-XE health",
     "metric_kind": "gauge",
     "metric_name": "device_clock_offset_seconds",

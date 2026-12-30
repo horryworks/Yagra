@@ -120,6 +120,11 @@ const DEVICE_CLOCK: &[&str] = &[
 /// it would never reach a deployment that has already seeded it.
 const DEVICE_CLOCK_CISCO_WLC: &[&str] = &["Cisco wireless controller"];
 
+/// CPU and memory of a Cisco wireless controller (ADR-298 decision 6). Rows of their own for the
+/// reason [`DEVICE_CLOCK_CISCO_WLC`] is one: the Cisco rows were seeded before this profile
+/// collected these metrics.
+const HEALTH_CISCO_WLC: &[&str] = &["Cisco wireless controller"];
+
 const FLEET: &[&str] = &[];
 
 /// One seeded default: (offset, target profiles, metric, direction, warning, critical, dwell).
@@ -138,7 +143,7 @@ type DefaultThreshold = (
     i32,
 );
 
-pub(super) const DEFAULT_THRESHOLDS: [DefaultThreshold; 41] = [
+pub(super) const DEFAULT_THRESHOLDS: [DefaultThreshold; 45] = [
     // ── Fleet-wide (ADR-075 + `icmp_rtt_ms`) ───────────────────────────────────
     // These four really do apply to every node, which is why the ADR-075 argument for
     // `global` holds for them and not for the vendor rows below.
@@ -599,6 +604,46 @@ pub(super) const DEFAULT_THRESHOLDS: [DefaultThreshold; 41] = [
         None,
         2,
     ),
+    // ── A Cisco wireless controller's CPU and memory (ADR-298 decision 6) ───────────────
+    // AireOS answers the `cisco_wlc_*` pair and the Catalyst 9800 the IOS-XE pair, never both, so
+    // one controller has one CPU rule and one memory rule.
+    (
+        41,
+        HEALTH_CISCO_WLC,
+        "cisco_wlc_cpu_usage",
+        "above",
+        Some(80.0),
+        Some(90.0),
+        3,
+    ),
+    // 90/95, not 80/90: an access point running the controller was measured at 80% while healthy.
+    (
+        42,
+        HEALTH_CISCO_WLC,
+        "cisco_wlc_mem_used_pct",
+        "above",
+        Some(90.0),
+        Some(95.0),
+        3,
+    ),
+    (
+        43,
+        HEALTH_CISCO_WLC,
+        "cisco_cpu_5min",
+        "above",
+        Some(80.0),
+        Some(90.0),
+        3,
+    ),
+    (
+        44,
+        HEALTH_CISCO_WLC,
+        "cisco_cemp_mem_used_pct",
+        "above",
+        Some(80.0),
+        Some(90.0),
+        3,
+    ),
 ];
 
 /// The lower side of a seeded default that bounds both sides (ADR-081), by offset: (offset,
@@ -708,13 +753,18 @@ mod tests {
                 !want.is_empty(),
                 "offset {offset}: no built-in profile collects everything {metric} needs                  ({needs:?}), so this rule is inert"
             );
-            // The device clock is split across two rows (ADR-280 decision 7: a profile that gained
-            // the metric after the first row was seeded gets a row of its own). The rows must not
-            // overlap, and together they must name exactly the collecting profiles. Other metrics
-            // keep one row per target set (several are deliberately overlapping, e.g. a row-pattern
-            // variant), so the union is taken for this metric only.
+            // These metrics are split across two rows (ADR-280 decision 7, ADR-298 decision 6: a
+            // profile that gained the metric after the first row was seeded gets a row of its own).
+            // The rows must not overlap, and together they must name exactly the collecting
+            // profiles. Other metrics keep one row per target set (several are deliberately
+            // overlapping, e.g. a row-pattern variant), so the union is taken for these only.
+            let split = [
+                yagra_common::device_clock::METRIC,
+                "cisco_cpu_5min",
+                "cisco_cemp_mem_used_pct",
+            ];
             let same_kind = |o: &usize, _t: &[&str], m: &str| {
-                metric == yagra_common::device_clock::METRIC && m == metric && *o != offset
+                split.contains(&metric) && m == metric && *o != offset
             };
             let mut got: BTreeSet<&str> = targets.iter().copied().collect();
             for (o, t, m, ..) in &DEFAULT_THRESHOLDS {
@@ -742,8 +792,8 @@ mod tests {
         // Load-bearing: without it, a loop that stopped matching would skip every assertion above
         // and report success about nothing.
         assert_eq!(
-            checked, 34,
-            "thirty-four of the defaults are profile-scoped"
+            checked, 38,
+            "thirty-eight of the defaults are profile-scoped"
         );
     }
 

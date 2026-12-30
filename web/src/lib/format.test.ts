@@ -453,6 +453,19 @@ describe('format', () => {
       pct: 75,
     });
 
+    // Cisco AireOS: total + free (KB), the shape an AP3802 running the controller answered.
+    expect(
+      deriveMem(
+        'cisco-wlc',
+        { cisco_wlc_mem_total_kb: 1_028_200, cisco_wlc_mem_free_kb: 206_140 },
+        1024,
+      ),
+    ).toEqual({
+      usedBytes: 822_060 * 1024,
+      totalBytes: 1_028_200 * 1024,
+      pct: (822_060 / 1_028_200) * 100,
+    });
+
     // UCD: KB inputs scaled to bytes; used = total − avail.
     expect(deriveMem('ucd', { ucd_mem_total_kb: 1000, ucd_mem_avail_kb: 250 }, 1024)).toEqual({
       usedBytes: 750 * 1024,
@@ -827,7 +840,7 @@ describe('metric units', () => {
     const scaled = Object.keys(metricUnits.scaled);
     // A floor on what was *inspected*: an empty or renamed `scaled` group would make every
     // assertion below vacuous, and a vacuous check reads exactly like a healthy one.
-    expect(scaled.length).toBe(20);
+    expect(scaled.length).toBe(22);
 
     const unhandled = scaled.filter((m) => scalarValueFormat(m) === undefined);
     expect(unhandled).toEqual([]);

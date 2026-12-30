@@ -420,7 +420,7 @@ export function formatBytesAxis(bytes: number | null): string {
  *  imported by the card registry that lists each source's inputs — it was written out twice, once
  *  as this function's parameter type and once as the registry's, which is two places to add a
  *  source and only one of them makes the arithmetic handle it. */
-export type MemId = 'huawei' | 'cisco' | 'cisco-cemp' | 'cisco-cpu' | 'ucd' | 'hp';
+export type MemId = 'huawei' | 'cisco' | 'cisco-cemp' | 'cisco-cpu' | 'cisco-wlc' | 'ucd' | 'hp';
 
 /** Per-source memory math: normalize a node's raw metric values (keyed by metric name) to used
  *  and total **bytes**, plus the derived utilization %. Each built-in source exposes a different
@@ -433,6 +433,7 @@ export type MemId = 'huawei' | 'cisco' | 'cisco-cemp' | 'cisco-cpu' | 'ucd' | 'h
  *     no measured device answered both (ADR-070).
  *   - `cisco-cpu`: CISCO-PROCESS cpmCPUMemoryUsed/Free, in **kilobytes** — the third family, and
  *     the fallback for a Catalyst 9000 whose cempMemPool rows are absent.
+ *   - `cisco-wlc`: AIRESPACE-SWITCHING-MIB total + free KB -> used = total - free (ADR-298).
  *   - `ucd`   : UCD real-memory total + avail KB -> used = total - avail (scaled to bytes).
  *   - `hp`    : HP ProVision NETSWITCH-MIB total + free bytes -> used = total - free (ADR-273).
  *  `unitToBytes` scales the inputs to bytes (1 for byte OIDs, 1024 for KB). Fields are null when
@@ -461,8 +462,9 @@ export function deriveMem(
     if (u != null) used = u * unitToBytes;
     if (u != null && f != null) total = (u + f) * unitToBytes;
   } else {
-    const t = num('ucd_mem_total_kb');
-    const a = num('ucd_mem_avail_kb');
+    const wlc = id === 'cisco-wlc';
+    const t = num(wlc ? 'cisco_wlc_mem_total_kb' : 'ucd_mem_total_kb');
+    const a = num(wlc ? 'cisco_wlc_mem_free_kb' : 'ucd_mem_avail_kb');
     if (t != null) total = t * unitToBytes;
     if (t != null && a != null) used = (t - a) * unitToBytes;
   }

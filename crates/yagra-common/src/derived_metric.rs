@@ -123,6 +123,9 @@ pub const METRIC_CISCO_CEMP_MEM_USED_PCT: &str = "cisco_cemp_mem_used_pct";
 pub const METRIC_CISCO_CPU_MEM_USED_PCT: &str = "cisco_cpu_mem_used_pct";
 /// Percentage of a Cisco memory pool in use, from used and free halves.
 pub const METRIC_CISCO_MEM_USED_PCT: &str = "cisco_mem_used_pct";
+/// Percentage of an AireOS wireless controller's memory in use, from its total and free kilobytes
+/// (ADR-298).
+pub const METRIC_CISCO_WLC_MEM_USED_PCT: &str = "cisco_wlc_mem_used_pct";
 /// Percentage of an HP ProVision slot's memory in use, from its total and free bytes (ADR-273).
 pub const METRIC_HP_MEM_USED_PCT: &str = "hp_mem_used_pct";
 /// Percentage of a Host Resources storage row in use (a filesystem, RAM or swap).
@@ -146,7 +149,7 @@ pub const METRIC_UCD_SWAP_USED_PCT: &str = "ucd_swap_used_pct";
 /// row is the whole cost of an eleventh derived metric on the Rust side; the WebUI's picker list
 /// and the sentence in `metric_meaning.rs` are the two places a compiler cannot reach, and both
 /// have a test that fails until they are written.
-pub const DERIVED_NODE_METRICS: [DerivedMetric; 11] = [
+pub const DERIVED_NODE_METRICS: [DerivedMetric; 12] = [
     DerivedMetric {
         name: METRIC_CISCO_CEMP_MEM_USED_PCT,
         formula: Formula::PercentOfSum {
@@ -170,6 +173,14 @@ pub const DERIVED_NODE_METRICS: [DerivedMetric; 11] = [
             free: "cisco_mem_free",
         },
         per_row: true,
+    },
+    DerivedMetric {
+        name: METRIC_CISCO_WLC_MEM_USED_PCT,
+        formula: Formula::PercentUsedOfTotal {
+            total: "cisco_wlc_mem_total_kb",
+            free: "cisco_wlc_mem_free_kb",
+        },
+        per_row: false,
     },
     DerivedMetric {
         name: METRIC_HP_MEM_USED_PCT,

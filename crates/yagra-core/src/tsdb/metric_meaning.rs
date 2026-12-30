@@ -467,7 +467,7 @@ pub fn metrics_meaning_like(term: &str) -> Vec<String> {
 /// already pins this table to the collection catalogue in **both** directions, so a new metric now
 /// fails to compile until someone decides its unit. That guarantee is bought, not built — there is
 /// no separate check for units and there should not be one.
-pub const METRIC_MEANINGS: [(&str, &str, MetricUnit, AlertName); 167] = [
+pub const METRIC_MEANINGS: [(&str, &str, MetricUnit, AlertName); 171] = [
     ("__liveness__", "Did the node answer its checks at all. Carries no bounds — a node either responded or it did not — so only the breach count applies. It is the only rule covering a monitor Yagra never pings (a URL, a DNS name, a Meraki device), and the only one whose alerts roll up under a failed parent instead of paging once per affected node.", MetricUnit::None, AlertName::Flag("Node not responding")),
     ("asa_current_connections", "Connections currently held by the ASA, one row per connection statistic the firewall reports (CISCO-FIREWALL-MIB).", MetricUnit::Counted("connections"), AlertName::Value("Firewall connections")),
     ("bgp_peer_admin_status", "Whether the BGP session is administratively started. 1 = stop, 2 = start. A peer down while this reads 2 is an unplanned outage.", MetricUnit::None, AlertName::Value("BGP session admin state")),
@@ -494,6 +494,10 @@ pub const METRIC_MEANINGS: [(&str, &str, MetricUnit, AlertName); 167] = [
     ("cisco_ra_sessions", "Remote-access VPN sessions currently connected (AnyConnect / SSL VPN).", MetricUnit::Counted("sessions"), AlertName::Value("Remote-access VPN sessions")),
     ("cisco_ra_users", "Distinct users currently connected over remote-access VPN. Lower than the session count when one user has several sessions.", MetricUnit::Counted("users"), AlertName::Value("Remote-access VPN users")),
     ("cisco_temp_c", "Chassis temperature in degrees Celsius, from the Cisco sensor table. Only the sensors that reach no port — per-port optical readings are reported as light level instead (ADR-070).", MetricUnit::Symbol("°C"), AlertName::Value("Chassis temperature")),
+    ("cisco_wlc_cpu_usage", "CPU utilisation of a Cisco wireless controller running AireOS, in percent (agentCurrentCPUUtilization). A Catalyst 9800 answers cisco_cpu_5min instead.", MetricUnit::Symbol("%"), AlertName::Value("CPU usage")),
+    ("cisco_wlc_mem_free_kb", "Free memory in kilobytes on a Cisco wireless controller running AireOS (agentFreeMemory).", MetricUnit::Scaled("kilobytes"), AlertName::Value("Free memory")),
+    ("cisco_wlc_mem_total_kb", "Installed memory in kilobytes on a Cisco wireless controller running AireOS (agentTotalMemory).", MetricUnit::Scaled("kilobytes"), AlertName::Value("Installed memory")),
+    ("cisco_wlc_mem_used_pct", "Percentage of memory in use on a Cisco wireless controller running AireOS, computed from its total and free kilobytes. An access point that runs the controller sits near 80% when healthy. Not collected.", MetricUnit::Symbol("%"), AlertName::Value("Memory usage (computed)")),
     ("config_unsaved_seconds", "How long the running configuration has gone unsaved, in seconds; 0 when the startup configuration holds it. On a device that records when each was last changed (Cisco IOS) it counts from the last change; on one Yagra compares after each fetch (Huawei VRP) it counts from when Yagra first found the two different — a reload now would lose the change.", MetricUnit::Counted("seconds"), AlertName::Value("Unsaved configuration")),
     ("device_clock_offset_seconds", "How far the device's clock is from the poller's, in seconds: positive when the device is ahead, negative when it is behind. Read from the time the device answers over SNMP (Cisco cntpSysClock, Huawei's UTC time). A clock that keeps drifting usually means NTP is not configured or cannot reach its server. Every device of one poller off by the same amount points at the poller's own clock.", MetricUnit::Counted("seconds"), AlertName::Value("Clock offset")),
     ("device_restarted", "Did the device restart: 1 from the poll that finds its uptime went back until it has been up 30 minutes, otherwise 0. Read from the host's own uptime where the device reports it, else from the SNMP agent's — there, restarting only the agent also reads as 1.", MetricUnit::None, AlertName::FlagOnOne("Device restarted")),
@@ -1099,10 +1103,11 @@ mod tests {
 
         // 17 is the number ADR-046 Inc.7 accepted as the cost of converting values (1 → 17), and
         // ADR-273 added HP ProVision's two byte columns (17 → 19), and
-        // ADR-048 the host uptime (19 → 20). The WebUI's `scalarValueFormat`
+        // ADR-048 the host uptime (19 → 20), and ADR-298 an AireOS controller's memory pair
+        // (20 → 22). The WebUI's `scalarValueFormat`
         // reads the generated unit table, so it follows. If this moves, the screen and the
         // threshold rules disagree about one more metric than the ADRs say they do.
-        assert_eq!(counts["scaled"], 20, "the Scaled population changed");
+        assert_eq!(counts["scaled"], 22, "the Scaled population changed");
         // Every scaled metric names its stored unit in words, never a symbol — the payload is what
         // a threshold author has to type in, and `B` would read as the displayed `15.6 GB`.
         for (name, _, unit, _) in METRIC_MEANINGS {

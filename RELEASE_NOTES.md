@@ -26,6 +26,8 @@
 
 ### Improvements
 
+- **A Cisco wireless controller's CPU and memory are now monitored**, on AireOS and on the Catalyst 9800. A new metric set, "Cisco WLC health", is attached to the "Cisco wireless controller" profile. The node's Overview shows both, and existing controllers start collecting them after the upgrade.
+  - Four default alert rules come with it: CPU and the 9800's memory at 80% (Warning) and 90% (Critical), AireOS memory at 90% and 95%. A controller already above them raises an alert after the upgrade.
 - **One secret in one log no longer stops the whole support bundle.** Only the file that holds it is left out, and `MANIFEST.json` names the file and the reason, never the value. `GET /api/v1/system/support-bundle` no longer answers `500 support_bundle_redaction_failed`.
   - The bundle's files are now also checked for the credentials stored in Yagra. If one of them cannot be decrypted, every log is left out.
   - More is recognized: a password that holds a `/` inside a URL, stored password hashes, and, in a remote poller's log, URLs with a password and Yagra API tokens.
