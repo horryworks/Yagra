@@ -271,6 +271,7 @@ pub(super) async fn build(
     // read (`yagra-poller`) already follow.
     step(SupportStep::Checking);
     tokio::task::spawn_blocking(move || {
+        let checked = logs.is_some();
         match logs {
             Some(remote) => collect_logs(&mut b, hours, remote),
             None => {
@@ -282,7 +283,9 @@ pub(super) async fn build(
                 );
             }
         }
-        b.finish(scan, now)
+        let mut made = b.finish(scan, now)?;
+        made.scan = made.scan.filter(|_| checked);
+        Ok(made)
     })
     .await
     // A `JoinError` here means the assembly panicked or was cancelled — the bundle genuinely was

@@ -24,7 +24,7 @@
   - Here `public.json` also holds the maker, the model, its SNMP model number and the OS version.
   - The node's poller must run this version or later; with an older one the screen says to upgrade it. The message bus gains two subjects, so an upgrade restarts the NATS container once.
 - **The Support screen can send the file to the developers.** Press "Send to the developers" when the file is ready. Yagra sends it to `support.yagra.dev` over HTTPS; "Download" stays beside it.
-  - Yagra encrypts the file before it leaves. Only the developers can open it. What you wrote, a few facts (such as the version, or a device's maker and model) and the email address are not encrypted; only the developers can read them there. A line of them that holds a stored credential, a token or a private key is taken out.
+  - Yagra encrypts the file before it leaves. Only the developers can open it. What you wrote, a few facts (such as the version, or a device's maker and model) and the email address are not encrypted; only the developers can read them there. A line of them that holds a stored credential, a token or a private key is taken out. When Yagra cannot read one of its stored credentials, it cannot check these words, so it sends none of them outside the encrypted file.
   - You choose who can read the request: the developers only (the default), or everyone. With "Everyone" the screen shows the text to be published before you send it. The file and the email address are never published.
   - The email address is optional.
   - If it does not arrive, the screen says why, and you can try again or download the file.

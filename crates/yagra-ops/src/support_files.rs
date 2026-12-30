@@ -168,7 +168,7 @@ impl Ready {
             contents,
             notices: f.notices,
             device: None,
-            outline: outline.without_secrets(&f.scan),
+            outline: outline.without_secrets(f.scan.as_ref()),
         }
     }
 

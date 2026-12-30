@@ -333,8 +333,9 @@ pub struct Finished {
     pub archive: Vec<u8>,
     pub files: Vec<ManifestFile>,
     pub notices: Vec<Notice>,
-    /// What the files were checked with, for the words that are sent beside them.
-    pub scan: SecretScan,
+    /// What the files were checked with, for the words that are sent beside them. `None` when it
+    /// did not know every stored credential, which is nothing to check words with.
+    pub scan: Option<SecretScan>,
 }
 
 /// What the redaction scan did, reported so a reviewer can see it ran rather than trusting that it
@@ -640,7 +641,7 @@ impl BundleBuilder {
             archive: gz.finish()?,
             files: manifest.files,
             notices: self.notices,
-            scan,
+            scan: Some(scan),
         })
     }
 }

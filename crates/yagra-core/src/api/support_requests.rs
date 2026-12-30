@@ -272,6 +272,8 @@ pub(crate) struct SupportMessageRequest {
 async fn add_support_message(
     _guard: SupportAccess,
     admin: Admin,
+    // Speaks for a person, as sending does, so an API token cannot.
+    _: Caller,
     Path(id): Path<uuid::Uuid>,
     Json(req): Json<SupportMessageRequest>,
 ) -> ApiResult<Json<SupportConversation>> {
@@ -493,6 +495,73 @@ mod tests {
         let other = format!("{SENT}/{}", uuid::Uuid::new_v4());
         let (status, _) = tests_support::send(&st, "GET", &other, &token, None).await;
         assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+
+    /// Writing to the developers speaks for a person, so even an Admin's API token cannot.
+    #[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn an_api_token_cannot_write_to_the_developers(pool: sqlx::PgPool) {
+        let (addr, seen) = yagra_base::httpfake::serve(Vec::new()).await;
+        let st = state(pool, &format!("http://{addr}"), true).await;
+        let (admin, _) = tests_support::account_token(&st, "fixture-admin", Role::Admin).await;
+        let mint = serde_json::json!({ "name": "ci", "role": "admin", "surfaces": ["rest"] });
+        let (status, v) =
+            tests_support::send(&st, "POST", "/api/v1/api-tokens", &admin, Some(mint)).await;
+        assert_eq!(status, StatusCode::CREATED, "{v}");
+        let token = v["token"].as_str().unwrap();
+        let id = uuid::Uuid::new_v4();
+        for (path, body) in [
+            (
+                format!("{FILES}/{id}/send"),
+                serde_json::json!({ "public": false }),
+            ),
+            (
+                format!("{SENT}/{id}/messages"),
+                serde_json::json!({ "text": "hello" }),
+            ),
+        ] {
+            let (status, v) = tests_support::send(&st, "POST", &path, token, Some(body)).await;
+            assert_eq!(
+                (status, &v["error"]["code"]),
+                (StatusCode::FORBIDDEN, &"session_required".into()),
+                "{path}"
+            );
+        }
+        assert!(seen.lock().unwrap().is_empty());
+    }
+
+    /// With one stored credential unreadable, the typed words cannot be checked for it, so neither
+    /// a request nor a message carries them.
+    #[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn words_that_cannot_be_checked_are_not_sent(pool: sqlx::PgPool) {
+        let (addr, seen) = yagra_base::httpfake::serve(Vec::new()).await;
+        let st = state(pool.clone(), &format!("http://{addr}"), true).await;
+        sqlx::query(
+            "INSERT INTO credentials (id, name, kind, key_id, wrapped_dek, dek_nonce, ciphertext, ct_nonce) \
+             VALUES (gen_random_uuid(), 'broken', 'snmp_v2c', 1, '\\x00', '\\x00', '\\x00', '\\x00')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let token = tests_support::token(&st, Role::Admin);
+        let one = made(&st, &token).await;
+        let file = until(&st, &token, &one, |v| v["state"] == "ready").await;
+        assert!(
+            !file["text"].to_string().contains("graphs"),
+            "{}",
+            file["text"]
+        );
+        assert!(file["text"]["title"]
+            .as_str()
+            .unwrap()
+            .starts_with("[left out"));
+
+        let say = format!("{SENT}/{}/messages", uuid::Uuid::new_v4());
+        let body = serde_json::json!({ "text": "hello" });
+        let (status, _) = tests_support::send(&st, "POST", &say, &token, Some(body)).await;
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert!(seen.lock().unwrap().is_empty());
     }
 
     #[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]

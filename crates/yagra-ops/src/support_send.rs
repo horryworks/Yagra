@@ -182,11 +182,29 @@ pub struct Outline {
 /// Written in place of a line that held a secret.
 const TAKEN_OUT: &str = "[a line that held a password or a key was taken out]";
 
+/// What stands for words that could not be checked at all.
+const UNCHECKED: &str = "[left out: a credential stored in Yagra could not be read, so this text could not be checked for it]";
+
 impl Outline {
     /// The same words without the secrets `scan` knows. They leave as plain text, unlike the file,
     /// and somebody describing a problem may paste a password into it.
+    ///
+    /// Without a scan that knows every stored credential no word is sent. The sealed file still
+    /// carries them, so a deployment whose credentials are unreadable can still report just that.
     #[must_use]
-    pub fn without_secrets(mut self, scan: &SecretScan) -> Self {
+    pub fn without_secrets(mut self, scan: Option<&SecretScan>) -> Self {
+        let Some(scan) = scan else {
+            let facts = self.text.facts.iter_mut().chain(&mut self.private_facts);
+            for s in [&mut self.text.title, &mut self.text.body]
+                .into_iter()
+                .chain(facts.map(|f| &mut f.value))
+            {
+                *s = UNCHECKED.to_owned();
+            }
+            self.group_key = None;
+            self.language = None;
+            return self;
+        };
         // The title is the body's first line cut short, and half a password is not recognised.
         let title = self.text.title.as_str();
         let mut lines = self.text.body.lines();
@@ -601,7 +619,7 @@ mod tests {
     #[test]
     fn a_secret_somebody_typed_does_not_leave_as_plain_text() {
         let scan = SecretScan::new().with_literals("x", ["swordfish9".to_owned()]);
-        let clean = |o: Outline| o.without_secrets(&scan);
+        let clean = |o: Outline| o.without_secrets(Some(&scan));
 
         let fine = typed("it broke", "it broke\n\nyesterday", "C9300");
         assert_eq!(
@@ -625,6 +643,13 @@ mod tests {
         // Its middle lines look like nothing.
         let key = "help\n-----BEGIN PRIVATE KEY-----\nMIIEabc\n-----END PRIVATE KEY-----";
         assert_eq!(clean(typed("help", key, "")).text.body, TAKEN_OUT);
+
+        // With the stored credentials unreadable, nothing can be told apart.
+        let o = typed("it broke", "it broke", "C9300").without_secrets(None);
+        assert_eq!((&*o.text.title, &*o.text.body), (UNCHECKED, UNCHECKED));
+        assert_eq!(o.text.facts[0].value, UNCHECKED);
+        assert_eq!(o.private_facts[0].value, UNCHECKED);
+        assert_eq!((o.group_key, o.language), (None, None));
     }
 
     /// The other side of [`seal_for`], as the developers' tool does it.
