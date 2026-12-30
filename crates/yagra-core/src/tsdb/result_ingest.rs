@@ -32,6 +32,7 @@ use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 
+use chrono::{DateTime, Utc};
 use futures::{Stream, StreamExt};
 use uuid::Uuid;
 use yagra_alert::Alert;
@@ -496,6 +497,8 @@ type OwnedIface = repo::InterfaceUpsert;
 /// every poll, so a dropped record is re-upserted next cycle.
 pub(crate) struct MetaRecord {
     node_id: Uuid,
+    /// When the poller read this. Hours ago, in a result it kept through an outage.
+    read_at: DateTime<Utc>,
     interfaces: Vec<OwnedIface>,
     /// The model the device named at its OS row's OID (ADR-147 Increment 6), cleaned on this edge.
     /// It beats the model `sysDescr` would give — see [`record_identity`], which turns this record
@@ -842,6 +845,7 @@ fn persist_metrics_and_meta(
     {
         let rec = MetaRecord {
             node_id: result.node_id.as_uuid(),
+            read_at: DateTime::from_timestamp_millis(result.at_unix_ms).unwrap_or_else(Utc::now),
             interfaces,
             hardware_model,
             identity_partial: result.identity_partial,
@@ -1447,8 +1451,8 @@ async fn flush_meta(stores: &MetaStores, buf: &mut Vec<MetaRecord>) {
     let mut l3_rows: Vec<(Uuid, yagra_common::L3Snapshot)> = Vec::new();
     let mut vlan_rows: Vec<(Uuid, yagra_common::VlanSnapshot)> = Vec::new();
     let mut arp_rows: Vec<(Uuid, yagra_common::ArpSummary)> = Vec::new();
-    let mut arp_host_rows: Vec<(Uuid, yagra_common::ArpHosts)> = Vec::new();
-    let mut fdb_rows: Vec<(Uuid, yagra_common::FdbSnapshot)> = Vec::new();
+    let mut arp_host_rows: Vec<(Uuid, DateTime<Utc>, yagra_common::ArpHosts)> = Vec::new();
+    let mut fdb_rows: Vec<(Uuid, DateTime<Utc>, yagra_common::FdbSnapshot)> = Vec::new();
     let mut routing_rows: Vec<(Uuid, yagra_common::RoutingSnapshot)> = Vec::new();
     let mut wlan_rows: Vec<(Uuid, yagra_common::WlanInventory)> = Vec::new();
     let mut row_name_rows: Vec<repo::RowNameRow> = Vec::new();
@@ -1498,10 +1502,10 @@ async fn flush_meta(stores: &MetaStores, buf: &mut Vec<MetaRecord>) {
             arp_rows.push((rec.node_id, summary));
         }
         if let Some(hosts) = rec.arp_hosts {
-            arp_host_rows.push((rec.node_id, hosts));
+            arp_host_rows.push((rec.node_id, rec.read_at, hosts));
         }
         if let Some(snapshot) = rec.fdb {
-            fdb_rows.push((rec.node_id, snapshot));
+            fdb_rows.push((rec.node_id, rec.read_at, snapshot));
         }
         if let Some(snapshot) = rec.routing {
             routing_rows.push((rec.node_id, snapshot));
@@ -1652,13 +1656,13 @@ async fn flush_meta(stores: &MetaStores, buf: &mut Vec<MetaRecord>) {
     if !vlan_rows.is_empty() {
         metrics::counter!("yagra_vlans_persisted_total").increment(vlan_rows.len() as u64);
     }
-    for (node_id, hosts) in &arp_host_rows {
-        if let Err(e) = locations.record_arp(*node_id, hosts).await {
+    for (node_id, read_at, hosts) in &arp_host_rows {
+        if let Err(e) = locations.record_arp(*node_id, hosts, *read_at).await {
             tracing::warn!(node = %node_id, error = %e, "ARP host list not stored");
         }
     }
-    for (node_id, snapshot) in &fdb_rows {
-        if let Err(e) = locations.record_fdb(*node_id, snapshot).await {
+    for (node_id, read_at, snapshot) in &fdb_rows {
+        if let Err(e) = locations.record_fdb(*node_id, snapshot, *read_at).await {
             tracing::warn!(node = %node_id, error = %e, "MAC address table not stored");
         }
     }

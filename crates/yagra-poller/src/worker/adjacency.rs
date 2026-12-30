@@ -324,14 +324,17 @@ pub(super) async fn execute_arp(
     let mut r = result(job, at_unix_ms, CheckOutcome::Reachable, Vec::new());
     r.observational = true;
     match walker
-        .walk_instances(transport, job.target, &bases, timeout, budget)
+        .walk_instance_columns(transport, job.target, &bases, timeout, budget)
         .await
     {
-        Ok(rows) => {
+        Ok(walk) => {
+            let rows = walk.rows;
             // The walk stops *at* the budget, so hitting it exactly is the signal that there was
             // more table behind it. One row short is a complete answer.
             let walk_truncated = rows.len() >= budget;
-            let (summary, hosts) = crate::arp::assemble(columns, &rows, walk_truncated);
+            let (summary, mut hosts) = crate::arp::assemble(columns, &rows, walk_truncated);
+            // Core takes a pair missing from a whole list for one that is gone.
+            hosts.truncated |= !walk.every_column_answered || walk.broke_off;
             if summary.truncated {
                 metrics::counter!("yagra_arp_rows_truncated_total").increment(1);
                 tracing::warn!(
@@ -444,8 +447,9 @@ impl FdbReader<'_> {
                 max_rows,
             )
             .await?;
-        // The walker stops *at* the cap and calls the column answered.
-        walk.every_column_answered &= walk.rows.len() < max_rows;
+        // The walker stops *at* the cap and calls the column answered, as it does one the device
+        // refused. Either way the rows are not the whole table.
+        walk.every_column_answered &= walk.rows.len() < max_rows && !walk.broke_off;
         Ok(walk)
     }
 
@@ -1355,6 +1359,50 @@ mod tests {
                 execute(&fdb_job(d), &silent, 0).await.fdb.is_none(),
                 "{d:?}"
             );
+        }
+    }
+
+    /// A refused key is answered with an error, and no rows. Read as "no table", it empties the
+    /// stored one.
+    #[tokio::test]
+    async fn a_refused_read_is_not_an_empty_table() {
+        let fake =
+            FakeTransport::reachable(1.0).with_broken_instance_column(vlans::BRIDGE_PORT_IFINDEX);
+        let r = execute(&fdb_job(FdbDialect::Standard), &fake, 0).await;
+        assert!(r.fdb.is_none());
+
+        let mut fake =
+            FakeTransport::reachable(1.0).with_broken_instance_column(fdb::BRIDGE_FDB_PORT);
+        fake.snmp_instances = vec![
+            row(vlans::BRIDGE_PORT_IFINDEX, &[1], 77),
+            row(fdb::BRIDGE_FDB_PORT, &arcs(1), 1),
+        ];
+        let r = execute(&fdb_job(FdbDialect::Standard), &fake, 0).await;
+        assert!(r.fdb.expect("what was read").truncated);
+    }
+
+    #[tokio::test]
+    async fn an_arp_read_that_was_cut_short_does_not_call_its_hosts_all_of_them() {
+        const OID: &str = "1.3.6.1.2.1.4.22.1.2";
+        let mut job = fdb_job(FdbDialect::Standard);
+        job.check = yagra_bus::CheckSpec::SnmpArp(yagra_bus::SnmpArpCheck {
+            community: "public".to_owned(),
+            columns: vec![yagra_bus::SnmpArpColumn {
+                oid: OID.to_owned(),
+                field: yagra_common::ArpColumn::IpNetToMediaPhysAddress,
+            }],
+            max_rows: 100,
+            timeout_ms: 2000,
+        });
+        let whole = FakeTransport::reachable(1.0);
+        let r = execute(&job, &whole, 0).await;
+        assert!(!r.arp_hosts.expect("read").truncated);
+        for fake in [
+            FakeTransport::reachable(1.0).with_unanswered_instance_column(OID),
+            FakeTransport::reachable(1.0).with_broken_instance_column(OID),
+        ] {
+            let r = execute(&job, &fake, 0).await;
+            assert!(r.arp_hosts.expect("read").truncated);
         }
     }
 }

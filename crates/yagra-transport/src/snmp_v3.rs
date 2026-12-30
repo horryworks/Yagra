@@ -10,8 +10,8 @@
 
 use crate::walk_budget::{
     conclude, is_silence, not_asked, note_truncation, ColumnOutcome, ColumnReport, ColumnStop,
-    TableWalk, Truncation, WalkBudget, WalkLimits, SNMP_PORT, V3_MAX_REQUESTS_PER_COLUMN,
-    WALK_MAX_REPETITIONS,
+    TableWalk, Truncation, WalkBudget, WalkLimits, NO_SUCH_NAME, SNMP_PORT,
+    V3_MAX_REQUESTS_PER_COLUMN, WALK_MAX_REPETITIONS,
 };
 use crate::{
     SnmpInstanceRow, SnmpSample, SnmpStringSample, SnmpTableSample, SnmpTableString, SnmpV3Params,
@@ -404,6 +404,7 @@ pub async fn snmp_walk_instances_v3(
     // device said nothing at all (ADR-110 Increment 4).
     let mut stopped: Option<Truncation> = None;
     let mut cut_at_deadline = false;
+    let mut broke_off = false;
     for (asked, base_str) in column_oids.iter().enumerate() {
         if let Some(reason) = budget.spent() {
             note_truncation(reason, target, column_oids.len() - asked);
@@ -433,6 +434,7 @@ pub async fn snmp_walk_instances_v3(
         .await;
         // See the v2c twin: a cut column is an answer, and the walk is still not whole.
         let cut = matches!(stop, ColumnStop::Cut(_));
+        broke_off |= stop == ColumnStop::Broken;
         budget.record(stop.outcome());
         if cut {
             cut_at_deadline = true;
@@ -453,6 +455,7 @@ pub async fn snmp_walk_instances_v3(
     }
     Ok(crate::InstanceWalk {
         every_column_answered: !cut_at_deadline && budget.every_column_answered(column_oids.len()),
+        broke_off,
         rows,
     })
 }
@@ -509,13 +512,17 @@ async fn walk_column_v3<R>(
             Ok(Ok(pdu)) => pdu,
             Ok(Err(e)) => {
                 tracing::debug!(%base_str, error = %e, "snmp v3 table walk failed");
-                return ColumnStop::Ended(AGENT_ANSWERED);
+                return ColumnStop::Broken;
             }
             Err(_) => {
                 tracing::debug!(%base_str, "snmp v3 table walk timed out");
                 return ColumnStop::Ended(AGENT_SAID_NOTHING);
             }
         };
+        if !matches!(pdu.error_status, 0 | NO_SUCH_NAME) {
+            tracing::debug!(%base_str, status = pdu.error_status, "snmp v3 table walk refused");
+            return ColumnStop::Broken;
+        }
         // Scan this page: collect in-subtree rows and note the last OID reached so the next
         // GETBULK can continue after it. Stop the moment the walk leaves the column subtree or
         // the agent reports it has no more.

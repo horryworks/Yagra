@@ -15,7 +15,7 @@ use crate::snmp_v2c::{BindingValue, ObjectIdentifier, ObjectValue, Snmp2cClient,
 use crate::walk_budget::{
     conclude, is_silence, not_asked, note_retry, note_truncation, ColumnEnd, ColumnOutcome,
     ColumnReport, ColumnStop, RetryAllowance, TableWalk, Truncation, WalkBudget, WalkLimits,
-    SNMP_PORT, V2C_MAX_REQUESTS_PER_COLUMN, WALK_MAX_REPETITIONS,
+    NO_SUCH_NAME, SNMP_PORT, V2C_MAX_REQUESTS_PER_COLUMN, WALK_MAX_REPETITIONS,
 };
 use crate::{
     SnmpInstanceRow, SnmpSample, SnmpTableSample, SnmpTableString, SnmpValue, TransportError,
@@ -49,6 +49,27 @@ pub(crate) fn outcome_of(err: &SnmpClientError) -> ColumnOutcome {
         | SnmpClientError::ErrorStatus(_)
         | SnmpClientError::FailedBinding { .. }
         | SnmpClientError::UnexpectedBindings => ColumnOutcome::Answered,
+    }
+}
+
+/// Whether an answered page leaves open what the column still held.
+///
+/// Not when the device says the column is not there, and not for [`UnexpectedBindings`]: a reply that
+/// names the cursor itself is how an agent says nothing follows it.
+///
+/// [`UnexpectedBindings`]: SnmpClientError::UnexpectedBindings
+fn breaks_off(err: &SnmpClientError) -> bool {
+    match err {
+        SnmpClientError::Encoding | SnmpClientError::Decoding | SnmpClientError::NotAResponse => {
+            true
+        }
+        SnmpClientError::ErrorStatus(status) => *status != NO_SUCH_NAME,
+        SnmpClientError::FailedBinding { .. }
+        | SnmpClientError::UnexpectedBindings
+        | SnmpClientError::TimedOut
+        | SnmpClientError::Socket(_)
+        | SnmpClientError::Sending(_)
+        | SnmpClientError::Receiving(_) => false,
     }
 }
 
@@ -262,6 +283,7 @@ pub async fn snmp_walk_instances_v2c(
     // device said nothing at all (ADR-110 Increment 4).
     let mut stopped: Option<Truncation> = None;
     let mut cut_at_deadline = false;
+    let mut broke_off = false;
     for (asked, base_str) in column_oids.iter().enumerate() {
         if let Some(reason) = budget.spent() {
             note_truncation(reason, target, column_oids.len() - asked);
@@ -303,6 +325,7 @@ pub async fn snmp_walk_instances_v2c(
         // A cut column answered every page it was sent, so it counts as heard from — but the walk is
         // not whole, and nothing after the deadline is asked.
         let cut = matches!(stop, ColumnStop::Cut(_));
+        broke_off |= stop == ColumnStop::Broken;
         budget.record(stop.outcome());
         if cut {
             cut_at_deadline = true;
@@ -323,6 +346,7 @@ pub async fn snmp_walk_instances_v2c(
     }
     Ok(crate::InstanceWalk {
         every_column_answered: !cut_at_deadline && budget.every_column_answered(column_oids.len()),
+        broke_off,
         rows,
     })
 }
@@ -486,7 +510,11 @@ async fn walk_column_v2c<P: BulkPager>(
                     kept = taken,
                     "snmp column walk ended on an error"
                 );
-                return ColumnStop::Ended(outcome);
+                return if breaks_off(&e) {
+                    ColumnStop::Broken
+                } else {
+                    ColumnStop::Ended(outcome)
+                };
             }
         };
         let (take, next) = page_slice(base, &page.entries, column.row_budget - taken);
@@ -765,6 +793,8 @@ mod tests {
         Timeout,
         /// An error PDU: bytes came back, so the agent is there.
         ErrorPdu,
+        /// A reply with this `error-status`.
+        Status(u32),
         /// The base GET answered `noSuchObject`.
         NoSuch,
         /// A GETBULK page that arrives only after this long — how a test lets a deadline fall while
@@ -833,6 +863,7 @@ mod tests {
                 }
                 Reply::Timeout => Err(SnmpClientError::TimedOut),
                 Reply::ErrorPdu => Err(error_pdu(cursor)),
+                Reply::Status(s) => Err(SnmpClientError::ErrorStatus(s)),
                 Reply::NoSuch => panic!("a GETBULK was answered with a base-GET reply"),
             }
         }
@@ -846,6 +877,7 @@ mod tests {
                 Reply::NoSuch => Ok(BaseAnswer::NoSuch),
                 Reply::Timeout => Err(SnmpClientError::TimedOut),
                 Reply::ErrorPdu => Err(error_pdu(base)),
+                Reply::Status(s) => Err(SnmpClientError::ErrorStatus(s)),
                 Reply::Page(_) | Reply::Late(..) => panic!("a base GET was answered with a page"),
             }
         }
@@ -908,6 +940,23 @@ mod tests {
             vec![bulk(COL), bulk("1.3.6.1.2.1.2.2.1.8.2")],
             "two pages and no base GET: the column had rows"
         );
+    }
+
+    /// `genErr` part-way: the device is there, and what the column still held is not known.
+    /// `noSuchName` is a device saying the column is not there, and that one is whole.
+    #[tokio::test]
+    async fn an_error_status_breaks_the_column_off_and_still_counts_as_an_answer() {
+        for (status, broken) in [(5, true), (NO_SUCH_NAME, false)] {
+            let agent = ScriptedAgent::new(vec![
+                Reply::Page(&["1.3.6.1.2.1.2.2.1.8.1"]),
+                Reply::Status(status),
+            ]);
+            let budget = WalkBudget::new(Duration::from_secs(2));
+            let (stop, kept) = walk_stop(&agent, &budget, &mut RetryAllowance::new()).await;
+            assert_eq!(stop == ColumnStop::Broken, broken, "{status}");
+            assert_eq!(stop.outcome(), ColumnOutcome::Answered);
+            assert_eq!(kept.len(), 1);
+        }
     }
 
     /// 🚨 The property Increment 3's silence rule stands on: a column the device does not implement

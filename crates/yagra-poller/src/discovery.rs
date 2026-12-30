@@ -1209,6 +1209,7 @@ mod tests {
                 return Ok(yagra_transport::InstanceWalk {
                     rows: Vec::new(),
                     every_column_answered: true,
+                    broke_off: false,
                 });
             }
             let rows: Vec<yagra_transport::SnmpInstanceRow> = column_oids
@@ -1234,6 +1235,7 @@ mod tests {
             Ok(yagra_transport::InstanceWalk {
                 rows: rows.into_iter().take(max_rows).collect(),
                 every_column_answered,
+                broke_off: false,
             })
         }
 
@@ -1248,6 +1250,7 @@ mod tests {
             Ok(yagra_transport::InstanceWalk {
                 rows: Vec::new(),
                 every_column_answered: true,
+                broke_off: false,
             })
         }
 
@@ -1801,6 +1804,7 @@ mod tests {
                 Ok(yagra_transport::InstanceWalk {
                     rows: Vec::new(),
                     every_column_answered: true,
+                    broke_off: false,
                 })
             }
             async fn snmp_v3_walk_instances(
@@ -1814,6 +1818,7 @@ mod tests {
                 Ok(yagra_transport::InstanceWalk {
                     rows: Vec::new(),
                     every_column_answered: true,
+                    broke_off: false,
                 })
             }
             async fn probe_http(
@@ -2564,6 +2569,7 @@ mod tests {
             Ok(yagra_transport::InstanceWalk {
                 rows: Vec::new(),
                 every_column_answered: true,
+                broke_off: false,
             })
         }
         async fn snmp_v3_walk_instances(
@@ -2577,6 +2583,7 @@ mod tests {
             Ok(yagra_transport::InstanceWalk {
                 rows: Vec::new(),
                 every_column_answered: true,
+                broke_off: false,
             })
         }
         async fn probe_http(

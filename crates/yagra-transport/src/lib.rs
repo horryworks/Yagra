@@ -186,10 +186,13 @@ pub struct SnmpInstanceRow {
 pub struct InstanceWalk {
     pub rows: Vec<SnmpInstanceRow>,
     /// Every asked column was walked to its end by the agent — including an agent answering that it
-    /// does not implement one. `false` when a column errored or timed out, was skipped for a
-    /// malformed OID, or was never asked because the deadline, silence or `max_rows` stopped the walk
+    /// does not implement one. `false` when a column timed out, was skipped for a malformed OID, or was never asked because the deadline, silence or `max_rows` stopped the walk
     /// first.
     pub every_column_answered: bool,
+    /// A column ended on an error the device sent, or on a reply that could not be read: a refused
+    /// key, `genErr`. What it still held is not known, and `every_column_answered` does not say so.
+    /// A caller that takes a missing row for a row that is gone has to ask.
+    pub broke_off: bool,
 }
 
 /// What a URL/HTTP(S) probe needs from the job (the non-secret request shape). The poller maps
@@ -857,6 +860,8 @@ pub struct FakeTransport {
     /// regression test stayed green with the optional columns moved back into the required walk
     /// (`failure-injection-must-break-only-the-read-under-test`).
     pub unanswered_instance_columns: Vec<String>,
+    /// Instance columns whose walk ends on an error the device sent ([`InstanceWalk::broke_off`]).
+    pub broken_instance_columns: Vec<String>,
     /// Instance rows a v2c walk answers for **one community only**, in place of
     /// [`Self::snmp_instances`] — how a Catalyst answers `community@vlan` with that VLAN's own MAC
     /// table (ADR-303). A community not named here gets the ordinary canned rows.
@@ -1006,6 +1011,9 @@ impl FakeTransport {
                 && !column_oids
                     .iter()
                     .any(|c| self.unanswered_instance_columns.contains(c)),
+            broke_off: column_oids
+                .iter()
+                .any(|c| self.broken_instance_columns.contains(c)),
         }
     }
 
@@ -1131,6 +1139,7 @@ impl FakeTransport {
             snmp_instances_silent: false,
             snmp_instances_unanswered: false,
             unanswered_instance_columns: Vec::new(),
+            broken_instance_columns: Vec::new(),
             instances_by_community: std::collections::BTreeMap::new(),
             silent_communities: std::collections::BTreeSet::new(),
             instance_walk_timeouts: Arc::new(Mutex::new(Vec::new())),
@@ -1177,6 +1186,7 @@ impl FakeTransport {
             snmp_instances_silent: false,
             snmp_instances_unanswered: false,
             unanswered_instance_columns: Vec::new(),
+            broken_instance_columns: Vec::new(),
             instances_by_community: std::collections::BTreeMap::new(),
             silent_communities: std::collections::BTreeSet::new(),
             instance_walk_timeouts: Arc::new(Mutex::new(Vec::new())),
@@ -1240,6 +1250,14 @@ impl FakeTransport {
     #[must_use]
     pub fn with_unanswered_instance_column(mut self, oid: impl Into<String>) -> Self {
         self.unanswered_instance_columns.push(oid.into());
+        self
+    }
+
+    /// Make every instance walk that asks for `oid` end on an error the device sent
+    /// ([`InstanceWalk::broke_off`]).
+    #[must_use]
+    pub fn with_broken_instance_column(mut self, oid: impl Into<String>) -> Self {
+        self.broken_instance_columns.push(oid.into());
         self
     }
 

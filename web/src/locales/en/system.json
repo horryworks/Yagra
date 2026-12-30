@@ -1350,7 +1350,7 @@
       "allStates": "All states"
     },
     "delete": {
-      "body": "Delete <b>{{name}}</b>? Its sites and devices recorded here are removed. This cannot be undone."
+      "body": "Delete <b>{{name}}</b>? Its nodes and folder go, with all in the folder. This cannot be undone."
     },
     "err": {
       "discover": "failed to reach the {{service}} API",

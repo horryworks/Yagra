@@ -88,7 +88,16 @@ impl EndpointLocationRepo {
     }
 
     /// Replace what is current in one node's MAC address table.
-    pub async fn record_fdb(&self, node: Uuid, snapshot: &FdbSnapshot) -> anyhow::Result<()> {
+    ///
+    /// `read_at` is when the poller read it. A result kept through an outage arrives hours later, and
+    /// possibly behind a newer one: that is stored as of its own time, and an older read than the one
+    /// stored changes nothing.
+    pub async fn record_fdb(
+        &self,
+        node: Uuid,
+        snapshot: &FdbSnapshot,
+        read_at: DateTime<Utc>,
+    ) -> anyhow::Result<()> {
         let macs: Vec<&str> = snapshot.entries.iter().map(|e| e.mac.as_str()).collect();
         let vlans: Vec<i32> = snapshot
             .entries
@@ -101,7 +110,9 @@ impl EndpointLocationRepo {
             .map(|e| i64::from(e.ifindex))
             .collect();
         let mut tx = self.pool.begin().await?;
-        let previous = begin_read(&mut tx, node, ReadKind::Fdb).await?;
+        let Some(previous) = begin_read(&mut tx, node, ReadKind::Fdb, read_at).await? else {
+            return Ok(());
+        };
         sqlx::query(
             "UPDATE node_fdb f SET last_seen_at = $5 \
              WHERE f.node_id = $1 AND f.last_seen_at IS NULL AND NOT EXISTS ( \
@@ -135,18 +146,27 @@ impl EndpointLocationRepo {
             ReadKind::Fdb,
             snapshot.truncated,
             snapshot.entries.len(),
+            read_at,
         )
         .await?;
         tx.commit().await?;
         Ok(())
     }
 
-    /// Replace what is current in one node's address-to-MAC pairs.
-    pub async fn record_arp(&self, node: Uuid, hosts: &ArpHosts) -> anyhow::Result<()> {
+    /// Replace what is current in one node's address-to-MAC pairs. `read_at` as in
+    /// [`Self::record_fdb`].
+    pub async fn record_arp(
+        &self,
+        node: Uuid,
+        hosts: &ArpHosts,
+        read_at: DateTime<Utc>,
+    ) -> anyhow::Result<()> {
         let ips: Vec<String> = hosts.hosts.iter().map(|h| h.ip.to_string()).collect();
         let macs: Vec<&str> = hosts.hosts.iter().map(|h| h.mac.as_str()).collect();
         let mut tx = self.pool.begin().await?;
-        let previous = begin_read(&mut tx, node, ReadKind::Arp).await?;
+        let Some(previous) = begin_read(&mut tx, node, ReadKind::Arp, read_at).await? else {
+            return Ok(());
+        };
         sqlx::query(
             "UPDATE node_arp_hosts a SET last_seen_at = $4 \
              WHERE a.node_id = $1 AND a.last_seen_at IS NULL AND NOT EXISTS ( \
@@ -177,6 +197,7 @@ impl EndpointLocationRepo {
             ReadKind::Arp,
             hosts.truncated,
             hosts.hosts.len(),
+            read_at,
         )
         .await?;
         tx.commit().await?;
@@ -361,12 +382,14 @@ impl EndpointLocationRepo {
 }
 
 /// When this node's table was last read, which is when a row missing from the new read was last
-/// seen. Now, when it never was - there are then no rows to age.
+/// seen. `read_at` itself, when it never was - there are then no rows to age. `None` when the stored
+/// read is newer than this one.
 async fn begin_read(
     tx: &mut sqlx::PgConnection,
     node: Uuid,
     kind: ReadKind,
-) -> anyhow::Result<DateTime<Utc>> {
+    read_at: DateTime<Utc>,
+) -> anyhow::Result<Option<DateTime<Utc>>> {
     let previous: Option<DateTime<Utc>> = sqlx::query_scalar(
         "SELECT read_at FROM node_endpoint_reads WHERE node_id = $1 AND kind = $2 FOR UPDATE",
     )
@@ -374,7 +397,8 @@ async fn begin_read(
     .bind(kind.token())
     .fetch_optional(&mut *tx)
     .await?;
-    Ok(previous.unwrap_or_else(Utc::now))
+    let previous = previous.unwrap_or(read_at);
+    Ok((previous <= read_at).then_some(previous))
 }
 
 async fn finish_read(
@@ -383,17 +407,19 @@ async fn finish_read(
     kind: ReadKind,
     truncated: bool,
     entries: usize,
+    read_at: DateTime<Utc>,
 ) -> anyhow::Result<()> {
     sqlx::query(
         "INSERT INTO node_endpoint_reads (node_id, kind, read_at, truncated, entries) \
-         VALUES ($1, $2, now(), $3, $4) \
+         VALUES ($1, $2, LEAST($5, now()), $3, $4) \
          ON CONFLICT (node_id, kind) DO UPDATE \
-             SET read_at = now(), truncated = $3, entries = $4",
+             SET read_at = LEAST($5, now()), truncated = $3, entries = $4",
     )
     .bind(node)
     .bind(kind.token())
     .bind(truncated)
     .bind(i32::try_from(entries).unwrap_or(i32::MAX))
+    .bind(read_at)
     .execute(&mut *tx)
     .await?;
     Ok(())
@@ -433,7 +459,9 @@ mod tests {
         let node = pgtest::node(&pool, "sw-01", 1, None).await;
         let repo = EndpointLocationRepo::new(pool.clone());
         let first = FdbSnapshot::new(vec![entry(1, 5), entry(2, 5)], false);
-        repo.record_fdb(node, &first).await.expect("first read");
+        repo.record_fdb(node, &first, Utc::now())
+            .await
+            .expect("first read");
         backdate(
             &pool,
             "UPDATE node_endpoint_reads SET read_at = now() - interval '6 hours'",
@@ -442,7 +470,9 @@ mod tests {
 
         // 1 moved to port 6; 2 stayed.
         let second = FdbSnapshot::new(vec![entry(1, 6), entry(2, 5)], false);
-        repo.record_fdb(node, &second).await.expect("second read");
+        repo.record_fdb(node, &second, Utc::now())
+            .await
+            .expect("second read");
         let m = |last: u8| format!("00:00:5e:00:53:{last:02x}");
         assert_eq!(
             seen(&pool).await,
@@ -460,11 +490,59 @@ mod tests {
             "last seen at the read that last had it, not at the one that missed it: {hours}"
         );
 
-        repo.record_fdb(node, &first).await.expect("back again");
+        repo.record_fdb(node, &first, Utc::now())
+            .await
+            .expect("back again");
         assert_eq!(
             seen(&pool).await,
             [(m(1), 5, true), (m(1), 6, false), (m(2), 5, true)]
         );
+    }
+
+    /// A read kept through an outage: stored as of when it was made, and never over a newer one.
+    #[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn a_read_that_arrives_late_keeps_its_own_time_and_never_replaces_a_newer_one(
+        pool: PgPool,
+    ) {
+        let node = pgtest::node(&pool, "sw-01", 1, None).await;
+        let repo = EndpointLocationRepo::new(pool.clone());
+        let ago = |hours| Utc::now() - chrono::Duration::hours(hours);
+        let on = |port| FdbSnapshot::new(vec![entry(1, port)], false);
+        let hosts = |last: u8| ArpHosts {
+            hosts: vec![ArpHost {
+                ip: "192.0.2.25".parse().unwrap(),
+                mac: format!("00:00:5e:00:53:{last:02x}"),
+            }],
+            truncated: false,
+        };
+        let ages = || async {
+            sqlx::query_scalar::<_, f64>(
+                "SELECT round(extract(epoch FROM now() - read_at) / 3600)::float8 \
+                 FROM node_endpoint_reads ORDER BY kind",
+            )
+            .fetch_all(&pool)
+            .await
+            .expect("ages")
+        };
+        repo.record_fdb(node, &on(5), ago(6)).await.expect("late");
+        repo.record_arp(node, &hosts(1), ago(6))
+            .await
+            .expect("late");
+        assert_eq!(ages().await, [6.0, 6.0]);
+
+        repo.record_fdb(node, &on(6), ago(9)).await.expect("older");
+        repo.record_arp(node, &hosts(2), ago(9))
+            .await
+            .expect("older");
+        assert_eq!(ages().await, [6.0, 6.0]);
+        let m = "00:00:5e:00:53:01".to_owned();
+        assert_eq!(seen(&pool).await, [(m.clone(), 5, true)]);
+        let arp: Vec<String> = sqlx::query_scalar("SELECT mac::text FROM node_arp_hosts")
+            .fetch_all(&pool)
+            .await
+            .expect("arp");
+        assert_eq!(arp, [m]);
     }
 
     /// An unchanged table rewrites no row, which is what makes a fleet of them affordable.
@@ -474,13 +552,17 @@ mod tests {
         let node = pgtest::node(&pool, "sw-01", 1, None).await;
         let repo = EndpointLocationRepo::new(pool.clone());
         let table = FdbSnapshot::new(vec![entry(1, 5), entry(2, 6)], false);
-        repo.record_fdb(node, &table).await.expect("first");
+        repo.record_fdb(node, &table, Utc::now())
+            .await
+            .expect("first");
         let versions = "SELECT array_agg(xmin::text ORDER BY mac) FROM node_fdb";
         let before: Vec<String> = sqlx::query_scalar(versions)
             .fetch_one(&pool)
             .await
             .expect("versions");
-        repo.record_fdb(node, &table).await.expect("second");
+        repo.record_fdb(node, &table, Utc::now())
+            .await
+            .expect("second");
         let after: Vec<String> = sqlx::query_scalar(versions)
             .fetch_one(&pool)
             .await
@@ -504,10 +586,14 @@ mod tests {
             truncated: false,
         };
         for n in [a, b] {
-            repo.record_fdb(n, &FdbSnapshot::new(vec![entry(1, 5), entry(2, 5)], false))
-                .await
-                .expect("fdb");
-            repo.record_arp(n, &hosts).await.expect("arp");
+            repo.record_fdb(
+                n,
+                &FdbSnapshot::new(vec![entry(1, 5), entry(2, 5)], false),
+                Utc::now(),
+            )
+            .await
+            .expect("fdb");
+            repo.record_arp(n, &hosts, Utc::now()).await.expect("arp");
         }
         assert_eq!(repo.prune().await.expect("prune"), 0, "all current");
 

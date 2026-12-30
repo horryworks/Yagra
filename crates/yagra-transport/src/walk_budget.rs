@@ -59,6 +59,9 @@ pub(crate) const MAX_CONSECUTIVE_COLUMN_FAILURES: usize = 2;
 /// Standard SNMP agent port, for both walkers.
 pub(crate) const SNMP_PORT: u16 = 161;
 
+/// The `error-status` of an agent that does not implement what it was asked for (RFC 3416 §3).
+pub(crate) const NO_SUCH_NAME: u32 = 2;
+
 /// GETBULK max-repetitions per request, for both walkers — bounds one response PDU's size so a large
 /// table is paged, not pulled in one oversized PDU. Declared here once (ADR-184): the v3 walker's
 /// copy said "mirrors the v2c walker's cap", which is a promise nothing kept.
@@ -499,6 +502,10 @@ impl<R> TableWalk<R> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum ColumnStop {
     Ended(ColumnOutcome),
+    /// The device sent something, and it was an error: whether more rows follow is not known. For the
+    /// budget and the reports this is an answer; [`crate::InstanceWalk::broke_off`] is what tells it
+    /// apart.
+    Broken,
     /// Cut by [`WalkBudget::cuts_mid_column`] after the instance this carries.
     Cut(Vec<u32>),
 }
@@ -509,14 +516,14 @@ impl ColumnStop {
     pub(crate) fn outcome(&self) -> ColumnOutcome {
         match self {
             Self::Ended(outcome) => *outcome,
-            Self::Cut(_) => ColumnOutcome::Answered,
+            Self::Broken | Self::Cut(_) => ColumnOutcome::Answered,
         }
     }
 
     /// The public report for this column.
     pub(crate) fn end(self) -> ColumnEnd {
         match self {
-            Self::Ended(ColumnOutcome::Answered) => ColumnEnd::Answered,
+            Self::Ended(ColumnOutcome::Answered) | Self::Broken => ColumnEnd::Answered,
             Self::Ended(ColumnOutcome::Failed) => ColumnEnd::Failed,
             Self::Ended(ColumnOutcome::Skipped) => ColumnEnd::Skipped,
             Self::Cut(resume_after) => ColumnEnd::Partial { resume_after },

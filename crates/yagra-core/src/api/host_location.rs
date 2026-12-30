@@ -19,7 +19,7 @@ use super::error::{ApiError, ApiResult};
 use super::extract::{Admin, RequireView, Scoped};
 use super::scope::NodeScope;
 use super::ApiState;
-use crate::discover::fdb::PortSighting;
+use crate::discover::fdb::{ArpSighting, PortSighting};
 use axum::{extract::Query, routing::get, Json, Router};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -168,10 +168,7 @@ async fn find(
 ) -> anyhow::Result<HostLocation> {
     let coverage = admin.locations.coverage(groups).await?;
     let macs: Vec<String> = match &wanted {
-        Wanted::Ip(ip) => admin
-            .locations
-            .macs_of_ip(*ip, groups)
-            .await?
+        Wanted::Ip(ip) => holders(admin.locations.macs_of_ip(*ip, groups).await?)
             .into_iter()
             .take(MAX_HOSTS)
             .map(|s| s.mac)
@@ -205,6 +202,14 @@ async fn find(
             arp_partial: coverage.arp_partial,
         },
     })
+}
+
+/// Who holds an IP address: the pairs a latest read still has, or every stored one when none does.
+/// An address given to another host leaves its former holder's pair behind for a week, and that
+/// host may still be plugged in - under another address, on a port that is not the answer.
+fn holders(pairs: Vec<ArpSighting>) -> Vec<ArpSighting> {
+    let held = pairs.iter().any(|p| p.current);
+    pairs.into_iter().filter(|p| p.current || !held).collect()
 }
 
 /// Read what [`rank`] needs to know about these ports, and rank them.
@@ -429,6 +434,25 @@ mod tests {
         assert!(got[0].current && got[0].if_alias.is_none());
     }
 
+    #[test]
+    fn an_address_given_to_another_host_is_not_answered_with_its_former_holder() {
+        let pair = |mac: &str, current| ArpSighting {
+            ip: "192.0.2.25".into(),
+            mac: mac.into(),
+            current,
+            seen_at: Utc::now(),
+        };
+        let macs = |pairs| -> Vec<String> { holders(pairs).into_iter().map(|p| p.mac).collect() };
+        assert_eq!(
+            macs(vec![pair("a", true), pair("b", true), pair("old", false)]),
+            ["a", "b"]
+        );
+        assert_eq!(
+            macs(vec![pair("old", false), pair("older", false)]).len(),
+            2
+        );
+    }
+
     #[tokio::test]
     async fn an_anonymous_caller_is_refused_first() {
         let (status, _) = send(
@@ -472,15 +496,19 @@ mod tests {
             }],
             truncated: true,
         };
-        admin.locations.record_arp(core, &hosts).await.expect("arp");
         admin
             .locations
-            .record_fdb(core, &fdb(1, 20))
+            .record_arp(core, &hosts, Utc::now())
+            .await
+            .expect("arp");
+        admin
+            .locations
+            .record_fdb(core, &fdb(1, 20), Utc::now())
             .await
             .expect("core");
         admin
             .locations
-            .record_fdb(access, &fdb(12, 20))
+            .record_fdb(access, &fdb(12, 20), Utc::now())
             .await
             .expect("access");
         let mut n = neighbor(&["switch"]);
