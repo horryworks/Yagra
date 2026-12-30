@@ -18208,6 +18208,8 @@ export interface components {
         SupportPublisher: "sender" | "developers";
         /** @description One request that was sent. */
         SupportRequest: {
+            /** @description What it said. Absent for one sent without a text, or before core kept it. */
+            body?: string | null;
             /** Format: date-time */
             created_at: string;
             /** @description Who sent it. */

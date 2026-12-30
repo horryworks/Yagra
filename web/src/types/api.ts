@@ -2301,6 +2301,7 @@ export type SupportText = components['schemas']['SupportText'];
 export type SupportRequests = components['schemas']['SupportRequests'];
 export type SupportRequestRow = components['schemas']['SupportRequest'];
 export type SupportConversation = components['schemas']['SupportConversation'];
+export type SupportMessage = SupportConversation['messages'][number];
 export type DeviceOutcome = components['schemas']['DeviceOutcome'];
 export type DeviceValue = components['schemas']['DeviceValue'];
 export type DeviceReadEnd = components['schemas']['DeviceReadEnd'];

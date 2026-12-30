@@ -490,11 +490,16 @@
       "publicOpen": "GitHub で開く",
       "publicWaiting": "開発者の確認待ち",
       "from": {
-        "developer": "開発者",
+        "developer": "Yagra の開発者",
         "user": "こちらから"
       },
-      "message": "開発者へのメッセージ",
-      "say": "メッセージを送る",
+      "last": "最後のやりとり",
+      "between": "間の {{n}} 件を表示",
+      "more": "続きを表示",
+      "less": "折りたたむ",
+      "posted": "GitHub に公開しました",
+      "message": "返信",
+      "say": "返信を送る",
       "again": "もう一度",
       "failure": {
         "unreachable": "support.yagra.dev につながりませんでした。",

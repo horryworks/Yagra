@@ -56786,6 +56786,13 @@
           "created_at"
         ],
         "properties": {
+          "body": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What it said. Absent for one sent without a text, or before core kept it."
+          },
           "created_at": {
             "type": "string",
             "format": "date-time"

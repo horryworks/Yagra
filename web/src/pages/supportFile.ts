@@ -329,6 +329,20 @@ export const talkFailure = (e: unknown): TalkFailure =>
 export const answered = (c: Pick<SupportConversation, 'messages'>): boolean =>
   c.messages.at(-1)?.sender === 'developer';
 
+/** How many of the newest messages are shown before the rest folds. */
+const NEWEST = 3;
+
+/** The messages newest first, and how many fold. Folding a single one would save no room. */
+export function threadOf<M>(said: readonly M[]): { newest: M[]; between: number; rest: M[] } {
+  const all = [...said].reverse();
+  const over = all.length - NEWEST;
+  return { newest: all.slice(0, NEWEST), between: over > 1 ? over : 0, rest: all.slice(NEWEST) };
+}
+
+/** The line core adds when a sender published the request, which nobody wrote. */
+export const isPosted = (m: { sender: string; text: string }, url?: string | null): boolean =>
+  m.sender === 'user' && !!url && m.text === `Published by its sender: ${url}`;
+
 /** Whether an entered address can be sent: nothing, or what core takes for an email address. */
 export const addressOk = (s: string): boolean => {
   const a = s.trim();

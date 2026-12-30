@@ -15,7 +15,7 @@ use serde::Serialize;
 use sqlx::{PgPool, Row};
 use std::sync::Arc;
 use uuid::Uuid;
-use yagra_base::sealed_row::{sealed_from_row, BindSealed};
+use yagra_base::sealed_row::{sealed_from_row, sealed_from_row_opt, BindSealed};
 use yagra_base::secrets::Kek;
 use yagra_secrets::EnvelopeCipher;
 
@@ -30,6 +30,8 @@ pub struct SupportRequest {
     pub receipt: String,
     pub kind: SupportFileKind,
     pub title: String,
+    /// What it said. Absent for one sent without a text, or before core kept it.
+    pub body: Option<String>,
     /// Its sender agreed that the text may be published.
     pub public: bool,
     /// The GitHub issue its sender posted with their own account. Absent when they did not.
@@ -60,6 +62,9 @@ impl SupportRequestRepo {
     /// again, what its sender chose the last time counts, as it does there.
     async fn add(&self, p: &Parcel) -> anyhow::Result<()> {
         let sealed = self.cipher.seal(p.token.expose().as_bytes())?;
+        let body = &p.ready.outline.text.body;
+        let sealed_body = self.cipher.seal(body.as_bytes())?;
+        let mut tx = self.pool.begin().await?;
         sqlx::query(
             "INSERT INTO support_requests (id, kind, title, is_public, created_by, key_id, \
              wrapped_dek, dek_nonce, ciphertext, ct_nonce) \
@@ -71,14 +76,25 @@ impl SupportRequestRepo {
         .bind(p.choices.public.is_some())
         .bind(&p.by)
         .bind_sealed(&sealed)
-        .execute(&self.pool)
+        .execute(&mut *tx)
         .await?;
+        if !body.is_empty() {
+            sqlx::query(
+                "INSERT INTO support_request_texts (request_id, key_id, wrapped_dek, dek_nonce, \
+                 ciphertext, ct_nonce) VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING",
+            )
+            .bind(p.id)
+            .bind_sealed(&sealed_body)
+            .execute(&mut *tx)
+            .await?;
+        }
         sqlx::query(
             "DELETE FROM support_requests WHERE created_at < now() - make_interval(days => $1)",
         )
         .bind(KEPT_DAYS)
-        .execute(&self.pool)
+        .execute(&mut *tx)
         .await?;
+        tx.commit().await?;
         Ok(())
     }
 
@@ -120,8 +136,10 @@ impl SupportRequestRepo {
     /// The database could not be read.
     pub async fn list(&self) -> anyhow::Result<Vec<SupportRequest>> {
         let rows = sqlx::query(
-            "SELECT id, kind, title, is_public, issue_url, file_sent, created_by, created_at \
-             FROM support_requests ORDER BY created_at DESC, id",
+            "SELECT id, kind, title, is_public, issue_url, file_sent, created_by, created_at, \
+             t.key_id, t.wrapped_dek, t.dek_nonce, t.ciphertext, t.ct_nonce \
+             FROM support_requests LEFT JOIN support_request_texts t ON t.request_id = id \
+             ORDER BY created_at DESC, id",
         )
         .fetch_all(&self.pool)
         .await?;
@@ -133,27 +151,40 @@ impl SupportRequestRepo {
                     .map(|k| SupportFileKind::from_token(&k));
                 match kind {
                     Ok(None) => None,
-                    Ok(Some(kind)) => Some(read_row(r, kind)),
+                    Ok(Some(kind)) => Some(self.read_row(r, kind)),
                     Err(e) => Some(Err(e.into())),
                 }
             })
             .collect()
     }
-}
 
-fn read_row(r: &sqlx::postgres::PgRow, kind: SupportFileKind) -> anyhow::Result<SupportRequest> {
-    let id: Uuid = r.try_get("id")?;
-    Ok(SupportRequest {
-        id,
-        receipt: receipt_of(id),
-        kind,
-        title: r.try_get("title")?,
-        public: r.try_get("is_public")?,
-        issue_url: r.try_get("issue_url")?,
-        file_sent: r.try_get("file_sent")?,
-        created_by: r.try_get("created_by")?,
-        created_at: r.try_get("created_at")?,
-    })
+    fn read_row(
+        &self,
+        r: &sqlx::postgres::PgRow,
+        kind: SupportFileKind,
+    ) -> anyhow::Result<SupportRequest> {
+        let id: Uuid = r.try_get("id")?;
+        // One text that cannot be opened must not hide every request.
+        let body = sealed_from_row_opt(r)?.and_then(|s| match self.cipher.open(&s) {
+            Ok(plain) => Some(String::from_utf8_lossy(plain.as_slice()).into_owned()),
+            Err(e) => {
+                tracing::error!(error = %e, "support request: reading its text failed");
+                None
+            }
+        });
+        Ok(SupportRequest {
+            id,
+            receipt: receipt_of(id),
+            kind,
+            title: r.try_get("title")?,
+            body,
+            public: r.try_get("is_public")?,
+            issue_url: r.try_get("issue_url")?,
+            file_sent: r.try_get("file_sent")?,
+            created_by: r.try_get("created_by")?,
+            created_at: r.try_get("created_at")?,
+        })
+    }
 }
 
 /// One finished support file on its way to the developers.
@@ -349,6 +380,7 @@ mod tests {
         assert_eq!(lost, Err(SupportSendFailure::Unreachable));
         let one = s.requests.list().await.unwrap();
         assert_eq!((one.len(), one[0].file_sent), (1, false));
+        assert_eq!(one[0].body.as_deref(), Some("b"));
 
         let mut again = parcel(id, &token);
         again.choices.public = Some(again.ready.outline.text.clone());
@@ -378,12 +410,24 @@ mod tests {
             .fetch_one(&pool)
             .await
             .unwrap();
-        let sealed = yagra_base::sealed_row::sealed_from_row(&row).unwrap();
+        let sealed = sealed_from_row(&row).unwrap();
         assert_ne!(sealed.ciphertext, token.expose().as_bytes());
         assert_eq!(
             s.requests.cipher.open(&sealed).unwrap().as_slice(),
             token.expose().as_bytes()
         );
+
+        let text = sqlx::query("SELECT * FROM support_request_texts")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_ne!(sealed_from_row(&text).unwrap().ciphertext, b"b");
+        sqlx::query("UPDATE support_request_texts SET ciphertext = '\\x00'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let unread = s.requests.list().await.unwrap();
+        assert_eq!((unread.len(), unread[0].body.as_deref()), (1, None));
 
         sqlx::query("UPDATE support_requests SET created_at = now() - interval '366 days'")
             .execute(&pool)

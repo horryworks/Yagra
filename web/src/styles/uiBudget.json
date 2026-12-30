@@ -400,8 +400,8 @@
       "why": "before ADR-246"
     },
     "pages/SupportBundlePage.css": {
-      "lines": 182,
-      "why": "the folding list of what a support file holds, with a size per section (ADR-297), and of the requests that were sent (ADR-300); the line that says a request was sent, and the part under the list that sends it, with the code to enter on GitHub (ADR-300 Inc.1)"
+      "lines": 275,
+      "why": "the folding list of what a support file holds, with a size per section (ADR-297), and of the requests that were sent, each a ticket with a card per message (ADR-300 decision 28); the line that says a request was sent, and the part under the list that sends it, with the code to enter on GitHub (ADR-300 Inc.1)"
     },
     "pages/SystemHealthPage.css": {
       "lines": 84,

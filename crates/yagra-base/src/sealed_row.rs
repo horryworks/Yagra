@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! The five sealed columns, read and bound in one place (ADR-184).
 //!
-//! Ten tables store an envelope-sealed secret ([`crate::secrets::SEALED_TABLES`]), each in the
+//! Eleven tables store an envelope-sealed secret ([`crate::secrets::SEALED_TABLES`]), each in the
 //! same five columns: `key_id, wrapped_dek, dek_nonce, ciphertext, ct_nonce`. Eleven readers and
 //! eleven writers used to spell them out by hand, and the hand-spelled copies are where the one
 //! real failure came from: `key_id` is `INTEGER` in all tables but one and `BIGINT` in `credentials`,

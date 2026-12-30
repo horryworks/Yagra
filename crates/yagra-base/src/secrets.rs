@@ -896,15 +896,15 @@ fn literals_in(kind: &str, plaintext: &[u8]) -> Vec<String> {
 /// Every table that stores an envelope-sealed secret, in migration order.
 ///
 /// Written down here rather than derived at runtime because `yagra-core verify-secrets` runs
-/// against a *restored* database and has to be able to say "ten tables, N rows, all of them
+/// against a *restored* database and has to be able to say "eleven tables, N rows, all of them
 /// opened" — a scan that discovered its own subject could report success over a table it never
 /// looked at, which is the one answer a relocation must not accept (ADR-121 decision 6). It is
 /// pinned to `migrations/` by `sealed_tables_match_the_migrations`, so it cannot fall behind.
 ///
-/// The five sealed columns are spelled identically in all ten (`key_id`, `wrapped_dek`,
+/// The five sealed columns are spelled identically in all of them (`key_id`, `wrapped_dek`,
 /// `dek_nonce`, `ciphertext`, `ct_nonce`); only `credentials.key_id` is `BIGINT`, and two tables
 /// (`forward_destinations`, `llm_config`) allow the whole set to be NULL, meaning "no secret".
-pub const SEALED_TABLES: [&str; 10] = [
+pub const SEALED_TABLES: [&str; 11] = [
     "credentials",
     "notification_channels",
     "oidc_providers",
@@ -915,6 +915,7 @@ pub const SEALED_TABLES: [&str; 10] = [
     "bus_tls_config",
     "bus_callout_config",
     "support_requests",
+    "support_request_texts",
 ];
 
 /// How many sealed rows one table holds, and how many of them this KEK opens.

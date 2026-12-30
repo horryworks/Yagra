@@ -498,11 +498,16 @@
       "publicOpen": "Open on GitHub",
       "publicWaiting": "Waiting for the developers",
       "from": {
-        "developer": "Developers",
+        "developer": "Yagra's developers",
         "user": "From here"
       },
-      "message": "Message to the developers",
-      "say": "Send message",
+      "last": "Last message",
+      "between": "Show {{n}} in between",
+      "more": "Show more",
+      "less": "Collapse",
+      "posted": "Published on GitHub",
+      "message": "Reply",
+      "say": "Send reply",
       "again": "Try again",
       "failure": {
         "unreachable": "support.yagra.dev could not be reached.",

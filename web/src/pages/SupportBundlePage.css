@@ -15,7 +15,8 @@
 }
 
 /* Prose, not a pasted block: the shared text area is monospaced. */
-.sup-fields .sup-what {
+.sup-fields .sup-what,
+.sup-talk .sup-what {
   font-family: inherit;
 }
 
@@ -179,4 +180,96 @@
 
 .sup-notices p {
   margin: 0;
+}
+
+/* A request reads as a ticket: a line that names it, and one card per message.
+   After .sup-row, whose look it changes. */
+.sup-ticket > summary {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  gap: var(--space-0-5) var(--space-3);
+  padding: var(--space-3);
+}
+
+.sup-ticket .sup-title {
+  font-size: var(--font-lg);
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.sup-under,
+.sup-event,
+.sup-card time {
+  color: var(--text-tertiary);
+  font-size: var(--font-sm);
+  line-height: 20px;
+}
+
+.sup-under {
+  grid-column: 2 / -1;
+}
+
+.sup-when {
+  white-space: nowrap;
+}
+
+.sup-ticket .sup-talk {
+  padding-bottom: var(--space-4);
+}
+
+.sup-facts {
+  padding: var(--space-3) 0;
+  border: solid var(--border-color);
+  border-width: 1px 0;
+}
+
+.sup-say {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.sup-event {
+  margin: 0;
+  padding-left: var(--space-3);
+}
+
+.sup-card {
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius);
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font-size: var(--font-md);
+  overflow: hidden;
+}
+
+.sup-card header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-1-5) var(--space-3);
+  background: var(--bg-tertiary);
+}
+
+.sup-card.is-developer {
+  border-color: var(--severity-info);
+  box-shadow: inset 3px 0 0 var(--severity-info);
+}
+
+.sup-card.is-developer header {
+  background: color-mix(in srgb, var(--severity-info) 14%, transparent);
+}
+
+.sup-card .sup-said {
+  margin: var(--space-3);
+}
+
+.sup-said.is-cut {
+  max-height: 140px;
+  overflow: hidden;
+  mask-image: linear-gradient(black 70%, transparent);
+}
+
+.sup-fold[aria-expanded='true'] svg {
+  transform: rotate(180deg);
 }

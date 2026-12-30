@@ -360,6 +360,8 @@ test.describe('the requests that were sent', () => {
     receipt: '7K3F-9Q2M',
     kind: 'problem',
     title: `request ${n}`,
+    body: `what request ${n} says` as string | null,
+    issue_url: null as string | null,
     public: true,
     file_sent: true,
     created_by: 'admin',
@@ -397,16 +399,57 @@ test.describe('the requests that were sent', () => {
       await one.locator('summary').click();
       await expect(one.getByText('Which version is it?')).toBeVisible();
       await expect(one.getByText('Did not arrive')).toBeVisible();
+      // The line under the title is a line of its own.
+      const top = async (c: string) => (await one.locator(c).boundingBox())!.y;
+      expect(await top('.sup-under')).toBeGreaterThan((await top('.sup-title')) + 15);
       await expect(one.getByRole('link', { name: 'Open on GitHub' })).toHaveAttribute('href', talk.public_url);
-      const say = one.getByRole('button', { name: 'Send message' });
+      const say = one.getByRole('button', { name: 'Send reply' });
       await expect(say).toBeDisabled();
-      await one.getByLabel('Message to the developers').fill(' 1.0.0 ');
+      await one.getByLabel('Reply').fill(' 1.0.0 ');
       const asked = page.waitForRequest((r) => r.url().endsWith('/messages'));
       await say.click();
       expect((await asked).postDataJSON()).toEqual({ text: '1.0.0' });
-      await expect(one.locator('.sup-said')).toHaveCount(2);
+      // Newest first, and what was asked at the end.
+      await expect(one.locator('.sup-said')).toHaveText(['1.0.0', 'Which version is it?', 'what request 1 says']);
       await expect(one.getByText('Waiting for an answer')).toBeVisible();
-      await expect(one.getByLabel('Message to the developers')).toHaveValue('');
+      await expect(one.getByLabel('Reply')).toHaveValue('');
+    });
+  });
+
+  test.describe('and talked about for long', () => {
+    const issue = 'https://github.com/example/example/issues/2';
+    const long = Array.from({ length: 20 }, (_, n) => `line ${n}`).join('\n');
+    const said = [`Published by its sender: ${issue}`, 'one', 'two', 'three', 'four', long];
+    const messages = said.map((text, n) => ({
+      id: n + 1,
+      sender: n % 2 ? 'developer' : 'user',
+      text,
+      at: `2026-01-0${n + 2}T00:00:00Z`,
+    }));
+    // The second was sent before core kept the text.
+    test.use(config([row(1, { issue_url: issue }), row(2, { body: null })], { ...talk, messages }));
+
+    test('show the two ends, and the rest when asked', async ({ page }) => {
+      await page.goto(PATH);
+      const one = page.locator('.sup-row', { hasText: 'request 1' });
+      await one.locator('summary').click();
+      const cards = one.locator('.sup-said');
+      await expect(cards).toHaveText([long, 'four', 'three', 'what request 1 says']);
+      await expect(one.locator('.sup-event')).toContainText('Published on GitHub');
+      await one.getByRole('button', { name: 'Show 2 in between' }).click();
+      await expect(cards).toHaveText([long, 'four', 'three', 'two', 'one', 'what request 1 says']);
+
+      const height = () => cards.first().evaluate((e) => e.clientHeight);
+      expect(await height()).toBeLessThan(160);
+      await one.getByRole('button', { name: 'Show more' }).click();
+      await expect.poll(height).toBeGreaterThan(300);
+      await one.getByRole('button', { name: 'Collapse' }).first().click();
+      await expect.poll(height).toBeLessThan(160);
+
+      const two = page.locator('.sup-row', { hasText: 'request 2' });
+      await two.locator('summary').click();
+      await expect(two.locator('.sup-said')).toHaveCount(3);
+      await expect(two.getByText('says')).toHaveCount(0);
     });
   });
 

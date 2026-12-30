@@ -15,6 +15,7 @@ import {
   githubForm,
   githubFormFits,
   githubList,
+  isPosted,
   logsCapped,
   logsStartLate,
   logsWantedFrom,
@@ -23,6 +24,7 @@ import {
   problemRouted,
   sectionRows,
   supportHref,
+  threadOf,
   WHAT_MAX,
   withKnown,
   withNode,
@@ -232,6 +234,21 @@ describe('the address to answer to', () => {
 describe('what was said about a request', () => {
   const said = (...senders: ('developer' | 'user')[]) => ({
     messages: senders.map((sender, id) => ({ id, sender, text: 't', at: '2026-01-01T00:00:00Z' })),
+  });
+
+  it('folds between the three newest and the start, never a single message', () => {
+    expect(threadOf([1, 2])).toEqual({ newest: [2, 1], between: 0, rest: [] });
+    expect(threadOf([1, 2, 3, 4])).toEqual({ newest: [4, 3, 2], between: 0, rest: [1] });
+    expect(threadOf([1, 2, 3, 4, 5])).toEqual({ newest: [5, 4, 3], between: 2, rest: [2, 1] });
+  });
+
+  it('knows the line core wrote itself', () => {
+    const url = 'https://github.com/example/example/issues/2';
+    const m = { sender: 'user', text: `Published by its sender: ${url}` };
+    expect(isPosted(m, url)).toBe(true);
+    expect(isPosted(m, null)).toBe(false);
+    expect(isPosted({ ...m, sender: 'developer' }, url)).toBe(false);
+    expect(isPosted({ ...m, text: url }, url)).toBe(false);
   });
 
   it('is answered while the last word is the developers\'', () => {
