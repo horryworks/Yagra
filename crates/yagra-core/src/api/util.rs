@@ -887,6 +887,10 @@ mod tests {
             "api/notifications.rs",
             "the routing rules blocking a tag delete (ADR-263) — names, not allowed values",
         ),
+        (
+            "api/support_device.rs",
+            "the values a person asked to have monitored, as a ticket's text (ADR-300)",
+        ),
     ];
 
     /// ADR-184: the sentences an API edge says about a timestamp, a cursor and a set of allowed

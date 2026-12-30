@@ -6125,6 +6125,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/system/support-files/{id}/send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send a finished support file to the developers.
+         * @description It is sealed for them first, so nothing on the way can read it. Poll the file for `send`: whether
+         *     it has arrived. One that did not can be sent again, and is still one request.
+         */
+        post: operations["send_support_file"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system/support-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The requests sent to the developers from this deployment. */
+        get: operations["list_support_requests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/system/upgrade": {
         parameters: {
             query?: never;
@@ -17752,6 +17790,11 @@ export interface components {
              */
             group_id?: string | null;
         };
+        /** @description One line about a request, as a name and a value. */
+        SupportFact: {
+            name: string;
+            value: string;
+        };
         /**
          * @description Why no file was made.
          * @enum {string}
@@ -17792,8 +17835,10 @@ export interface components {
              * @description How many values the device has given so far. Present while `step` is `reading_device`.
              */
             rows_read?: number | null;
+            send?: null | components["schemas"]["SupportSend"];
             state: components["schemas"]["SupportFileState"];
             step?: null | components["schemas"]["SupportStep"];
+            text?: null | components["schemas"]["SupportText"];
         };
         /** @description One file inside the archive. */
         SupportFileEntry: {
@@ -17824,16 +17869,68 @@ export interface components {
          * @enum {string}
          */
         SupportFileState: "making" | "ready" | "failed";
+        /** @description One request that was sent. */
+        SupportRequest: {
+            /** Format: date-time */
+            created_at: string;
+            /** @description Who sent it. */
+            created_by: string;
+            /** @description Whether the file arrived. False while it is on its way. */
+            file_sent: boolean;
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["SupportFileKind"];
+            /** @description Its sender agreed that the text may be published. */
+            public: boolean;
+            /** @description The receipt number, the same as the support file's. */
+            receipt: string;
+            title: string;
+        };
+        /** @description The requests sent from this deployment. */
+        SupportRequests: {
+            /** @description Whether this deployment may send at all (`YAGRA_ENABLE_SUPPORT_SEND`). */
+            can_send: boolean;
+            /** @description Newest first. The developers keep a request for a year, and so does this list. */
+            items: components["schemas"]["SupportRequest"][];
+        };
         /**
          * @description Which part of the file an entry belongs to.
          * @enum {string}
          */
         SupportSection: "input" | "node" | "device" | "alerts" | "config_backup" | "config" | "yagra" | "audit" | "logs";
+        /** @description How sending a file goes. */
+        SupportSend: {
+            failure?: null | components["schemas"]["SupportSendFailure"];
+            state: components["schemas"]["SupportSendState"];
+        };
+        /**
+         * @description Why a file did not arrive.
+         * @enum {string}
+         */
+        SupportSendFailure: "unreachable" | "daily_limit" | "full" | "too_large" | "refused" | "internal";
+        /** @description What the sender chooses beside the file. */
+        SupportSendRequest: {
+            /** @description An email address to answer to. The answer also comes back to the Support screen. */
+            contact?: string | null;
+            /** @description Whether the file's `text` may be published. The file and the address never are. */
+            public: boolean;
+        };
+        /**
+         * @description Whether the file has arrived.
+         * @enum {string}
+         */
+        SupportSendState: "sending" | "sent" | "failed";
         /**
          * @description What is being done right now, in the order it is done.
          * @enum {string}
          */
         SupportStep: "collecting" | "reading_device" | "poller_logs" | "checking";
+        /** @description A request in words. When the sender makes it public, exactly this is what is published. */
+        SupportText: {
+            body: string;
+            facts: components["schemas"]["SupportFact"][];
+            title: string;
+        };
         /** @description Many nodes switched on or off at once (ADR-224 decision 4). */
         SwitchBody: {
             /**
@@ -43067,6 +43164,134 @@ export interface operations {
             };
             /** @description There is no finished file with this id */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Inventory storage is unavailable (skeleton mode), or this core is not the leader */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    send_support_file: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The file's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SupportSendRequest"];
+            };
+        };
+        responses: {
+            /** @description On its way */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SupportFile"];
+                };
+            };
+            /** @description `contact` is not an email address */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description No valid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Role lacks any of ManageSystem, ManageCredentials or ViewAudit, or the caller is an API token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description There is no finished file with this id */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description It is being sent or has been, or `YAGRA_ENABLE_SUPPORT_SEND` is off */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Inventory storage is unavailable (skeleton mode), or this core is not the leader */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    list_support_requests: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The requests, newest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SupportRequests"];
+                };
+            };
+            /** @description No valid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Role lacks any of ManageSystem, ManageCredentials or ViewAudit */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

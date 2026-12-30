@@ -55,6 +55,7 @@ use yagra_ops::support_bundle::{
     BundleError, BundleFile, Finished, DEFAULT_SINCE_HOURS, MAX_SINCE_HOURS,
 };
 use yagra_ops::support_files::{Ready, SupportFailure, SupportFile, SupportFileKind, Ticket};
+use yagra_ops::support_send::{Outline, SupportFact, SupportText};
 
 /// This domain's slice of the OpenAPI document (ADR-035), merged by [`super::openapi::document`].
 #[derive(utoipa::OpenApi)]
@@ -258,7 +259,63 @@ pub(super) struct PublicDevice<'a> {
     pub os_version: Option<&'a str>,
 }
 
+/// The longest title and the longest value the developers' intake takes, in characters.
+const MAX_TITLE_CHARS: usize = 200;
+const MAX_FACT_CHARS: usize = 500;
+
+/// The facts a request carries: those with a value, cut to what the intake takes.
+pub(super) fn facts<'a>(
+    named: impl IntoIterator<Item = (&'a str, Option<&'a str>)>,
+) -> Vec<SupportFact> {
+    named
+        .into_iter()
+        .filter_map(|(name, value)| Some((name, value?.trim())))
+        .filter(|(_, value)| !value.is_empty())
+        .map(|(name, value)| SupportFact::new(name, cut_to(value, MAX_FACT_CHARS)))
+        .collect()
+}
+
+fn cut_to(s: &str, max: usize) -> String {
+    s.chars().take(max).collect()
+}
+
+/// A request in words, from its title, its body and what may be published with them.
+pub(super) fn outline(
+    title: &str,
+    body: String,
+    public: Vec<SupportFact>,
+    private: Vec<SupportFact>,
+    client: Option<&ClientInfo>,
+) -> Outline {
+    let mut private_facts = private;
+    private_facts.extend(facts([("Browser", client.map(|c| c.user_agent.as_str()))]));
+    Outline {
+        text: SupportText {
+            title: cut_to(title, MAX_TITLE_CHARS),
+            body,
+            facts: public,
+        },
+        private_facts,
+        group_key: None,
+        language: client
+            .map(|c| cut_to(&c.language, 20))
+            .filter(|l| !l.is_empty()),
+    }
+}
+
 impl ProblemReport {
+    /// What the developers are told in words. Never the node: its name is the operator's.
+    fn outline(&self) -> Outline {
+        let first = self.what.lines().next().unwrap_or_default().trim();
+        outline(
+            first,
+            self.what.clone(),
+            facts([("Yagra", Some(env!("CARGO_PKG_VERSION")))]),
+            facts([("Since", Some(&*self.since.to_rfc3339()))]),
+            self.client.as_ref(),
+        )
+    }
+
     fn check(&mut self, now: DateTime<Utc>) -> ApiResult<()> {
         self.what = self.what.trim().to_owned();
         if self.what.is_empty() || self.what.chars().count() > MAX_WHAT_CHARS {
@@ -370,11 +427,12 @@ async fn start_support_file(
                 by,
                 asked_on,
                 move |ticket| async move {
+                    let outline = report.outline();
                     let made = make_problem_file(st, admin.0, report, now, ticket)
                         .await
                         .map_err(not_assembled)?;
                     tracing::info!(bytes = made.archive.len(), "support file made");
-                    Ok(Ready::from(made))
+                    Ok(Ready::new(made, outline))
                 },
             )
         }
@@ -400,7 +458,7 @@ pub(super) fn not_assembled(e: BundleError) -> SupportFailure {
     SupportFailure::Internal
 }
 
-fn no_such_file() -> ApiError {
+pub(super) fn no_such_file() -> ApiError {
     ApiError::not_found(
         "support_file_gone",
         "this support file is no longer held; make it again",
@@ -644,6 +702,35 @@ mod tests {
         assert_eq!(day(Some("not a zone")), ("2026-01-01".into(), None));
         assert_eq!(day(None), ("2026-01-01".into(), None));
         assert_eq!(day_of(None, now).to_string(), "2026-01-01");
+    }
+
+    /// The first line is the title, and nothing that is not the person's own words or the version
+    /// may be published.
+    #[test]
+    fn a_report_is_told_in_its_own_words() {
+        let mut r = report(
+            "it broke\nand then again",
+            "2026-01-01T00:00:00Z".parse().unwrap(),
+        );
+        r.node_id = Some(Uuid::nil());
+        r.client = Some(ClientInfo {
+            user_agent: "Browser 1".into(),
+            language: "ja".into(),
+            web_version: "1".into(),
+            time_zone: Some("Asia/Tokyo".into()),
+        });
+        let o = r.outline();
+        assert_eq!(o.text.title, "it broke");
+        assert_eq!(o.text.body, "it broke\nand then again");
+        let names = |f: &[SupportFact]| f.iter().map(|f| f.name.clone()).collect::<Vec<_>>();
+        assert_eq!(names(&o.text.facts), ["Yagra"]);
+        assert_eq!(names(&o.private_facts), ["Since", "Browser"]);
+        assert_eq!(o.language.as_deref(), Some("ja"));
+        assert_eq!(o.group_key, None);
+        assert!(!format!("{o:?}").contains(&Uuid::nil().to_string()));
+
+        r.what = "x".repeat(MAX_WHAT_CHARS);
+        assert_eq!(r.outline().text.title.len(), MAX_TITLE_CHARS);
     }
 
     #[test]

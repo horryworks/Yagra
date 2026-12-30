@@ -20,6 +20,12 @@ yagra-telemetry = { path = "../yagra-telemetry" }
 # Free space on the hand-off volume before an image archive is accepted.
 yagra-hoststats = { path = "../yagra-hoststats" }
 sqlx = { workspace = true }
+# Sealing a support file for the developers and handing it in (ADR-300). `ring` for the reason the
+# workspace entry gives.
+ring = { workspace = true }
+reqwest = { workspace = true }
+data-encoding = { workspace = true }
+yagra-secrets = { path = "../yagra-secrets" }
 anyhow = { workspace = true }
 thiserror = { workspace = true }
 tracing = { workspace = true }

@@ -23,6 +23,13 @@
   - A read stops at 50,000 values or 10 minutes, and the file and the screen say so. It can be stopped at any time.
   - Here `public.json` also holds the maker, the model, its SNMP model number and the OS version.
   - The node's poller must run this version or later; with an older one the screen says to upgrade it. The message bus gains two subjects, so an upgrade restarts the NATS container once.
+- **The Support screen can send the file to the developers.** Press "Send to the developers" when the file is ready. Yagra sends it to `support.yagra.dev` over HTTPS; "Download" stays beside it.
+  - Yagra encrypts the file before it leaves. Only the developers can open it. What you wrote, a few facts (such as the version, or a device's maker and model) and the email address are not encrypted; only the developers can read them there.
+  - You choose who can read the request: the developers only (the default), or everyone. With "Everyone" the screen shows the text to be published before you send it. The file and the email address are never published.
+  - The email address is optional.
+  - If it does not arrive, the screen says why, and you can try again or download the file.
+  - Nothing is sent until someone presses the button. `YAGRA_ENABLE_SUPPORT_SEND=false` removes the button and refuses the API call.
+  - It needs the same privileges as making the file, and is written to the audit log. API: `POST /api/v1/system/support-files/{id}/send`, `GET /api/v1/system/support-requests`.
 
 ### Improvements
 

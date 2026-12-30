@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! The five sealed columns, read and bound in one place (ADR-184).
 //!
-//! Nine tables store an envelope-sealed secret ([`crate::secrets::SEALED_TABLES`]), each in the
+//! Ten tables store an envelope-sealed secret ([`crate::secrets::SEALED_TABLES`]), each in the
 //! same five columns: `key_id, wrapped_dek, dek_nonce, ciphertext, ct_nonce`. Eleven readers and
 //! eleven writers used to spell them out by hand, and the hand-spelled copies are where the one
-//! real failure came from: `key_id` is `INTEGER` in eight tables and `BIGINT` in `credentials`,
+//! real failure came from: `key_id` is `INTEGER` in all tables but one and `BIGINT` in `credentials`,
 //! sqlx checks the width **at run time**, and three readers that asked for the wrong one failed
 //! every row and degraded to an empty read — measured on a lab core 2026-08-30, when a deployment
 //! with one notification channel delivered nothing at all.

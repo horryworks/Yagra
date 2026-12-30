@@ -9,6 +9,7 @@
 
 use crate::device_request::DeviceOutcome;
 use crate::support_bundle::{Finished, ManifestFile, Notice};
+use crate::support_send::{Outline, SealError, SupportSendFailure, SupportText, Token};
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -27,6 +28,11 @@ pub enum SupportFileKind {
     /// A device should be monitored better.
     Device,
 }
+
+yagra_base::stored_enum::token_enum!(SupportFileKind, [
+    Problem => "problem",
+    Device => "device",
+]);
 
 impl SupportFileKind {
     /// The word in the file's name.
@@ -133,6 +139,8 @@ pub struct Ready {
     pub logs_from: Option<DateTime<Utc>>,
     /// How reading the device went. `None` when the file is not about a device.
     pub device: Option<DeviceOutcome>,
+    /// What the file is about, in the words it is sent with.
+    pub outline: Outline,
 }
 
 /// The entries of a finished bundle, sorted by section.
@@ -149,8 +157,10 @@ fn contents_of(files: &[ManifestFile]) -> Vec<SupportFileEntry> {
     out
 }
 
-impl From<Finished> for Ready {
-    fn from(f: Finished) -> Self {
+impl Ready {
+    /// A finished archive and what it is about.
+    #[must_use]
+    pub fn new(f: Finished, outline: Outline) -> Self {
         let contents = contents_of(&f.files);
         Self {
             archive: f.archive,
@@ -158,6 +168,19 @@ impl From<Finished> for Ready {
             contents,
             notices: f.notices,
             device: None,
+            outline,
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn for_test(archive: Vec<u8>, outline: Outline) -> Self {
+        Self {
+            archive,
+            contents: Vec::new(),
+            notices: Vec::new(),
+            logs_from: None,
+            device: None,
+            outline,
         }
     }
 }
@@ -204,8 +227,48 @@ pub struct SupportFile {
     pub logs_from: Option<DateTime<Utc>>,
     /// How reading the device went. Present when `state` is `ready` and `kind` is `device`.
     pub device: Option<DeviceOutcome>,
+    /// What is published when its sender makes the request public. Present when `state` is `ready`.
+    pub text: Option<SupportText>,
+    /// How sending it to the developers goes. Absent until it is sent.
+    pub send: Option<SupportSend>,
     /// When core discards it.
     pub expires_at: Option<DateTime<Utc>>,
+}
+
+/// How sending a file goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+pub struct SupportSend {
+    pub state: SupportSendState,
+    /// Why it did not arrive. Present when `state` is `failed`; it can be sent again.
+    pub failure: Option<SupportSendFailure>,
+}
+
+/// Whether the file has arrived.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SupportSendState {
+    Sending,
+    Sent,
+    Failed,
+}
+
+impl SupportSend {
+    fn of(result: Option<Result<(), SupportSendFailure>>) -> Self {
+        let (state, failure) = match result {
+            None => (SupportSendState::Sending, None),
+            Some(Ok(())) => (SupportSendState::Sent, None),
+            Some(Err(why)) => (SupportSendState::Failed, Some(why)),
+        };
+        Self { state, failure }
+    }
+}
+
+/// Sending the file: the token stays the same when it is sent again, which is what makes that one
+/// request.
+struct Sending {
+    token: Token,
+    now: SupportSend,
+    task: Option<tokio::task::AbortHandle>,
 }
 
 /// Whether the file can be downloaded yet.
@@ -235,13 +298,15 @@ struct Slot {
     asked_on: NaiveDate,
     phase: Phase,
     task: Option<tokio::task::AbortHandle>,
+    sending: Option<Sending>,
 }
 
 impl Drop for Slot {
     /// Dropping the slot is the one way work stops, so replacing, discarding and expiring a file
     /// cannot leave a task running behind it.
     fn drop(&mut self) {
-        if let Some(task) = self.task.take() {
+        let sending = self.sending.as_mut().and_then(|s| s.task.take());
+        for task in [self.task.take(), sending].into_iter().flatten() {
             task.abort();
         }
     }
@@ -256,6 +321,23 @@ pub struct SupportFiles {
 /// Somebody else's file is being made.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Busy;
+
+/// Why sending did not start.
+#[derive(Debug, PartialEq, Eq)]
+pub enum NoSend {
+    /// There is no finished file with this id.
+    Gone,
+    /// It is being sent, or has been.
+    Already,
+    /// The system gave no random bytes.
+    NoToken,
+}
+
+impl From<SealError> for NoSend {
+    fn from(_: SealError) -> Self {
+        Self::NoToken
+    }
+}
 
 impl SupportFiles {
     fn slot(&self) -> MutexGuard<'_, Option<Slot>> {
@@ -278,10 +360,7 @@ impl SupportFiles {
         let id = Uuid::new_v4();
         {
             let mut slot = self.slot();
-            if slot
-                .as_ref()
-                .is_some_and(|s| matches!(s.phase, Phase::Making(..)) && s.by != by)
-            {
+            if slot.as_ref().is_some_and(|s| s.by != by && s.is_at_work()) {
                 return Err(Busy);
             }
             *slot = Some(Slot {
@@ -291,6 +370,7 @@ impl SupportFiles {
                 asked_on,
                 phase: Phase::Making(SupportStep::Collecting, None),
                 task: None,
+                sending: None,
             });
         }
         let ticket = Ticket {
@@ -303,6 +383,10 @@ impl SupportFiles {
             let result = work.await;
             done.0.settle(result);
             tokio::time::sleep(KEEP).await;
+            // A file on its way is not taken away from under it.
+            while done.0.files.is_at_work(id) {
+                tokio::time::sleep(Duration::from_secs(5)).await;
+            }
             done.0.files.discard(id);
         });
         if let Some(s) = self.slot().as_mut().filter(|s| s.id == id) {
@@ -333,9 +417,77 @@ impl SupportFiles {
                 v.logs_from = ready.logs_from;
                 v.device.clone_from(&ready.device);
                 v.expires_at = Some(*expires_at);
+                v.text = Some(ready.outline.text.clone());
+                v.send = s.sending.as_ref().map(|s| s.now);
             }
         }
         Some(v)
+    }
+
+    fn is_at_work(&self, id: Uuid) -> bool {
+        self.slot()
+            .as_ref()
+            .is_some_and(|s| s.id == id && s.is_at_work())
+    }
+
+    /// Send the finished file with `work`. After a failure it can be sent again, with the same
+    /// token.
+    ///
+    /// # Errors
+    /// Why it did not start.
+    pub fn send<F, Fut>(&self, id: Uuid, work: F) -> Result<SupportFile, NoSend>
+    where
+        F: FnOnce(Outgoing) -> Fut,
+        Fut: std::future::Future<Output = Result<(), SupportSendFailure>> + Send + 'static,
+    {
+        let outgoing = {
+            let mut slot = self.slot();
+            let s = slot.as_mut().filter(|s| s.id == id).ok_or(NoSend::Gone)?;
+            let Phase::Ready { ready, .. } = &s.phase else {
+                return Err(NoSend::Gone);
+            };
+            let token = match &s.sending {
+                Some(old) if old.now.state != SupportSendState::Failed => {
+                    return Err(NoSend::Already)
+                }
+                Some(old) => old.token.clone(),
+                None => Token::new()?,
+            };
+            let outgoing = Outgoing {
+                filename: s.filename(),
+                kind: s.kind,
+                ready: ready.clone(),
+                token: token.clone(),
+            };
+            s.sending = Some(Sending {
+                token,
+                now: SupportSend::of(None),
+                task: None,
+            });
+            outgoing
+        };
+        let done = Unsent(self.clone(), id);
+        let work = work(outgoing);
+        let task = tokio::spawn(async move {
+            let result = work.await;
+            done.0.sent(id, result);
+        });
+        if let Some(s) = self.slot().as_mut().filter(|s| s.id == id) {
+            if let Some(sending) = &mut s.sending {
+                sending.task = Some(task.abort_handle());
+            }
+        }
+        self.view(id).ok_or(NoSend::Gone)
+    }
+
+    fn sent(&self, id: Uuid, result: Result<(), SupportSendFailure>) {
+        if let Some(s) = self.slot().as_mut().filter(|s| s.id == id) {
+            if let Some(sending) = &mut s.sending {
+                if sending.now.state == SupportSendState::Sending {
+                    sending.now = SupportSend::of(Some(result));
+                }
+            }
+        }
     }
 
     /// The finished archive and its name. `None` when there is none to download.
@@ -370,7 +522,33 @@ impl SupportFiles {
     }
 }
 
+/// A finished file, handed to what sends it.
+pub struct Outgoing {
+    pub filename: String,
+    pub kind: SupportFileKind,
+    pub ready: Arc<Ready>,
+    pub token: Token,
+}
+
+/// Marks the sending failed when it ends without a result, which is a panic.
+struct Unsent(SupportFiles, Uuid);
+
+impl Drop for Unsent {
+    fn drop(&mut self) {
+        self.0.sent(self.1, Err(SupportSendFailure::Internal));
+    }
+}
+
 impl Slot {
+    /// The file is being made or sent.
+    fn is_at_work(&self) -> bool {
+        matches!(self.phase, Phase::Making(..))
+            || self
+                .sending
+                .as_ref()
+                .is_some_and(|s| s.now.state == SupportSendState::Sending)
+    }
+
     fn filename(&self) -> String {
         format!(
             "yagra-{}-{}-{}.tar.gz",
@@ -397,6 +575,8 @@ impl SupportFile {
             notices: Vec::new(),
             logs_from: None,
             device: None,
+            text: None,
+            send: None,
             expires_at: None,
         }
     }
@@ -463,7 +643,8 @@ impl Drop for Unfinished {
 
 /// A receipt number a person can read out: eight characters of the id, in two groups, from an
 /// alphabet without the letters that look like digits.
-fn receipt_of(id: Uuid) -> String {
+#[must_use]
+pub fn receipt_of(id: Uuid) -> String {
     const ALPHABET: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
     let mut n = id.as_u128();
     let mut s = String::with_capacity(9);
@@ -486,13 +667,110 @@ mod tests {
     }
 
     fn ready() -> Ready {
-        Ready {
-            archive: b"gz".to_vec(),
-            contents: Vec::new(),
-            notices: Vec::new(),
-            logs_from: None,
-            device: None,
+        let text = SupportText {
+            title: "t".into(),
+            body: "b".into(),
+            facts: Vec::new(),
+        };
+        let outline = Outline {
+            text,
+            private_facts: Vec::new(),
+            group_key: None,
+            language: None,
+        };
+        Ready::for_test(b"gz".to_vec(), outline)
+    }
+
+    #[test]
+    fn token_and_serde_agree() {
+        for k in SupportFileKind::ALL {
+            assert_eq!(serde_json::to_value(k).unwrap(), k.as_str());
         }
+    }
+
+    /// One press is one sending; a failed one can be sent again and keeps its token, which is what
+    /// keeps it one request.
+    #[tokio::test]
+    async fn a_file_is_sent_once_and_again_only_after_a_failure() {
+        let files = SupportFiles::default();
+        let v = files
+            .start(SupportFileKind::Problem, "a", today(), |_| async {
+                Ok(ready())
+            })
+            .unwrap();
+        settled(&files, v.id).await;
+        let state = || files.view(v.id).unwrap().send;
+        let until = |want: SupportSendState| {
+            let state = &state;
+            async move {
+                for _ in 0..200 {
+                    if state().map(|s| s.state) == Some(want) {
+                        return;
+                    }
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+                panic!("never {want:?}: {:?}", state());
+            }
+        };
+        assert_eq!(state(), None);
+        let (go, wait) = tokio::sync::oneshot::channel::<()>();
+        let tokens = Arc::new(Mutex::new(Vec::new()));
+        let note = tokens.clone();
+        files
+            .send(v.id, |o| {
+                note.lock().unwrap().push(o.token.expose().to_owned());
+                async move {
+                    wait.await.ok();
+                    Err(SupportSendFailure::Full)
+                }
+            })
+            .unwrap();
+        let again = files.send(v.id, |_| async { Ok(()) });
+        assert_eq!(again, Err(NoSend::Already));
+        // Somebody else does not get to replace a file on its way.
+        let other = files.start(SupportFileKind::Problem, "b", today(), |_| async {
+            Ok(ready())
+        });
+        assert_eq!(other, Err(Busy));
+        go.send(()).unwrap();
+        until(SupportSendState::Failed).await;
+        assert_eq!(state().unwrap().failure, Some(SupportSendFailure::Full));
+
+        let note = tokens.clone();
+        files
+            .send(v.id, |o| {
+                note.lock().unwrap().push(o.token.expose().to_owned());
+                async { Ok(()) }
+            })
+            .unwrap();
+        until(SupportSendState::Sent).await;
+        let tokens = tokens.lock().unwrap();
+        assert_eq!(tokens[0], tokens[1]);
+        assert_eq!(files.send(v.id, |_| async { Ok(()) }), Err(NoSend::Already));
+        assert_eq!(
+            files.send(Uuid::new_v4(), |_| async { Ok(()) }),
+            Err(NoSend::Gone)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_sending_that_panics_ends_as_a_failure() {
+        let files = SupportFiles::default();
+        let v = files
+            .start(SupportFileKind::Problem, "a", today(), |_| async {
+                Ok(ready())
+            })
+            .unwrap();
+        settled(&files, v.id).await;
+        files.send(v.id, |_| async { panic!("broken") }).unwrap();
+        for _ in 0..200 {
+            if let Some(why) = files.view(v.id).unwrap().send.unwrap().failure {
+                assert_eq!(why, SupportSendFailure::Internal);
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        panic!("never settled");
     }
 
     async fn settled(files: &SupportFiles, id: Uuid) -> SupportFile {

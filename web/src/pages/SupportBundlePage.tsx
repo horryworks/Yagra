@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Settings ▸ Support (ADR-297; the support bundle's screen before it). Makes one file to send to
-// the developers, shows what is in it, and only then downloads it.
+// the developers, shows what is in it, and only then sends or downloads it (ADR-300).
 //
 // Core makes the file and holds it for thirty minutes; this screen starts it, asks how far it is
 // once a second, and can stop it. The form stays filled in behind the result, so going back is not
@@ -35,8 +35,15 @@ import { pollWhileVisible } from '../lib/sharedPoll';
 import { saveBlob } from '../lib/download';
 import { displayTimeZone } from '../lib/timeZone';
 import { formatBytes, formatCount, formatScheduleTime, unixToLocalInput } from '../lib/format';
-import { DEVICE_CLASSES, type NodeGroup, type SupportFile, type SupportFileRequest } from '../types/api';
 import {
+  DEVICE_CLASSES,
+  type NodeGroup,
+  type SupportFile,
+  type SupportFileRequest,
+  type SupportText,
+} from '../types/api';
+import {
+  addressOk,
   DEVICE_VALUES,
   deviceErrors,
   deviceRequest,
@@ -134,13 +141,25 @@ function SupportFileMaker() {
     if (opened) chooseDevice(opened);
   }, [opened, chooseDevice]);
 
-  const making = file?.state === 'making' ? file.id : null;
+  /** Only a deployment that says so may not send; one that has not answered refuses the request
+   *  itself. */
+  const [canSend, setCanSend] = useState(true);
   useEffect(() => {
-    if (making === null) return undefined;
+    api
+      .listSupportRequests()
+      .then((r) => setCanSend(r.can_send))
+      .catch(() => undefined);
+  }, []);
+
+  const making = file?.state === 'making' ? file.id : null;
+  /** The file whose state changes without this screen: being made, or on its way. */
+  const moving = file?.send?.state === 'sending' ? file.id : making;
+  useEffect(() => {
+    if (moving === null) return undefined;
     let gone = false;
     const ask = () => {
       api
-        .getSupportFile(making)
+        .getSupportFile(moving)
         .then((next) => {
           if (gone) return;
           if (next.state === 'failed') {
@@ -163,7 +182,7 @@ function SupportFileMaker() {
       gone = true;
       stop();
     };
-  }, [making, t]);
+  }, [moving, t]);
 
   const client = () => ({
     userAgent: navigator.userAgent,
@@ -209,6 +228,8 @@ function SupportFileMaker() {
     return (
       <Result
         file={file}
+        canSend={canSend}
+        onSent={setFile}
         wantedFrom={file.kind === 'problem' ? wanted.current : null}
         onBack={discard}
         onWider={() => send(deviceRequest(device, true, client()))}
@@ -475,13 +496,32 @@ function DeviceForm({
   );
 }
 
+/** Exactly what is published of a request its sender makes public. */
+function Published({ text }: { text: SupportText }) {
+  const { t } = useTranslation('system');
+  return (
+    <FieldGroup label={t('support.send.published')}>
+      <div className="sup-published">
+        <strong>{text.title}</strong>
+        {text.body !== '' && text.body !== text.title && <p>{text.body}</p>}
+        <Facts items={text.facts.map((f) => ({ label: f.name, value: f.value }))} />
+      </div>
+    </FieldGroup>
+  );
+}
+
 function Result({
   file,
+  canSend,
+  onSent,
   wantedFrom,
   onBack,
   onWider,
 }: {
   file: SupportFile;
+  canSend: boolean;
+  /** The file as core has it once sending has started. */
+  onSent: (file: SupportFile) => void;
   wantedFrom: number | null;
   onBack: () => void;
   /** Read the device again, over a wider range. */
@@ -490,6 +530,11 @@ function Result({
   const { t } = useTranslation('system');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [isPublic, setPublic] = useState(false);
+  const [contact, setContact] = useState('');
+  /** Set by pressing Send with an address that is not one. */
+  const [checked, setChecked] = useState(false);
+  const send = file.send;
 
   const fileLabel = (path: string) => {
     const key = FILE_KEYS[path];
@@ -524,22 +569,94 @@ function Result({
       .finally(() => setBusy(false));
   };
 
+  const submit = () => {
+    setChecked(true);
+    if (!addressOk(contact)) return;
+    setBusy(true);
+    setError(null);
+    api
+      .sendSupportFile(file.id, { public: isPublic, contact: contact.trim() || null })
+      .then(onSent)
+      .catch((e: unknown) =>
+        setError(
+          e instanceof ApiError && e.status === 404
+            ? t('support.failure.gone')
+            : errMsg(e, t('support.send.failure.internal')),
+        ),
+      )
+      .finally(() => setBusy(false));
+  };
+  const trouble = error ?? (send?.failure ? t(`support.send.failure.${send.failure}`) : null);
+  const sending = send?.state === 'sending';
+  const sent = send?.state === 'sent';
+
   return (
     <Card
       title={t('support.contents')}
       footer={
-        <>
-          {error && <SaveNote tone="error">{error}</SaveNote>}
-          <Button variant="outline" onClick={onBack}>
-            {t('support.back')}
-          </Button>
-          <Button variant="primary" onClick={download} disabled={busy}>
-            {t('support.download')}
-          </Button>
-        </>
+        sending ? (
+          <>
+            <div className="sup-busy" role="status">
+              <span>{t('support.send.sending')}</span>
+              <ProgressBar value={null} label={t('support.send.sending')} />
+            </div>
+            <Button variant="outline" onClick={onBack}>
+              {t('support.stop')}
+            </Button>
+          </>
+        ) : (
+          <>
+            {trouble && <SaveNote tone="error">{trouble}</SaveNote>}
+            {sent && !error && <SaveNote tone="ok">{t('support.send.sent')}</SaveNote>}
+            <Button variant="outline" onClick={onBack}>
+              {t('support.back')}
+            </Button>
+            <Button
+              variant={canSend && !sent ? 'outline' : 'primary'}
+              onClick={download}
+              disabled={busy}
+            >
+              {t('support.download')}
+            </Button>
+            {canSend && !sent && (
+              <Button variant="primary" onClick={submit} disabled={busy}>
+                {t('support.send.action')}
+              </Button>
+            )}
+          </>
+        )
       }
     >
       <Stack gap={16}>
+        {canSend && !sent && (
+          <fieldset className="sup-set" disabled={sending || busy}>
+            <Fields className="sup-fields">
+              <FieldGroup label={t('support.send.readers')}>
+                <Segmented
+                  ariaLabel={t('support.send.readers')}
+                  value={isPublic ? 'public' : 'developers'}
+                  onChange={(v) => setPublic(v === 'public')}
+                  options={[
+                    { value: 'developers', label: t('support.send.developers') },
+                    { value: 'public', label: t('support.send.public') },
+                  ]}
+                />
+              </FieldGroup>
+              {isPublic && file.text && <Published text={file.text} />}
+              <Field
+                label={t('support.send.contact')}
+                error={checked && !addressOk(contact) ? t('support.send.contactBad') : null}
+              >
+                <TextInput
+                  type="email"
+                  value={contact}
+                  onChange={(e) => setContact(e.target.value)}
+                  placeholder="user@example.com"
+                />
+              </Field>
+            </Fields>
+          </fieldset>
+        )}
         <Facts
           layout="inline"
           items={[

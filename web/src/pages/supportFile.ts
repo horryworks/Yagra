@@ -13,6 +13,7 @@ import type {
   SupportFileRequest,
   SupportNotice,
   SupportSection,
+  SupportSendFailure,
   SupportStep,
 } from '../types/api';
 import { localInputToUnix } from '../lib/format';
@@ -235,6 +236,29 @@ export const SECTION_HOLDS: Record<SupportSection, SectionHolds | null> = {
   yagra: null,
   audit: 'userNames',
   logs: 'namesAndAddresses',
+};
+
+/** Why a file did not reach the developers. */
+export const SEND_FAILURES = [
+  'unreachable',
+  'daily_limit',
+  'full',
+  'too_large',
+  'refused',
+  'internal',
+] as const satisfies readonly SupportSendFailure[];
+const everySendFailureListed: Exclude<
+  SupportSendFailure,
+  (typeof SEND_FAILURES)[number]
+> extends never
+  ? true
+  : never = true;
+void everySendFailureListed;
+
+/** Whether an entered address can be sent: nothing, or what core takes for an email address. */
+export const addressOk = (s: string): boolean => {
+  const a = s.trim();
+  return a === '' || (a.length <= 254 && /^[^\s@]+@[^\s@]+$/.test(a));
 };
 
 export const SUPPORT_NOTICES = [

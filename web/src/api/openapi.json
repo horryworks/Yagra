@@ -29788,6 +29788,161 @@
         }
       }
     },
+    "/api/v1/system/support-files/{id}/send": {
+      "post": {
+        "tags": [
+          "system"
+        ],
+        "summary": "Send a finished support file to the developers.",
+        "description": "It is sealed for them first, so nothing on the way can read it. Poll the file for `send`: whether\nit has arrived. One that did not can be sent again, and is still one request.",
+        "operationId": "send_support_file",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The file's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SupportSendRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "On its way",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupportFile"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`contact` is not an email address",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role lacks any of ManageSystem, ManageCredentials or ViewAudit, or the caller is an API token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There is no finished file with this id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "It is being sent or has been, or `YAGRA_ENABLE_SUPPORT_SEND` is off",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Inventory storage is unavailable (skeleton mode), or this core is not the leader",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/system/support-requests": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "summary": "The requests sent to the developers from this deployment.",
+        "operationId": "list_support_requests",
+        "responses": {
+          "200": {
+            "description": "The requests, newest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupportRequests"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role lacks any of ManageSystem, ManageCredentials or ViewAudit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Inventory storage is unavailable (skeleton mode), or this core is not the leader",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/system/upgrade": {
       "get": {
         "tags": [
@@ -55227,6 +55382,22 @@
           }
         }
       },
+      "SupportFact": {
+        "type": "object",
+        "description": "One line about a request, as a name and a value.",
+        "required": [
+          "name",
+          "value"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        }
+      },
       "SupportFailure": {
         "type": "string",
         "description": "Why no file was made.",
@@ -55341,6 +55512,17 @@
             "description": "How many values the device has given so far. Present while `step` is `reading_device`.",
             "minimum": 0
           },
+          "send": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SupportSend",
+                "description": "How sending it to the developers goes. Absent until it is sent."
+              }
+            ]
+          },
           "state": {
             "$ref": "#/components/schemas/SupportFileState"
           },
@@ -55352,6 +55534,17 @@
               {
                 "$ref": "#/components/schemas/SupportStep",
                 "description": "What is being done. Present while `state` is `making`."
+              }
+            ]
+          },
+          "text": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SupportText",
+                "description": "What is published when its sender makes the request public. Present when `state` is `ready`."
               }
             ]
           }
@@ -55449,6 +55642,73 @@
           "failed"
         ]
       },
+      "SupportRequest": {
+        "type": "object",
+        "description": "One request that was sent.",
+        "required": [
+          "id",
+          "receipt",
+          "kind",
+          "title",
+          "public",
+          "file_sent",
+          "created_by",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_by": {
+            "type": "string",
+            "description": "Who sent it."
+          },
+          "file_sent": {
+            "type": "boolean",
+            "description": "Whether the file arrived. False while it is on its way."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/SupportFileKind"
+          },
+          "public": {
+            "type": "boolean",
+            "description": "Its sender agreed that the text may be published."
+          },
+          "receipt": {
+            "type": "string",
+            "description": "The receipt number, the same as the support file's."
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "SupportRequests": {
+        "type": "object",
+        "description": "The requests sent from this deployment.",
+        "required": [
+          "can_send",
+          "items"
+        ],
+        "properties": {
+          "can_send": {
+            "type": "boolean",
+            "description": "Whether this deployment may send at all (`YAGRA_ENABLE_SUPPORT_SEND`)."
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SupportRequest"
+            },
+            "description": "Newest first. The developers keep a request for a year, and so does this list."
+          }
+        }
+      },
       "SupportSection": {
         "type": "string",
         "description": "Which part of the file an entry belongs to.",
@@ -55464,6 +55724,70 @@
           "logs"
         ]
       },
+      "SupportSend": {
+        "type": "object",
+        "description": "How sending a file goes.",
+        "required": [
+          "state"
+        ],
+        "properties": {
+          "failure": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SupportSendFailure",
+                "description": "Why it did not arrive. Present when `state` is `failed`; it can be sent again."
+              }
+            ]
+          },
+          "state": {
+            "$ref": "#/components/schemas/SupportSendState"
+          }
+        }
+      },
+      "SupportSendFailure": {
+        "type": "string",
+        "description": "Why a file did not arrive.",
+        "enum": [
+          "unreachable",
+          "daily_limit",
+          "full",
+          "too_large",
+          "refused",
+          "internal"
+        ]
+      },
+      "SupportSendRequest": {
+        "type": "object",
+        "description": "What the sender chooses beside the file.",
+        "required": [
+          "public"
+        ],
+        "properties": {
+          "contact": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "An email address to answer to. The answer also comes back to the Support screen."
+          },
+          "public": {
+            "type": "boolean",
+            "description": "Whether the file's `text` may be published. The file and the address never are."
+          }
+        }
+      },
+      "SupportSendState": {
+        "type": "string",
+        "description": "Whether the file has arrived.",
+        "enum": [
+          "sending",
+          "sent",
+          "failed"
+        ]
+      },
       "SupportStep": {
         "type": "string",
         "description": "What is being done right now, in the order it is done.",
@@ -55473,6 +55797,29 @@
           "poller_logs",
           "checking"
         ]
+      },
+      "SupportText": {
+        "type": "object",
+        "description": "A request in words. When the sender makes it public, exactly this is what is published.",
+        "required": [
+          "title",
+          "body",
+          "facts"
+        ],
+        "properties": {
+          "body": {
+            "type": "string"
+          },
+          "facts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SupportFact"
+            }
+          },
+          "title": {
+            "type": "string"
+          }
+        }
       },
       "SwitchBody": {
         "type": "object",

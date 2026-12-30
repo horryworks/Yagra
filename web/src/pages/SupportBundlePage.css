@@ -29,6 +29,22 @@
   font-size: var(--font-sm);
 }
 
+/* What will be read by everyone, set off from the form it is part of. */
+.sup-published {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  overflow-wrap: anywhere;
+}
+
+.sup-published p {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
 .sup-list {
   border: 1px solid var(--border-color);
   border-radius: var(--radius-sm);

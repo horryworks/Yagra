@@ -112,6 +112,7 @@ pub const ENV_ALLOWLIST: &[(&str, EnvShape)] = &[
     ("YAGRA_INTERNAL_ADDR", EnvShape::Plain),
     ("YAGRA_ENABLE_HA", EnvShape::Plain),
     ("YAGRA_ENABLE_MCP", EnvShape::Plain),
+    ("YAGRA_ENABLE_SUPPORT_SEND", EnvShape::Plain),
     // ⚠️ `YAGRA_PUBLIC_DASHBOARD` was here and is gone (ADR-123): the public dashboard is a row
     // in `app_settings` now, so it shows up in the bundle's settings section rather than here.
     // Stores and bus — the five-store layout, with credentials stripped
@@ -904,6 +905,13 @@ pub struct Provenance {
     pub hostname: Option<String>,
     /// Seconds since this process installed its telemetry, i.e. process uptime.
     pub uptime_seconds: u64,
+}
+
+/// Whether this is an image `scripts/flash-build.sh` made for the lab. What it sends to the
+/// developers is a trial (ADR-300).
+#[must_use]
+pub fn is_development_build() -> bool {
+    provenance(SystemTime::now()).build_profile.as_deref() == Some("ci-fast")
 }
 
 /// Read the image's build-provenance files. Absent files are reported as `null` rather than an

@@ -324,6 +324,10 @@ services:
       # Config::from_env and must have exactly one spelling, or the two copies drift apart and the
       # compose file — which an upgrade replaces out of the target image — wins silently.
       YAGRA_ENABLE_MCP: ${YAGRA_ENABLE_MCP:-}
+      # Sending a support file to the developers from Settings ▸ Support (ADR-300): ON by default,
+      # and nothing is sent until somebody presses the button. Set YAGRA_ENABLE_SUPPORT_SEND=false
+      # in .env where nothing may be sent out. Passed through empty for the reason above.
+      YAGRA_ENABLE_SUPPORT_SEND: ${YAGRA_ENABLE_SUPPORT_SEND:-}
       # Optional: alert Webhook + SNMP v2c community (left unset = disabled).
       YAGRA_WEBHOOK_URL: ${YAGRA_WEBHOOK_URL:-}
       YAGRA_SNMP_COMMUNITY: ${YAGRA_SNMP_COMMUNITY:-}

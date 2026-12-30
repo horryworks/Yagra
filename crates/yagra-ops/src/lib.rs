@@ -4,7 +4,8 @@
 //! The upgrade read and request path and its hand-off to the updater sidecar (`upgrade`, ADR-050),
 //! moving the remote-site pollers after it (`poller_upgrade`, ADR-051), moving a deployment to
 //! another host (`relocation`, ADR-121), the support bundle (`support_bundle`, ADR-045)
-//! and the one file the Support screen holds (`support_files`, ADR-297), the
+//! and the one file the Support screen holds (`support_files`, ADR-297), sending it to the
+//! developers (`support_send`, `support_requests`, ADR-300), the
 //! pollers' own logs (`poller_logs`), and the archive a remote site is brought up from
 //! (`poller_bundle`, ADR-065).
 //!
@@ -30,6 +31,8 @@ pub mod poller_upgrade;
 pub mod relocation;
 pub mod support_bundle;
 pub mod support_files;
+pub mod support_requests;
+pub mod support_send;
 /// Writing a tar archive, the half the bundles need (ADR-214 decision 1).
 mod tar_writer;
 pub mod upgrade;

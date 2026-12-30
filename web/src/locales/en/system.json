@@ -474,6 +474,25 @@
       "request": "Values to monitor",
       "deviceIdentity": "Maker, model, OS and what is collected today",
       "deviceWalk": "What the device answers over SNMP"
+    },
+    "send": {
+      "action": "Send to the developers",
+      "sending": "Sending the file…",
+      "sent": "Sent",
+      "readers": "Who can read it",
+      "developers": "Developers only",
+      "public": "Everyone",
+      "published": "What is published",
+      "contact": "Email for the answer",
+      "contactBad": "Enter an email address",
+      "failure": {
+        "unreachable": "support.yagra.dev could not be reached. Download the file, or try again.",
+        "daily_limit": "No more requests are taken today. Try again tomorrow.",
+        "full": "There is no room for files right now. Try again later.",
+        "too_large": "The file is over 50 MB, which is too large to send.",
+        "refused": "The request was not accepted. The reason is in the log of core.",
+        "internal": "The file could not be sent. The cause is in the log of core."
+      }
     }
   },
   "settings": {

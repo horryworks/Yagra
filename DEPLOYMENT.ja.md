@@ -490,6 +490,8 @@ export RUST_LOG=info
 | **MCP（AI クライアント）** | | |
 | `YAGRA_ENABLE_MCP` | `true` | API ポート上の `/mcp` に MCP ツールサーフェスをマウント（認証は常に必須）。`false` にすると外れ、リクエストは 404 になります |
 | `YAGRA_MCP_ALLOWED_HOSTS` | 未設定 ⇒ 任意の `Host` を受理 | `/mcp` の `Host` ヘッダ許可リスト（カンマ区切り。DNS リバインディング対策） |
+| **サポート** | | |
+| `YAGRA_ENABLE_SUPPORT_SEND` | `true` | 設定 ▸ サポートで作ったファイルを、開発者（`https://support.yagra.dev`）へ送れるようにする。ファイルは開発者だけが開ける形に暗号化される。ボタンを押すまで何も送らない。外へ送ってはいけない環境では `false` にする。ダウンロードはできる |
 | **分析と RCA のレート上限** | | |
 | `YAGRA_ANALYSIS_MAX_CONCURRENT` | `4` | 同時実行できるトラブルシュート分析の上限 |
 | `YAGRA_ANALYSIS_RATE_PER_MIN` | `30` | 毎分受け付ける新規分析の上限 |

@@ -896,15 +896,15 @@ fn literals_in(kind: &str, plaintext: &[u8]) -> Vec<String> {
 /// Every table that stores an envelope-sealed secret, in migration order.
 ///
 /// Written down here rather than derived at runtime because `yagra-core verify-secrets` runs
-/// against a *restored* database and has to be able to say "nine tables, N rows, all of them
+/// against a *restored* database and has to be able to say "ten tables, N rows, all of them
 /// opened" — a scan that discovered its own subject could report success over a table it never
 /// looked at, which is the one answer a relocation must not accept (ADR-121 decision 6). It is
 /// pinned to `migrations/` by `sealed_tables_match_the_migrations`, so it cannot fall behind.
 ///
-/// The five sealed columns are spelled identically in all nine (`key_id`, `wrapped_dek`,
+/// The five sealed columns are spelled identically in all ten (`key_id`, `wrapped_dek`,
 /// `dek_nonce`, `ciphertext`, `ct_nonce`); only `credentials.key_id` is `BIGINT`, and two tables
 /// (`forward_destinations`, `llm_config`) allow the whole set to be NULL, meaning "no secret".
-pub const SEALED_TABLES: [&str; 9] = [
+pub const SEALED_TABLES: [&str; 10] = [
     "credentials",
     "notification_channels",
     "oidc_providers",
@@ -914,6 +914,7 @@ pub const SEALED_TABLES: [&str; 9] = [
     "web_tls_config",
     "bus_tls_config",
     "bus_callout_config",
+    "support_requests",
 ];
 
 /// How many sealed rows one table holds, and how many of them this KEK opens.
@@ -982,7 +983,7 @@ pub async fn count_sealed(pool: &PgPool, kek: Kek) -> anyhow::Result<SealedRepor
         let mut count = SealedCount::default();
         for row in rows {
             count.total += 1;
-            // `credentials.key_id` is BIGINT and the other eight are INTEGER; `sealed_from_row`
+            // `credentials.key_id` is BIGINT and the others are INTEGER; `sealed_from_row`
             // reads either, so this loop does not branch on the table name.
             let sealed = sealed_from_row(&row)?;
             if cipher.open(&sealed).is_ok() {

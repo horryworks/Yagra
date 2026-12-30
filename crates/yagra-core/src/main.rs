@@ -88,7 +88,7 @@ use yagra_base::repo::{NodeListing, NodeRepo, StaticNodeList};
 use yagra_base::secrets::CredentialStore;
 use yagra_base::{config_gen, groups, neighbors, repo, secrets};
 use yagra_bus::{NatsBus, PollResult, DEFAULT_POOL};
-use yagra_ops::{device_reads, poller_logs, relocation, support_bundle, upgrade};
+use yagra_ops::{device_reads, poller_logs, relocation, support_bundle, support_requests, upgrade};
 use yagra_telemetry::prometheus::{Handle as PrometheusHandle, Recorder as PrometheusRecorder};
 
 #[tokio::main]
@@ -1032,6 +1032,12 @@ async fn run_live(cfg: Config, metrics: PrometheusHandle) -> anyhow::Result<()> 
         config_bundle: Arc::new(config_bundle::ConfigBundleRepo::new(repo.pool().clone())),
         support: Arc::new(support_bundle::SupportRepo::new(repo.pool().clone())),
         support_files: yagra_ops::support_files::SupportFiles::default(),
+        support_sender: Arc::new(support_requests::SupportSender::new(
+            support_requests::SupportRequestRepo::new(repo.pool().clone(), kek.clone()),
+            yagra_ops::support_send::Intake::default(),
+            cfg.enable_support_send,
+            support_bundle::is_development_build(),
+        )),
     }));
     // Session store, plus the three revocation tasks when a signing key is mounted. On every core;
     // `auth::start_sessions` carries the fail-closed rule and why none of it is leader-gated.

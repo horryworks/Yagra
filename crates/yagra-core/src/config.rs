@@ -171,6 +171,10 @@ pub struct Config {
     /// [`crate::api::ApiState::enable_mcp`]; skeleton mode forces it off regardless, because a
     /// skeleton has no `api_tokens` store to authenticate a PAT against.
     pub enable_mcp: bool,
+    /// Whether the Support screen can send a file to the developers (ADR-300). **Default
+    /// `true`**: nothing is sent until somebody presses the button. `YAGRA_ENABLE_SUPPORT_SEND=false`
+    /// removes the button and refuses the request, for a site that must not send anything out.
+    pub enable_support_send: bool,
 }
 
 impl Config {
@@ -225,6 +229,10 @@ impl Config {
             // it reads everything it does not recognise as `false`, which is only correct when the
             // default is off.
             enable_mcp: parse_bool_or(std::env::var("YAGRA_ENABLE_MCP").ok(), true),
+            enable_support_send: parse_bool_or(
+                std::env::var("YAGRA_ENABLE_SUPPORT_SEND").ok(),
+                true,
+            ),
         })
     }
 }

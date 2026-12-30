@@ -7,7 +7,9 @@
 //! one.
 
 use super::error::{ApiError, ApiResult};
-use super::support::{json_file, not_assembled, ClientInfo, PublicDevice, PublicSummary};
+use super::support::{
+    facts, json_file, not_assembled, outline, ClientInfo, PublicDevice, PublicSummary,
+};
 use super::{AdminState, ApiState};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -20,6 +22,7 @@ use yagra_ops::device_reads::NoRead;
 use yagra_ops::device_request::{DeviceOutcome, DeviceValue, Recording};
 use yagra_ops::support_bundle::{self, BundleBuilder};
 use yagra_ops::support_files::{Ready, SupportFailure, SupportFileKind, SupportStep, Ticket};
+use yagra_ops::support_send::Outline;
 
 /// The longest maker and the longest model, in characters.
 const MAX_NAME_CHARS: usize = 100;
@@ -61,7 +64,49 @@ struct Entered<'a> {
     client: Option<&'a ClientInfo>,
 }
 
+/// The word for a value, as a developer reads it.
+const fn value_name(v: DeviceValue) -> &'static str {
+    match v {
+        DeviceValue::CpuPercent => "CPU",
+        DeviceValue::MemoryPercent => "Memory",
+        DeviceValue::Temperature => "Temperature",
+        DeviceValue::PowerSupply => "Power supply",
+        DeviceValue::Fan => "Fan",
+    }
+}
+
 impl DeviceRequest {
+    /// What the developers are told in words. The device's own model number (`sysObjectID`) is what
+    /// puts the requests for one model on one ticket.
+    fn outline(&self, device: &PublicDevice<'_>) -> Outline {
+        let class = self.device_class.as_str().replace('_', " ");
+        let model = self.model.as_deref().or(device.model);
+        let title = match model {
+            Some(m) => format!("{} {m} ({class})", self.vendor),
+            None => format!("{} ({class})", self.vendor),
+        };
+        let wanted: Vec<_> = self.wanted.iter().copied().map(value_name).collect();
+        let body = [wanted.join(", "), self.other.clone().unwrap_or_default()]
+            .into_iter()
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        let public = facts([
+            ("Maker", Some(&*self.vendor)),
+            ("Model", model),
+            ("Kind", Some(&*class)),
+            ("SNMP model number", device.sys_object_id),
+            ("OS", device.os_version),
+            ("Yagra", Some(env!("CARGO_PKG_VERSION"))),
+        ]);
+        let mut o = outline(&title, body, public, Vec::new(), self.client.as_ref());
+        o.group_key = device
+            .sys_object_id
+            .filter(|s| s.len() <= 200)
+            .map(str::to_owned);
+        o
+    }
+
     /// Tidy the entered text, and refuse one that is too long or does not say whose device it is.
     fn tidy(&mut self) -> ApiResult<()> {
         let mut seen: Vec<DeviceValue> = Vec::new();
@@ -199,6 +244,7 @@ pub(super) async fn make(
             sys_object_id: recording.sys_object_id(),
             os_version: node.os_version.as_deref(),
         };
+        let outline = req.outline(&device);
         let mut b = BundleBuilder::for_device();
         for f in [
             json_file(
@@ -258,7 +304,7 @@ pub(super) async fn make(
         );
         Ok(Ready {
             device: Some(outcome),
-            ..Ready::from(made)
+            ..Ready::new(made, outline)
         })
     })
     .await
@@ -310,6 +356,25 @@ mod tests {
             ("Example", None, None)
         );
         assert_eq!(req.wanted, [DeviceValue::Fan]);
+    }
+
+    #[test]
+    fn a_request_is_told_by_what_the_device_is() {
+        let mut req = request("Example", None, Some("VPN sessions"));
+        req.wanted = vec![DeviceValue::CpuPercent, DeviceValue::Fan];
+        let device = |oid| PublicDevice {
+            vendor: Some("Other name"),
+            model: Some("EX-2400"),
+            sys_object_id: oid,
+            os_version: None,
+        };
+        let o = req.outline(&device(Some("1.3.6.1.4.1.99999.1")));
+        assert_eq!(o.text.title, "Example EX-2400 (switch)");
+        assert_eq!(o.text.body, "CPU, Fan\n\nVPN sessions");
+        assert_eq!(o.group_key.as_deref(), Some("1.3.6.1.4.1.99999.1"));
+        assert!(!format!("{o:?}").contains(&req.node_id.to_string()));
+        // A device that does not say what it is stands on its own ticket.
+        assert_eq!(req.outline(&device(None)).group_key, None);
     }
 
     /// A node nobody polls ends with the reason, at once and through the router.

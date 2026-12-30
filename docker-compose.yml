@@ -143,6 +143,9 @@ services:
       # the API port (auth always required). See README ▸ "Connecting an AI client". Uncomment to
       # turn it off:
       # YAGRA_ENABLE_MCP: "false"
+      # Sending a support file to the developers from Settings ▸ Support: ON by default, only when
+      # somebody presses the button. Uncomment to turn it off:
+      # YAGRA_ENABLE_SUPPORT_SEND: "false"
       # Distributed tracing (OpenTelemetry): unset = logs only (zero overhead). Uncomment to
       # export spans over OTLP/HTTP to the `jaeger` service below (run it with
       # `docker compose --profile tracing up`). At scale, also sample — see the poller note.

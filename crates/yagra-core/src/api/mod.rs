@@ -107,6 +107,7 @@ mod support;
 mod support_collect;
 mod support_device;
 mod support_history;
+mod support_requests;
 pub(crate) mod system;
 #[cfg(test)]
 pub(crate) mod tests_support;
@@ -320,6 +321,8 @@ pub struct AdminState {
     pub support: Arc<yagra_ops::support_bundle::SupportRepo>,
     /// The one support file being made or held for download (ADR-297).
     pub support_files: yagra_ops::support_files::SupportFiles,
+    /// Sends that file to the developers, and holds the requests sent (ADR-300).
+    pub support_sender: Arc<yagra_ops::support_requests::SupportSender>,
 }
 
 /// Default range window when `from`/`to` are omitted (seconds).
@@ -542,6 +545,7 @@ pub fn router(state: ApiState) -> Router {
         // The support-bundle download (ADR-045). Its own module because its guard is the union of
         // three permissions rather than one — see `api/support.rs`.
         .merge(support::routes())
+        .merge(support_requests::routes())
         .merge(collection::routes())
         // A node's VLANs by name (ADR-257), beside the interface list they are read with.
         .merge(vlans::routes())

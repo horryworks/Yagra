@@ -497,6 +497,8 @@ Run it on the host network (not a private namespace) so passive event source-IP 
 | **MCP (AI clients)** | | |
 | `YAGRA_ENABLE_MCP` | `true` | Mount the MCP tool surface at `/mcp` on the API port (auth always required). Set `false` to unmount it — a request then 404s |
 | `YAGRA_MCP_ALLOWED_HOSTS` | unset ⇒ any `Host` accepted | Comma-separated `Host`-header allowlist for `/mcp` (DNS-rebinding hardening) |
+| **Support** | | |
+| `YAGRA_ENABLE_SUPPORT_SEND` | `true` | Let Settings ▸ Support send the file it makes to the developers (`https://support.yagra.dev`), sealed so that only they can open it. Nothing is sent until somebody presses the button. Set `false` where nothing may be sent out; the file can still be downloaded |
 | **Analysis & RCA rate caps** | | |
 | `YAGRA_ANALYSIS_MAX_CONCURRENT` | `4` | Max concurrently-running Troubleshoot analyses |
 | `YAGRA_ANALYSIS_RATE_PER_MIN` | `30` | Max new analyses admitted per minute |

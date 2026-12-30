@@ -2723,6 +2723,18 @@ pub(crate) const ROUTES: &[(&str, &str, Scoping, Mcp)] = &[
         NO_MCP_WRITE,
     ),
     (
+        "POST",
+        "/api/v1/system/support-files/:id/send",
+        Global("sends a diagnostic file about the deployment itself; it demands the support bundle's three permissions, whose holder is unscoped"),
+        NO_MCP_WRITE,
+    ),
+    (
+        "GET",
+        "/api/v1/system/support-requests",
+        Global("what an administrator sent to the developers about the deployment itself; it demands the support bundle's three permissions, whose holder is unscoped"),
+        Exempt("correspondence between a person and the developers of Yagra; it says nothing about the network that is monitored"),
+    ),
+    (
         "GET",
         "/api/v1/system/support-bundle",
         Global(

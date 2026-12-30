@@ -124,6 +124,7 @@ fn fragments() -> Vec<(&'static str, utoipa::openapi::OpenApi)> {
         ("oidc", super::oidc::Doc::openapi()),
         ("system", super::system::Doc::openapi()),
         ("support", super::support::Doc::openapi()),
+        ("support_requests", super::support_requests::Doc::openapi()),
         ("collection", super::collection::Doc::openapi()),
         ("vlans", super::vlans::Doc::openapi()),
         ("classification", super::classification::Doc::openapi()),

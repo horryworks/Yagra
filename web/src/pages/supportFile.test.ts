@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { unixToLocalInput } from '../lib/format';
 import {
+  addressOk,
   deviceErrors,
   deviceRequest,
   EMPTY_DEVICE,
@@ -154,4 +155,14 @@ describe('logsStartLate', () => {
 
 it('links to the screen with the node chosen', () => {
   expect(supportHref('a b')).toBe('/settings/support-bundle?node=a%20b');
+});
+
+describe('the address to answer to', () => {
+  it('may be left empty and is otherwise an email address', () => {
+    for (const ok of ['', '  ', 'user@example.com', ' user@example.com ']) expect(addressOk(ok)).toBe(true);
+    const long = `${'x'.repeat(250)}@example.com`;
+    for (const bad of ['user', '@example.com', 'user@', 'a b@example.com', 'a@b@c', long]) {
+      expect(addressOk(bad), bad).toBe(false);
+    }
+  });
 });

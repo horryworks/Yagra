@@ -42,6 +42,8 @@ import type {
   ConfigBundle,
   SupportFile,
   SupportFileRequest,
+  SupportRequests,
+  SupportSendRequest,
   CredentialSummary,
   RevealedCredential,
   ConfigBackupListState,
@@ -736,6 +738,14 @@ export const api = {
   /** Stop making it, or drop the finished one. */
   discardSupportFile: (id: string): Promise<void> =>
     apiDelete('/api/v1/system/support-files/{id}', { path: { id } }),
+
+  /** Send the finished file to the developers, sealed for them (ADR-300). Ask for the file to see
+   *  whether it arrived; after a failure it can be sent again and is still one request. */
+  sendSupportFile: (id: string, body: SupportSendRequest): Promise<SupportFile> =>
+    apiPost('/api/v1/system/support-files/{id}/send', { path: { id }, body }),
+
+  /** What was sent from here, and whether this deployment may send at all. */
+  listSupportRequests: (): Promise<SupportRequests> => apiGet('/api/v1/system/support-requests'),
 
   /** This deployment's monitoring configuration as a portable bundle (ADR-040). Admin-only, and it
    *  carries no secrets. */

@@ -466,6 +466,25 @@
       "request": "監視したい値",
       "deviceIdentity": "メーカー・機種・OS と、今集めている項目",
       "deviceWalk": "機器の SNMP の応答"
+    },
+    "send": {
+      "action": "開発者に送る",
+      "sending": "ファイルを送っています…",
+      "sent": "送りました",
+      "readers": "読める人",
+      "developers": "開発者だけ",
+      "public": "だれでも",
+      "published": "公開される内容",
+      "contact": "返事を受け取るメール",
+      "contactBad": "メールアドレスを入力してください",
+      "failure": {
+        "unreachable": "support.yagra.dev につながりませんでした。ダウンロードするか、もう一度送ってください。",
+        "daily_limit": "今日はもう受け付けられません。明日もう一度送ってください。",
+        "full": "ファイルの置き場がいっぱいです。時間をおいて送ってください。",
+        "too_large": "ファイルが 50 MB を超えているので送れません。",
+        "refused": "受け付けられませんでした。理由は core のログにあります。",
+        "internal": "ファイルを送れませんでした。原因は core のログにあります。"
+      }
     }
   },
   "settings": {

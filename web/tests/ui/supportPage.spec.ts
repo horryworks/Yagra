@@ -102,6 +102,74 @@ test.describe('when the file is there', () => {
   });
 });
 
+test.describe('sending the file', () => {
+  const text = {
+    title: 'sw-01 came back',
+    body: 'sw-01 came back\nbut its alert stays open',
+    facts: [{ name: 'Yagra', value: '1.0.0' }],
+  };
+  const state = (send: { state: string; failure?: string } | null) => ({
+    ...ready,
+    text,
+    send: send && { state: send.state, failure: send.failure ?? null },
+  });
+  const failed = state({ state: 'failed', failure: 'unreachable' });
+  const config = (one: ReturnType<typeof state>, start: ReturnType<typeof state>, can = true) => ({
+    mockConfig: {
+      overrides: {
+        ...BOOTSTRAP_OVERRIDES,
+        [FILES]: making,
+        [ONE]: one,
+        [`${ONE}/send`]: start,
+        '/api/v1/system/support-requests': { can_send: can, items: [] },
+      },
+    },
+  });
+  const press = (page: Page) => page.getByRole('button', { name: 'Send to the developers' });
+
+  test.describe('that does not arrive', () => {
+    test.use(config(failed, failed));
+
+    test('shows what would be public, checks the address, and can be tried again', async ({ page }) => {
+      await send(page);
+      await expect(page.getByText(/could not be reached/)).toBeVisible();
+      await expect(page.locator('.sup-published')).toHaveCount(0);
+      await page.getByRole('button', { name: 'Everyone' }).click();
+      await expect(page.locator('.sup-published')).toContainText('but its alert stays open');
+      await page.getByLabel('Email for the answer').fill('nobody');
+      await press(page).click();
+      await expect(page.getByText('Enter an email address')).toBeVisible();
+      await page.getByLabel('Email for the answer').fill('user@example.com');
+      const asked = page.waitForRequest((r) => r.url().endsWith('/send'));
+      await press(page).click();
+      expect((await asked).postDataJSON()).toEqual({ public: true, contact: 'user@example.com' });
+      await expect(page.getByRole('button', { name: 'Download' })).toBeEnabled();
+    });
+  });
+
+  test.describe('that arrives', () => {
+    test.use(config(state({ state: 'sent' }), state({ state: 'sending' })));
+
+    test('says so and offers nothing to send again', async ({ page }) => {
+      await send(page);
+      await expect(page.getByText('Sent', { exact: true })).toBeVisible();
+      await expect(press(page)).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Download' })).toBeVisible();
+    });
+  });
+
+  test.describe('where nothing may be sent out', () => {
+    test.use(config(state(null), state(null), false));
+
+    test('offers the download only', async ({ page }) => {
+      await send(page);
+      await expect(page.getByRole('button', { name: 'Download' })).toBeVisible();
+      await expect(press(page)).toHaveCount(0);
+      await expect(page.getByLabel('Email for the answer')).toHaveCount(0);
+    });
+  });
+});
+
 test.describe('a device support request', () => {
   const NODE = '00000000-0000-4000-8000-000000000001';
   const nodeOf = (kind: string) => ({
