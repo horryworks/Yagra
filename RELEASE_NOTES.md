@@ -10,6 +10,8 @@
 
 ## Unreleased
 
+## v0.3.118 — No limit on Meraki and Juniper Mist devices, the unencrypted API port closed from the WebUI, and fewer false SNMPv3 alerts
+
 ### Breaking changes
 - **There is no limit on how many devices of a Meraki or Juniper Mist organization become nodes.** The
   "Most devices to import" setting is gone. **Devices held back by it become nodes at the first sync after the

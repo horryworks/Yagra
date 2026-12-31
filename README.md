@@ -28,7 +28,7 @@ polling**. Users access it through the WebUI.
 > smaller the deployment the worse it is, so a first installation is hit hardest. v0.2.6 fixed it;
 > see [RELEASE_NOTES.md](RELEASE_NOTES.md) for the full explanation.
 
-> Status: **v0.3.117 — Juniper Mist monitored as a Beta, a Support screen that sends the developers a report and shows their answer, and a search that finds the switch port a host is plugged into**
+> Status: **v0.3.118 — No limit on Meraki and Juniper Mist devices, the unencrypted API port closed from the WebUI, and fewer false SNMPv3 alerts**
 > A functional stack (ICMP / SNMP v2c+v3 / URL monitoring / DNS monitoring / Cisco Meraki via
 > the read-only Dashboard API, Juniper Mist via its read-only API (Beta: not yet confirmed against a real
 > Mist organization), a folder tree pulled read-only from NetBox or Yagra Census, passive event
