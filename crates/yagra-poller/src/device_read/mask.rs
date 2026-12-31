@@ -41,16 +41,22 @@ impl Secrets {
     }
 
     pub(super) fn in_row(&self, row: &RawRow) -> bool {
-        if self.scan.check_oid(&row.oid).is_some()
-            || self.own.iter().any(|o| spelled_in_index(&row.oid, o))
-        {
+        if self.in_oid(&row.oid) {
             return true;
+        }
+        // One may name a row of a table, index and all.
+        if let RawValue::ObjectId(v) = &row.value {
+            return self.in_oid(v);
         }
         let (RawValue::OctetString(v) | RawValue::Opaque(v)) = &row.value else {
             return false;
         };
         let trimmed = trim(v);
         self.own.iter().any(|o| o == trimmed) || self.scan.check(v).is_some()
+    }
+
+    fn in_oid(&self, oid: &[u32]) -> bool {
+        self.scan.check_oid(oid).is_some() || self.own.iter().any(|o| spelled_in_index(oid, o))
     }
 }
 
@@ -132,6 +138,119 @@ const IDENTITY_COLUMNS: &[(&[u32], Identity)] = &[
     (
         &[1, 3, 6, 1, 4, 1, 9, 9, 513, 1, 10, 2, 1, 1],
         Identity::Place,
+    ),
+    // Aruba: the controller, its access points and its networks, then the same of Instant.
+    (&[1, 3, 6, 1, 4, 1, 14823, 2, 2, 1, 1, 1, 1], Identity::Name),
+    (
+        &[1, 3, 6, 1, 4, 1, 14823, 2, 2, 1, 1, 1, 12],
+        Identity::Serial,
+    ),
+    (&[1, 3, 6, 1, 4, 1, 14823, 2, 2, 1, 2, 1, 2], Identity::Name),
+    (
+        &[1, 3, 6, 1, 4, 1, 14823, 2, 2, 1, 2, 1, 9],
+        Identity::Serial,
+    ),
+    (
+        &[1, 3, 6, 1, 4, 1, 14823, 2, 2, 1, 2, 1, 11],
+        Identity::Serial,
+    ),
+    (
+        &[1, 3, 6, 1, 4, 1, 14823, 2, 2, 1, 2, 1, 16, 1, 6],
+        Identity::Serial,
+    ),
+    (
+        &[1, 3, 6, 1, 4, 1, 14823, 2, 2, 1, 2, 1, 16, 1, 14],
+        Identity::Serial,
+    ),
+    (
+        &[1, 3, 6, 1, 4, 1, 14823, 2, 2, 1, 2, 1, 29],
+        Identity::Serial,
+    ),
+    (
+        &[1, 3, 6, 1, 4, 1, 14823, 2, 2, 1, 5, 2, 1, 3, 1, 1],
+        Identity::Name,
+    ),
+    (
+        &[1, 3, 6, 1, 4, 1, 14823, 2, 2, 1, 5, 2, 1, 4, 1, 3],
+        Identity::Name,
+    ),
+    (
+        &[1, 3, 6, 1, 4, 1, 14823, 2, 2, 1, 5, 2, 1, 4, 1, 4],
+        Identity::Name,
+    ),
+    (
+        &[1, 3, 6, 1, 4, 1, 14823, 2, 2, 1, 5, 2, 1, 4, 1, 6],
+        Identity::Serial,
+    ),
+    (
+        &[1, 3, 6, 1, 4, 1, 14823, 2, 2, 1, 5, 2, 1, 4, 1, 14],
+        Identity::Place,
+    ),
+    (
+        &[1, 3, 6, 1, 4, 1, 14823, 2, 2, 1, 5, 2, 1, 4, 1, 24],
+        Identity::Place,
+    ),
+    (
+        &[1, 3, 6, 1, 4, 1, 14823, 2, 2, 1, 5, 2, 1, 4, 1, 25],
+        Identity::Place,
+    ),
+    (
+        &[1, 3, 6, 1, 4, 1, 14823, 2, 2, 1, 5, 2, 1, 4, 1, 26],
+        Identity::Place,
+    ),
+    (
+        &[1, 3, 6, 1, 4, 1, 14823, 2, 2, 1, 5, 2, 1, 4, 1, 27],
+        Identity::Place,
+    ),
+    (
+        &[1, 3, 6, 1, 4, 1, 14823, 2, 2, 1, 5, 2, 1, 4, 1, 28],
+        Identity::Place,
+    ),
+    (
+        &[1, 3, 6, 1, 4, 1, 14823, 2, 2, 1, 5, 2, 1, 4, 1, 29],
+        Identity::Place,
+    ),
+    (
+        &[1, 3, 6, 1, 4, 1, 14823, 2, 2, 1, 5, 2, 1, 4, 1, 30],
+        Identity::Place,
+    ),
+    (
+        &[1, 3, 6, 1, 4, 1, 14823, 2, 2, 1, 5, 2, 1, 4, 1, 32],
+        Identity::Place,
+    ),
+    (
+        &[1, 3, 6, 1, 4, 1, 14823, 2, 2, 1, 5, 2, 1, 4, 1, 42],
+        Identity::Serial,
+    ),
+    (
+        &[1, 3, 6, 1, 4, 1, 14823, 2, 2, 1, 5, 2, 1, 5, 1, 16],
+        Identity::Name,
+    ),
+    (
+        &[1, 3, 6, 1, 4, 1, 14823, 2, 2, 1, 5, 2, 1, 7, 1, 2],
+        Identity::Name,
+    ),
+    (
+        &[1, 3, 6, 1, 4, 1, 14823, 2, 2, 1, 5, 2, 1, 8, 1, 1],
+        Identity::Name,
+    ),
+    (&[1, 3, 6, 1, 4, 1, 14823, 2, 3, 3, 1, 1, 2], Identity::Name),
+    (&[1, 3, 6, 1, 4, 1, 14823, 2, 3, 3, 1, 1, 3], Identity::Name),
+    (
+        &[1, 3, 6, 1, 4, 1, 14823, 2, 3, 3, 1, 1, 7, 1, 2],
+        Identity::Name,
+    ),
+    (
+        &[1, 3, 6, 1, 4, 1, 14823, 2, 3, 3, 1, 2, 1, 1, 2],
+        Identity::Name,
+    ),
+    (
+        &[1, 3, 6, 1, 4, 1, 14823, 2, 3, 3, 1, 2, 1, 1, 4],
+        Identity::Serial,
+    ),
+    (
+        &[1, 3, 6, 1, 4, 1, 14823, 2, 3, 3, 1, 2, 3, 1, 3],
+        Identity::Name,
     ),
 ];
 
@@ -957,6 +1076,24 @@ mod tests {
         );
     }
 
+    /// An access point's name, serial and place, and the controller's own serial.
+    #[test]
+    fn an_aruba_controller_and_its_access_points_are_named_no_more() {
+        let mut m = Masker::default();
+        let rows = [
+            ("1.3.6.1.4.1.14823.2.2.1.2.1.29.0", "CT0000001"),
+            ("1.3.6.1.4.1.14823.2.2.1.5.2.1.4.1.3.1", "lobby-ap-01"),
+            ("1.3.6.1.4.1.14823.2.2.1.5.2.1.4.1.6.1", "CN0000002"),
+            ("1.3.6.1.4.1.14823.2.2.1.5.2.1.4.1.32.1", "2nd floor, east"),
+            ("1.3.6.1.4.1.14823.2.3.3.1.2.1.1.4.1", "CN0000003"),
+        ]
+        .map(|(oid, v)| text(oid, v));
+        m.learn(&rows);
+        for r in rows {
+            assert_ne!(m.apply(r.clone()).value, r.value, "{:?}", r.oid);
+        }
+    }
+
     #[test]
     fn a_row_holding_a_credential_is_found() {
         let s = Secrets::new(
@@ -986,6 +1123,8 @@ mod tests {
         ] {
             let r = row(&format!("{VENDOR}.{index}"), RawValue::Integer(1));
             assert_eq!(s.in_row(&r), held, "{index}");
+            let names_it = row(VENDOR, RawValue::ObjectId(r.oid));
+            assert_eq!(s.in_row(&names_it), held, "a value that names {index}");
         }
         let none = Secrets::new(Vec::new(), vec![String::new()]);
         assert!(!none.in_row(&text(VENDOR, "")), "no credential is not one");

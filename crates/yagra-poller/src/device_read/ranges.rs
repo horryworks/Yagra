@@ -102,7 +102,11 @@ const NEVER: &[&[u32]] = &[
     // ── Aruba ──
     &[1, 3, 6, 1, 4, 1, 14823, 2, 2, 1, 1, 1, 8], // licence keys
     &[1, 3, 6, 1, 4, 1, 14823, 2, 2, 1, 1, 2],    // users and stations
+    &[1, 3, 6, 1, 4, 1, 14823, 2, 2, 1, 1, 3],    // access points, as older releases list them
     &[1, 3, 6, 1, 4, 1, 14823, 2, 2, 1, 1, 5],    // branches, with their keys
+    &[1, 3, 6, 1, 4, 1, 14823, 2, 2, 1, 2, 1, 19], // the other controllers
+    &[1, 3, 6, 1, 4, 1, 14823, 2, 2, 1, 2, 1, 20], // licence keys
+    &[1, 3, 6, 1, 4, 1, 14823, 2, 2, 1, 2, 1, 40], // the other controllers, by IPv6 address
     &[1, 3, 6, 1, 4, 1, 14823, 2, 2, 1, 4],       // users
     &[1, 3, 6, 1, 4, 1, 14823, 2, 2, 1, 5, 2, 2], // wireless clients
     &[1, 3, 6, 1, 4, 1, 14823, 2, 2, 1, 5, 2, 3], // which client is on which access point
@@ -111,6 +115,7 @@ const NEVER: &[&[u32]] = &[
     &[1, 3, 6, 1, 4, 1, 14823, 2, 2, 1, 8],       // authentication servers
     &[1, 3, 6, 1, 4, 1, 14823, 2, 2, 1, 12],      // phones and their calls
     &[1, 3, 6, 1, 4, 1, 14823, 2, 2, 1, 14],      // users, by IPv6 address
+    &[1, 3, 6, 1, 4, 1, 14823, 2, 3, 3, 1, 1, 1], // Instant: the key an access point joins with
     &[1, 3, 6, 1, 4, 1, 14823, 2, 3, 3, 1, 1, 8], // Instant: neighbours' access points
     &[1, 3, 6, 1, 4, 1, 14823, 2, 3, 3, 1, 2, 4], // Instant: wireless clients
     &[1, 3, 6, 1, 4, 1, 14823, 2, 3, 3, 1, 2, 5], // Instant: phones
@@ -213,6 +218,9 @@ mod tests {
             &[1, 3, 6, 1, 4, 1, 9, 9, 610, 1, 1, 8, 1, 1][..], // the same, in Cisco's own range
             &[1, 3, 6, 1, 4, 1, 9, 9, 513, 1, 4, 1, 0][..], // the access points' login name
             &[1, 3, 6, 1, 4, 1, 14823, 2, 2, 1, 4, 1, 2, 1, 3][..], // a wireless user's name
+            &[1, 3, 6, 1, 4, 1, 14823, 2, 2, 1, 2, 1, 20, 1, 2][..], // sysExtLicenseKey
+            &[1, 3, 6, 1, 4, 1, 14823, 2, 2, 1, 2, 1, 19, 1, 6][..], // sysExtSwitchName
+            &[1, 3, 6, 1, 4, 1, 14823, 2, 3, 3, 1, 1, 1, 0][..], // aiVirtualControllerKey
         ] {
             assert!(never.iter().any(|n| oid.starts_with(n)), "{oid:?}");
         }
@@ -225,6 +233,8 @@ mod tests {
             &[1, 3, 6, 1, 4, 1, 14179, 1, 1, 5, 1, 0][..], // agentCurrentCPUUtilization
             &[1, 3, 6, 1, 4, 1, 14179, 2, 2, 1, 1, 6][..], // bsnAPOperationStatus
             &[1, 3, 6, 1, 4, 1, 14823, 2, 2, 1, 1, 1, 9, 1, 3][..], // sysXProcessorLoad
+            &[1, 3, 6, 1, 4, 1, 14823, 2, 2, 1, 2, 1, 13, 1, 3][..], // sysExtProcessorLoad
+            &[1, 3, 6, 1, 4, 1, 14823, 2, 3, 3, 1, 2, 1, 1, 7][..], // aiAPCPUUtilization
             &[1, 3, 6, 1, 4, 1, 14823, 2, 2, 1, 5, 2, 1, 4, 1, 19][..], // an access point's state
         ] {
             assert!(!never.iter().any(|n| oid.starts_with(n)), "{oid:?}");
