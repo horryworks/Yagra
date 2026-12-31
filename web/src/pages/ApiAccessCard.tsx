@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Settings ▸ TLS ▸ API access (ADR-044 Inc.4): HTTPS only, or plain HTTP beside it. Choosing the
+// Settings ▸ API / MCP ▸ API access (ADR-044 Inc.4): HTTPS only, or plain HTTP beside it. Choosing the
 // other one asks first, because core restarts and closing the port cuts off whoever still uses it.
 
 import { useEffect, useState } from 'react';
@@ -38,7 +38,7 @@ function ConfirmModal({
   onClose: () => void;
   onAccepted: (runId: string) => void;
 }) {
-  const { t } = useTranslation('settings-tls');
+  const { t } = useTranslation('settings-tokens');
   const form = useSubmit({ errorFallback: t('apiAccess.failed'), onDone: onAccepted });
   const go = () =>
     form.submit(() => api.setApiPort(wanted === 'both').then((accepted) => done(accepted.id)));
@@ -66,7 +66,7 @@ function ConfirmModal({
 }
 
 export function ApiAccessCard() {
-  const { t } = useTranslation('settings-tls');
+  const { t } = useTranslation('settings-tokens');
   const [settings, setSettings] = useState<ApiPortSettings | null>(null);
   const [asking, setAsking] = useState<ApiAccessMode | null>(null);
   const [change, setChange] = useState<{ wanted: ApiAccessMode; runId: string } | null>(null);

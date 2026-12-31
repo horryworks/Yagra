@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Personal access tokens (Settings ▸ API tokens) — the durable credential for unattended clients,
+//! Personal access tokens (Settings ▸ API / MCP) — the durable credential for unattended clients,
 //! on both the MCP tool surface at `/mcp` (ADR-028) and the northbound REST API.
 //!
 //! **A token names the surfaces it may be presented at**, and defaults to `mcp` alone. That default

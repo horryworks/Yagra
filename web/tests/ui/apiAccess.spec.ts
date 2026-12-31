@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// The plain HTTP API port is opened and closed from Settings ▸ TLS (ADR-044 Inc.4). Vitest covers the
+// The plain HTTP API port is opened and closed from Settings ▸ API / MCP (ADR-044 Inc.4). Vitest covers the
 // judgements (`pages/apiAccess.ts`); this is the wiring: nothing is sent before the confirmation, what
 // is sent, and that a deployment that cannot switch is offered no choice.
 
@@ -23,7 +23,7 @@ test('closing the port asks first, then follows the change until it lands', asyn
     }
     return json({ http_open: open, port: 8080, can_switch: true })(route);
   });
-  await page.goto('/settings/tls');
+  await page.goto('/settings/api-tokens');
 
   const https = page.getByRole('radio', { name: /^HTTPS only/ });
   const both = page.getByRole('radio', { name: /^HTTPS and HTTP/ });
@@ -54,7 +54,7 @@ test('a deployment that cannot switch shows the state and no choice', async ({ p
     '**/api/v1/settings/api-port',
     json({ http_open: true, port: 8080, can_switch: false }),
   );
-  await page.goto('/settings/tls');
+  await page.goto('/settings/api-tokens');
   await expect(page.getByText('HTTPS and HTTP')).toBeVisible();
   await expect(page.getByRole('radio')).toHaveCount(0);
 });

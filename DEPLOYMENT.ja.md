@@ -49,7 +49,7 @@ Yagra は 2 つの常駐バイナリと静的 WebUI、そして 5 つのスト�
 | `4222` | — | `YAGRA_NATS_PORT` | NATS バス | 内部。TLS+auth 時のみ公開（D） |
 | `5432` / `6379` / `8428` / `9428` / `8123` | — | — | PostgreSQL / Redis / VictoriaMetrics / VictoriaLogs / ClickHouse | 内部のみ |
 
-> MCP ツールサーフェス（`/mcp`、**既定で有効**。`YAGRA_ENABLE_MCP=false` で外せます）は API ポート `8080` 上で提供されます — 別ポートは開きません。web コンテナも `/mcp` をプロキシするので `https://<host>/mcp` でも到達できます。認証は常に必須なので、Settings ▸ API tokens でトークンを発行するまでは何も見えません。`YAGRA_MCP_ALLOWED_HOSTS` を設定している場合は web 側のホスト名を追加してください。追加しないとこの経路は拒否されます。
+> MCP ツールサーフェス（`/mcp`、**既定で有効**。`YAGRA_ENABLE_MCP=false` で外せます）は API ポート `8080` 上で提供されます — 別ポートは開きません。web コンテナも `/mcp` をプロキシするので `https://<host>/mcp` でも到達できます。認証は常に必須なので、Settings ▸ API / MCP でトークンを発行するまでは何も見えません。`YAGRA_MCP_ALLOWED_HOSTS` を設定している場合は web 側のホスト名を追加してください。追加しないとこの経路は拒否されます。
 
 > ### TLS
 >
@@ -143,12 +143,12 @@ YAGRA_API_PORT=8080                    # API のホストポート（平文）
 YAGRA_WEB_PORT=443                     # WebUI のホストポート（HTTPS）
 # YAGRA_ADMIN_PASSWORD=choose-a-strong-password   # 未設定なら一度限りのランダム値をログ出力
 # YAGRA_WEB_TLS=off                    # 手前のプロキシが既に HTTPS を終端している場合のみ
-# YAGRA_API_BIND=127.0.0.1             # Settings ▸ TLS ▸ API の入口 が書く — 下記参照
+# YAGRA_API_BIND=127.0.0.1             # Settings ▸ API / MCP ▸ API の入口 が書く — 下記参照
 ```
 
 **v0.1.22 より前からのアップグレード。** `YAGRA_WEB_PORT` の意味は変わっていませんが、そのポート上のスキームが変わりました。`.env` に `3000` が残っていればポートは 3000 のままで `https://<host>:3000` になります — そこで `http://` はもう応答しません。この行を削除すると `443` に乗ります。
 
-**core の API ポートを閉じるのは 2 番目であって 1 番目ではありません。** **Settings ▸ TLS ▸ API の入口** で **HTTPS のみ** を選ぶと、平文 API が LAN から外れ、TLS エッジだけが入口になります。画面は `.env` に `YAGRA_API_BIND=127.0.0.1` を書いて core を再起動します。**HTTPS と HTTP** に戻すとその行を消します（更新役のコンテナが無い環境では、`.env` を直して `up -d` してください）。ブラウザはどちらでも影響を受けません（web コンテナが `/api/` と `/mcp` を内部でプロキシするため）が、Prometheus の scrape・webhook 送信元・API スクリプトはこのポートを直接使います。**先に**それらを、信頼できる証明書のある `https://<host>/api/v1` へ移してください。同時にやると、全機械クライアントが原因 2 つ重なった状態で一斉に落ちます。
+**core の API ポートを閉じるのは 2 番目であって 1 番目ではありません。** **Settings ▸ API / MCP ▸ API の入口** で **HTTPS のみ** を選ぶと、平文 API が LAN から外れ、TLS エッジだけが入口になります。画面は `.env` に `YAGRA_API_BIND=127.0.0.1` を書いて core を再起動します。**HTTPS と HTTP** に戻すとその行を消します（更新役のコンテナが無い環境では、`.env` を直して `up -d` してください）。ブラウザはどちらでも影響を受けません（web コンテナが `/api/` と `/mcp` を内部でプロキシするため）が、Prometheus の scrape・webhook 送信元・API スクリプトはこのポートを直接使います。**先に**それらを、信頼できる証明書のある `https://<host>/api/v1` へ移してください。同時にやると、全機械クライアントが原因 2 つ重なった状態で一斉に落ちます。
 
 Prometheus は、同じメトリクスを HTTPS の `/api/v1/metrics/prometheus` で取れます。こちらは API トークンが必要です（Viewer で足ります。**REST API** にチェックを入れ、所有者はフォルダで絞っていないアカウントにします）。8080 番の `/metrics` は、これまでどおりトークン無しです:
 

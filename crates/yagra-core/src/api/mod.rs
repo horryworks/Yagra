@@ -308,7 +308,7 @@ pub struct AdminState {
     /// Durable poller inventory (ADR-009): lets the Pollers view surface a poller that is currently
     /// offline (its live liveness lives only in the coordinator/Redis, which forget it on TTL).
     pub pollers: Arc<PollerRepo>,
-    /// Long-lived API tokens (PATs) for non-browser clients (ADR-028): backs Settings ▸ API tokens
+    /// Long-lived API tokens (PATs) for non-browser clients (ADR-028): backs Settings ▸ API / MCP
     /// and the MCP auth gate. Admin-managed; the raw token is shown once at creation, never stored.
     pub api_tokens: Arc<yagra_auth::apitokens::ApiTokenStore>,
     /// Forwarding destinations (ADR-034): backs Settings ▸ Forwarding. Present on every core so

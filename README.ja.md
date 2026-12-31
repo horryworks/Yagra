@@ -188,7 +188,7 @@ http://<yagra-host>:8080/mcp          # core の API ポート直（平文）
 以下の例もこちらを使います。自己署名の初期証明書のままなら、**Settings ▸ TLS** で証明書をダウンロードして
 クライアントに信頼させるか（Node 製のクライアントは `NODE_EXTRA_CA_CERTS=/path/to/yagra.crt`、`curl` は
 `--cacert`）、同じ画面で正式な証明書を取り込んでください。2 つめの URL が応答するのは、
-**Settings ▸ TLS ▸ API の入口** が「HTTPS と HTTP」（既定）の間だけです。
+**Settings ▸ API / MCP ▸ API の入口** が「HTTPS と HTTP」（既定）の間だけです。
 
 ⚠️ `YAGRA_MCP_ALLOWED_HOSTS` を設定している場合は web 側のホスト名も列挙してください。これは `Host` ヘッダに
 対する照合で、上の 2 つの URL では値が異なります。
@@ -199,7 +199,7 @@ MCP は公開ダッシュボードが ON でも **常に認証必須**です。�
 
 ### 2. API トークンを発行
 
-WebUI に管理者でサインイン → **Settings ▸ API tokens ▸ New token** →「使用できる面」で **MCP** に
+WebUI に管理者でサインイン → **Settings ▸ API / MCP ▸ New token** →「使用できる面」で **MCP** に
 チェック → 読み取り専用アシスタントなら **Viewer**（読み取り／トラブルシュート系は全て使えます）、
 メンテナンス枠作成・即時ポーリングもさせたいなら **Operator/Admin** を選び、
 一度だけ表示される `yat_…` をコピー。これが AI クライアントが送る Bearer トークンです。（通常の
@@ -283,7 +283,7 @@ curl -sN https://<yagra-host>/mcp \
 > **注意:** AI は稼働中の監視データ（ノード名・アドレス・アラート）を読み、クラウド型アシスタントでは
 > それが会話コンテキストとしてモデルプロバイダに送られます。ツール出力は境界外に出るデータとして扱って
 > ください。機器の資格情報はどのツール結果にも**絶対に含まれません**。トークンは最小権限（Viewer）に保ち、
-> クライアントが不要になったら Settings ▸ API tokens から失効してください。
+> クライアントが不要になったら Settings ▸ API / MCP から失効してください。
 
 ## デプロイ
 
@@ -312,7 +312,7 @@ docker compose -f docker-compose.deploy.yml up -d
 `poller` / `web` を GHCR から取得し、PostgreSQL / Redis / NATS / VictoriaMetrics / VictoriaLogs /
 ClickHouse を併せて起動します。
 
-WebUI は **https://localhost**、API は **https://localhost/api/v1** です（Settings ▸ TLS で
+WebUI は **https://localhost**、API は **https://localhost/api/v1** です（Settings ▸ API / MCP で
 閉じるまでは、暗号化なしの **http://localhost:8080** でも応答します）。初回起動時、core は一度限りの
 `admin` パスワードをログに出力します（`docker compose -f docker-compose.deploy.yml logs core`）。
 

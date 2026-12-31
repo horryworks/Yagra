@@ -1435,13 +1435,13 @@ describe('i18n coverage for enum-driven dynamic keys', () => {
     );
   });
 
-  it('every API access mode has a label and a confirmation (settings-tls:apiAccess.*)', () => {
-    const tls = { en: enSettingsTls, ja: jaSettingsTls };
-    expectKeys('API access mode', tls, 'apiAccess.mode.', API_ACCESS_MODES);
+  it('every API access mode has a label and a confirmation (settings-tokens:apiAccess.*)', () => {
+    const tokens = { en: enSettingsTokens, ja: jaSettingsTokens };
+    expectKeys('API access mode', tokens, 'apiAccess.mode.', API_ACCESS_MODES);
     for (const part of ['title', 'effect', 'submit']) {
       expectKeys(
         `API access ${part}`,
-        tls,
+        tokens,
         'apiAccess.confirm.',
         API_ACCESS_MODES.map((m) => `${m}.${part}`),
       );

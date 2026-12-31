@@ -49,7 +49,7 @@ Yagra is two long-running binaries plus a static WebUI, backed by five stores pl
 | `4222` | — | `YAGRA_NATS_PORT` | NATS bus | internal; published **only** with TLS+auth (D) |
 | `5432` / `6379` / `8428` / `9428` / `8123` | — | — | PostgreSQL / Redis / VictoriaMetrics / VictoriaLogs / ClickHouse | internal only |
 
-> The MCP tool surface (`/mcp`, **on by default**; `YAGRA_ENABLE_MCP=false` removes it) is served on the API port `8080` — it does not open a separate port. The web container also proxies it, so it is reachable over TLS at `https://<host>/mcp`. It always requires a bearer token, so enabling it exposes nothing until you mint one in Settings ▸ API tokens. If you have set `YAGRA_MCP_ALLOWED_HOSTS`, add the web host's name to it or that path is refused.
+> The MCP tool surface (`/mcp`, **on by default**; `YAGRA_ENABLE_MCP=false` removes it) is served on the API port `8080` — it does not open a separate port. The web container also proxies it, so it is reachable over TLS at `https://<host>/mcp`. It always requires a bearer token, so enabling it exposes nothing until you mint one in Settings ▸ API / MCP. If you have set `YAGRA_MCP_ALLOWED_HOSTS`, add the web host's name to it or that path is refused.
 
 > ### TLS
 >
@@ -150,12 +150,12 @@ YAGRA_API_PORT=8080                    # host port for the API (plaintext)
 YAGRA_WEB_PORT=443                     # host port for the WebUI (HTTPS)
 # YAGRA_ADMIN_PASSWORD=choose-a-strong-password   # else a one-time random one is logged
 # YAGRA_WEB_TLS=off                    # only if a proxy in front already terminates HTTPS
-# YAGRA_API_BIND=127.0.0.1             # written by Settings ▸ TLS ▸ API access — see below
+# YAGRA_API_BIND=127.0.0.1             # written by Settings ▸ API / MCP ▸ API access — see below
 ```
 
 **Upgrading from before v0.1.22?** `YAGRA_WEB_PORT` did not change meaning, but the scheme on it did. If your `.env` still says `3000` you keep port 3000 and it becomes `https://<host>:3000` — `http://` no longer answers there. Delete the line to land on `443`.
 
-**Closing core's API port — do this second, not first.** Choosing **HTTPS only** at **Settings ▸ TLS ▸ API access** takes the plaintext API off the LAN, leaving the TLS edge as the only way in. It writes `YAGRA_API_BIND=127.0.0.1` to `.env` and restarts core; **HTTPS and HTTP** removes the line again. (Without the updater sidecar, edit `.env` and run `up -d` yourself.) Browsers are unaffected either way (the web container proxies `/api/` and `/mcp` internally), but Prometheus scrapes, webhook senders and API scripts use that port directly. Move them to `https://<host>/api/v1` with a certificate they trust **first**; doing both at once means every machine client fails simultaneously with two overlapping causes.
+**Closing core's API port — do this second, not first.** Choosing **HTTPS only** at **Settings ▸ API / MCP ▸ API access** takes the plaintext API off the LAN, leaving the TLS edge as the only way in. It writes `YAGRA_API_BIND=127.0.0.1` to `.env` and restarts core; **HTTPS and HTTP** removes the line again. (Without the updater sidecar, edit `.env` and run `up -d` yourself.) Browsers are unaffected either way (the web container proxies `/api/` and `/mcp` internally), but Prometheus scrapes, webhook senders and API scripts use that port directly. Move them to `https://<host>/api/v1` with a certificate they trust **first**; doing both at once means every machine client fails simultaneously with two overlapping causes.
 
 Prometheus scrapes the same metrics over HTTPS at `/api/v1/metrics/prometheus`. That address needs an API token (Viewer is enough, with **REST API** ticked, and an owner who is not restricted to folders); `/metrics` on port 8080 still needs none:
 

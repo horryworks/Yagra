@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Unit tests for the Settings ▸ API tokens filter (no DOM — Vitest node env).
+// Unit tests for the Settings ▸ API / MCP filter (no DOM — Vitest node env).
 
 import { describe, expect, it } from 'vitest';
 import type { ApiTokenSummary } from '../types/api';

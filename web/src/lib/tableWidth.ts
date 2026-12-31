@@ -2,7 +2,7 @@
 // How much room a `DataTable`'s columns actually need (ADR-054).
 //
 // WHY THIS EXISTS. `.dt` used to be `overflow: hidden`, so a table whose columns wanted more room
-// than the pane gave it **drew the overflow and made it unreachable** — on Settings ▸ API tokens
+// than the pane gave it **drew the overflow and made it unreachable** — on Settings ▸ API / MCP
 // the Actions column was 354px past the right edge with no scrollbar to reach it. Worse, CSS grid
 // resolves a `1fr` track in an over-constrained grid to the item's min-content contribution, which
 // for these cells is **just their padding**: 28px in `.dt-h` (`0 14px`) and 16px in `.dt-f`

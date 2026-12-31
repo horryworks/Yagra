@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// API tokens (Settings ▸ API tokens): long-lived bearer tokens for non-browser clients — in
+// Settings ▸ API / MCP: how the API is reached (`ApiAccessCard`) and the API tokens - long-lived bearer tokens for non-browser clients — in
 // particular an AI/MCP client (Claude Code/Desktop) authenticating against the read-only MCP tool
 // surface (ADR-028). ManageUsers-gated. The raw token is returned once on create and never again
 // (only its hash is stored, security.md/ADR-018), so the create flow reveals it in a one-time modal.
@@ -63,6 +63,7 @@ import { DEFAULT_TOKEN_SORT, TOKEN_SORT_KEYS, tokenFilters, tokenSortValues } fr
 import { TimeCell } from '../components/ui/tableCells';
 import { OverflowMenu } from '../components/ui/OverflowMenu';
 import { PowerIcon, TrashIcon } from '../components/ui/icons';
+import { ApiAccessCard } from './ApiAccessCard';
 import './ApiTokensPage.css';
 import { roleTone } from './tokenForm';
 import { done } from '../lib/submitState';
@@ -535,6 +536,7 @@ export function ApiTokensPage() {
   const { t } = useTranslation('settings-tokens');
   const authed = useAuthStore((s) => s.authed);
   const canUsers = useCan('manage_users');
+  const canSystem = useCan('manage_system');
   const [adding, setAdding] = useState(false);
   const [created, setCreated] = useState<CreatedApiToken | null>(null);
   const [revoking, setRevoking] = useState<ApiTokenSummary | null>(null);
@@ -592,6 +594,8 @@ export function ApiTokensPage() {
         title={t('nav:settings.apiTokens')}
         trail={[{ label: t('nav:sections.settings') }, { label: t('nav:settings.apiTokens') }]}
       />
+
+      {canSystem && <ApiAccessCard />}
 
       <LoadGate
         signedIn={authed}

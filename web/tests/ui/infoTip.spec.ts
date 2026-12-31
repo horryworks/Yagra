@@ -8,7 +8,7 @@
 // exactly that, so the trap switched itself off. Only a browser can see either: Vitest never runs a
 // `.tsx`, and both are about which listener sees a key first.
 //
-// The subject is Settings ▸ API tokens ▸ New token ▸ Owner, the first field to carry an ⓘ.
+// The subject is Settings ▸ API / MCP ▸ New token ▸ Owner, the first field to carry an ⓘ.
 // Visibility is read from `getComputedStyle`, never `isVisible()` (`testing.md`).
 
 import type { Locator, Page } from '@playwright/test';

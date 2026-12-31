@@ -317,7 +317,7 @@ services:
       # Read-only dashboard exposure: unset/false = viewing requires login (default);
       # set true to serve node/metric/alert reads without authentication.
       # MCP server (ADR-028): ON by default since Inc.3 — the read-only AI/MCP tool surface is
-      # served on the API port at /mcp. Auth (an API token from Settings ▸ API tokens, or a session
+      # served on the API port at /mcp. Auth (an API token from Settings ▸ API / MCP, or a session
       # token) is always required, including when the public dashboard is on. Set
       # YAGRA_ENABLE_MCP=false in .env to unmount it. See README ▸ "Connecting an AI client".
       # ⚠️ Passed through EMPTY rather than defaulted here: the default lives in core's
@@ -340,7 +340,7 @@ services:
       # Only relevant once you run pool-scoped remote pollers (docker-compose.poller.yml).
       # YAGRA_MERAKI_POOL: ${YAGRA_MERAKI_POOL:-default}
       YAGRA_CLOUD_POOL: ${YAGRA_CLOUD_POOL:-}
-      # How `ports:` below publishes the API port. Core cannot see that itself, and Settings ▸ TLS
+      # How `ports:` below publishes the API port. Core cannot see that itself, and Settings ▸ API / MCP
       # shows it (ADR-044 Inc.4).
       YAGRA_API_BIND: ${YAGRA_API_BIND:-}
       YAGRA_API_PORT: ${YAGRA_API_PORT:-8080}
@@ -439,7 +439,7 @@ services:
       # all of them at once, with two overlapping causes and nothing to tell them apart.
       #
       # Once those clients are on https://<host>/api/v1 with a certificate they trust, close it at
-      # Settings ▸ TLS ▸ API access. That writes YAGRA_API_BIND=127.0.0.1 to .env, which leaves the
+      # Settings ▸ API / MCP ▸ API access. That writes YAGRA_API_BIND=127.0.0.1 to .env, which leaves the
       # port reachable on the box and off the network.
       - "${YAGRA_API_BIND:-0.0.0.0}:${YAGRA_API_PORT:-8080}:8080"
       # 🚨 Port 8090 (core's internal listener, YAGRA_INTERNAL_ADDR) is deliberately NOT published.

@@ -44,29 +44,6 @@
     "keyUnreadable": "The private key can no longer be decrypted, so this certificate cannot be renewed or re-served. Restore the KEK file, or import the certificate again."
   },
 
-  "apiAccess": {
-    "heading": "API access",
-    "mode": {
-      "https": "HTTPS only",
-      "both": "HTTPS and HTTP"
-    },
-    "confirm": {
-      "https": {
-        "title": "Close the HTTP port",
-        "effect": "Whatever still uses {{url}} stops working: AI clients, scripts, webhook senders, Prometheus, a reverse proxy.",
-        "submit": "Close HTTP"
-      },
-      "both": {
-        "title": "Open the HTTP port",
-        "effect": "Passwords and tokens sent to {{url}} are not encrypted.",
-        "submit": "Open HTTP"
-      },
-      "restart": "Yagra core restarts, and everyone signs in again."
-    },
-    "restarting": "Yagra core is restarting…",
-    "failed": "Could not change the HTTP port."
-  },
-
   "import": {
     "heading": "Import a certificate",
     "certificate": "Certificate chain, leaf first",

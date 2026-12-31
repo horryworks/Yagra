@@ -44,29 +44,6 @@
     "keyUnreadable": "秘密鍵を復号できないため、この証明書は更新も再配信もできません。KEK ファイルを復元するか、証明書を取り込み直してください。"
   },
 
-  "apiAccess": {
-    "heading": "API の入口",
-    "mode": {
-      "https": "HTTPS のみ",
-      "both": "HTTPS と HTTP"
-    },
-    "confirm": {
-      "https": {
-        "title": "HTTP のポートを閉じる",
-        "effect": "{{url}} を使っている AI クライアント・スクリプト・webhook 送信元・Prometheus・中継サーバーは、つながらなくなります。",
-        "submit": "HTTP を閉じる"
-      },
-      "both": {
-        "title": "HTTP のポートを開ける",
-        "effect": "{{url}} に送るパスワードとトークンは暗号化されません。",
-        "submit": "HTTP を開ける"
-      },
-      "restart": "Yagra のコアが再起動し、全員サインインし直しになります。"
-    },
-    "restarting": "Yagra のコアを再起動しています…",
-    "failed": "HTTP のポートを変更できませんでした。"
-  },
-
   "import": {
     "heading": "証明書を取り込む",
     "certificate": "証明書チェーン（サーバー証明書が先頭）",

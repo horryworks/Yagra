@@ -3407,7 +3407,7 @@ export const api = {
   setBusRemote: (enabled: boolean, names: string[]): Promise<BusRemoteAccepted> =>
     apiPut('/api/v1/settings/bus/remote', { body: { enabled, names } }),
 
-  // ── The plain HTTP API port (Settings ▸ TLS, ManageSystem) — ADR-044 Inc.4 ─────────────────
+  // ── The plain HTTP API port (Settings ▸ API / MCP, ManageSystem) — ADR-044 Inc.4 ─────────────────
   /** Whether the API also answers over plain HTTP, on which port, and whether that can be changed. */
   getApiPort: (): Promise<ApiPortSettings> => apiGet('/api/v1/settings/api-port'),
 
@@ -3431,7 +3431,7 @@ export const api = {
   regenerateWebTls: (names: string[]): Promise<WebTlsStatus> =>
     apiPost('/api/v1/settings/tls/regenerate', { body: { names } }),
 
-  // ── API tokens (Settings ▸ API tokens, ManageUsers) — the MCP/API client credential (ADR-028) ──
+  // ── API tokens (Settings ▸ API / MCP, ManageUsers) — the MCP/API client credential (ADR-028) ──
   /** List API tokens (metadata only — never the raw token). */
   listApiTokens: (): Promise<ApiTokenSummary[]> => apiGet('/api/v1/api-tokens'),
 

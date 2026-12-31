@@ -82,7 +82,7 @@ export const MAX_STORED_COLUMNS = 14;
 
 /** Stored widths for one table, keyed by `Column.key`.
  *
- *  ⚠️ **By key, never by index.** The column *set* is not fixed: Settings ▸ API tokens appends its
+ *  ⚠️ **By key, never by index.** The column *set* is not fixed: Settings ▸ API / MCP appends its
  *  Actions column only for a caller who may revoke, and `components/EventLog/eventColumns.tsx`
  *  builds a different set for `/events` than for the node-detail Events tab. An index-keyed map
  *  would silently re-point every width the first time a permission changed. */

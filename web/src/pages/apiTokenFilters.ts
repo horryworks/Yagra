@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Which rows the Settings ▸ API tokens table shows.
+// Which rows the Settings ▸ API / MCP table shows.
 //
 // Client-side: the token list is bounded by what an admin issued, not by fleet size
 // (ui-conventions). In a `.ts` so a test can reach it (testing.md).

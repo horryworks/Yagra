@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Judgement for Settings ▸ TLS ▸ API access (ADR-044 Inc.4), kept out of the .tsx so Vitest can
+// Judgement for Settings ▸ API / MCP ▸ API access (ADR-044 Inc.4), kept out of the .tsx so Vitest can
 // reach it.
 
 import type { ApiPortSettings, UpgradeStatus } from '../types/api';

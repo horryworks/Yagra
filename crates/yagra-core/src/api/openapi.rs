@@ -54,8 +54,8 @@ impl Modify for SecurityAddon {
                     .scheme(HttpAuthScheme::Bearer)
                     .description(Some(
                         "Either a session token from `POST /api/v1/auth/login` (short-lived; what \
-                         the WebUI uses), or a personal access token (`yat_…`, Settings ▸ API \
-                         tokens) whose surfaces include `rest`. A token issued for `mcp` only is \
+                         the WebUI uses), or a personal access token (`yat_…`, Settings ▸ API / \
+                         MCP) whose surfaces include `rest`. A token issued for `mcp` only is \
                          refused here with 401. An API token acts as the account that owns it, so \
                          its role **and** its visibility scope are capped at that account's \
                          current ones, and it stops working when the account is disabled or \

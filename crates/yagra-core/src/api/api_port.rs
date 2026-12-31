@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Whether the API also answers over plain HTTP (ADR-044 Inc.4) — Settings ▸ TLS ▸ API access — and
+//! Whether the API also answers over plain HTTP (ADR-044 Inc.4) — Settings ▸ API / MCP ▸ API access — and
 //! the authenticated copy of `/metrics` a scraper moves to when it does not.
 //!
 //! The WebUI's address always serves the API over HTTPS. Core's own port serves it too, unencrypted,

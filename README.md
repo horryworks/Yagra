@@ -198,7 +198,7 @@ Both work. Prefer the TLS one — the WebUI container proxies `/mcp` to core, so
 encrypted. The examples below use it. While the deployment is still on its self-signed bootstrap
 certificate, download that certificate at **Settings ▸ TLS** and tell the client to trust it
 (`NODE_EXTRA_CA_CERTS=/path/to/yagra.crt` for the Node-based clients, `--cacert` for `curl`), or import
-a real one there. The second URL answers only while **Settings ▸ TLS ▸ API access** is
+a real one there. The second URL answers only while **Settings ▸ API / MCP ▸ API access** is
 "HTTPS and HTTP", which is the default.
 
 ⚠️ If you have set `YAGRA_MCP_ALLOWED_HOSTS`, it must name the web host too — it is matched against
@@ -211,7 +211,7 @@ by default exposes nothing until you mint a token in step 2. To remove it entire
 
 ### 2. Create an API token
 
-Sign in to the WebUI as an admin → **Settings ▸ API tokens ▸ New token** → tick **MCP** under
+Sign in to the WebUI as an admin → **Settings ▸ API / MCP ▸ New token** → tick **MCP** under
 "Can be used for" → choose **Viewer** for a read-only assistant (all the read/Troubleshoot tools
 work), or **Operator/Admin** if you want it to also open maintenance windows or poll on
 demand → copy the `yat_…` value shown once. This is the bearer token the AI client sends.
@@ -297,7 +297,7 @@ curl -sN https://<yagra-host>/mcp \
 > **Note:** because the AI reads live monitoring data (node names, addresses, alerts) and, for a
 > cloud-hosted assistant, that data is sent to the model provider as conversation context, treat the
 > tool output as you would any data leaving your boundary. Device credentials are **never** included in
-> any tool result. Keep the token least-privileged (Viewer) and revoke it from Settings ▸ API tokens
+> any tool result. Keep the token least-privileged (Viewer) and revoke it from Settings ▸ API / MCP
 > when a client no longer needs it.
 
 ## Deployment
@@ -329,7 +329,7 @@ from GHCR and brings up PostgreSQL, Redis, NATS, VictoriaMetrics, VictoriaLogs a
 alongside them.
 
 WebUI on **https://localhost**, API on **https://localhost/api/v1** (and, until you close it at
-Settings ▸ TLS, unencrypted on **http://localhost:8080**). On first start core prints a
+Settings ▸ API / MCP, unencrypted on **http://localhost:8080**). On first start core prints a
 one-time `admin` password in its logs
 (`docker compose -f docker-compose.deploy.yml logs core`).
 
