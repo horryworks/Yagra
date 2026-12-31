@@ -153,6 +153,7 @@ pub const ENV_ALLOWLIST: &[(&str, EnvShape)] = &[
     // Everything else core reads (ADR-184). Each was read before being added: a number, a path, a
     // listen address, a list of host names, a pool name, or an e-mail address to send from/to.
     ("YAGRA_API_BIND", EnvShape::Plain),
+    ("YAGRA_API_PORT", EnvShape::Plain),
     ("YAGRA_LOCAL_POLLER_ID", EnvShape::Plain),
     ("YAGRA_MERAKI_POOL", EnvShape::Plain),
     ("YAGRA_CLOUD_POOL", EnvShape::Plain),

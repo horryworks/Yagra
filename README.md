@@ -195,10 +195,11 @@ http://<yagra-host>:8080/mcp          # core's API port directly, plaintext
 ```
 
 Both work. Prefer the TLS one — the WebUI container proxies `/mcp` to core, so the connection is
-encrypted. It is also the only one most clients will accept: while the deployment is still on its
-self-signed bootstrap certificate, a client that cannot be told to trust it has to fall back to
-core's plaintext port. Importing a real certificate at Settings ▸ TLS is what makes the first URL
-usable everywhere.
+encrypted. The examples below use it. While the deployment is still on its self-signed bootstrap
+certificate, download that certificate at **Settings ▸ TLS** and tell the client to trust it
+(`NODE_EXTRA_CA_CERTS=/path/to/yagra.crt` for the Node-based clients, `--cacert` for `curl`), or import
+a real one there. The second URL answers only while **Settings ▸ TLS ▸ API access** is
+"HTTPS and HTTP", which is the default.
 
 ⚠️ If you have set `YAGRA_MCP_ALLOWED_HOSTS`, it must name the web host too — it is matched against
 the `Host` header, which differs between the two URLs above.
@@ -224,7 +225,7 @@ type *Service account*): it has no password and cannot sign in, so the credentia
 created it, and disabling that one account stops every token it owns.
 
 > **Reachability:** the AI client makes the HTTP call from *your* machine, not from Anthropic's cloud —
-> so the client only needs network access to `<yagra-host>:8080` (same LAN, or over a VPN). No public
+> so the client only needs network access to `<yagra-host>` on port 443 (same LAN, or over a VPN). No public
 > inbound exposure is required unless you want to connect from the claude.ai web app (see below).
 
 ### 3. Register it with your client
@@ -233,7 +234,7 @@ created it, and disabling that one account stops every token it owns.
 project and directory:
 
 ```bash
-claude mcp add --scope user --transport http yagra http://<yagra-host>:8080/mcp \
+claude mcp add --scope user --transport http yagra https://<yagra-host>/mcp \
   --header "Authorization: Bearer yat_your_token"
 ```
 
@@ -252,7 +253,7 @@ list nodes or summarize alerts.
     "yagra": {
       "command": "npx",
       "args": [
-        "-y", "mcp-remote", "http://<yagra-host>:8080/mcp",
+        "-y", "mcp-remote", "https://<yagra-host>/mcp",
         "--header", "Authorization: Bearer yat_your_token"
       ]
     }
@@ -267,7 +268,7 @@ list nodes or summarize alerts.
 {
   "mcpServers": {
     "yagra": {
-      "httpUrl": "http://<yagra-host>:8080/mcp",
+      "httpUrl": "https://<yagra-host>/mcp",
       "headers": { "Authorization": "Bearer yat_your_token" }
     }
   }
@@ -286,7 +287,7 @@ The same public-HTTPS requirement applies to the Gemini web app / Vertex AI agen
 smoke-test without a client:
 
 ```bash
-curl -sN http://<yagra-host>:8080/mcp \
+curl -sN https://<yagra-host>/mcp \
   -H "Authorization: Bearer yat_your_token" \
   -H "Content-Type: application/json" \
   -H "Accept: application/json, text/event-stream" \
@@ -327,7 +328,8 @@ That is the whole install — no checkout, no build. The composition pulls `core
 from GHCR and brings up PostgreSQL, Redis, NATS, VictoriaMetrics, VictoriaLogs and ClickHouse
 alongside them.
 
-WebUI on **https://localhost**, API on **http://localhost:8080**. On first start core prints a
+WebUI on **https://localhost**, API on **https://localhost/api/v1** (and, until you close it at
+Settings ▸ TLS, unencrypted on **http://localhost:8080**). On first start core prints a
 one-time `admin` password in its logs
 (`docker compose -f docker-compose.deploy.yml logs core`).
 

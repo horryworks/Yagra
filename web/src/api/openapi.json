@@ -12557,6 +12557,58 @@
         }
       }
     },
+    "/api/v1/metrics/prometheus": {
+      "get": {
+        "tags": [
+          "metrics"
+        ],
+        "summary": "Yagra's own metrics in the Prometheus text format, for a scraper that uses the HTTPS address.",
+        "description": "The same text as `/metrics` on the plain HTTP port, which needs no credential. This one needs one:\ngive the scraper an API token with the Viewer role.",
+        "operationId": "prometheus_metrics",
+        "responses": {
+          "200": {
+            "description": "Metrics in the Prometheus text exposition format",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller is restricted to folders (`scope_unsupported`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "This core records no metrics",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/metrics/throughput-range": {
       "get": {
         "tags": [
@@ -26621,6 +26673,117 @@
         }
       }
     },
+    "/api/v1/settings/api-port": {
+      "get": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Whether the API also answers over plain HTTP.",
+        "operationId": "get_api_port",
+        "responses": {
+          "200": {
+            "description": "Whether the plain HTTP port is open, and whether it can be changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiPortSettings"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role lacks ManageSystem",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Open or close the plain HTTP port.",
+        "description": "Yagra core restarts, so everyone signs in again and monitoring stops for as long as that takes. A\nfleet-wide maintenance window is opened first. If the change fails, the previous setting is put\nback.",
+        "operationId": "set_api_port",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApiPortRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted; this core will restart",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiPortAccepted"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role lacks ManageSystem",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "An upgrade or another change is already running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No updater is deployed, it is switched off, it has stopped reporting, or it is too old for this change (`api_port_unsupported`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/settings/bus": {
       "get": {
         "tags": [
@@ -34006,6 +34169,64 @@
         "properties": {
           "error": {
             "$ref": "#/components/schemas/ErrorDetail"
+          }
+        }
+      },
+      "ApiPortAccepted": {
+        "type": "object",
+        "description": "What a change returns.",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Identifier for this change, matching the run reported by the upgrade status endpoint."
+          },
+          "maintenance_window_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The fleet-wide maintenance window opened while core restarts, or `null` if one could not be\nopened."
+          }
+        }
+      },
+      "ApiPortRequest": {
+        "type": "object",
+        "description": "Open or close the plain HTTP port.",
+        "required": [
+          "http_open"
+        ],
+        "properties": {
+          "http_open": {
+            "type": "boolean",
+            "description": "`true` publishes the port on every host address; `false` leaves it on the server itself only."
+          }
+        }
+      },
+      "ApiPortSettings": {
+        "type": "object",
+        "description": "How the API can be reached besides HTTPS.",
+        "required": [
+          "http_open",
+          "port",
+          "can_switch"
+        ],
+        "properties": {
+          "can_switch": {
+            "type": "boolean",
+            "description": "Whether this can be changed here. `false` means the updater sidecar that performs the change\nis not deployed, is switched off, has stopped reporting, or is too old to know it."
+          },
+          "http_open": {
+            "type": "boolean",
+            "description": "Whether the API also answers over plain, unencrypted HTTP on `port` from other hosts. HTTPS\non the WebUI's address is always available."
+          },
+          "port": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The host port that serves plain HTTP. When `http_open` is `false` it answers only on the\nserver itself.",
+            "minimum": 0
           }
         }
       },

@@ -143,12 +143,26 @@ YAGRA_API_PORT=8080                    # API のホストポート（平文）
 YAGRA_WEB_PORT=443                     # WebUI のホストポート（HTTPS）
 # YAGRA_ADMIN_PASSWORD=choose-a-strong-password   # 未設定なら一度限りのランダム値をログ出力
 # YAGRA_WEB_TLS=off                    # 手前のプロキシが既に HTTPS を終端している場合のみ
-# YAGRA_API_BIND=127.0.0.1             # core の平文ポートを LAN から閉じる — 下記参照
+# YAGRA_API_BIND=127.0.0.1             # Settings ▸ TLS ▸ API の入口 が書く — 下記参照
 ```
 
 **v0.1.22 より前からのアップグレード。** `YAGRA_WEB_PORT` の意味は変わっていませんが、そのポート上のスキームが変わりました。`.env` に `3000` が残っていればポートは 3000 のままで `https://<host>:3000` になります — そこで `http://` はもう応答しません。この行を削除すると `443` に乗ります。
 
-**core の API ポートを閉じるのは 2 番目であって 1 番目ではありません。** `YAGRA_API_BIND=127.0.0.1` は平文 API を LAN から外し、TLS エッジだけを入口にします。ブラウザはどちらでも影響を受けません（web コンテナが `/api/` と `/mcp` を内部でプロキシするため）が、Prometheus の scrape・webhook 送信元・API スクリプトはこのポートを直接使います。**先に**それらを、信頼できる証明書のある `https://<host>/api/v1` へ移してください。同時にやると、全機械クライアントが原因 2 つ重なった状態で一斉に落ちます。
+**core の API ポートを閉じるのは 2 番目であって 1 番目ではありません。** **Settings ▸ TLS ▸ API の入口** で **HTTPS のみ** を選ぶと、平文 API が LAN から外れ、TLS エッジだけが入口になります。画面は `.env` に `YAGRA_API_BIND=127.0.0.1` を書いて core を再起動します。**HTTPS と HTTP** に戻すとその行を消します（更新役のコンテナが無い環境では、`.env` を直して `up -d` してください）。ブラウザはどちらでも影響を受けません（web コンテナが `/api/` と `/mcp` を内部でプロキシするため）が、Prometheus の scrape・webhook 送信元・API スクリプトはこのポートを直接使います。**先に**それらを、信頼できる証明書のある `https://<host>/api/v1` へ移してください。同時にやると、全機械クライアントが原因 2 つ重なった状態で一斉に落ちます。
+
+Prometheus は、同じメトリクスを HTTPS の `/api/v1/metrics/prometheus` で取れます。こちらは API トークンが必要です（Viewer で足ります。**REST API** にチェックを入れ、所有者はフォルダで絞っていないアカウントにします）。8080 番の `/metrics` は、これまでどおりトークン無しです:
+
+```yaml
+scrape_configs:
+  - job_name: yagra
+    scheme: https
+    metrics_path: /api/v1/metrics/prometheus
+    authorization:
+      credentials: yat_your_token
+    # tls_config: { ca_file: /etc/prometheus/yagra.crt }   # 自己署名の証明書の間だけ
+    static_configs:
+      - targets: ["yagra.example.com"]
+```
 
 **資格情報の永続化（重要）。** `kek-init` サービスは 32 バイトの KEK を `kekdata` ボリュームへ一度だけ書き込み、以後は上書きしません。core はそれを `YAGRA_KEK_FILE=/kek/key` に読み取り専用でマウントします。永続 KEK が無いと core は再起動のたびに再生成される**一時**鍵にフォールバックし、保存済み資格情報（SNMP コミュニティ、API トークン）が再デプロイ後に復号できなくなります。compose がこれを配線済みなので、`kekdata` ボリュームを削除しないでください。
 

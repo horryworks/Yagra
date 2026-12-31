@@ -16,6 +16,14 @@
   issuing a new one or changing the shared secret, so connected sites keep working. Monitoring stops for
   about a minute and a maintenance window opens by itself. API: `POST /api/v1/settings/bus/restart`;
   `GET /api/v1/settings/bus` gains `can_restart`, which is false until the updater on the host supports it.
+- **Open or close the unencrypted API port from Settings ▸ TLS.** "API access" is either HTTPS only, or
+  HTTPS and HTTP (port 8080). Nothing changes until you choose: the port stays open as before. A change
+  restarts core, so everyone signs in again, and it is undone if core cannot start with it. Before
+  closing the port, move AI clients, scripts, webhook senders and Prometheus to the HTTPS address. API:
+  `GET` and `PUT /api/v1/settings/api-port`. A port closed by hand with `YAGRA_API_BIND` is now shown
+  as closed.
+- **Prometheus can scrape Yagra over HTTPS.** `GET /api/v1/metrics/prometheus` returns the same text as
+  `/metrics` and needs an API token (Viewer).
 
 ### Improvements
 - **Low graph cards give the lines more room.** A card too short for both drops the time labels under the

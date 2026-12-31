@@ -1,15 +1,11 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* Settings ▸ TLS (ADR-044). The frame, the facts, the fields, the bands and the action rows are the
    shared parts (ADR-246); what is left is this screen's own: a fingerprint set tighter than the
-   other facts, and the body of the one band with a title. */
+   other facts. */
 
 .tls-line {
   margin: 0;
   color: var(--text-secondary);
-}
-
-.tls-callout-body {
-  margin: var(--space-1) 0 0;
 }
 
 .tls-fingerprint {

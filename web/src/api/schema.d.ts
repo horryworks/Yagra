@@ -2600,6 +2600,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/metrics/prometheus": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Yagra's own metrics in the Prometheus text format, for a scraper that uses the HTTPS address.
+         * @description The same text as `/metrics` on the plain HTTP port, which needs no credential. This one needs one:
+         *     give the scraper an API token with the Viewer role.
+         */
+        get: operations["prometheus_metrics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/metrics/throughput-range": {
         parameters: {
             query?: never;
@@ -5456,6 +5477,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/settings/api-port": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether the API also answers over plain HTTP. */
+        get: operations["get_api_port"];
+        /**
+         * Open or close the plain HTTP port.
+         * @description Yagra core restarts, so everyone signs in again and monitoring stops for as long as that takes. A
+         *     fleet-wide maintenance window is opened first. If the change fails, the previous setting is put
+         *     back.
+         */
+        put: operations["set_api_port"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/settings/bus": {
         parameters: {
             query?: never;
@@ -7349,6 +7393,40 @@ export interface components {
          */
         ApiErrorBody: {
             error: components["schemas"]["ErrorDetail"];
+        };
+        /** @description What a change returns. */
+        ApiPortAccepted: {
+            /** @description Identifier for this change, matching the run reported by the upgrade status endpoint. */
+            id: string;
+            /**
+             * @description The fleet-wide maintenance window opened while core restarts, or `null` if one could not be
+             *     opened.
+             */
+            maintenance_window_id?: string | null;
+        };
+        /** @description Open or close the plain HTTP port. */
+        ApiPortRequest: {
+            /** @description `true` publishes the port on every host address; `false` leaves it on the server itself only. */
+            http_open: boolean;
+        };
+        /** @description How the API can be reached besides HTTPS. */
+        ApiPortSettings: {
+            /**
+             * @description Whether this can be changed here. `false` means the updater sidecar that performs the change
+             *     is not deployed, is switched off, has stopped reporting, or is too old to know it.
+             */
+            can_switch: boolean;
+            /**
+             * @description Whether the API also answers over plain, unencrypted HTTP on `port` from other hosts. HTTPS
+             *     on the WebUI's address is always available.
+             */
+            http_open: boolean;
+            /**
+             * Format: int32
+             * @description The host port that serves plain HTTP. When `http_open` is `false` it answers only on the
+             *     server itself.
+             */
+            port: number;
         };
         /**
          * @description One API token's metadata for the admin listing — **never** the raw token or its hash. A
@@ -29695,6 +29773,53 @@ export interface operations {
             };
         };
     };
+    prometheus_metrics: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Metrics in the Prometheus text exposition format */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+            /** @description No valid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description The caller is restricted to folders (`scope_unsupported`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description This core records no metrics */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
     throughput_range: {
         parameters: {
             query?: {
@@ -40759,6 +40884,104 @@ export interface operations {
                 };
             };
             /** @description This core has no write side (skeleton mode) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    get_api_port: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Whether the plain HTTP port is open, and whether it can be changed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiPortSettings"];
+                };
+            };
+            /** @description No valid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Role lacks ManageSystem */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    set_api_port: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApiPortRequest"];
+            };
+        };
+        responses: {
+            /** @description Accepted; this core will restart */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiPortAccepted"];
+                };
+            };
+            /** @description No valid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Role lacks ManageSystem */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description An upgrade or another change is already running */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description No updater is deployed, it is switched off, it has stopped reporting, or it is too old for this change (`api_port_unsupported`) */
             503: {
                 headers: {
                     [name: string]: unknown;

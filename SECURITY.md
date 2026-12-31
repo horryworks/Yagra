@@ -98,7 +98,7 @@ These are known, intentional, and documented so a reviewer does not have to gues
 - **Core's own API port is plaintext and, by default, reachable on the LAN.** Browsers do not use
   it — the web container proxies `/api/` and `/mcp` to core internally — but it is how machine
   clients (Prometheus, webhook senders, scripts) keep working before the certificate is trusted.
-  Set `YAGRA_API_BIND=127.0.0.1` once those clients are on the TLS edge; Settings ▸ TLS says so too.
+  Choose **HTTPS only** at Settings ▸ TLS ▸ API access once those clients are on the TLS edge.
 - **A PostgreSQL dump contains the WebUI's private key**, envelope-encrypted with the KEK like every
   other secret. Same sensitivity class as the device credentials `scripts/yagra-backup.sh` already
   captures, so nothing about backup handling changes — but the key is in there.
@@ -129,7 +129,7 @@ redone:
 1. Mount a KEK file and set `YAGRA_KEK_FILE`.
 2. Change the PostgreSQL password from the compose default.
 3. Import a real TLS certificate at Settings ▸ TLS, replacing the self-signed bootstrap one — then
-   set `YAGRA_API_BIND=127.0.0.1` so core's plaintext API port stops answering on the LAN. Do them
+   choose **HTTPS only** at Settings ▸ TLS ▸ API access so core's plaintext API port stops answering on the LAN. Do them
    in that order: closing the port first breaks every machine client that cannot yet trust the
    certificate, and two simultaneous causes are hard to tell apart.
 4. Keep NATS on an internal network, or enable its TLS + authentication configuration. This is a

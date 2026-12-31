@@ -35,6 +35,7 @@ import { ConfirmDeleteModal } from '../components/ui/ConfirmDeleteModal';
 import { Badge, type Tone } from '../components/ui/Badge';
 import { Field, TextArea, FieldError } from '../components/ui/Field';
 import { InfoPress } from '../components/ui/InfoTip';
+import { ApiAccessCard } from './ApiAccessCard';
 import './TlsSettingsPage.css';
 
 const EXPIRY_TONE: Record<ReturnType<typeof expiryLevel>, Tone> = {
@@ -156,13 +157,6 @@ export function TlsSettingsPage() {
         </Callout>
       )}
 
-      {status?.api_port_is_public && (
-        <Callout tone="warning">
-          <strong>{t('warning.apiPortPublicTitle')}</strong>
-          <p className="tls-callout-body">{t('warning.apiPortPublic')}</p>
-        </Callout>
-      )}
-
       <Card
         title={t('current.heading')}
         footer={view && <Button onClick={onDownload}>{t('current.download')}</Button>}
@@ -244,6 +238,8 @@ export function TlsSettingsPage() {
           </>
         )}
       </Card>
+
+      <ApiAccessCard />
 
       <Card
         title={t('import.heading')}

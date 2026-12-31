@@ -122,7 +122,7 @@
     "alertsHistory": "発報して解消したアラートすべて",
     "troubleshootAll": "随時実行できる詳細分析 — 選び、範囲を決め、レポートを読みます",
     "settingsIntegrations": "Cisco Meraki など、Yagra がノードと値を取りに行くベンダークラウド",
-    "settingsTls": "WebUI が提示する証明書",
+    "settingsTls": "証明書と API の入口",
     "settingsAbout": "動いているビルド・ライセンス・不具合の報告先",
     "settingsUsers": "サインインできるアカウントと、そのロール・閲覧できるフォルダ",
     "settingsRoles": "ロールごとに何を許可するかを、権限 1 つずつ設定します",

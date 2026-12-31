@@ -122,7 +122,7 @@
     "alertsHistory": "Every alert that has fired and cleared",
     "troubleshootAll": "On-demand deep analyses — pick one, choose a scope, read the report",
     "settingsIntegrations": "Vendor clouds Yagra pulls inventory and metrics from, such as Cisco Meraki",
-    "settingsTls": "The certificate the WebUI serves",
+    "settingsTls": "The WebUI's certificate and API access",
     "settingsAbout": "Which build this is, its licence, and where to report a problem",
     "settingsUsers": "Accounts that can sign in, their role, and the folders each may see",
     "settingsRoles": "What each role is allowed to do, privilege by privilege",

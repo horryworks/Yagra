@@ -185,9 +185,10 @@ http://<yagra-host>:8080/mcp          # core の API ポート直（平文）
 ```
 
 どちらでも動きます。推奨は TLS のほう — web コンテナが `/mcp` を core へプロキシするので暗号化されます。
-また、多くのクライアントが受け付けるのはこちらだけです。自己署名の初期証明書のままだと、証明書を信頼させる
-設定ができないクライアントは core の平文ポートに退避するしかありません。Settings ▸ TLS で正式な証明書を
-取り込むことが、1 つめの URL をどこでも使えるようにする条件です。
+以下の例もこちらを使います。自己署名の初期証明書のままなら、**Settings ▸ TLS** で証明書をダウンロードして
+クライアントに信頼させるか（Node 製のクライアントは `NODE_EXTRA_CA_CERTS=/path/to/yagra.crt`、`curl` は
+`--cacert`）、同じ画面で正式な証明書を取り込んでください。2 つめの URL が応答するのは、
+**Settings ▸ TLS ▸ API の入口** が「HTTPS と HTTP」（既定）の間だけです。
 
 ⚠️ `YAGRA_MCP_ALLOWED_HOSTS` を設定している場合は web 側のホスト名も列挙してください。これは `Host` ヘッダに
 対する照合で、上の 2 つの URL では値が異なります。
@@ -212,7 +213,7 @@ WebUI に管理者でサインイン → **Settings ▸ API tokens ▸ New token
 資格情報が作成者より長生きし、そのアカウント 1 つを無効化すれば所有するトークンがすべて止まります。
 
 > **到達性:** HTTP 呼び出しは Anthropic のクラウドではなく**あなたの手元のクライアント**から出ます。
-> よってクライアントが `<yagra-host>:8080` に到達できれば十分です（同一 LAN、または VPN 経由）。
+> よってクライアントが `<yagra-host>` の 443 番に到達できれば十分です（同一 LAN、または VPN 経由）。
 > claude.ai の Web アプリから繋ぐ場合を除き、インターネットへのインバウンド公開は不要です（下記参照）。
 
 ### 3. クライアントに登録
@@ -220,7 +221,7 @@ WebUI に管理者でサインイン → **Settings ▸ API tokens ▸ New token
 **Claude Code（CLI / VS Code 拡張）** — 全プロジェクト・全ディレクトリで使えるよう **`--scope user`** を付けます:
 
 ```bash
-claude mcp add --scope user --transport http yagra http://<yagra-host>:8080/mcp \
+claude mcp add --scope user --transport http yagra https://<yagra-host>/mcp \
   --header "Authorization: Bearer yat_your_token"
 ```
 
@@ -238,7 +239,7 @@ local スコープを読み込みません**（拡張は user スコープと pr
     "yagra": {
       "command": "npx",
       "args": [
-        "-y", "mcp-remote", "http://<yagra-host>:8080/mcp",
+        "-y", "mcp-remote", "https://<yagra-host>/mcp",
         "--header", "Authorization: Bearer yat_your_token"
       ]
     }
@@ -253,7 +254,7 @@ local スコープを読み込みません**（拡張は user スコープと pr
 {
   "mcpServers": {
     "yagra": {
-      "httpUrl": "http://<yagra-host>:8080/mcp",
+      "httpUrl": "https://<yagra-host>/mcp",
       "headers": { "Authorization": "Bearer yat_your_token" }
     }
   }
@@ -272,7 +273,7 @@ Vertex AI エージェントのコネクタから繋ぐ場合も同じく公開 
 クライアント無しでスモークテストできます:
 
 ```bash
-curl -sN http://<yagra-host>:8080/mcp \
+curl -sN https://<yagra-host>/mcp \
   -H "Authorization: Bearer yat_your_token" \
   -H "Content-Type: application/json" \
   -H "Accept: application/json, text/event-stream" \
@@ -311,7 +312,8 @@ docker compose -f docker-compose.deploy.yml up -d
 `poller` / `web` を GHCR から取得し、PostgreSQL / Redis / NATS / VictoriaMetrics / VictoriaLogs /
 ClickHouse を併せて起動します。
 
-WebUI は **https://localhost**、API は **http://localhost:8080**。初回起動時、core は一度限りの
+WebUI は **https://localhost**、API は **https://localhost/api/v1** です（Settings ▸ TLS で
+閉じるまでは、暗号化なしの **http://localhost:8080** でも応答します）。初回起動時、core は一度限りの
 `admin` パスワードをログに出力します（`docker compose -f docker-compose.deploy.yml logs core`）。
 
 このディレクトリについて、最初に知っておくとよいことが 2 つあります。**`docker-compose.deploy.yml`

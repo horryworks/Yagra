@@ -2341,6 +2341,10 @@ export type BusRemoteAccepted = components['schemas']['BusRemoteAccepted'];
 /** What restarting the bus returns. */
 export type BusRestartAccepted = components['schemas']['BusRestartAccepted'];
 
+/** Whether the API also answers over plain HTTP, and what a change to that returns (ADR-044 Inc.4). */
+export type ApiPortSettings = components['schemas']['ApiPortSettings'];
+export type ApiPortAccepted = components['schemas']['ApiPortAccepted'];
+
 // ── WebUI TLS certificate (ADR-044) ─────────────────────────────────────────────────────────────
 
 /** The certificate the WebUI is serving (`GET /api/v1/settings/tls`). Never carries the key. */

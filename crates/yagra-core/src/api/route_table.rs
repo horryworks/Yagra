@@ -2445,6 +2445,30 @@ pub(crate) const ROUTES: &[(&str, &str, Scoping, Mcp)] = &[
     ),
     (
         "GET",
+        "/api/v1/settings/api-port",
+        ADMIN_CFG,
+        Tool("get_config"),
+    ),
+    (
+        "PUT",
+        "/api/v1/settings/api-port",
+        ADMIN_CFG,
+        NO_MCP_WRITE,
+    ),
+    (
+        "GET",
+        "/api/v1/metrics/prometheus",
+        Refused(
+            "the series cover the whole deployment and name no node to filter by, so an account \
+             restricted to folders is refused",
+        ),
+        Exempt(
+            "a scrape format for Prometheus; get_system_health answers what these series say about \
+             Yagra's own condition",
+        ),
+    ),
+    (
+        "GET",
         "/api/v1/settings/bus",
         ADMIN_CFG,
         // Same argument as `/settings/tls` below, one component over: this is the deployment's own
@@ -3422,6 +3446,11 @@ mod tests {
             "/api/v1/system/support-bundle",
             "a script that fetches a bundle in one request, documented in RELEASE_NOTES; the WebUI \
              uses support-files since ADR-297",
+        ),
+        (
+            "GET",
+            "/api/v1/metrics/prometheus",
+            "a Prometheus server scrapes it over HTTPS with an API token (ADR-044 Inc.4)",
         ),
         (
             "GET",

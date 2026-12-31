@@ -123,6 +123,7 @@ import { WHEN_ERRORS, WHEN_MODES } from './pages/ruleWhen';
 import { CREATABLE_USER_KINDS } from './pages/userKinds';
 import { LDAP_FORM_PROBLEMS } from './pages/ldapConfigForm';
 import { BUNDLE_IMPORT_REASONS, bundleImportErrorKey } from './pages/configBundle';
+import { API_ACCESS_MODES } from './pages/apiAccess';
 import { IMPORT_BLOCKS } from './pages/tlsSettingsForm';
 import { MAINTENANCE_STATUSES } from './pages/maintenanceStatus';
 import { SCHEDULE_FORM_PROBLEMS } from './troubleshoot/scheduleForm';
@@ -1432,6 +1433,19 @@ describe('i18n coverage for enum-driven dynamic keys', () => {
       'import.block.',
       IMPORT_BLOCKS,
     );
+  });
+
+  it('every API access mode has a label and a confirmation (settings-tls:apiAccess.*)', () => {
+    const tls = { en: enSettingsTls, ja: jaSettingsTls };
+    expectKeys('API access mode', tls, 'apiAccess.mode.', API_ACCESS_MODES);
+    for (const part of ['title', 'effect', 'submit']) {
+      expectKeys(
+        `API access ${part}`,
+        tls,
+        'apiAccess.confirm.',
+        API_ACCESS_MODES.map((m) => `${m}.${part}`),
+      );
+    }
   });
 
   it('every form refusal code has a sentence, on each form that has one', () => {

@@ -340,6 +340,10 @@ services:
       # Only relevant once you run pool-scoped remote pollers (docker-compose.poller.yml).
       # YAGRA_MERAKI_POOL: ${YAGRA_MERAKI_POOL:-default}
       YAGRA_CLOUD_POOL: ${YAGRA_CLOUD_POOL:-}
+      # How `ports:` below publishes the API port. Core cannot see that itself, and Settings ▸ TLS
+      # shows it (ADR-044 Inc.4).
+      YAGRA_API_BIND: ${YAGRA_API_BIND:-}
+      YAGRA_API_PORT: ${YAGRA_API_PORT:-8080}
       # Optional: OpenTelemetry OTLP/HTTP endpoint for distributed tracing (unset = logs only).
       # Point at your collector; set OTEL_TRACES_SAMPLER=parentbased_traceidratio +
       # OTEL_TRACES_SAMPLER_ARG at scale. Both core and poller should use the same collector.
@@ -434,9 +438,9 @@ services:
       # scripts. Closing it in the same upgrade that introduces an untrusted certificate would break
       # all of them at once, with two overlapping causes and nothing to tell them apart.
       #
-      # Once those clients are on https://<host>/api/v1 with a certificate they trust, close it:
-      #   YAGRA_API_BIND=127.0.0.1
-      # in .env leaves it reachable on the box and off the network. Settings ▸ TLS says so too.
+      # Once those clients are on https://<host>/api/v1 with a certificate they trust, close it at
+      # Settings ▸ TLS ▸ API access. That writes YAGRA_API_BIND=127.0.0.1 to .env, which leaves the
+      # port reachable on the box and off the network.
       - "${YAGRA_API_BIND:-0.0.0.0}:${YAGRA_API_PORT:-8080}:8080"
       # 🚨 Port 8090 (core's internal listener, YAGRA_INTERNAL_ADDR) is deliberately NOT published.
       # It serves `/internal/*` alone — the bundled oxidized's routes, which return device logins and
@@ -1574,21 +1578,34 @@ services:
           # NetFlow is open by the composition's defaults (ADR-278 Inc.2): the other way round.
           netflow:on) set_env YAGRA_FLOW_BIND "" unset; set_env YAGRA_FLOW_PUBLISH "" unset ;;
           netflow:off) set_env YAGRA_FLOW_BIND ""; set_env YAGRA_FLOW_PUBLISH "127.0.0.1" ;;
+          # The API over plain HTTP (ADR-044 Inc.4). Open by the composition's default, so on removes
+          # the key.
+          api-port:on) set_env YAGRA_API_BIND "" unset ;;
+          api-port:off) set_env YAGRA_API_BIND "127.0.0.1" ;;
           *) settle failed "unsupported reception change $$KIND $$MODE"; exit 1 ;;
         esac
-        if [ "$$KIND" = sflow ]; then NAME=sFlow; else NAME=NetFlow; fi
-        # `poller` alone, with `--no-deps`: nothing else reads these keys, and core keeps its
-        # address, so `web` (which caches core's) needs no recreate. The overlay rides along for the
+        case "$$KIND" in
+          api-port) SVC=core; NAME="HTTP API port"; DONE="the HTTP API port is now" ;;
+          sflow) SVC=poller; NAME=sFlow; DONE="sFlow reception is now" ;;
+          *) SVC=poller; NAME=NetFlow; DONE="NetFlow reception is now" ;;
+        esac
+        # One service, with `--no-deps`: nothing else reads these keys. `web` needs no recreate even
+        # when that service is core, because nginx looks core's address up again every 5 seconds.
+        # The overlay rides along for the
         # reason BUS gives — a poller recreated without it leaves any extra network it was put on.
         LOCAL=
         if [ -f "$$WORKDIR/docker-compose.local.yml" ]; then LOCAL="-f docker-compose.local.yml"; fi
+        recreate() { ( cd "$$WORKDIR" && YAGRA_IMAGE_REPO="$$REPO" YAGRA_IMAGE_TAG="$$TAG" YAGRA_PULL_POLICY=missing docker compose -p "$$PROJ" -f docker-compose.deploy.yml $$LOCAL up -d --no-deps "$$SVC" ); }
         # On failure `.env` is moved back only from the copy taken above; with no copy it is left
         # alone, never removed, because it holds POSTGRES_PASSWORD.
-        ( cd "$$WORKDIR" && YAGRA_IMAGE_REPO="$$REPO" YAGRA_IMAGE_TAG="$$TAG" YAGRA_PULL_POLICY=missing docker compose -p "$$PROJ" -f docker-compose.deploy.yml $$LOCAL up -d --no-deps poller ) \
-          || { if [ -f "$$PREV" ]; then mv "$$PREV" "$$WORKDIR/.env"; fi; settle failed "docker compose up failed; the previous $$NAME settings are back in .env"; exit 1; }
+        recreate || { if [ -f "$$PREV" ]; then mv "$$PREV" "$$WORKDIR/.env"; fi
+          # Compose has already stopped the old container when a new one cannot start (opening a port
+          # another program holds does this), so the service is started again on what worked.
+          if recreate; then BACK="and $$SVC is running again"; else BACK="but $$SVC did not start; run docker compose up -d on the host"; fi
+          settle failed "docker compose up failed; the previous $$NAME setting is back in .env $$BACK"; exit 1; }
         rm -f "$$PREV"
         if [ "$$MODE" = "on" ]; then WHAT=open; else WHAT=closed; fi
-        settle succeeded "$$NAME reception is now $$WHAT"
+        settle succeeded "$$DONE $$WHAT"
         RECEPTION
         )
 
@@ -1932,7 +1949,7 @@ services:
           if [ "$$ALLOW" = "1" ]; then AB=true; else AB=false; fi
           if paused; then PS=true; else PS=false; fi
           LP=$$(local_pollers)
-          printf '{"written_at":%s,"repo":"%s","check_interval_secs":%s,"allow_bundle":%s,"paused":%s,"local_pollers":[%s],"relocate":true,"sflow":true,"netflow":true,"bus_restart":true}\n' "$$(date +%s)" "$$REPO" "$$IVL" "$$AB" "$$PS" "$$LP" > "$$D/current.json.tmp"
+          printf '{"written_at":%s,"repo":"%s","check_interval_secs":%s,"allow_bundle":%s,"paused":%s,"local_pollers":[%s],"relocate":true,"sflow":true,"netflow":true,"bus_restart":true,"api_port":true}\n' "$$(date +%s)" "$$REPO" "$$IVL" "$$AB" "$$PS" "$$LP" > "$$D/current.json.tmp"
           mv "$$D/current.json.tmp" "$$D/current.json"
         }
 
@@ -2075,13 +2092,14 @@ services:
               ;;
             # Flow reception (ADR-278): `sflow` and `netflow`. Like `bus` they name no release and write
             # a status.json, so `settle_finished_run` audits them and closes the window core opened.
-            sflow|netflow)
+            # `api-port` (ADR-044 Inc.4) is the same kind of change with core as the service.
+            sflow|netflow|api-port)
               CMDSAFE=$$CMD
               if paused; then reject "$$ID" "the upgrade mechanism is switched off in Settings ▸ Upgrade"; return; fi
               [ -n "$$WORKDIR" ] || { reject "$$ID" "cannot locate the compose project directory"; return; }
               case "$$RECMODE" in on|off) ;; *) reject "$$ID" "unsupported reception mode"; return ;; esac
               echo "$$BY" | grep -Eq '^[0-9A-Za-z._@-]{1,64}$$' || BY=unknown
-              printf '{"id":"%s","command":"%s","target":null,"state":"running","step":"compose","message":"reconfiguring flow reception","started_at":%s,"finished_at":null,"requested_by":"%s"}\n' \
+              printf '{"id":"%s","command":"%s","target":null,"state":"running","step":"compose","message":"applying the change","started_at":%s,"finished_at":null,"requested_by":"%s"}\n' \
                 "$$ID" "$$CMD" "$$(date +%s)" "$$BY" > "$$D/status.json.tmp"
               mv "$$D/status.json.tmp" "$$D/status.json"
               docker run --rm -d --name "yagra-$$CMD-$$ID" \

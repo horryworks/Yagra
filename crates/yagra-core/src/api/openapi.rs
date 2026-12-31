@@ -150,6 +150,7 @@ fn fragments() -> Vec<(&'static str, utoipa::openapi::OpenApi)> {
         ("retention", super::retention::Doc::openapi()),
         ("webui_url", super::webui_url::Doc::openapi()),
         ("flow_reception", super::flow_reception::Doc::openapi()),
+        ("api_port", super::api_port::Doc::openapi()),
         ("config_bundle", super::config_bundle::Doc::openapi()),
         ("meraki", super::meraki::Doc::openapi()),
         ("netbox", super::netbox::Doc::openapi()),

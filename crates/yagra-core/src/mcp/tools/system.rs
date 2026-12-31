@@ -193,6 +193,7 @@ pub(super) enum ConfigKind {
     WebuiUrl,
     Sflow,
     Netflow,
+    ApiPort,
     Llm,
     Roles,
     Oidc,
@@ -243,6 +244,7 @@ yagra_base::stored_enum::token_enum!(ConfigKind, [
     WebuiUrl => "webui_url",
     Sflow => "sflow",
     Netflow => "netflow",
+    ApiPort => "api_port",
     Llm => "llm",
     Roles => "roles",
     Oidc => "oidc",
@@ -305,6 +307,7 @@ impl ConfigKind {
             | Self::WebuiUrl
             | Self::Sflow
             | Self::Netflow
+            | Self::ApiPort
             | Self::Llm
             | Self::Roles
             | Self::Oidc
@@ -358,6 +361,7 @@ impl ConfigKind {
             Self::WebuiUrl => "webui_url",
             Self::Sflow => "sflow",
             Self::Netflow => "netflow",
+            Self::ApiPort => "api_port",
             Self::Llm => "llm",
             Self::Roles => "roles",
             Self::Oidc => "oidc",
@@ -382,7 +386,7 @@ pub(super) fn bad_config_kind(kind: &str) -> Result<CallToolResult, McpError> {
 
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 pub(super) struct ConfigParams {
-    /// Which configuration to read. Required; see the tool description for the 47 values.
+    /// Which configuration to read. Required; see the tool description for the 48 values.
     pub(super) kind: String,
     /// The node (kind=node_collection | url_check | dns_check).
     node_id: Option<Uuid>,
@@ -1045,7 +1049,8 @@ impl YagraMcp {
                        report_definitions, report_schedules; **deployment settings** — retention, \
                        adjacency_settings, webui_url (the address notifications link to; null \
                        when not set), sflow and netflow (whether sFlow / NetFlow reception is \
-                       switched on and how many pollers are listening), llm, roles, oidc, ldap. \
+                       switched on and how many pollers are listening), api_port (whether the API also \
+                       answers over unencrypted HTTP), llm, roles, oidc, ldap. \
                        **Reading kind=thresholds.** A rule is `{scope_level, scope_ids, metric, \
                        warning_below, critical_below, warning_above, critical_above, \
                        dwell_samples}` and fires when `metric` crosses any bound it names for \
@@ -1079,7 +1084,7 @@ impl YagraMcp {
                        kind=metric_meanings. \
                        Kinds require different permissions: oidc and ldap need manage-users; \
                        notification_channels, routing_rules, node_tags, routing_catch_all, routing_coverage, notification_default_route, \
-                       delivery_hours, alert_grouping, forward_destinations and llm need manage-system; mib_catalog, metric_meanings, url_check, dns_check, \
+                       delivery_hours, alert_grouping, forward_destinations, api_port and llm need manage-system; mib_catalog, metric_meanings, url_check, dns_check, \
                        discovery_candidates, the four meraki kinds, the two report kinds, \
                        retention, adjacency_settings, webui_url, sflow, netflow and roles need view; the rest need \
                        manage-config. This reads configuration only — no tool changes it. No \
@@ -1468,6 +1473,10 @@ impl YagraMcp {
                     self.state.upgrade.as_deref(),
                 )
                 .await,
+            ),
+            ConfigKind::ApiPort => ok_json(
+                TOOL,
+                &crate::api::api_port::current(self.state.upgrade.as_deref()).await,
             ),
             ConfigKind::Llm => match crate::api::rca::llm_config_view(a).await {
                 Ok(view) => ok_json(TOOL, &view),
@@ -1913,7 +1922,7 @@ mod tests {
         }
         assert_eq!(
             ConfigKind::NAMES.len(),
-            47,
+            48,
             "the advertised kind list changed; check the description and folded.rs together"
         );
     }

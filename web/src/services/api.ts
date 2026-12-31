@@ -12,6 +12,8 @@ import type {
   Alert,
   Join,
   TagMatch,
+  ApiPortAccepted,
+  ApiPortSettings,
   BusRemoteAccepted,
   BusRestartAccepted,
   BusStatus,
@@ -3404,6 +3406,14 @@ export const api = {
    *  shown once. */
   setBusRemote: (enabled: boolean, names: string[]): Promise<BusRemoteAccepted> =>
     apiPut('/api/v1/settings/bus/remote', { body: { enabled, names } }),
+
+  // ── The plain HTTP API port (Settings ▸ TLS, ManageSystem) — ADR-044 Inc.4 ─────────────────
+  /** Whether the API also answers over plain HTTP, on which port, and whether that can be changed. */
+  getApiPort: (): Promise<ApiPortSettings> => apiGet('/api/v1/settings/api-port'),
+
+  /** Open or close it. Core is recreated, so expect the 202 and then a dropped connection. */
+  setApiPort: (httpOpen: boolean): Promise<ApiPortAccepted> =>
+    apiPut('/api/v1/settings/api-port', { body: { http_open: httpOpen } }),
 
   // ── WebUI TLS certificate (Settings ▸ TLS, ManageConfig) — ADR-044 ─────────────────────────
   /** What the WebUI is serving, or `{ config: null }` before the first certificate exists.

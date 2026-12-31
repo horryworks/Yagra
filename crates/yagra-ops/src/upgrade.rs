@@ -181,6 +181,10 @@ pub struct UpdaterHeartbeat {
     /// for the same reason as [`Self::sflow`]: an older one refuses the mode by name.
     #[serde(default)]
     pub bus_restart: bool,
+    /// Whether this sidecar understands [`Command::ApiPort`] (ADR-044 Inc.4), declared for the same
+    /// reason as [`Self::sflow`].
+    #[serde(default)]
+    pub api_port: bool,
 }
 
 /// What core is asking the updater to do.
@@ -242,6 +246,9 @@ pub enum Command {
     /// `YAGRA_FLOW_PUBLISH` and recreate `poller`. The same procedure as [`Command::Sflow`], with
     /// the opposite defaults: the composition leaves NetFlow open, so "off" is what gets written.
     Netflow,
+    /// Open or close core's plain HTTP port (ADR-044 Inc.4): rewrite `YAGRA_API_BIND` and recreate
+    /// `core`. The same procedure and the same extra field as [`Command::Sflow`].
+    ApiPort,
 }
 
 impl Command {
@@ -260,6 +267,7 @@ impl Command {
             Self::Relocate => "relocate",
             Self::Sflow => "sflow",
             Self::Netflow => "netflow",
+            Self::ApiPort => "api-port",
         }
     }
 
@@ -278,8 +286,13 @@ impl Command {
             // version it is already running (ADR-121 decision 6 — the archive pins the tag it
             // found, it never chooses one).
             // `sflow` and `netflow` recreate the poller at the version it is already running
-            // (ADR-278).
-            Self::Refresh | Self::Bus | Self::Relocate | Self::Sflow | Self::Netflow => false,
+            // (ADR-278), and `api-port` does the same to core.
+            Self::Refresh
+            | Self::Bus
+            | Self::Relocate
+            | Self::Sflow
+            | Self::Netflow
+            | Self::ApiPort => false,
         }
     }
 }
@@ -2086,9 +2099,14 @@ fn claim_run(dir: &Path, id: &str) -> bool {
 /// change that upgraded nothing. The log is what answers "who turned the bus on", so it has to say
 /// which thing happened.
 fn audit_action(run: &RunStatus) -> String {
-    if [Command::Bus, Command::Sflow, Command::Netflow]
-        .iter()
-        .any(|c| run.command == c.as_str())
+    if [
+        Command::Bus,
+        Command::Sflow,
+        Command::Netflow,
+        Command::ApiPort,
+    ]
+    .iter()
+    .any(|c| run.command == c.as_str())
     {
         format!(
             "{} {} ({})",
@@ -2172,6 +2190,7 @@ pub mod tests {
         Command::Relocate,
         Command::Sflow,
         Command::Netflow,
+        Command::ApiPort,
     ];
 
     fn run_in_state(state: &str) -> RunStatus {
@@ -2537,16 +2556,28 @@ pub mod tests {
             compose.contains("yagra-updater"),
             "read the wrong file — the updater service is not in it"
         );
+        // Only the dispatch on the command: the procedures below it name some commands in a `case` of
+        // their own, and one of those arms would answer for a missing one here.
+        let (_, dispatch) = compose
+            .split_once("case \"$$CMD\" in")
+            .expect("the updater dispatches on the command");
+        // Every word of every `a|b|c)` arm: several commands may share one line.
+        let arms: std::collections::HashSet<&str> = dispatch
+            .lines()
+            .filter_map(|line| line.split_once(')'))
+            .map(|(patterns, _)| patterns.trim())
+            .filter(|p| {
+                p.chars()
+                    .all(|c| c.is_ascii_lowercase() || matches!(c, '-' | '|'))
+            })
+            .flat_map(|p| p.split('|'))
+            .collect();
         for cmd in COMMANDS {
-            // Built at runtime: a literal needle in a test that reads a file it is not in would
-            // still be fine here, but keeping it derived means the enum stays the source.
-            // An arm may share its line with another command's (`sflow|netflow)`).
-            let arm = format!("{})", cmd.as_str());
-            let shared = format!(" {}|", cmd.as_str());
             assert!(
-                compose.contains(&arm) || compose.contains(&shared),
-                "the updater's command list has no `{arm}` arm, so core can ask for a command it \
-                 will refuse"
+                arms.contains(cmd.as_str()),
+                "the updater's command list has no `{})` arm, so core can ask for a command it \
+                 will refuse",
+                cmd.as_str()
             );
         }
     }
@@ -2594,6 +2625,7 @@ pub mod tests {
         for (command, message) in [
             ("sflow", "sFlow reception is now open"),
             ("netflow", "NetFlow reception is now closed"),
+            ("api-port", "the HTTP API port is now closed"),
         ] {
             let mut run = run_in_state("failed");
             run.command = command.to_owned();

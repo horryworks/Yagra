@@ -33,6 +33,7 @@
 pub(crate) mod alert_grouping;
 pub(crate) mod alerts;
 pub(crate) mod analysis;
+pub(crate) mod api_port;
 mod api_tokens;
 pub(crate) mod audit;
 pub(crate) mod availability;
@@ -582,6 +583,7 @@ pub fn router(state: ApiState) -> Router {
         .merge(retention::routes())
         .merge(webui_url::routes())
         .merge(flow_reception::routes())
+        .merge(api_port::routes())
         // Configuration bundle export/import (ADR-040 decision 3): move a configuration between
         // deployments. Admin-only in both directions, and it carries no secrets.
         .merge(config_bundle::routes())

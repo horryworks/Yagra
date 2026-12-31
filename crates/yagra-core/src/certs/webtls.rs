@@ -510,6 +510,16 @@ pub fn api_port_is_public() -> bool {
     bind.is_empty() || !(bind.starts_with("127.") || bind == "::1" || bind == "localhost")
 }
 
+/// The host port core's plaintext API is published on. Like [`api_port_is_public`], what the
+/// composition says rather than an observation.
+#[must_use]
+pub fn api_port() -> u16 {
+    std::env::var("YAGRA_API_PORT")
+        .ok()
+        .and_then(|p| p.trim().parse().ok())
+        .unwrap_or(8080)
+}
+
 /// How often the renewal check runs. A certificate's remaining life is measured in months, so this
 /// is about surviving a long-running process rather than about precision — a core that has been up
 /// for a year still notices before the bootstrap certificate lapses.
