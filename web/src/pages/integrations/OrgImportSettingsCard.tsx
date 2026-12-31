@@ -10,9 +10,8 @@ import { Card } from '../../components/ui/Card';
 import { Field, TextInput } from '../../components/ui/Field';
 import { CheckField, SaveNote } from '../../components/ui/FormLayout';
 import {
-  MAX_DEVICES_MAX,
   MAX_DEVICES_MIN,
-  MAX_DEVICES_RANGE,
+  maxDevicesRange,
   parseMaxDevices,
 } from './merakiDevices';
 import './MerakiOrgPage.css';
@@ -37,12 +36,15 @@ export function OrgImportSettingsCard({
   org,
   importLabel,
   canConfig,
+  maxDevices,
   save: send,
   onSaved,
 }: {
   org: OrgImportSettings & { name: string };
   importLabel: string;
   canConfig: boolean;
+  /** The highest limit the server takes for this service. */
+  maxDevices: number;
   save: (settings: OrgImportSettings) => Promise<unknown>;
   /** Reload the page's data; resolves when the new values are in. */
   onSaved: () => Promise<void>;
@@ -62,7 +64,7 @@ export function OrgImportSettingsCard({
     setMaxText(String(org.max_devices));
   }, [edited, org.import_devices, org.file_by_prefix, org.max_devices]);
 
-  const max = parseMaxDevices(maxText);
+  const max = parseMaxDevices(maxText, maxDevices);
 
   const save = () => {
     if (max === null) return;
@@ -120,7 +122,7 @@ export function OrgImportSettingsCard({
           label={t('meraki.settings.maxDevices')}
           error={
             edited && max === null
-              ? t('meraki.settings.maxDevicesInvalid', { min: MAX_DEVICES_MIN, max: MAX_DEVICES_MAX })
+              ? t('meraki.settings.maxDevicesInvalid', { min: MAX_DEVICES_MIN, max: maxDevices })
               : null
           }
         >
@@ -128,14 +130,14 @@ export function OrgImportSettingsCard({
             id="meraki-max-devices"
             type="number"
             min={MAX_DEVICES_MIN}
-            max={MAX_DEVICES_MAX}
+            max={maxDevices}
             value={maxText}
             disabled={locked}
             onChange={(e) => {
               setEdited(true);
               setMaxText(e.target.value);
             }}
-            suffix={MAX_DEVICES_RANGE}
+            suffix={maxDevicesRange(maxDevices)}
           />
         </Field>
       </div>

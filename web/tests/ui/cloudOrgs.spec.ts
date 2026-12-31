@@ -74,7 +74,7 @@ test('a token that names no organization asks for its id, and then adds it', asy
 });
 
 // A link from an alert knows only the organization (`cloudOrgPathById`), so the page has to find the
-// service itself; and a saved limit goes out with the rest of the organization's settings.
+// service itself; and a saved limit goes out with the import settings alone.
 test('the page an alert links to is the organization’s, and saves what was changed', async ({
   page,
   errors,
@@ -86,8 +86,21 @@ test('the page an alert links to is the organization’s, and saves what was cha
   await page.getByRole('button', { name: 'Save' }).click();
   const request = await put;
   expect(new URL(request.url()).pathname).toBe(`/api/v1/cloud/orgs/${ORG}`);
-  expect(request.postDataJSON()).toMatchObject({ enabled: true, max_devices: 77 });
+  // Not `enabled` or the interval: sent along, they would undo a pause made since the page was read.
+  const sent = request.postDataJSON() as Record<string, unknown>;
+  expect(Object.keys(sent).sort()).toEqual(['file_by_prefix', 'import_devices', 'max_devices']);
+  expect(sent.max_devices).toBe(77);
   expect(errors.uncaught).toEqual([]);
+});
+
+test('the page says how many devices an organization may have, and Pause sends only the pause', async ({
+  page,
+}) => {
+  await page.goto('/settings/integrations/cloud/mist');
+  await expect(page.getByText('Monitors up to 10,000 devices per organization')).toBeVisible();
+  const put = page.waitForRequest((r) => r.method() === 'PUT');
+  await page.getByRole('button', { name: 'Pause' }).click();
+  expect((await put).postDataJSON()).toEqual({ enabled: false });
 });
 
 test('only the Mist tile is marked Beta, and it says the organization cannot be read', async ({ page }) => {

@@ -1200,8 +1200,12 @@ export const api = {
 
   updateCloudOrg: (
     id: string,
-    body: { enabled: boolean; interval_secs: number } & Partial<
-      Pick<CloudOrg, 'import_devices' | 'file_by_prefix' | 'max_devices'>
+    // Only what the operator changed: the rest may have changed since the page was read.
+    body: Partial<
+      Pick<
+        CloudOrg,
+        'enabled' | 'interval_secs' | 'import_devices' | 'file_by_prefix' | 'max_devices'
+      >
     >,
   ): Promise<void> =>
     apiPut('/api/v1/cloud/orgs/{id}', { path: { id }, body }),

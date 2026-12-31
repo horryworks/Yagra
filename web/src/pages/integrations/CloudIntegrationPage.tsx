@@ -242,9 +242,7 @@ function IntervalModal({
           onSubmit={() => {
             if (secs === null) return;
             form.submit(() =>
-              api
-                .updateCloudOrg(org.id, { enabled: org.enabled, interval_secs: secs })
-                .then(() => done()),
+              api.updateCloudOrg(org.id, { interval_secs: secs }).then(() => done()),
             );
           }}
           submitLabel={t('common:actions.save')}
@@ -381,7 +379,7 @@ function ProviderPage({ provider }: { provider: CloudProvider }) {
   const toggle = (org: CloudOrg) => {
     setActionError(null);
     api
-      .updateCloudOrg(org.id, { enabled: !org.enabled, interval_secs: org.interval_secs })
+      .updateCloudOrg(org.id, { enabled: !org.enabled })
       .then(load)
       .catch((e: unknown) => setActionError(errMsg(e, t('cloud.err.update'))));
   };

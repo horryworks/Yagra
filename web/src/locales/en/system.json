@@ -1283,7 +1283,7 @@
     "tokenHint": {
       "mist": "Organization token, Observer role"
     },
-    "note": "The organizations Yagra reads devices from",
+    "note": "Monitors up to 10,000 devices per organization",
     "orgs": {
       "empty": "No {{service}} organizations yet.",
       "token": "API token: {{name}}"

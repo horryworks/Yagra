@@ -27,6 +27,30 @@ fn failing(reason: SyncFailure, failures: u32) -> Heard {
     })
 }
 
+/// NATS refuses a message over 1 MiB, and then no device of the organization is read.
+#[test]
+fn a_collect_of_a_full_organization_fits_the_bus() {
+    let devices = (0..*crate::MAX_DEVICES.end())
+        .map(|n| yagra_bus::CloudDeviceRef {
+            // The longer of the two keys: a service id, for a device with no MAC.
+            key: Uuid::from_u128(u128::from(n)).to_string(),
+            node_id: Uuid::from_u128(u128::from(n)).into(),
+        })
+        .collect();
+    let check = CloudCollectCheck {
+        org: ORG,
+        provider: CloudProvider::Mist,
+        api_host: "api.mist.com".to_owned(),
+        org_id: ORG.to_string(),
+        token: "t".repeat(1024),
+        devices,
+        timeout_ms: u32::MAX,
+    };
+    let job = PollJob::cloud_collect(Uuid::nil(), check, 3600);
+    let bytes = serde_json::to_vec(&job).expect("encode").len();
+    assert!(bytes < 1024 * 1024 - 16 * 1024, "{bytes}");
+}
+
 #[test]
 fn a_run_of_failures_keeps_its_start_and_an_answer_ends_it() {
     let c = CloudCollects::default();
@@ -225,7 +249,7 @@ async fn a_round_asks_about_the_organizations_nodes_and_says_when_it_cannot(pool
         .update(
             org,
             OrgSettings {
-                enabled: false,
+                enabled: Some(false),
                 ..PAUSED
             }
         )

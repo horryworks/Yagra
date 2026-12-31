@@ -252,18 +252,20 @@ export const MAX_DEVICES_MIN = 1;
 export const MAX_DEVICES_MAX = 50_000;
 
 /** What the cap's hint line reads. Built from the bounds so the two cannot disagree. */
-export const MAX_DEVICES_RANGE = `${MAX_DEVICES_MIN}–${MAX_DEVICES_MAX}`;
+export function maxDevicesRange(max: number): string {
+  return `${MAX_DEVICES_MIN}–${max}`;
+}
 
 /** The cap a text box holds, or `null` when it is not one the server would take.
  *
  *  Digits only, on purpose: `parseInt('12abc')` is 12 and `Number('1e3')` is 1000, and saving a
  *  number the operator did not type is worse than asking them to retype it. Not clamped for the
  *  same reason — 60000 silently becoming 50000 is a setting nobody chose. */
-export function parseMaxDevices(raw: string): number | null {
+export function parseMaxDevices(raw: string, max: number): number | null {
   const text = raw.trim();
   if (!/^\d+$/.test(text)) return null;
   const n = Number(text);
-  return n >= MAX_DEVICES_MIN && n <= MAX_DEVICES_MAX ? n : null;
+  return n >= MAX_DEVICES_MIN && n <= max ? n : null;
 }
 
 // ───────────────────────────────────────────────────────────────── filter row

@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { describe, expect, it } from 'vitest';
+import { formatCount } from '../../lib/format';
+import en from '../../locales/en/system.json';
+import ja from '../../locales/ja/system.json';
 import {
+  CLOUD_MAX_DEVICES,
   addOrgStep,
   cloudChip,
   cloudDeviceName,
@@ -81,5 +85,9 @@ describe('a cloud service screen', () => {
     expect(cloudDeviceName({ name: '', serial: 's', device_id: 'd' })).toBe('s');
     expect(cloudSiteLabel({ site_id: 'x', site_name: null })).toBe('x');
     expect(cloudSiteLabel({ site_id: null, site_name: null })).toBe('—');
+  });
+
+  it('names the limit the form holds, in both languages', () => {
+    for (const { cloud } of [en, ja]) expect(cloud.note).toContain(formatCount(CLOUD_MAX_DEVICES));
   });
 });

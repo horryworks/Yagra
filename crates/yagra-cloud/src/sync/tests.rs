@@ -139,7 +139,7 @@ impl CloudSync {
 async fn a_listing_is_kept_and_a_second_one_like_it_writes_nothing(pool: PgPool) {
     let (sync, fake, org) = rig(&pool).await;
     let listing_only = OrgSettings {
-        enabled: true,
+        enabled: Some(true),
         ..PAUSED
     };
     assert!(sync.orgs.update(org, listing_only).await.expect("update"));
@@ -238,7 +238,7 @@ async fn an_organization_is_stored_once_and_goes_with_what_it_held(pool: PgPool)
         None
     );
     let too_often = OrgSettings {
-        interval_secs: 59,
+        interval_secs: Some(59),
         ..PAUSED
     };
     assert!(sync.orgs.update(org, too_often).await.is_err(), "the CHECK");
@@ -390,9 +390,9 @@ async fn nothing_is_imported_past_the_cap_or_once_it_is_switched_off(pool: PgPoo
     *fake.0.lock().unwrap() = Ok(listing(&all, &[]));
     let before = sync.orgs.get(org).await.expect("get").expect("org");
     let capped = OrgSettings {
-        enabled: true,
-        import_devices: true,
-        max_devices: 3,
+        enabled: Some(true),
+        import_devices: Some(true),
+        max_devices: Some(3),
         ..PAUSED
     };
     assert!(sync.orgs.update(org, capped).await.expect("update"));
@@ -401,8 +401,8 @@ async fn nothing_is_imported_past_the_cap_or_once_it_is_switched_off(pool: PgPoo
     let row = sync.orgs.get(org).await.expect("get").expect("org");
     assert_eq!(row.devices_over_cap, 1);
     let off = OrgSettings {
-        import_devices: false,
-        max_devices: 10,
+        import_devices: Some(false),
+        max_devices: Some(10),
         ..capped
     };
     assert!(sync.orgs.update(org, off).await.expect("update"));

@@ -88,7 +88,8 @@ impl CloudOrg {
             enabled: row.try_get("enabled")?,
             import_devices: row.try_get("import_devices")?,
             file_by_prefix: row.try_get("file_by_prefix")?,
-            max_devices: at_least_zero(row.try_get("max_devices")?),
+            // The table takes any number above zero.
+            max_devices: at_least_zero(row.try_get("max_devices")?).min(*MAX_DEVICES.end()),
             devices_over_cap: at_least_zero(row.try_get("devices_over_cap")?),
             collect_failure: row
                 .try_get::<Option<serde_json::Value>, _>("collect_failure")?
@@ -116,18 +117,20 @@ pub struct NewCloudOrg {
     pub api_host: String,
 }
 
-/// The settings an operator can change.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// The settings an operator can change. `None` leaves the stored value: a screen sends what its
+/// operator changed, never a copy of the rest, which another operator may have changed since.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct OrgSettings {
-    pub enabled: bool,
-    pub interval_secs: u32,
-    pub import_devices: bool,
-    pub file_by_prefix: bool,
-    pub max_devices: u32,
+    pub enabled: Option<bool>,
+    pub interval_secs: Option<u32>,
+    pub import_devices: Option<bool>,
+    pub file_by_prefix: Option<bool>,
+    pub max_devices: Option<u32>,
 }
 
-/// What `max_devices` may be. Migration 0213 checks the same.
-pub const MAX_DEVICES: std::ops::RangeInclusive<u32> = 1..=50_000;
+/// What `max_devices` may be. One collect names every monitored device of an organization in one
+/// bus message, so the top is what fits in one (`a_collect_of_a_full_organization_fits_the_bus`).
+pub const MAX_DEVICES: std::ops::RangeInclusive<u32> = 1..=10_000;
 
 /// PostgreSQL-backed store for `cloud_orgs`.
 pub struct CloudOrgRepo {
@@ -185,15 +188,18 @@ impl CloudOrgRepo {
     /// Store the settings an operator can change. Returns whether the organization exists.
     pub async fn update(&self, id: Uuid, to: OrgSettings) -> anyhow::Result<bool> {
         let res = sqlx::query(
-            "UPDATE cloud_orgs SET enabled = $2, interval_secs = $3, import_devices = $4, \
-                    file_by_prefix = $5, max_devices = $6 WHERE id = $1",
+            "UPDATE cloud_orgs SET enabled = COALESCE($2, enabled), \
+                    interval_secs = COALESCE($3, interval_secs), \
+                    import_devices = COALESCE($4, import_devices), \
+                    file_by_prefix = COALESCE($5, file_by_prefix), \
+                    max_devices = COALESCE($6, max_devices) WHERE id = $1",
         )
         .bind(id)
         .bind(to.enabled)
-        .bind(i32::try_from(to.interval_secs)?)
+        .bind(to.interval_secs.map(i32::try_from).transpose()?)
         .bind(to.import_devices)
         .bind(to.file_by_prefix)
-        .bind(i32::try_from(to.max_devices)?)
+        .bind(to.max_devices.map(i32::try_from).transpose()?)
         .execute(&self.pool)
         .await?;
         Ok(res.rows_affected() > 0)
@@ -363,11 +369,11 @@ mod tests {
     }
 
     pub(crate) const PAUSED: OrgSettings = OrgSettings {
-        enabled: false,
-        interval_secs: 900,
-        import_devices: false,
-        file_by_prefix: false,
-        max_devices: 5,
+        enabled: Some(false),
+        interval_secs: Some(900),
+        import_devices: Some(false),
+        file_by_prefix: Some(false),
+        max_devices: Some(5),
     };
 
     fn mist(org_id: &str) -> NewCloudOrg {
@@ -414,6 +420,23 @@ mod tests {
         let row = orgs.get(id).await.expect("get").expect("the row");
         assert_eq!((row.enabled, row.interval_secs), (false, 900));
         assert!(!row.import_devices && !row.file_by_prefix && row.max_devices == 5);
+        // One setting changes one: the pause and the interval stand.
+        let one = OrgSettings {
+            file_by_prefix: Some(true),
+            ..OrgSettings::default()
+        };
+        assert!(orgs.update(id, one).await.expect("update"));
+        let row = orgs.get(id).await.expect("get").expect("the row");
+        assert_eq!((row.enabled, row.interval_secs), (false, 900));
+        assert!(!row.import_devices && row.file_by_prefix && row.max_devices == 5);
+        // A number stored under the earlier, higher limit is read as today's.
+        sqlx::query("UPDATE cloud_orgs SET max_devices = 50000 WHERE id = $1")
+            .bind(id)
+            .execute(&pool)
+            .await
+            .expect("an earlier limit");
+        let high = orgs.get(id).await.expect("get").expect("the row");
+        assert_eq!(high.max_devices, *MAX_DEVICES.end());
         assert_eq!(row.collect_failure, Some(failure));
         orgs.record_collect_failure(id, None).await.expect("clear");
         let row = orgs.get(id).await.expect("get").expect("the row");

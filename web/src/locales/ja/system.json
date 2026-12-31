@@ -1253,7 +1253,7 @@
     "tokenHint": {
       "mist": "組織トークン（Observer 権限）"
     },
-    "note": "Yagra がデバイスを読み取る組織",
+    "note": "監視できるのは 1 つの組織につき 10,000 台まで",
     "orgs": {
       "empty": "{{service}} 組織はまだありません。",
       "token": "API トークン: {{name}}"

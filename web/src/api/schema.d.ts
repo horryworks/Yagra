@@ -19055,19 +19055,22 @@ export interface components {
             token?: string | null;
         };
         UpdateCloudOrgReq: {
-            /** @description Off sends the service nothing, and keeps what was read. */
-            enabled: boolean;
+            /**
+             * @description Off sends the service nothing, and keeps what was read. A setting that is absent stays as it
+             *     is; so does each one below.
+             */
+            enabled?: boolean | null;
             file_by_prefix?: boolean | null;
-            /** @description Whether a new device becomes a node by itself. Left as it is when absent, as the two below. */
+            /** @description Whether a new device becomes a node by itself. */
             import_devices?: boolean | null;
             /**
              * Format: int32
              * @description How often it is read, in seconds: 60 to 3600.
              */
-            interval_secs: number;
+            interval_secs?: number | null;
             /**
              * Format: int32
-             * @description The most devices of it that may be nodes here: 1 to 50000. Lowering it removes none.
+             * @description The most devices of it that may be nodes here: 1 to 10000. Lowering it removes none.
              */
             max_devices?: number | null;
         };

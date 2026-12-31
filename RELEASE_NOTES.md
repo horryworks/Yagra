@@ -17,6 +17,7 @@
   - Yagra reads whether each device is connected, CPU and memory, and for access points the wireless clients and the radios. It does not read switch ports or alarms yet.
   - It only reads. A token with the Observer role is enough. The poller that reads it needs HTTPS access to the Mist API host of your region, and so does core.
   - An organization is read every 5 minutes. You can set 1 minute to 1 hour. Mist allows 5,000 requests an hour for one token.
+  - Yagra monitors up to 10,000 devices of one organization. The organization's page says how many were left out.
   - New alerts for these devices: not connected, and CPU or memory at 80% (warning) and 90% (critical). When Yagra cannot read an organization three times in a row, one alert opens for the organization, and its devices keep their last state.
   - The poller must run this version or later. `YAGRA_CLOUD_POOL` chooses the poller pool (default `default`).
   - API: `/api/v1/cloud/orgs` and `/api/v1/cloud/providers`. A node's kind can now be `cloud`, an alert can be about a `cloud_org`, and a credential's kind can be `mist_api`.

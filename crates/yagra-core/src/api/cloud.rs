@@ -557,16 +557,19 @@ async fn create_cloud_orgs(
 
 #[derive(Deserialize, utoipa::ToSchema)]
 pub(super) struct UpdateCloudOrgReq {
-    /// Off sends the service nothing, and keeps what was read.
-    enabled: bool,
+    /// Off sends the service nothing, and keeps what was read. A setting that is absent stays as it
+    /// is; so does each one below.
+    #[serde(default)]
+    enabled: Option<bool>,
     /// How often it is read, in seconds: 60 to 3600.
-    interval_secs: u32,
-    /// Whether a new device becomes a node by itself. Left as it is when absent, as the two below.
+    #[serde(default)]
+    interval_secs: Option<u32>,
+    /// Whether a new device becomes a node by itself.
     #[serde(default)]
     import_devices: Option<bool>,
     #[serde(default)]
     file_by_prefix: Option<bool>,
-    /// The most devices of it that may be nodes here: 1 to 50000. Lowering it removes none.
+    /// The most devices of it that may be nodes here: 1 to 10000. Lowering it removes none.
     #[serde(default)]
     max_devices: Option<u32>,
 }
@@ -593,7 +596,10 @@ async fn update_cloud_org(
     Json(body): Json<UpdateCloudOrgReq>,
 ) -> ApiResult<StatusCode> {
     cloud_is_deployment_wide(&scope)?;
-    if !INTERVAL_SECS.contains(&body.interval_secs) {
+    if body
+        .interval_secs
+        .is_some_and(|s| !INTERVAL_SECS.contains(&s))
+    {
         return Err(ApiError::bad_request(
             "invalid_interval",
             format!(
@@ -603,15 +609,7 @@ async fn update_cloud_org(
             ),
         ));
     }
-    let failed = internal("update cloud org");
-    let org = admin
-        .cloud_orgs
-        .get(id)
-        .await
-        .map_err(&failed)?
-        .ok_or_else(|| no_org(id))?;
-    let max_devices = body.max_devices.unwrap_or(org.max_devices);
-    if !MAX_DEVICES.contains(&max_devices) {
+    if body.max_devices.is_some_and(|n| !MAX_DEVICES.contains(&n)) {
         return Err(ApiError::bad_request(
             "invalid_max_devices",
             format!(
@@ -624,11 +622,16 @@ async fn update_cloud_org(
     let to = OrgSettings {
         enabled: body.enabled,
         interval_secs: body.interval_secs,
-        import_devices: body.import_devices.unwrap_or(org.import_devices),
-        file_by_prefix: body.file_by_prefix.unwrap_or(org.file_by_prefix),
-        max_devices,
+        import_devices: body.import_devices,
+        file_by_prefix: body.file_by_prefix,
+        max_devices: body.max_devices,
     };
-    if admin.cloud_orgs.update(id, to).await.map_err(&failed)? {
+    if admin
+        .cloud_orgs
+        .update(id, to)
+        .await
+        .map_err(internal("update cloud org"))?
+    {
         Ok(StatusCode::NO_CONTENT)
     } else {
         Err(no_org(id))
@@ -1049,11 +1052,12 @@ mod tests {
         more["max_devices"] = json!(0);
         let (status, _) = send(&st, "PUT", &one, &operator, Some(more.clone())).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
-        more["max_devices"] = json!(7);
-        more["import_devices"] = json!(false);
+        more["max_devices"] = json!(10_001);
+        let (status, _) = send(&st, "PUT", &one, &operator, Some(more.clone())).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        // The import settings alone: the pause and the interval above are another operator's.
+        let more = json!({ "max_devices": 7, "import_devices": false });
         let (status, _) = send(&st, "PUT", &one, &operator, Some(more)).await;
-        assert_eq!(status, StatusCode::NO_CONTENT);
-        let (status, _) = send(&st, "PUT", &one, &operator, put(false, 600)).await;
         assert_eq!(status, StatusCode::NO_CONTENT);
         let (_, list) = send(&st, "GET", ORGS, &operator, None).await;
         let row = list
@@ -1063,6 +1067,8 @@ mod tests {
             .find(|o| o["id"] == id.as_str())
             .unwrap();
         assert_eq!(row["max_devices"], 7, "{row}");
+        assert_eq!(row["enabled"], false);
+        assert_eq!(row["interval_secs"], 600);
         assert_eq!(row["import_devices"], false);
         assert_eq!(row["file_by_prefix"], true);
         assert_eq!(row["collect_failure"], serde_json::Value::Null);
