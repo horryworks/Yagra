@@ -50,7 +50,7 @@ fn the_time_to_read_follows_the_number_of_devices() {
 
 /// 5,000 requests an hour, of which 4,000 are used here.
 #[test]
-fn organizations_under_one_token_are_slowed_together_and_only_when_it_would_run_out() {
+fn organizations_under_one_token_share_it_and_are_slowed_only_when_it_would_run_out() {
     let org = |id: u128, token: u128, limit: Option<u32>| CloudOrg {
         id: Uuid::from_u128(id),
         credential_id: Uuid::from_u128(token),
@@ -67,6 +67,20 @@ fn organizations_under_one_token_are_slowed_together_and_only_when_it_would_run_
     // Exactly what may be used, and nothing known yet.
     let quiet = slowed(&all, |id| if id == a.id { 333 } else { 0 });
     assert!(quiet.is_empty(), "{quiet:?}");
+
+    // A large one beside a small one (measured on a lab deployment: both were slowed, the small one
+    // past the time a screen keeps a value). The small one needs 360 an hour and keeps its interval;
+    // the large one gets the 3,640 left and needs 7,200.
+    let beside = slowed(&all, |id| match id {
+        id if id == a.id => 600,
+        id if id == b.id => 30,
+        _ => 0,
+    });
+    assert_eq!(beside, HashMap::from([(a.id, 594)]));
+    // Three, where the small one's leavings are divided between the two that need more: 1,820 each.
+    let c3 = org(5, 1, None);
+    let three = slowed(&[&a, &b, &c3], |id| if id == b.id { 30 } else { 600 });
+    assert_eq!(three, HashMap::from([(a.id, 1_187), (c3.id, 1_187)]));
 
     // However many were reported, an organization is read at least once an hour.
     let most = slowed(&all, |_| u32::MAX);

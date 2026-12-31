@@ -604,6 +604,20 @@ pub struct VmStore {
     /// How far apart each node's polls are (ADR-144). Every counter read widens its `rate()` window
     /// to hold two polls; until the scheduler publishes, the windows are exactly what callers ask.
     intervals: yagra_common::poll_interval::PollIntervals,
+    /// The last fleet-wide freshness answer, for [`FRESH_FLEET_KEPT`].
+    fresh_fleet: std::sync::Mutex<Option<FreshFleet>>,
+}
+
+/// How long one fleet-wide freshness answer serves every screen that asks the same question. Its
+/// callers ask about ten minutes, so a minute-old answer says the same thing; asking costs every
+/// liveness series in the fleet (0.2 s for 21,000 nodes, measured on a lab deployment).
+const FRESH_FLEET_KEPT: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// A fleet-wide freshness answer and the query it answered.
+struct FreshFleet {
+    query: String,
+    at: std::time::Instant,
+    ids: Vec<Uuid>,
 }
 
 impl VmStore {
@@ -621,6 +635,7 @@ impl VmStore {
             http,
             base: base.into(),
             intervals: yagra_common::poll_interval::PollIntervals::unknown(),
+            fresh_fleet: std::sync::Mutex::new(None),
         }
     }
 
@@ -2220,7 +2235,25 @@ impl MetricStore for VmStore {
             name_selector(metrics),
             within_secs.max(1)
         );
-        dedup_ids(self.fresh_batch(query).await.into_iter().flatten())
+        {
+            let kept = self.fresh_fleet.lock().expect("fresh fleet poisoned");
+            if let Some(k) = kept.as_ref() {
+                if k.query == query && k.at.elapsed() < FRESH_FLEET_KEPT {
+                    return k.ids.clone();
+                }
+            }
+        }
+        // No answer is not kept: the next caller asks again.
+        let Some(found) = self.fresh_batch(query.clone()).await else {
+            return Vec::new();
+        };
+        let ids = dedup_ids(found.into_iter());
+        *self.fresh_fleet.lock().expect("fresh fleet poisoned") = Some(FreshFleet {
+            query,
+            at: std::time::Instant::now(),
+            ids: ids.clone(),
+        });
+        ids
     }
 
     async fn fresh_node_ids_scoped(
@@ -3758,6 +3791,25 @@ mod tests {
         // Not empty: the batches that answered are kept. Not the whole page either: the refused
         // batch's nodes are not fresh, which is `unknown` on a screen and closes nothing.
         assert_eq!(got, page[per_query..]);
+    }
+
+    #[tokio::test]
+    async fn one_fleet_wide_freshness_answer_serves_the_next_caller_and_a_refusal_does_not() {
+        use std::sync::atomic::Ordering::SeqCst;
+        let (base, asked) = length_limited_vm(None).await;
+        let store = VmStore::new(base);
+        store.fresh_node_ids(&["icmp_rtt_ms"], 600).await;
+        store.fresh_node_ids(&["icmp_rtt_ms"], 600).await;
+        assert_eq!(asked.load(SeqCst), 1);
+        // Another question is not answered with this one's answer.
+        store.fresh_node_ids(&["http_up"], 600).await;
+        assert_eq!(asked.load(SeqCst), 2);
+
+        // Too long for the server, so it is refused, and asked again.
+        let long = "m".repeat(VM_MAX_QUERY_LEN);
+        store.fresh_node_ids(&[&long], 600).await;
+        store.fresh_node_ids(&[&long], 600).await;
+        assert_eq!(asked.load(SeqCst), 4);
     }
 
     /// A VictoriaMetrics stand-in that gives every request the same reply, whatever the path.

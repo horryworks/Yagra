@@ -44,7 +44,8 @@
     When a Meraki list still ends early, the organization's page names it. API: `cut_short` in
     `collect_failures`.
   - A Mist organization is read less often when its token's hourly request limit would run out. The page
-    then shows the interval in use. API: `slowed_to_secs`.
+    then shows the interval in use. API: `slowed_to_secs`. Organizations under one token share the limit
+    equally, so a large one does not slow a small one down.
 - **Low graph cards give the lines more room.** A card too short for both drops the time labels under the
   graph and keeps the legend. The time still shows on hover.
 - **Fewer false "SNMP not responding" alerts over SNMPv3.** A device that answered last time gets one
@@ -52,6 +53,8 @@
   says how often that helped.
 
 ### Bug Fixes
+- **Nodes with no state are no longer counted as OK after other nodes are deleted.** For up to ten minutes the
+  fleet summary counted the deleted nodes' last values. The summary also asks the metrics store at most once a minute.
 - **SNMPv3 tables no longer lose columns after a slow answer.** A late answer could be taken for the next
   one, and the columns after it went missing. The poller now opens a new session after a timeout.
 - **`snmp_walk_complete` is no longer 1 for a device that answered nothing.** The metric now has a gap

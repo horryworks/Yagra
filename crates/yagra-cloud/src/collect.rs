@@ -57,9 +57,11 @@ fn budget_secs(devices: usize) -> u32 {
 /// How often each organization is read when its token's allowance does not last at the interval it
 /// was set to, in seconds. One that is not named is read at its own. Pure.
 ///
-/// Organizations under one token share one allowance, and each is slowed by the same factor.
-/// `spent` is the requests one read of an organization took, last time. A poller reports it, so
-/// however large it is, no organization is read less often than the longest interval one can be set to.
+/// Organizations under one token share one allowance, **each in equal part**: one that needs less
+/// than its part is read as set and leaves the rest to the others, so a large organization never
+/// slows a small one down. `spent` is the requests one read of an organization took, last time. A
+/// poller reports it, so however large it is, no organization is read less often than the longest
+/// interval one can be set to.
 fn slowed(orgs: &[&CloudOrg], spent: impl Fn(Uuid) -> u32) -> HashMap<Uuid, u32> {
     let mut by_token: HashMap<Uuid, Vec<&CloudOrg>> = HashMap::new();
     for org in orgs {
@@ -71,18 +73,29 @@ fn slowed(orgs: &[&CloudOrg], spent: impl Fn(Uuid) -> u32) -> HashMap<Uuid, u32>
         let Some(limit) = limit.filter(|l| *l > 0) else {
             continue;
         };
-        let an_hour: f64 = shared
-            .iter()
-            .map(|o| f64::from(spent(o.id)) * 3600.0 / f64::from(o.interval_secs.max(1)))
-            .sum();
-        let factor = an_hour / (f64::from(limit) * ALLOWANCE_USED);
-        if factor <= 1.0 {
-            continue;
-        }
-        for org in shared {
+        let mut needs: Vec<(&CloudOrg, f64)> = shared
+            .into_iter()
+            .map(|o| {
+                let an_hour = f64::from(spent(o.id)) * 3600.0 / f64::from(o.interval_secs.max(1));
+                (o, an_hour)
+            })
+            .collect();
+        // The least first: what it leaves is there to divide among those that need more.
+        needs.sort_by(|a, b| a.1.total_cmp(&b.1));
+        let mut left = f64::from(limit) * ALLOWANCE_USED;
+        let mut waiting = needs.len();
+        for (org, need) in needs {
+            #[allow(clippy::cast_precision_loss)]
+            let part = left / waiting as f64;
+            waiting -= 1;
+            if need <= part {
+                left -= need;
+                continue;
+            }
+            left -= part;
             // A float cast saturates, which here is "never".
             #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-            let secs = (f64::from(org.interval_secs) * factor).ceil() as u32;
+            let secs = (f64::from(org.interval_secs) * (need / part)).ceil() as u32;
             out.insert(
                 org.id,
                 secs.min((*crate::INTERVAL_SECS.end()).max(org.interval_secs)),

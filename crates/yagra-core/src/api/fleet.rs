@@ -113,21 +113,27 @@ pub(crate) async fn state_tally(st: &ApiState, scope: &NodeScope) -> FleetSummar
 
 /// How many of the `unobserved` visible nodes a recent ICMP sample makes `ok`.
 ///
-/// This tally holds *counts*, not the ids of the unobserved nodes, so it cannot use the paged
-/// probe: it asks for the fleet's fresh set once and subtracts everything the engine already has an
-/// opinion about. Clamped to `unobserved` because the TSDB outlives the inventory — a deleted
-/// node's series stays fresh for the rest of the retention window, and an unclamped count would
-/// make the tally sum to more than `total`.
+/// Counted over the **inventory**, never over the fresh set: the TSDB outlives the inventory, so a
+/// node deleted minutes ago is still fresh there. Counting the fresh set made a paused organization's
+/// nodes read `ok` for ten minutes after others were deleted (measured on a lab deployment). Clamped
+/// to `unobserved` because the count and the inventory are two reads, and a node added between them
+/// would make the tally sum to more than `total`.
 async fn fresh_unobserved(st: &ApiState, scope: &NodeScope, unobserved: i64) -> i64 {
     if unobserved <= 0 {
         return 0;
     }
+    let nodes = match st.nodes.node_group_map(scope.group_filter()).await {
+        Ok(nodes) => nodes,
+        Err(e) => {
+            tracing::warn!(error = %e, "fleet summary inventory read failed");
+            return 0;
+        }
+    };
     let known = st.alerts.node_states();
     let fresh = crate::runtime::node_display::fresh_fleet_ids(st.store.as_ref()).await;
-    let n = fresh
-        .into_iter()
-        .map(NodeId::from)
-        .filter(|id| !known.contains_key(id) && scope.allows_node(st, *id))
+    let n = nodes
+        .iter()
+        .filter(|(id, _)| !known.contains_key(&NodeId::from(*id)) && fresh.contains(id))
         .count() as i64;
     n.min(unobserved)
 }
@@ -802,6 +808,15 @@ mod tests {
         // Still all six keys, and they still sum to `total`.
         assert_eq!(tally.states.len(), NodeState::ALL.len());
         assert_eq!(tally.states.values().sum::<i64>(), tally.total);
+    }
+
+    #[tokio::test]
+    async fn a_deleted_nodes_last_sample_does_not_make_a_silent_node_ok() {
+        // The one inventory node has reported nothing; the sample belongs to a node that is gone.
+        let mut st = public_state();
+        st.store = store_with_rtt(NodeId::from(Uuid::from_u128(0xdead)));
+        let tally = state_tally(&st, &NodeScope::All).await;
+        assert_eq!((tally.states["ok"], tally.states["unknown"]), (0, 1));
     }
 
     #[tokio::test]
