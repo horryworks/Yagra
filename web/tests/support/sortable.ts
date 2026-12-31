@@ -12,18 +12,26 @@ export function grip(scope: Page | Locator, name: string): Locator {
 
 /** Pick the row up with Space, move it `steps` places (negative is up), and drop it with Space.
  *
- *  ⚠️ It waits as a person would. A key pressed before dnd-kit has measured the list after the
- *  pick-up moves nothing, and a pick-up during the previous drop's animation is not taken — both
- *  were seen, as a drop at the row's own place and no save at all. */
+ *  ⚠️ It waits on what the list says, never on a clock. A key pressed before dnd-kit has measured
+ *  the list moves nothing, and a pick-up during the previous drop's animation is not taken. A fixed
+ *  80 ms pause between keys was not enough on a loaded machine: the drop landed on the row's own
+ *  place and nothing was saved. The live region says `<name>: <n> of <total>.` once the list is
+ *  measured, and says the new place after each step. Each list has its own region, so it is found by
+ *  the row's name. */
 export async function dragByKeys(page: Page, scope: Page | Locator, name: string, steps: number): Promise<void> {
   const lifted = page.locator('.is-dragging');
   await expect(lifted).toHaveCount(0);
   await grip(scope, name).focus();
   await page.keyboard.press('Space');
   await expect(lifted).toHaveCount(1);
+  const says = `${name}: `;
+  const over = page.locator('[id^="DndLiveRegion"]').filter({ hasText: says });
+  await expect(over).toHaveCount(1);
+  let place = Number(/^(\d+) of /.exec(((await over.textContent()) ?? '').split(says)[1] ?? '')?.[1]);
   for (let i = 0; i < Math.abs(steps); i += 1) {
     await page.keyboard.press(steps < 0 ? 'ArrowUp' : 'ArrowDown');
-    await page.waitForTimeout(80);
+    place += Math.sign(steps);
+    await expect(over).toContainText(`${says}${place} of `);
   }
   await page.keyboard.press('Space');
   await expect(lifted).toHaveCount(0);

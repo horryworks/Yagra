@@ -2464,6 +2464,12 @@ pub(crate) const ROUTES: &[(&str, &str, Scoping, Mcp)] = &[
         NO_MCP_WRITE,
     ),
     (
+        "POST",
+        "/api/v1/settings/bus/restart",
+        ADMIN_CFG,
+        NO_MCP_WRITE,
+    ),
+    (
         "PUT",
         "/api/v1/settings/bus/remote",
         ADMIN_CFG,

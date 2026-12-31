@@ -26825,6 +26825,68 @@
         }
       }
     },
+    "/api/v1/settings/bus/restart": {
+      "post": {
+        "tags": [
+          "pollers"
+        ],
+        "summary": "Restart the bus so that it serves the stored certificate.",
+        "description": "A reissued certificate is stored at once and served only after the bus has been restarted. This\nrestarts it and changes nothing else: the certificate is not reissued again, and the secret\npollers connect with stays the same. The bus, this core and the co-located poller are recreated,\nso monitoring stops for as long as that takes. A fleet-wide maintenance window is opened first.",
+        "operationId": "restart_bus",
+        "responses": {
+          "202": {
+            "description": "Accepted; the bus is being recreated and this core will restart",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BusRestartAccepted"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role lacks ManageSystem",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "An upgrade or another bus change is already running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No updater is deployed, it is switched off, or it is too old to restart the bus (`bus_restart_unsupported`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/settings/ldap": {
       "get": {
         "tags": [
@@ -35044,9 +35106,14 @@
         "description": "The bus, as Settings ▸ Pollers shows it.",
         "required": [
           "remote_enabled",
-          "can_switch"
+          "can_switch",
+          "can_restart"
         ],
         "properties": {
+          "can_restart": {
+            "type": "boolean",
+            "description": "Whether the bus can be restarted from here so that it serves a reissued certificate.\n`false` in every case `can_switch` is, and also when this deployment's updater is too old\nto know the operation."
+          },
           "can_switch": {
             "type": "boolean",
             "description": "Whether the switch below can be operated. `false` means the updater sidecar that performs it\nis not deployed, is switched off, or has stopped reporting — the certificate is still\nreadable, but turning remote acceptance on or off needs a shell on the host."
@@ -35065,6 +35132,26 @@
           "remote_enabled": {
             "type": "boolean",
             "description": "Whether this core is talking to the bus over TLS, which is what accepting remote-site\npollers requires."
+          }
+        }
+      },
+      "BusRestartAccepted": {
+        "type": "object",
+        "description": "What restarting the bus returns.",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Identifier for this change, matching the run reported by the upgrade status endpoint."
+          },
+          "maintenance_window_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The fleet-wide maintenance window opened for the duration, or `null` if one could not be\nopened. Monitoring stops for as long as the bus is being recreated."
           }
         }
       },

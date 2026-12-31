@@ -136,6 +136,12 @@ async fn execute_table_walk(
     // ⚠️ **A slow device that returned no rows still speaks.** `Deadline` with nothing collected is
     // an agent that answers too slowly to finish a column, and `snmp_up` reads `1` for it — silencing
     // that case would put back the 14 days nobody noticed.
+    //
+    // 🚨 **A walk that ran to its end with no rows does not** (ADR-196). A device that refuses every
+    // request - a v3 user it does not accept, a view that hides the tables - ends each column with
+    // an error, which is an answer and not a truncation, so this used to read `1`: "the walk is
+    // complete" over a device whose whole table is missing. Silence and refusal are both
+    // `snmp_up`'s to report.
     let mut spoke = false;
     match walker
         .walk(
@@ -150,7 +156,7 @@ async fn execute_table_walk(
             let stopped = walk.stopped;
             answered = !walk.rows.is_empty();
             truncated = stopped;
-            spoke = answered || stopped != Some(Truncation::Silent);
+            spoke = answered || stopped == Some(Truncation::Deadline);
             for row in walk.rows {
                 // 🚨 **An inventory column can be TWO things at once and must feed both.**
                 //
@@ -1300,7 +1306,26 @@ mod tests {
         assert_eq!(r.outcome, CheckOutcome::Unreachable);
     }
 
-    /// The accepting side of the two above. A device that answered some columns and then went
+    /// A device that refuses every request ends its walk with no rows and nothing truncated, which
+    /// used to be reported as a complete walk (ADR-196).
+    #[tokio::test]
+    async fn a_walk_that_ends_with_no_rows_is_not_called_complete() {
+        let t = FakeTransport::reachable(1.0);
+        let r = execute(&catalog_table_job(), &t, 1_000).await;
+        assert_eq!(sample(&r, METRIC_SNMP_WALK_COMPLETE), None);
+        assert_eq!(r.outcome, CheckOutcome::Unreachable);
+    }
+
+    /// An agent too slow to finish one column returns no rows either, and it is the one empty walk
+    /// that still has to say so.
+    #[tokio::test]
+    async fn a_slow_device_with_no_rows_still_reports_incomplete() {
+        let t = FakeTransport::reachable(1.0).with_truncated_walks(Truncation::Deadline);
+        let r = execute(&catalog_table_job(), &t, 1_000).await;
+        assert_eq!(sample(&r, METRIC_SNMP_WALK_COMPLETE), Some(0.0));
+    }
+
+    /// The accepting side of the ones above. A device that answered some columns and then went
     /// quiet *did* speak, so its walk is still reported incomplete — without this, a gauge that is
     /// never emitted at all would satisfy both tests above.
     #[tokio::test]

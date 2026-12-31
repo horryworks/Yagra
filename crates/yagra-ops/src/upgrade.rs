@@ -177,6 +177,10 @@ pub struct UpdaterHeartbeat {
     /// reason as [`Self::sflow`].
     #[serde(default)]
     pub netflow: bool,
+    /// Whether this sidecar's [`Command::Bus`] knows the `restart` mode (ADR-065 Inc.11), declared
+    /// for the same reason as [`Self::sflow`]: an older one refuses the mode by name.
+    #[serde(default)]
+    pub bus_restart: bool,
 }
 
 /// What core is asking the updater to do.
@@ -199,6 +203,8 @@ pub enum Command {
     Refresh,
     /// Turn acceptance of remote-site pollers on or off (ADR-065): rewrite the allow-listed bus
     /// variables in the host's `.env` and recreate `nats`, `core` and `poller` from them.
+    /// Its third mode, `restart` (ADR-065 Inc.11), changes no variable and only recreates them, so
+    /// that `nats` reads the certificate stored since it started.
     ///
     /// The only command that installs no image. It is here rather than in a mechanism of its own
     /// because the capability it needs — write a file in the deployment directory and run

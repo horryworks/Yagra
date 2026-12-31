@@ -8,7 +8,7 @@
 // in a closure, so it can only follow a theme switch by the instance being rebuilt.
 // Supports a single series (`values`) or multiple (`series`), and resizes to its container width.
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import uPlot from 'uplot';
 import 'uplot/dist/uPlot.min.css';
@@ -20,7 +20,7 @@ import { formatTimestamp } from '../../lib/format';
 import { LABEL_ROTATION, gutterLabels, labelFits, mirrorLayout, type MirrorAxis } from './mirror';
 import { usePrefsStore } from '../../prefs';
 import { PALETTE } from './palette';
-import { MIN_PLOT_HEIGHT, fillSplit } from './fillLayout';
+import { MIN_PLOT_HEIGHT, fillSplit, showsTimeAxis } from './fillLayout';
 import { displayTimeZone } from '../../lib/timeZone';
 
 /** Static fallbacks for the `--series-*` tokens, used only if computed style can't resolve them
@@ -200,6 +200,10 @@ export function MetricChart({
     ...(referenceBands ?? []).map((b) => `${b.from}:${b.to}:${b.color}`),
   ].join('|');
 
+  // Bumped when a `fill` pane is resized across the height that decides the time axis. uPlot reads
+  // an axis's `show` once, so crossing it needs a new instance; the effect below reads the pane.
+  const [axisRebuild, setAxisRebuild] = useState(0);
+
   // ── Create (or structurally rebuild) the uPlot instance ──────────────────────────────────
   useEffect(() => {
     const el = ref.current;
@@ -244,13 +248,16 @@ export function MetricChart({
         }),
     };
 
+    // A short pane gives the time labels' room to the lines (`fillLayout.ts`).
+    const timeAxis = !fill || showsTimeAxis(el.clientHeight || height);
+
     const opts: uPlot.Options = {
       title,
       width: el.clientWidth || 460,
       height: fill
         ? Math.max(MIN_PLOT_HEIGHT, (el.clientHeight || height) - FILL_CHROME_ESTIMATE)
         : height,
-      axes: [axis, yAxis],
+      axes: [{ ...axis, show: timeAxis }, yAxis],
       // The time axis and the legend read the display zone (ADR-221). Read once per instance:
       // `AppShell` remounts the page when the zone changes, which rebuilds the chart.
       tzDate: (ts: number) => uPlot.tzDate(new Date(ts * 1000), displayTimeZone()),
@@ -455,6 +462,10 @@ export function MetricChart({
     const applySize = () => {
       const w = el.clientWidth;
       if (w <= 0) return;
+      if (fill && el.clientHeight > 0 && showsTimeAxis(el.clientHeight) !== timeAxis) {
+        setAxisRebuild((n) => n + 1);
+        return;
+      }
       plot.setSize({ width: w, height: fill ? plotHeight() : height });
     };
     // Correct the first-paint estimate now that the real chrome elements are in the DOM.
@@ -475,7 +486,7 @@ export function MetricChart({
     };
     // Rebuild only on a structural/theme-affecting change; data & ranges update in place below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [structKey, height]);
+  }, [structKey, height, axisRebuild]);
 
   // ── Update data, axis ranges, and the reference line in place (no rebuild per poll tick) ──
   useEffect(() => {

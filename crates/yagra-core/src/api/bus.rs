@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! The core⇄poller bus, as an operator sees it (ADR-065) — Settings ▸ Pollers.
 //!
-//! Three endpoints: read the certificate remote sites must pin, mint a replacement covering a new
-//! site's address, and turn acceptance of remote-site pollers on or off.
+//! Four endpoints: read the certificate remote sites must pin, mint a replacement covering a new
+//! site's address, restart the bus so it serves that replacement, and turn acceptance of
+//! remote-site pollers on or off.
 //!
 //! ## Why this is a screen at all
 //!
@@ -14,7 +15,7 @@
 //! working and only the remote sites go silent. Moving the whole thing behind these endpoints is
 //! what removes the class of failure, not just the typing.
 //!
-//! ## All three take `RequireManageSystem`
+//! ## All four take `RequireManageSystem`
 //!
 //! This is deployment infrastructure, the same class as TLS and upgrades — and the switch reaches
 //! the updater sidecar, which holds the Docker socket. An Admin is unscoped by construction, so
@@ -43,7 +44,7 @@ use crate::certs::server_cert::CertError;
 use yagra_ops::upgrade::Command;
 
 #[derive(OpenApi)]
-#[openapi(paths(get_bus, regenerate_bus_cert, set_bus_remote))]
+#[openapi(paths(get_bus, regenerate_bus_cert, restart_bus, set_bus_remote))]
 pub(super) struct Doc;
 
 pub(super) fn routes() -> Router<ApiState> {
@@ -53,6 +54,7 @@ pub(super) fn routes() -> Router<ApiState> {
             "/api/v1/settings/bus/certificate",
             post(regenerate_bus_cert),
         )
+        .route("/api/v1/settings/bus/restart", post(restart_bus))
         .route("/api/v1/settings/bus/remote", put(set_bus_remote))
 }
 
@@ -83,6 +85,10 @@ pub(crate) struct BusResponse {
     /// is not deployed, is switched off, or has stopped reporting — the certificate is still
     /// readable, but turning remote acceptance on or off needs a shell on the host.
     can_switch: bool,
+    /// Whether the bus can be restarted from here so that it serves a reissued certificate.
+    /// `false` in every case `can_switch` is, and also when this deployment's updater is too old
+    /// to know the operation.
+    can_restart: bool,
 }
 
 /// Which names a regenerated bus certificate should cover.
@@ -127,6 +133,16 @@ pub(crate) struct BusRemoteAccepted {
     ca_certificate: Option<String>,
 }
 
+/// What restarting the bus returns.
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+pub(crate) struct BusRestartAccepted {
+    /// Identifier for this change, matching the run reported by the upgrade status endpoint.
+    id: String,
+    /// The fleet-wide maintenance window opened for the duration, or `null` if one could not be
+    /// opened. Monitoring stops for as long as the bus is being recreated.
+    maintenance_window_id: Option<String>,
+}
+
 /// The bus certificate and whether this deployment accepts remote-site pollers.
 #[utoipa::path(
     get, path = "/api/v1/settings/bus", tag = "pollers",
@@ -149,10 +165,12 @@ async fn get_bus(
             "failed to read the bus certificate",
         )
     })?;
+    let can_switch = switch_ready(upgrade.as_deref()).await;
     Ok(Json(BusResponse {
         certificate,
         remote_enabled: remote_enabled(),
-        can_switch: switch_ready(upgrade.as_deref()).await,
+        can_switch,
+        can_restart: can_switch && upgrade.as_deref().is_some_and(knows_restart),
     }))
 }
 
@@ -189,11 +207,76 @@ async fn regenerate_bus_cert(
         "the bus certificate was reissued — every remote poller must be given the new one, and the \
          bus serves it only after it is restarted"
     );
+    let can_switch = switch_ready(upgrade.as_deref()).await;
     Ok(Json(BusResponse {
         certificate: Some(certificate),
         remote_enabled: remote_enabled(),
-        can_switch: switch_ready(upgrade.as_deref()).await,
+        can_switch,
+        can_restart: can_switch && upgrade.as_deref().is_some_and(knows_restart),
     }))
+}
+
+/// Restart the bus so that it serves the stored certificate.
+///
+/// A reissued certificate is stored at once and served only after the bus has been restarted. This
+/// restarts it and changes nothing else: the certificate is not reissued again, and the secret
+/// pollers connect with stays the same. The bus, this core and the co-located poller are recreated,
+/// so monitoring stops for as long as that takes. A fleet-wide maintenance window is opened first.
+// Its own operation rather than `PUT …/remote` with `enabled: true`, which reissues the certificate
+// and draws a new shared secret: pressed after a reissue, that would void the file the operator had
+// just handed to the sites, and cut off every site on the shared secret (ADR-065 Inc.11).
+#[utoipa::path(
+    post, path = "/api/v1/settings/bus/restart", tag = "pollers",
+    responses(
+        (status = 202, description = "Accepted; the bus is being recreated and this core will restart", body = BusRestartAccepted),
+        (status = 401, description = "No valid bearer token", body = super::error::ErrorBody),
+        (status = 403, description = "Role lacks ManageSystem", body = super::error::ErrorBody),
+        (status = 409, description = "An upgrade or another bus change is already running", body = super::error::ErrorBody),
+        (status = 503, description = "No updater is deployed, it is switched off, or it is too old to restart the bus (`bus_restart_unsupported`)", body = super::error::ErrorBody),
+    ),
+)]
+async fn restart_bus(
+    _guard: RequireManageSystem,
+    upgrade: Upgrade,
+    admin: Admin,
+    caller: Option<Caller>,
+) -> ApiResult<(axum::http::StatusCode, Json<BusRestartAccepted>)> {
+    let now = chrono::Utc::now().timestamp();
+    super::upgrade::reachable(&upgrade, now).await?;
+    if !knows_restart(&upgrade) {
+        return Err(ApiError::unavailable(
+            "bus_restart_unsupported",
+            "this deployment's updater is too old to restart the bus; upgrade first",
+        ));
+    }
+    let by = caller
+        .as_ref()
+        .map_or_else(|| "unknown".to_owned(), |c| c.0.username.clone());
+    let id = uuid::Uuid::new_v4().to_string();
+    let window = super::upgrade::open_window_then_request(
+        upgrade.0,
+        std::sync::Arc::clone(&admin.maintenance),
+        super::upgrade::Handoff {
+            window_name: "Restarting the bus".to_owned(),
+            window_at: super::upgrade::WindowAt::HandOff,
+            command: Command::Bus,
+            id: id.clone(),
+            tag: None,
+            by: by.clone(),
+            now,
+            extra: vec![("bus_mode".to_owned(), "restart".to_owned())],
+            what: "hand the bus restart to the updater",
+        },
+    )
+    .await?;
+    tracing::warn!(run = %id, by = %by, "bus restart requested; the bus and core will restart");
+    Ok((
+        axum::http::StatusCode::ACCEPTED,
+        Json(BusRestartAccepted {
+            id,
+            maintenance_window_id: window.map(|w| w.to_string()),
+        }),
+    ))
 }
 
 /// Turn acceptance of remote-site pollers on or off.
@@ -359,6 +442,11 @@ async fn switch_ready(upgrade: Option<&yagra_ops::upgrade::UpgradeRepo>) -> bool
     }
 }
 
+/// Does the running updater say it knows how to restart the bus without changing it?
+fn knows_restart(upgrade: &yagra_ops::upgrade::UpgradeRepo) -> bool {
+    upgrade.heartbeat().is_some_and(|h| h.bus_restart)
+}
+
 /// Is this core's own bus connection encrypted?
 ///
 /// Reads `YAGRA_BUS_URL`, which the composition sets per service. Reporting the running state rather
@@ -452,6 +540,7 @@ mod tests {
             "/api/v1/settings/bus/certificate",
             r#"{"names":["yagra.example.net"]}"#,
         ),
+        ("POST", "/api/v1/settings/bus/restart", ""),
         (
             "PUT",
             "/api/v1/settings/bus/remote",
@@ -583,7 +672,7 @@ mod tests {
             .expect("the deploy composition holds the updater's script");
         let line = compose
             .lines()
-            .find(|l| l.contains("up -d bus-init"))
+            .find(|l| l.contains("up -d $$FRESH bus-init"))
             .expect("the bus change still recreates the bus services");
         for svc in ["nats", "core", "poller", "web"] {
             assert!(
@@ -593,6 +682,29 @@ mod tests {
                  502 to every API call afterwards. Offending line: {line}"
             );
         }
+    }
+
+    /// The updater's half of the restart (ADR-065 Inc.11): it declares the mode, accepts it, changes
+    /// no variable for it, and forces the recreate. Without the force compose finds nothing changed
+    /// and leaves the bus on the old certificate while the run reports success.
+    #[test]
+    fn the_updater_restarts_the_bus_without_changing_a_variable() {
+        let compose = std::fs::read_to_string("../../docker-compose.deploy.yml")
+            .expect("the deploy composition holds the updater's script");
+        assert!(compose.contains(r#""bus_restart":true"#), "not declared");
+        assert!(
+            compose.contains(r#"case "$$BUSMODE" in on|off|restart) ;;"#),
+            "the updater refuses the mode core sends"
+        );
+        let arm = compose
+            .split_once(r#"if [ "$$MODE" = "restart" ]; then"#)
+            .expect("the bus script has a restart branch")
+            .1
+            .split_once(r#"elif [ "$$MODE" = "on" ]"#)
+            .expect("…followed by the switch-on branch")
+            .0;
+        assert!(arm.contains("FRESH=--force-recreate"), "{arm}");
+        assert!(!arm.contains("set_env"), "a restart rewrites .env: {arm}");
     }
 
     /// The mirror this feature creates: **core draws the password, the updater decides whether to
@@ -666,5 +778,62 @@ mod tests {
         .await;
         assert_eq!(status, axum::http::StatusCode::OK, "{body}");
         assert_eq!(yagra_base::pgtest::rows(&pool, "bus_tls_config").await, 1);
+    }
+
+    /// Restarting the bus is accepted, asks for a restart and nothing else, and leaves the stored
+    /// certificate alone. An updater that does not declare the mode is never asked.
+    #[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn restarting_the_bus_hands_over_a_restart_and_keeps_the_certificate(pool: sqlx::PgPool) {
+        use crate::api::tests_support::{account_token, live_state_with_upgrade_dir, send};
+        let dir = std::env::temp_dir().join(format!("yagra-bus-api-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).expect("make the hand-off dir");
+        let heartbeat = |declared: &str| {
+            let now = chrono::Utc::now().timestamp();
+            std::fs::write(
+                dir.join("current.json"),
+                format!(
+                    r#"{{"written_at":{now},"repo":"r","check_interval_secs":86400,"allow_bundle":false,"paused":false,"local_pollers":[]{declared}}}"#
+                ),
+            )
+            .expect("write the heartbeat");
+        };
+        heartbeat("");
+        let st = live_state_with_upgrade_dir(pool, dir.clone()).await;
+        let (tok, _) = account_token(&st, "fixture-admin", Role::Admin).await;
+        let (status, reissued) = send(
+            &st,
+            "POST",
+            "/api/v1/settings/bus/certificate",
+            &tok,
+            Some(serde_json::json!({ "names": ["yagra.invalid"] })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{reissued}");
+        assert_eq!(reissued["can_restart"], false);
+
+        let path = "/api/v1/settings/bus/restart";
+        let (status, body) = send(&st, "POST", path, &tok, None).await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+        assert_eq!(body["error"]["code"], "bus_restart_unsupported");
+        assert!(!dir.join("request").exists(), "an old updater was asked");
+
+        heartbeat(r#","bus_restart":true"#);
+        let (status, body) = send(&st, "POST", path, &tok, None).await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+        assert!(body["maintenance_window_id"].is_string(), "{body}");
+        let request = std::fs::read_to_string(dir.join("request")).expect("request written");
+        assert!(request.contains("command=bus\n"), "{request}");
+        assert!(request.contains("bus_mode=restart\n"), "{request}");
+        assert!(!request.contains("password"), "{request}");
+
+        let (_, after) = send(&st, "GET", "/api/v1/settings/bus", &tok, None).await;
+        assert_eq!(after["can_restart"], true);
+        assert_eq!(
+            after["certificate"]["fingerprint_sha256"],
+            reissued["certificate"]["fingerprint_sha256"],
+            "the restart reissued the certificate the sites were just given"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

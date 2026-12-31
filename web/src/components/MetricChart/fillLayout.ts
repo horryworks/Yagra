@@ -16,6 +16,18 @@ export const LEGEND_MAX_SHARE = 0.35;
 /** The legend is never capped below one line of entries, or a two-series chart would scroll. */
 export const LEGEND_MIN_CAP = 24;
 
+/** The shortest pane, in px, that still draws the time axis's labels.
+ *
+ *  A one-row dashboard card leaves a pane of about 167px, and the labels under the plot took close
+ *  to half of what the lines could have had. Such a card gives that room to the lines; the legend's
+ *  time row still says when, for the cursor and for the latest point (ADR-069 Inc.3). */
+export const TIME_AXIS_MIN_PANE = 220;
+
+/** Whether a `fill` chart in a pane this tall draws its time axis. */
+export function showsTimeAxis(paneHeight: number): boolean {
+  return paneHeight >= TIME_AXIS_MIN_PANE;
+}
+
 export interface FillSplit {
   /** The `max-height` to give the legend, in px. */
   legendCap: number;

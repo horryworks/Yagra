@@ -25,7 +25,15 @@ import { FieldGroup, Fields } from '../components/ui/FormLayout';
 import { Stack } from '../components/ui/Page';
 import { Callout } from '../components/ui/Section';
 import { StepFrame } from '../components/ui/StepFrame';
-import { busCertState, externalBusNames, parseBusNames } from '../lib/busCert';
+import {
+  busCertState,
+  busChangeSettled,
+  externalBusNames,
+  hasHandoff,
+  offersBusRestart,
+  parseBusNames,
+  type BusChange,
+} from '../lib/busCert';
 import { formatExactTime } from '../lib/format';
 import { done } from '../lib/submitState';
 import { useSubmit } from '../lib/useSubmit';
@@ -34,6 +42,10 @@ import { FormError, FormFooter } from '../components/ui/FormFooter';
 /** The confirmation stays up a little longer than elsewhere: this is a secret shown once, and the
  *  operator needs to *see* that the copy happened before they close the dialog. */
 const SECRET_COPY_FLASH_MS = 1400;
+
+/** How often, and for how long, the panel re-reads the bus after asking for a change. */
+const CHANGE_POLL_MS = 5_000;
+const CHANGE_WAIT_MS = 5 * 60_000;
 
 /** Reissue the certificate with names an operator supplies. No restart: the stored certificate
  *  changes immediately and the bus serves it when it is next recreated, which the dialog says. */
@@ -148,6 +160,33 @@ function SwitchModal({
   );
 }
 
+/** Restart the bus so it serves the stored certificate. The certificate and the shared secret stay as
+ *  they are, so there is nothing to type and nothing to hand out. */
+function RestartModal({ onClose, onAccepted }: { onClose: () => void; onAccepted: () => void }) {
+  const { t } = useTranslation('system');
+  const form = useSubmit({ errorFallback: t('pollers.bus.restart.failed'), onDone: onAccepted });
+  const go = () => form.submit(() => api.restartBus().then(() => done(undefined)));
+  return (
+    <Modal
+      title={t('pollers.bus.restart.title')}
+      onClose={onClose}
+      footer={
+        <FormFooter
+          form={form}
+          onClose={onClose}
+          onSubmit={go}
+          submitLabel={t('pollers.bus.restart.submit')}
+        />
+      }
+    >
+      <Fields>
+        <Callout tone="warning">{t('pollers.bus.outage')}</Callout>
+        <FormError form={form} />
+      </Fields>
+    </Modal>
+  );
+}
+
 /** What the site needs, shown once. Closing this dialog is the last time the secret exists. */
 function HandoffModal({
   accepted,
@@ -216,6 +255,9 @@ export function BusPanel() {
   const [reissuing, setReissuing] = useState(false);
   const [switching, setSwitching] = useState<boolean | null>(null);
   const [accepted, setAccepted] = useState<BusRemoteAccepted | null>(null);
+  const [restarting, setRestarting] = useState(false);
+  // The change the bus is being recreated for, until its state says it took effect.
+  const [change, setChange] = useState<BusChange | null>(null);
 
   useEffect(() => {
     if (!canSystem) {
@@ -235,6 +277,27 @@ export function BusPanel() {
       live = false;
     };
   }, [canSystem]);
+
+  // Core restarts under this page, so a read that fails here is expected and says nothing. The wait
+  // is bounded: a change that never takes effect leaves the panel showing the state it is really in.
+  useEffect(() => {
+    if (!change) return;
+    const until = Date.now() + CHANGE_WAIT_MS;
+    const timer = setInterval(() => {
+      if (Date.now() > until) {
+        setChange(null);
+        return;
+      }
+      api
+        .getBus()
+        .then((s) => {
+          setStatus(s);
+          if (busChangeSettled(change, s)) setChange(null);
+        })
+        .catch(() => undefined);
+    }, CHANGE_POLL_MS);
+    return () => clearInterval(timer);
+  }, [change]);
 
   if (!canSystem || available === false) return null;
 
@@ -257,6 +320,11 @@ export function BusPanel() {
       actions={
         status && (
           <>
+            {!change && offersBusRestart(status) && (
+              <Button variant="primary" onClick={() => setRestarting(true)}>
+                {t('pollers.bus.restart.action')}
+              </Button>
+            )}
             <Button variant="outline" onClick={() => setReissuing(true)}>
               {t('pollers.bus.reissue.action')}
             </Button>
@@ -290,7 +358,13 @@ export function BusPanel() {
         )}
       </div>
 
-      {status && !status.can_switch && (
+      {change && (
+        <p className="form-status" role="status">
+          {t('pollers.bus.handoff.restarting')}
+        </p>
+      )}
+
+      {status && !change && !status.can_switch && (
         <p className="form-status">{t('pollers.bus.noSwitch')}</p>
       )}
 
@@ -356,8 +430,19 @@ export function BusPanel() {
           currentSans={cert?.sans ?? []}
           onClose={() => setSwitching(null)}
           onAccepted={(a) => {
+            setChange(switching ? 'on' : 'off');
             setSwitching(null);
-            setAccepted(a);
+            // Turning acceptance off hands out nothing, so there is no dialog to open.
+            setAccepted(hasHandoff(a) ? a : null);
+          }}
+        />
+      )}
+      {restarting && (
+        <RestartModal
+          onClose={() => setRestarting(false)}
+          onAccepted={() => {
+            setRestarting(false);
+            setChange('restart');
           }}
         />
       )}

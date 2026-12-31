@@ -10,6 +10,27 @@
 
 ## Unreleased
 
+### New Features
+- **Restart the bus from Settings ▸ Pollers.** After the bus certificate is reissued, the panel says a
+  restart is pending and now has a button for it. It makes the bus serve the stored certificate without
+  issuing a new one or changing the shared secret, so connected sites keep working. Monitoring stops for
+  about a minute and a maintenance window opens by itself. API: `POST /api/v1/settings/bus/restart`;
+  `GET /api/v1/settings/bus` gains `can_restart`, which is false until the updater on the host supports it.
+
+### Improvements
+- **Low graph cards give the lines more room.** A card too short for both drops the time labels under the
+  graph and keeps the legend. The time still shows on hover.
+- **Fewer false "SNMP not responding" alerts over SNMPv3.** A device that answered last time gets one
+  more try when its SNMPv3 handshake times out. The new counter `yagra_snmp_v3_handshake_retries_total`
+  says how often that helped.
+
+### Bug Fixes
+- **SNMPv3 tables no longer lose columns after a slow answer.** A late answer could be taken for the next
+  one, and the columns after it went missing. The poller now opens a new session after a timeout.
+- **`snmp_walk_complete` is no longer 1 for a device that answered nothing.** The metric now has a gap
+  there.
+- **Turning remote pollers off no longer opens an empty "hand these to the site" dialog.**
+
 ## v0.3.117 — Juniper Mist monitored as a Beta, a Support screen that sends the developers a report and shows their answer, and a search that finds the switch port a host is plugged into
 
 ### New Features

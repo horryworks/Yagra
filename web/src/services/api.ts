@@ -13,6 +13,7 @@ import type {
   Join,
   TagMatch,
   BusRemoteAccepted,
+  BusRestartAccepted,
   BusStatus,
   AlertHistoryQuery,
   AlertHistoryRow,
@@ -3392,6 +3393,10 @@ export const api = {
    *  The stored certificate changes immediately; the bus serves it only after it is restarted. */
   regenerateBusCert: (names: string[]): Promise<BusStatus> =>
     apiPost('/api/v1/settings/bus/certificate', { body: { names } }),
+
+  /** Restart the bus so that it serves the stored certificate. Reissues nothing and changes no
+   *  secret; like the switch below, this core restarts underneath the request. */
+  restartBus: (): Promise<BusRestartAccepted> => apiPost('/api/v1/settings/bus/restart'),
 
   /** Turn acceptance of remote-site pollers on or off. The bus, core and the co-located poller are
    *  recreated, so monitoring stops for the duration and this core restarts — expect the request to

@@ -9,7 +9,7 @@
 // answer it before the operator drives to the site, which means comparing what they typed against
 // what the certificate carries, here.
 
-import type { BusTlsView } from '../types/api';
+import type { BusRemoteAccepted, BusStatus, BusTlsView } from '../types/api';
 import { eqIgnoreAsciiCase, trimLikeCore } from './coreText';
 
 /** How close to expiry the card starts warning. A bus certificate is not renewed automatically —
@@ -44,6 +44,36 @@ export function busCertState(cert: BusTlsView | null | undefined): BusCertState 
   if (!cert.materialized) return 'not_materialized';
   if (cert.expires_in_days <= BUS_CERT_WARN_DAYS) return 'expiring';
   return 'ok';
+}
+
+/** Whether to offer "restart the bus": a certificate is stored that the running bus does not serve.
+ *
+ *  Only while remote pollers are accepted. With acceptance off the bus serves no certificate at all,
+ *  and turning it on restarts the bus anyway. */
+export function offersBusRestart(status: BusStatus | null): boolean {
+  if (!status) return false;
+  return (
+    status.remote_enabled &&
+    status.can_restart &&
+    busCertState(status.certificate) === 'not_materialized'
+  );
+}
+
+/** What was asked of the bus: acceptance on, acceptance off, or a restart that changes neither. */
+export type BusChange = 'on' | 'off' | 'restart';
+
+/** Has `change` taken effect, as far as the bus's own state says? The restart answers this from the
+ *  certificate the bus reads, the other two from whether core is talking to the bus over TLS. */
+export function busChangeSettled(change: BusChange, status: BusStatus): boolean {
+  if (change === 'restart') return status.certificate?.materialized ?? false;
+  return status.remote_enabled === (change === 'on');
+}
+
+/** Is there anything to hand to a site? Turning acceptance off returns neither the secret nor the
+ *  certificate, and a dialog titled "Give this to the site" with nothing in it is what that used to
+ *  open. */
+export function hasHandoff(accepted: BusRemoteAccepted): boolean {
+  return Boolean(accepted.poller_secret || accepted.ca_certificate);
 }
 
 /** Split what the operator typed into subject alternative names.

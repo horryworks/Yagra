@@ -2338,6 +2338,9 @@ export type BusStatus = components['schemas']['BusResponse'];
 /** What flipping the switch returns. `poller_secret` is shown once and never again. */
 export type BusRemoteAccepted = components['schemas']['BusRemoteAccepted'];
 
+/** What restarting the bus returns. */
+export type BusRestartAccepted = components['schemas']['BusRestartAccepted'];
+
 // ── WebUI TLS certificate (ADR-044) ─────────────────────────────────────────────────────────────
 
 /** The certificate the WebUI is serving (`GET /api/v1/settings/tls`). Never carries the key. */

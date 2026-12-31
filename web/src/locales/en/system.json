@@ -211,6 +211,12 @@
         "afterward": "Every site must be given the new certificate before it can reconnect.",
         "failed": "failed to reissue the bus certificate"
       },
+      "restart": {
+        "action": "Restart the bus…",
+        "title": "Restart the bus",
+        "submit": "Restart",
+        "failed": "failed to restart the bus"
+      },
       "enable": {
         "action": "Accept remote pollers",
         "title": "Accept remote pollers",

@@ -18,7 +18,10 @@ use crate::{
     SnmpValue, TransportError,
 };
 use snmp2::{v3, AsyncSession, Oid, Value};
+use std::collections::HashSet;
+use std::future::Future;
 use std::net::{IpAddr, SocketAddr};
+use std::sync::{LazyLock, Mutex, PoisonError};
 use std::time::Duration;
 use yagra_common::oid::tail_subids;
 
@@ -52,9 +55,94 @@ const AGENT_SAID_NOTHING: ColumnOutcome = ColumnOutcome::Failed;
 /// The agent answered — including by complaining. See [`AGENT_SAID_NOTHING`].
 const AGENT_ANSWERED: ColumnOutcome = ColumnOutcome::Answered;
 
+/// How many devices [`HeardFrom`] remembers. Past it a new device is simply not retried, which is
+/// what every device got before the memory existed.
+const MAX_HEARD_FROM: usize = 100_000;
+
+/// The devices whose last engine discovery was answered (ADR-268 Inc.1).
+///
+/// Addresses only: no engine id, no counters, nothing derived from a credential. It decides one
+/// thing, whether a discovery that times out is worth asking once more, and it is this process's
+/// own: a poller that restarts re-learns it from the first answer.
+#[derive(Default)]
+struct HeardFrom(Mutex<HashSet<IpAddr>>);
+
+impl HeardFrom {
+    fn knows(&self, target: IpAddr) -> bool {
+        self.lock().contains(&target)
+    }
+
+    fn answered(&self, target: IpAddr) {
+        let mut heard = self.lock();
+        if heard.len() < MAX_HEARD_FROM {
+            heard.insert(target);
+        }
+    }
+
+    fn went_silent(&self, target: IpAddr) {
+        self.lock().remove(&target);
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, HashSet<IpAddr>> {
+        // One insert or remove at a time, so a panic elsewhere cannot leave it half-changed.
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+static HEARD_FROM: LazyLock<HeardFrom> = LazyLock::new(HeardFrom::default);
+
 /// Open a v3 session against `target` and run engine discovery (id/boots/time) — required
-/// before authenticated requests.
+/// before authenticated requests. A discovery that times out is asked once more when this device
+/// answered the last one ([`handshake`]).
 pub(crate) async fn open_session(
+    target: IpAddr,
+    params: &SnmpV3Params,
+    timeout: Duration,
+) -> Result<AsyncSession, TransportError> {
+    handshake(&HEARD_FROM, target, || open_once(target, params, timeout)).await
+}
+
+/// Run `attempt`, and run it once more if it timed out against a device that answered last time.
+///
+/// Engine discovery is one unauthenticated datagram each way, sent at the start of every job, so
+/// one lost packet used to fail the whole poll: every SNMPv3 failure measured on a WAN-attached
+/// firewall over 28 hours was this one (ADR-268).
+///
+/// 🚨 **Only a device that answered last time is asked twice, and only until it fails twice.** A
+/// device that is down would otherwise hold its poll permit for two timeouts on every job for as
+/// long as the outage lasts, which is when permits are scarcest (ADR-110). As it is, going silent
+/// costs one extra timeout, once.
+///
+/// Each attempt opens its own socket, so the late reply to the first cannot be read as the answer
+/// to the second (ADR-161).
+async fn handshake<S, F, Fut>(
+    heard: &HeardFrom,
+    target: IpAddr,
+    mut attempt: F,
+) -> Result<S, TransportError>
+where
+    F: FnMut() -> Fut,
+    Fut: Future<Output = Result<S, TransportError>>,
+{
+    let mut opened = attempt().await;
+    if matches!(opened, Err(TransportError::HandshakeTimeout(_))) && heard.knows(target) {
+        opened = attempt().await;
+        let outcome = if opened.is_ok() { "answered" } else { "failed" };
+        metrics::counter!("yagra_snmp_v3_handshake_retries_total", "outcome" => outcome)
+            .increment(1);
+        tracing::debug!(%target, outcome, "snmp v3 engine discovery asked again");
+    }
+    match &opened {
+        // A refusal is an answer: the device is there.
+        Ok(_) | Err(TransportError::HandshakeRefused { .. }) => heard.answered(target),
+        Err(TransportError::HandshakeTimeout(_)) => heard.went_silent(target),
+        Err(_) => {}
+    }
+    opened
+}
+
+/// One attempt at [`open_session`].
+async fn open_once(
     target: IpAddr,
     params: &SnmpV3Params,
     timeout: Duration,
@@ -270,6 +358,146 @@ pub async fn snmp_get_v3_strings(
         .collect())
 }
 
+/// What one GETBULK produced.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PageReply {
+    /// The agent answered, and its varbinds went to the visitor.
+    Answered,
+    /// The agent answered by complaining. See [`AGENT_SAID_NOTHING`].
+    Complained,
+    /// Nothing came back inside the timeout.
+    Silent,
+}
+
+/// Handed each varbind of a page in order; returns whether to go on to the next one.
+type Visit<'v> = dyn FnMut(&Oid<'_>, &Value<'_>) -> bool + Send + 'v;
+
+/// One open session a column walk can page through. A seam for the reason [`ScalarSession`] is
+/// one: `AsyncSession` cannot be driven by a test.
+#[async_trait::async_trait]
+trait BulkSession: Send {
+    async fn page(
+        &mut self,
+        cursor: &Oid<'_>,
+        timeout: Duration,
+        visit: &mut Visit<'_>,
+    ) -> PageReply;
+}
+
+#[async_trait::async_trait]
+impl BulkSession for AsyncSession {
+    async fn page(
+        &mut self,
+        cursor: &Oid<'_>,
+        timeout: Duration,
+        visit: &mut Visit<'_>,
+    ) -> PageReply {
+        let cursor = [cursor];
+        let asked = tokio::time::timeout(timeout, self.getbulk(&cursor, 0, WALK_MAX_REPETITIONS));
+        let pdu = match asked.await {
+            Ok(Ok(pdu)) => pdu,
+            Ok(Err(e)) => {
+                tracing::debug!(error = %e, "snmp v3 table walk failed");
+                return PageReply::Complained;
+            }
+            Err(_) => return PageReply::Silent,
+        };
+        if !matches!(pdu.error_status, 0 | NO_SUCH_NAME) {
+            tracing::debug!(status = pdu.error_status, "snmp v3 table walk refused");
+            return PageReply::Complained;
+        }
+        for (oid, value) in pdu.varbinds {
+            if !visit(&oid, &value) {
+                break;
+            }
+        }
+        PageReply::Answered
+    }
+}
+
+/// Opens another session to the same device.
+#[async_trait::async_trait]
+trait Opener: Send + Sync {
+    type Session: BulkSession;
+    async fn open(&self) -> Result<Self::Session, TransportError>;
+}
+
+/// The device a walk is reading, as [`Opener`] needs it.
+struct Device<'a> {
+    target: IpAddr,
+    params: &'a SnmpV3Params,
+    timeout: Duration,
+}
+
+#[async_trait::async_trait]
+impl Opener for Device<'_> {
+    type Session = AsyncSession;
+
+    /// One attempt, not [`open_session`]'s two: this is asked right after a page went unanswered,
+    /// so a device that has just died must not cost a second timeout to find out.
+    async fn open(&self) -> Result<AsyncSession, TransportError> {
+        open_once(self.target, self.params, self.timeout).await
+    }
+}
+
+/// The session a table walk reads through, replaced after any page that timed out.
+///
+/// 🚨 **A session that timed out is never asked again** (ADR-161 Inc.1). Its reply may still
+/// arrive, `snmp2` reads exactly one datagram per request, and the late one then fails the next
+/// request's id check — so every later column of that walk came back as an error, and the device
+/// looked as if it did not implement them. `raw_read.rs` has always replaced the session; the table
+/// walks kept using it.
+struct WalkSession<O: Opener> {
+    session: Option<O::Session>,
+    opener: O,
+}
+
+impl<'a> WalkSession<Device<'a>> {
+    /// The first session of a walk, which is worth asking for twice.
+    async fn to(
+        target: IpAddr,
+        params: &'a SnmpV3Params,
+        timeout: Duration,
+    ) -> Result<Self, TransportError> {
+        Ok(Self {
+            session: Some(open_session(target, params, timeout).await?),
+            opener: Device {
+                target,
+                params,
+                timeout,
+            },
+        })
+    }
+}
+
+impl<O: Opener> WalkSession<O> {
+    async fn page(
+        &mut self,
+        cursor: &Oid<'_>,
+        timeout: Duration,
+        visit: &mut Visit<'_>,
+    ) -> PageReply {
+        let mut session = match self.session.take() {
+            Some(session) => session,
+            None => match self.opener.open().await {
+                Ok(session) => session,
+                // Recorded as this column's own silence, so a device that has died still ends the
+                // walk after two timeouts, as it did when the second one was spent on a page.
+                Err(TransportError::HandshakeTimeout(_)) => return PageReply::Silent,
+                Err(e) => {
+                    tracing::debug!(error = %e, "snmp v3 session could not be reopened");
+                    return PageReply::Complained;
+                }
+            },
+        };
+        let reply = session.page(cursor, timeout, visit).await;
+        if reply != PageReply::Silent {
+            self.session = Some(session);
+        }
+        reply
+    }
+}
+
 /// Walk numeric table columns from `target` via SNMP v3 (USM) GETBULK — the v3 analogue of
 /// `snmp_walk_v2c`. Each column base yields one numeric row per instance, keyed by ifIndex (a
 /// single trailing sub-id) or a folded synthetic key (multi-index tables). A per-column walk
@@ -281,7 +509,7 @@ pub async fn snmp_walk_v3(
     column_oids: &[String],
     limits: WalkLimits,
 ) -> Result<TableWalk<SnmpTableSample>, TransportError> {
-    let mut session = open_session(target, params, limits.timeout).await?;
+    let mut session = WalkSession::to(target, params, limits.timeout).await?;
     let mut budget = WalkBudget::within(limits);
     // Why the walk stopped is kept, for the reason `snmp_walk_v2c` gives: a `Deadline` here means
     // the caller's configured metric columns were never asked for (ADR-110 Increment 6).
@@ -312,7 +540,7 @@ pub async fn snmp_walk_strings_v3(
     column_oids: &[String],
     limits: WalkLimits,
 ) -> Result<TableWalk<SnmpTableString>, TransportError> {
-    let mut session = open_session(target, params, limits.timeout).await?;
+    let mut session = WalkSession::to(target, params, limits.timeout).await?;
     let mut budget = WalkBudget::within(limits);
     Ok(walk_columns_v3(
         &mut session,
@@ -339,13 +567,13 @@ pub async fn snmp_walk_strings_v3(
 /// `budget` is handed in so that its constructor stays in the text of each public walker, where
 /// `every_multi_column_call_takes_a_budget` reads it. `map` receives the column base as the caller
 /// spelled it, the instance tail, and the value.
-async fn walk_columns_v3<R>(
-    session: &mut AsyncSession,
+async fn walk_columns_v3<O: Opener, R: Send>(
+    session: &mut WalkSession<O>,
     target: IpAddr,
     column_oids: &[String],
     timeout: Duration,
     budget: &mut WalkBudget,
-    map: impl Fn(&str, &[u32], &Value) -> Option<R>,
+    map: impl Fn(&str, &[u32], &Value) -> Option<R> + Send + Sync,
 ) -> TableWalk<R> {
     let mut rows = Vec::new();
     let mut columns = Vec::with_capacity(column_oids.len());
@@ -397,7 +625,7 @@ pub async fn snmp_walk_instances_v3(
     max_rows: usize,
 ) -> Result<crate::InstanceWalk, TransportError> {
     let timeout = limits.timeout;
-    let mut session = open_session(target, params, timeout).await?;
+    let mut session = WalkSession::to(target, params, timeout).await?;
     let mut rows = Vec::new();
     let mut budget = WalkBudget::within(limits);
     // Why the walk stopped, kept rather than dropped so the caller can be told the
@@ -477,13 +705,13 @@ pub async fn snmp_walk_instances_v3(
 ///
 /// `budget` is consulted before every page after the first, and stops the column there only when
 /// it names the caller's deadline ([`WalkBudget::cuts_mid_column`], ADR-110 Increment 10).
-async fn walk_column_v3<R>(
-    session: &mut AsyncSession,
+async fn walk_column_v3<O: Opener, R: Send>(
+    session: &mut WalkSession<O>,
     base_str: &str,
     timeout: Duration,
     budget: &WalkBudget,
     row_budget: usize,
-    map: impl Fn(&[u32], &Value) -> Option<R>,
+    map: impl Fn(&[u32], &Value) -> Option<R> + Send + Sync,
     out: &mut Vec<R>,
 ) -> ColumnStop {
     if parse_oid(base_str).is_none() {
@@ -503,58 +731,48 @@ async fn walk_column_v3<R>(
         let Some(cursor) = parse_oid(&cursor_str) else {
             return ColumnStop::Ended(ColumnOutcome::Skipped);
         };
-        let pdu = match tokio::time::timeout(
-            timeout,
-            session.getbulk(&[&cursor], 0, WALK_MAX_REPETITIONS),
-        )
-        .await
-        {
-            Ok(Ok(pdu)) => pdu,
-            Ok(Err(e)) => {
-                tracing::debug!(%base_str, error = %e, "snmp v3 table walk failed");
-                return ColumnStop::Broken;
-            }
-            Err(_) => {
-                tracing::debug!(%base_str, "snmp v3 table walk timed out");
-                return ColumnStop::Ended(AGENT_SAID_NOTHING);
-            }
-        };
-        if !matches!(pdu.error_status, 0 | NO_SUCH_NAME) {
-            tracing::debug!(%base_str, status = pdu.error_status, "snmp v3 table walk refused");
-            return ColumnStop::Broken;
-        }
         // Scan this page: collect in-subtree rows and note the last OID reached so the next
         // GETBULK can continue after it. Stop the moment the walk leaves the column subtree or
         // the agent reports it has no more.
         let mut last_in_subtree: Option<String> = None;
         let mut stop = false;
-        for (oid, value) in pdu.varbinds {
+        let mut visit = |oid: &Oid<'_>, value: &Value<'_>| {
             // The budget is checked here, inside the page loop, rather than after it: the cost this
             // bound exists to refuse is the memory the rows occupy, and a row already pushed has
             // already cost it.
-            if taken >= row_budget {
+            if taken >= row_budget
+                || matches!(
+                    value,
+                    Value::EndOfMibView | Value::NoSuchObject | Value::NoSuchInstance
+                )
+            {
                 stop = true;
-                break;
-            }
-            if matches!(
-                value,
-                Value::EndOfMibView | Value::NoSuchObject | Value::NoSuchInstance
-            ) {
-                stop = true;
-                break;
+                return false;
             }
             let oid_str = oid.to_id_string();
             let Some(tail) = tail_subids(&oid_str, base_str) else {
                 stop = true; // walked past this column's subtree — done
-                break;
+                return false;
             };
             // Counted whether or not `map` produced a row: the budget bounds what the *device* is
             // allowed to make this walk read, and a row the mapper declined still arrived.
             taken += 1;
-            if let Some(row) = map(&tail, &value) {
+            if let Some(row) = map(&tail, value) {
                 out.push(row);
             }
             last_in_subtree = Some(oid_str);
+            true
+        };
+        match session.page(&cursor, timeout, &mut visit).await {
+            PageReply::Answered => {}
+            PageReply::Complained => {
+                tracing::debug!(%base_str, "snmp v3 column walk broken off by an error");
+                return ColumnStop::Broken;
+            }
+            PageReply::Silent => {
+                tracing::debug!(%base_str, "snmp v3 table walk timed out");
+                return ColumnStop::Ended(AGENT_SAID_NOTHING);
+            }
         }
         match last_in_subtree {
             // More in-subtree rows may follow — advance past the last one, unless the agent
@@ -885,6 +1103,189 @@ mod tests {
         )
         .await;
         assert!(!outcome.only_complaints());
+    }
+
+    /// One device, scripted: what each page of each session does, and what each reopen does.
+    #[derive(Clone, Copy)]
+    enum Page {
+        /// One row, `<cursor>.1`, then the end of the column.
+        Row,
+        Silent,
+    }
+
+    struct ScriptedBulk {
+        pages: Vec<Page>,
+        /// Set by a page that timed out: its reply is still in flight, so anything asked of this
+        /// session afterwards fails its request-id check.
+        behind: bool,
+    }
+
+    #[async_trait::async_trait]
+    impl BulkSession for ScriptedBulk {
+        async fn page(
+            &mut self,
+            cursor: &Oid<'_>,
+            _timeout: Duration,
+            visit: &mut Visit<'_>,
+        ) -> PageReply {
+            if self.behind {
+                return PageReply::Complained;
+            }
+            match self.pages.remove(0) {
+                Page::Silent => {
+                    self.behind = true;
+                    PageReply::Silent
+                }
+                Page::Row => {
+                    let row = parse_oid(&format!("{}.1", cursor.to_id_string())).expect("oid");
+                    let _ = visit(&row, &Value::Integer(7)) && visit(&row, &Value::EndOfMibView);
+                    PageReply::Answered
+                }
+            }
+        }
+    }
+
+    /// Sessions handed out one per reopen; an empty script is a device that no longer answers.
+    struct ScriptedOpener {
+        sessions: Mutex<Vec<Vec<Page>>>,
+        opened: std::sync::atomic::AtomicUsize,
+    }
+
+    #[async_trait::async_trait]
+    impl Opener for ScriptedOpener {
+        type Session = ScriptedBulk;
+        async fn open(&self) -> Result<ScriptedBulk, TransportError> {
+            self.opened
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let mut left = self.sessions.lock().expect("script");
+            if left.is_empty() {
+                return Err(TransportError::HandshakeTimeout(SocketAddr::new(
+                    here(),
+                    161,
+                )));
+            }
+            Ok(ScriptedBulk {
+                pages: left.remove(0),
+                behind: false,
+            })
+        }
+    }
+
+    /// Walk four columns starting on a session that plays `first`, reopening onto `then`. Returns
+    /// the walk and how many times a session was reopened.
+    async fn walk_four(first: Vec<Page>, then: Vec<Vec<Page>>) -> (TableWalk<f64>, usize) {
+        let columns: Vec<String> = (1..=4).map(|c| format!("1.3.6.1.2.1.2.2.1.{c}")).collect();
+        let mut session = WalkSession {
+            session: Some(ScriptedBulk {
+                pages: first,
+                behind: false,
+            }),
+            opener: ScriptedOpener {
+                sessions: Mutex::new(then),
+                opened: std::sync::atomic::AtomicUsize::new(0),
+            },
+        };
+        let timeout = Duration::from_secs(2);
+        let mut budget = WalkBudget::new(timeout);
+        let walk = walk_columns_v3(
+            &mut session,
+            here(),
+            &columns,
+            timeout,
+            &mut budget,
+            |_, _, value| numeric(value),
+        )
+        .await;
+        let opened = session
+            .opener
+            .opened
+            .load(std::sync::atomic::Ordering::Relaxed);
+        (walk, opened)
+    }
+
+    /// 🚨 ADR-161 Inc.1: one lost reply costs its own column and no other. On the same session the
+    /// two columns after it would have failed the request-id check and come back empty.
+    #[tokio::test]
+    async fn a_column_that_timed_out_does_not_cost_the_ones_after_it() {
+        let (walk, opened) = walk_four(
+            vec![Page::Row, Page::Silent],
+            vec![vec![Page::Row, Page::Row]],
+        )
+        .await;
+        assert_eq!(walk.rows.len(), 3, "columns 1, 3 and 4");
+        assert_eq!(opened, 1);
+        assert_eq!(walk.stopped, None);
+        assert_eq!(walk.columns.len(), 4);
+    }
+
+    /// The healthy path opens nothing, so the reopen is not a cost every walk pays.
+    #[tokio::test]
+    async fn a_walk_that_is_answered_keeps_its_session() {
+        let (walk, opened) = walk_four(vec![Page::Row; 4], vec![]).await;
+        assert_eq!(walk.rows.len(), 4);
+        assert_eq!(opened, 0);
+    }
+
+    /// A device that dies mid-walk still ends it after two timeouts: the page and one reopen.
+    #[tokio::test]
+    async fn a_device_that_dies_mid_walk_costs_one_reopen() {
+        let (walk, opened) = walk_four(vec![Page::Row, Page::Silent], vec![]).await;
+        assert_eq!(walk.rows.len(), 1);
+        assert_eq!(opened, 1);
+        assert_eq!(walk.stopped, Some(Truncation::Silent));
+        assert_eq!(
+            walk.columns.len(),
+            4,
+            "the unasked columns are reported too"
+        );
+    }
+
+    /// Run [`handshake`] against scripted attempts; `true` answers, `false` times out.
+    async fn shake(heard: &HeardFrom, script: &[bool]) -> (bool, usize) {
+        let asked = std::cell::Cell::new(0usize);
+        let result = handshake(heard, here(), || {
+            let answers = script[asked.get()];
+            asked.set(asked.get() + 1);
+            async move {
+                if answers {
+                    Ok(())
+                } else {
+                    Err(TransportError::HandshakeTimeout(SocketAddr::new(
+                        here(),
+                        161,
+                    )))
+                }
+            }
+        })
+        .await;
+        (result.is_ok(), asked.get())
+    }
+
+    /// ADR-268 Inc.1: one lost discovery packet does not fail the poll of a device that answers.
+    #[tokio::test]
+    async fn a_device_that_answered_last_time_is_asked_twice() {
+        let heard = HeardFrom::default();
+        assert_eq!(shake(&heard, &[true]).await, (true, 1));
+        assert_eq!(shake(&heard, &[false, true]).await, (true, 2));
+        assert_eq!(
+            shake(&heard, &[true]).await,
+            (true, 1),
+            "a good one asks once"
+        );
+    }
+
+    /// …and a device that is down costs the second timeout once, not on every poll.
+    #[tokio::test]
+    async fn a_silent_device_is_asked_twice_only_the_first_time() {
+        let heard = HeardFrom::default();
+        assert_eq!(
+            shake(&heard, &[false]).await,
+            (false, 1),
+            "never heard from"
+        );
+        assert_eq!(shake(&heard, &[true]).await, (true, 1));
+        assert_eq!(shake(&heard, &[false, false]).await, (false, 2));
+        assert_eq!(shake(&heard, &[false]).await, (false, 1));
     }
 
     fn params(level: &str) -> SnmpV3Params {

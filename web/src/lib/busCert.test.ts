@@ -1,15 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { describe, expect, it } from 'vitest';
-import type { BusTlsView } from '../types/api';
+import type { BusStatus, BusTlsView } from '../types/api';
 import {
   BUS_CERT_WARN_DAYS,
   busCertState,
+  busChangeSettled,
   busPollerEnv,
   coversName,
   externalBusNames,
+  hasHandoff,
   INTERNAL_BUS_NAMES,
   namesNotCovered,
   normalizeBusHost,
+  offersBusRestart,
   parseBusNames,
   uncoveredKitHost,
 } from './busCert';
@@ -52,6 +55,52 @@ describe('busCertState', () => {
     expect(BUS_CERT_WARN_DAYS).toBeGreaterThan(30);
     expect(busCertState(cert({ expires_in_days: 0 }))).toBe('expiring');
     expect(busCertState(cert({ expires_in_days: BUS_CERT_WARN_DAYS + 1 }))).toBe('ok');
+  });
+});
+
+function status(over: Partial<BusStatus> = {}): BusStatus {
+  return {
+    certificate: cert({ materialized: false }),
+    remote_enabled: true,
+    can_switch: true,
+    can_restart: true,
+    ...over,
+  };
+}
+
+describe('offersBusRestart', () => {
+  it('offers it while a stored certificate is not being served', () => {
+    expect(offersBusRestart(status())).toBe(true);
+  });
+
+  it('does not offer it when there is nothing to apply, or nothing to apply it with', () => {
+    expect(offersBusRestart(null)).toBe(false);
+    expect(offersBusRestart(status({ certificate: cert() }))).toBe(false);
+    expect(offersBusRestart(status({ certificate: null }))).toBe(false);
+    expect(offersBusRestart(status({ remote_enabled: false }))).toBe(false);
+    expect(offersBusRestart(status({ can_restart: false }))).toBe(false);
+  });
+});
+
+describe('busChangeSettled', () => {
+  it('waits for the state each change ends in', () => {
+    expect(busChangeSettled('restart', status())).toBe(false);
+    expect(busChangeSettled('restart', status({ certificate: cert() }))).toBe(true);
+    expect(busChangeSettled('off', status())).toBe(false);
+    expect(busChangeSettled('off', status({ remote_enabled: false }))).toBe(true);
+    expect(busChangeSettled('on', status({ remote_enabled: false }))).toBe(false);
+    expect(busChangeSettled('on', status())).toBe(true);
+  });
+});
+
+describe('hasHandoff', () => {
+  const none = { id: 'r', maintenance_window_id: null, poller_secret: null, ca_certificate: null };
+  it('is false for what turning acceptance off returns', () => {
+    expect(hasHandoff(none)).toBe(false);
+  });
+  it('is true when there is something to copy', () => {
+    expect(hasHandoff({ ...none, poller_secret: 's' })).toBe(true);
+    expect(hasHandoff({ ...none, ca_certificate: 'c' })).toBe(true);
   });
 });
 

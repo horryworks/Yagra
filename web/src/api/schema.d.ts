@@ -5511,6 +5511,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/settings/bus/restart": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restart the bus so that it serves the stored certificate.
+         * @description A reissued certificate is stored at once and served only after the bus has been restarted. This
+         *     restarts it and changes nothing else: the certificate is not reissued again, and the secret
+         *     pollers connect with stays the same. The bus, this core and the co-located poller are recreated,
+         *     so monitoring stops for as long as that takes. A fleet-wide maintenance window is opened first.
+         */
+        post: operations["restart_bus"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/settings/ldap": {
         parameters: {
             query?: never;
@@ -7853,6 +7876,12 @@ export interface components {
         /** @description The bus, as Settings ▸ Pollers shows it. */
         BusResponse: {
             /**
+             * @description Whether the bus can be restarted from here so that it serves a reissued certificate.
+             *     `false` in every case `can_switch` is, and also when this deployment's updater is too old
+             *     to know the operation.
+             */
+            can_restart: boolean;
+            /**
              * @description Whether the switch below can be operated. `false` means the updater sidecar that performs it
              *     is not deployed, is switched off, or has stopped reporting — the certificate is still
              *     readable, but turning remote acceptance on or off needs a shell on the host.
@@ -7864,6 +7893,16 @@ export interface components {
              *     pollers requires.
              */
             remote_enabled: boolean;
+        };
+        /** @description What restarting the bus returns. */
+        BusRestartAccepted: {
+            /** @description Identifier for this change, matching the run reported by the upgrade status endpoint. */
+            id: string;
+            /**
+             * @description The fleet-wide maintenance window opened for the duration, or `null` if one could not be
+             *     opened. Monitoring stops for as long as the bus is being recreated.
+             */
+            maintenance_window_id?: string | null;
         };
         /** @description The bus certificate as the settings card shows it. Never includes the private key. */
         BusTlsView: {
@@ -40896,6 +40935,62 @@ export interface operations {
                 };
             };
             /** @description No updater is deployed, or it is switched off */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    restart_bus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accepted; the bus is being recreated and this core will restart */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BusRestartAccepted"];
+                };
+            };
+            /** @description No valid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Role lacks ManageSystem */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description An upgrade or another bus change is already running */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description No updater is deployed, it is switched off, or it is too old to restart the bus (`bus_restart_unsupported`) */
             503: {
                 headers: {
                     [name: string]: unknown;

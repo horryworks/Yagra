@@ -1418,6 +1418,10 @@ services:
         # (measured on a lab deployment, 2026-08-25: 202 accepted, then `rejected` at `validate`).
         # The apply below already had the answer — the third `-v` — and only this path lacked it.
         #
+        # `restart` (ADR-065 Inc.11) changes no variable at all: it makes the bus serve a certificate
+        # that was reissued after it started. It exists because `on` cannot be that button - `on`
+        # draws two new passwords, so every site using the shared secret would be cut off.
+        #
         # Arguments: <mode> <run id> <requested by> [core password] [poller password].
         BUS=$$(cat <<'BUS'
         set -u
@@ -1458,7 +1462,13 @@ services:
           [ -n "$$2" ] && printf '%s=%s\n' "$$1" "$$2" >> "$$E.tmp"
           mv "$$E.tmp" "$$E"
         }
-        if [ "$$MODE" = "on" ]; then
+        FRESH=
+        if [ "$$MODE" = "restart" ]; then
+          # Nothing compose compares has changed, so a plain `up -d` would leave nats, core and the
+          # poller running on the certificate they read when they started. Deliberately unquoted
+          # below, like LOCAL: it must contribute no argument when empty.
+          FRESH=--force-recreate
+        elif [ "$$MODE" = "on" ]; then
           set_env YAGRA_NATS_ARGS "-js -c /etc/nats/nats-server.conf"
           set_env YAGRA_NATS_BIND "0.0.0.0"
           set_env YAGRA_NATS_CORE_PASSWORD "$$CPW"
@@ -1494,10 +1504,13 @@ services:
         # the deployment had put it on, and the operator would read that as a bus problem.
         LOCAL=
         if [ -f "$$WORKDIR/docker-compose.local.yml" ]; then LOCAL="-f docker-compose.local.yml"; fi
-        ( cd "$$WORKDIR" && docker compose -p "$$PROJ" -f docker-compose.deploy.yml $$LOCAL up -d bus-init bus-cert-init nats core poller web ) \
+        ( cd "$$WORKDIR" && docker compose -p "$$PROJ" -f docker-compose.deploy.yml $$LOCAL up -d $$FRESH bus-init bus-cert-init nats core poller web ) \
           || { settle failed "docker compose up failed; the previous bus settings are still in .env"; exit 1; }
-        if [ "$$MODE" = "on" ]; then WHAT=accepted; else WHAT=refused; fi
-        settle succeeded "remote pollers are now $$WHAT"
+        case "$$MODE" in
+          restart) settle succeeded "the bus now serves the stored certificate" ;;
+          on) settle succeeded "remote pollers are now accepted" ;;
+          *) settle succeeded "remote pollers are now refused" ;;
+        esac
         BUS
         )
 
@@ -1903,7 +1916,7 @@ services:
           if [ "$$ALLOW" = "1" ]; then AB=true; else AB=false; fi
           if paused; then PS=true; else PS=false; fi
           LP=$$(local_pollers)
-          printf '{"written_at":%s,"repo":"%s","check_interval_secs":%s,"allow_bundle":%s,"paused":%s,"local_pollers":[%s],"relocate":true,"sflow":true,"netflow":true}\n' "$$(date +%s)" "$$REPO" "$$IVL" "$$AB" "$$PS" "$$LP" > "$$D/current.json.tmp"
+          printf '{"written_at":%s,"repo":"%s","check_interval_secs":%s,"allow_bundle":%s,"paused":%s,"local_pollers":[%s],"relocate":true,"sflow":true,"netflow":true,"bus_restart":true}\n' "$$(date +%s)" "$$REPO" "$$IVL" "$$AB" "$$PS" "$$LP" > "$$D/current.json.tmp"
           mv "$$D/current.json.tmp" "$$D/current.json"
         }
 
@@ -2015,7 +2028,7 @@ services:
               # and a request file is the one thing core can write into the shared volume. The
               # directory itself is checked inside BUS instead, because only that container can see
               # it — asking here is what made this command answer `rejected` every time.
-              case "$$BUSMODE" in on|off) ;; *) reject "$$ID" "unsupported bus mode"; return ;; esac
+              case "$$BUSMODE" in on|off|restart) ;; *) reject "$$ID" "unsupported bus mode"; return ;; esac
               # 🚨 The leading letter is load-bearing, not cosmetic. This value is substituted into
               # `nats-server.conf` as `password: $$YAGRA_NATS_POLLER_PASSWORD`, and nats-server
               # PARSES what it substitutes: a digit-leading value starts a number and refuses to
