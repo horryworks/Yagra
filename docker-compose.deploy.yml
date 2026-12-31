@@ -1462,6 +1462,15 @@ services:
           [ -n "$$2" ] && printf '%s=%s\n' "$$1" "$$2" >> "$$E.tmp"
           mv "$$E.tmp" "$$E"
         }
+        # Which version to recreate with: the one core is running, never what `.env` says. Neither an
+        # upgrade nor /flashdeploy writes its tag there, so `.env` can name a version this deployment
+        # left months ago, or none at all, which means `:latest`. Measured on a lab deployment
+        # (2026-12-31): a restart brought up an image from September, whose one-shot never finished,
+        # and core stayed down. Read before anything is written, so a refusal changes nothing.
+        IMG=$$(docker inspect -f '{{.Config.Image}}' "$$(docker ps -q -f "label=com.docker.compose.project=$$PROJ" -f "label=com.docker.compose.service=core" | head -1)" 2>/dev/null)
+        [ -n "$$IMG" ] || { settle failed "cannot read which version this deployment is running, so nothing was changed"; exit 1; }
+        REPO="$${IMG%/*}"; TAG="$${IMG##*:}"
+        case "$$TAG" in */*) TAG=latest ;; esac
         FRESH=
         if [ "$$MODE" = "restart" ]; then
           # Nothing compose compares has changed, so a plain `up -d` would leave nats, core and the
@@ -1504,7 +1513,9 @@ services:
         # the deployment had put it on, and the operator would read that as a bus problem.
         LOCAL=
         if [ -f "$$WORKDIR/docker-compose.local.yml" ]; then LOCAL="-f docker-compose.local.yml"; fi
-        ( cd "$$WORKDIR" && docker compose -p "$$PROJ" -f docker-compose.deploy.yml $$LOCAL up -d $$FRESH bus-init bus-cert-init nats core poller web ) \
+        # `missing`, not the composition's `always`: on `:latest` a pull here would be an upgrade
+        # nobody asked for, without its backup. The running images are on this host already.
+        ( cd "$$WORKDIR" && YAGRA_IMAGE_REPO="$$REPO" YAGRA_IMAGE_TAG="$$TAG" YAGRA_PULL_POLICY=missing docker compose -p "$$PROJ" -f docker-compose.deploy.yml $$LOCAL up -d $$FRESH bus-init bus-cert-init nats core poller web ) \
           || { settle failed "docker compose up failed; the previous bus settings are still in .env"; exit 1; }
         case "$$MODE" in
           restart) settle succeeded "the bus now serves the stored certificate" ;;
@@ -1545,6 +1556,11 @@ services:
           [ "$${3:-}" = unset ] || printf '%s=%s\n' "$$1" "$$2" >> "$$E.tmp"
           mv "$$E.tmp" "$$E"
         }
+        # The version core is running, for the reason BUS gives.
+        IMG=$$(docker inspect -f '{{.Config.Image}}' "$$(docker ps -q -f "label=com.docker.compose.project=$$PROJ" -f "label=com.docker.compose.service=core" | head -1)" 2>/dev/null)
+        [ -n "$$IMG" ] || { settle failed "cannot read which version this deployment is running, so nothing was changed"; exit 1; }
+        REPO="$${IMG%/*}"; TAG="$${IMG##*:}"
+        case "$$TAG" in */*) TAG=latest ;; esac
         # Kept so a failed `up` can put `.env` back: without it the new keys stay written over a
         # poller still running the old ones, the failure message would be untrue, and the next
         # upgrade's recreate would apply a change core recorded as failed. `cp -p` keeps it 0600.
@@ -1568,7 +1584,7 @@ services:
         if [ -f "$$WORKDIR/docker-compose.local.yml" ]; then LOCAL="-f docker-compose.local.yml"; fi
         # On failure `.env` is moved back only from the copy taken above; with no copy it is left
         # alone, never removed, because it holds POSTGRES_PASSWORD.
-        ( cd "$$WORKDIR" && docker compose -p "$$PROJ" -f docker-compose.deploy.yml $$LOCAL up -d --no-deps poller ) \
+        ( cd "$$WORKDIR" && YAGRA_IMAGE_REPO="$$REPO" YAGRA_IMAGE_TAG="$$TAG" YAGRA_PULL_POLICY=missing docker compose -p "$$PROJ" -f docker-compose.deploy.yml $$LOCAL up -d --no-deps poller ) \
           || { if [ -f "$$PREV" ]; then mv "$$PREV" "$$WORKDIR/.env"; fi; settle failed "docker compose up failed; the previous $$NAME settings are back in .env"; exit 1; }
         rm -f "$$PREV"
         if [ "$$MODE" = "on" ]; then WHAT=open; else WHAT=closed; fi

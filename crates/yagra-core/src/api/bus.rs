@@ -707,6 +707,47 @@ mod tests {
         assert!(!arm.contains("set_env"), "a restart rewrites .env: {arm}");
     }
 
+    /// Neither change of the bus nor of flow reception may change the version. `.env` is not where it
+    /// is: an upgrade and `/flashdeploy` both pass the tag on the command line. A restart that read
+    /// `.env` brought a lab deployment up on an image three months old, and core stayed down.
+    #[test]
+    fn a_change_that_recreates_services_keeps_the_running_version() {
+        let compose = std::fs::read_to_string("../../docker-compose.deploy.yml")
+            .expect("the deploy composition holds the updater's script")
+            .replace("\r\n", "\n");
+        for name in ["BUS", "RECEPTION"] {
+            let body = compose
+                .split_once(&format!("{name}=$$(cat <<'{name}'\n"))
+                .expect("the procedure opens")
+                .1
+                .split_once(&format!("\n        {name}\n"))
+                .expect("the procedure closes")
+                .0;
+            let read = body
+                .find(r#"IMG=$$(docker inspect -f '{{.Config.Image}}'"#)
+                .unwrap_or_else(|| panic!("{name} does not read the running version"));
+            let first_write = body
+                .find("set_env YAGRA_")
+                .expect("the procedure writes .env");
+            assert!(
+                read < first_write,
+                "{name} writes .env before it can refuse"
+            );
+            let ups: Vec<&str> = body
+                .lines()
+                .filter(|l| l.contains(r#"( cd "$$WORKDIR" &&"#) && l.contains(" up -d "))
+                .collect();
+            assert_eq!(ups.len(), 1, "{name}: {ups:?}");
+            assert!(
+                ups[0].contains(
+                    r#"YAGRA_IMAGE_REPO="$$REPO" YAGRA_IMAGE_TAG="$$TAG" YAGRA_PULL_POLICY=missing docker compose"#
+                ),
+                "{name} recreates services without naming the running version: {}",
+                ups[0]
+            );
+        }
+    }
+
     /// The mirror this feature creates: **core draws the password, the updater decides whether to
     /// install it.** Two expressions of one rule, in two languages, and nothing else compares them.
     ///
