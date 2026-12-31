@@ -13,7 +13,7 @@ use crate::support_send::{SupportText, Token};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
-use yagra_base::http::{client, Redirects};
+use yagra_base::http::{client, read_json, Redirects, Unread};
 
 /// The GitHub App "Yagra NMS". Public by design: it names the app and proves nothing.
 const CLIENT_ID: &str = "Iv23liI9iUVV0I1KWCTy";
@@ -38,7 +38,8 @@ pub enum GithubFailure {
     Denied,
     /// The code ran out, or GitHub no longer takes the permission: it has to be given again.
     Expired,
-    /// GitHub does not let this account post here. Core's log has the status.
+    /// GitHub answered with a refusal, most often because this account may not post here. Core's log
+    /// has the status or the code.
     Refused,
 }
 
@@ -146,7 +147,8 @@ impl Github {
         Ok(Code {
             user_code: a.user_code,
             device_code: Token::stored(a.device_code),
-            interval: a.interval,
+            // GitHub names the pause. None at all would ask it without a stop.
+            interval: a.interval.max(1),
             expires_in: a.expires_in,
         })
     }
@@ -302,7 +304,13 @@ async fn answer<T: serde::de::DeserializeOwned>(
     let resp = ask.send().await.map_err(lost)?;
     let status = resp.status();
     if status.is_success() {
-        return resp.json().await.map_err(lost);
+        return read_json(resp).await.map_err(|e| match e {
+            Unread::Lost(e) => lost(e),
+            Unread::Odd => {
+                tracing::warn!("support issue: GitHub's answer could not be read");
+                GithubFailure::Unreachable
+            }
+        });
     }
     tracing::warn!(%status, "support issue: GitHub said no");
     Err(match status.as_u16() {

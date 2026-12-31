@@ -73,9 +73,58 @@ pub fn client(timeout: Duration, redirects: Redirects) -> reqwest::Client {
     })
 }
 
+/// The most a JSON answer may be. For the services that answer with a page of text at most.
+const MAX_JSON_BYTES: usize = 4 * 1024 * 1024;
+
+/// Why an answer is not what was asked for.
+#[derive(Debug)]
+pub enum Unread {
+    /// It stopped on the way.
+    Lost(reqwest::Error),
+    /// It is larger than any real one, or not the expected JSON.
+    Odd,
+}
+
+/// Read a whole JSON answer, and no more than a real one can be: the other end decides how much it
+/// sends, and `reqwest`'s own `json` keeps all of it.
+///
+/// # Errors
+/// Why there is no value.
+pub async fn read_json<T: serde::de::DeserializeOwned>(
+    mut resp: reqwest::Response,
+) -> Result<T, Unread> {
+    let mut body = Vec::new();
+    while let Some(part) = resp.chunk().await.map_err(Unread::Lost)? {
+        if body.len() + part.len() > MAX_JSON_BYTES {
+            return Err(Unread::Odd);
+        }
+        body.extend_from_slice(&part);
+    }
+    serde_json::from_slice(&body).map_err(|_| Unread::Odd)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_json_answer_is_read_up_to_a_limit() {
+        let long = format!("\"{}\"", "x".repeat(MAX_JSON_BYTES));
+        let replies = vec![
+            (200, "\"ok\"".to_owned()),
+            (200, "<p>".to_owned()),
+            (200, long),
+        ];
+        let (addr, _) = crate::httpfake::serve(replies).await;
+        let ask = || async {
+            let client = client(Duration::from_secs(10), Redirects::None);
+            let resp = client.get(format!("http://{addr}/")).send().await.unwrap();
+            read_json::<String>(resp).await
+        };
+        assert_eq!(ask().await.unwrap(), "ok");
+        assert!(matches!(ask().await, Err(Unread::Odd)), "not JSON");
+        assert!(matches!(ask().await, Err(Unread::Odd)), "too long");
+    }
 
     /// A stand-in that answers every path with a redirect to `/landed`, and `/landed` with 200.
     async fn redirecting_server() -> String {

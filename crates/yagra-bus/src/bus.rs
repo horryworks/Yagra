@@ -3,8 +3,8 @@
 //!
 //! [`Bus`] is the publish seam core and pollers depend on, so neither calls the other
 //! directly (ADR-003). [`InMemoryBus`] is a real, working implementation over Tokio
-//! broadcast channels — used for tests and the single-process walking skeleton. A NATS
-//! implementation (the production path) slots in behind the same trait later.
+//! broadcast channels — used for tests and the single-process walking skeleton. The production
+//! one is [`crate::NatsBus`].
 
 use crate::messages::{
     AuthRevoke, DeviceReadChunk, DeviceReadRequest, DiscoveryCancel, DiscoveryJob, DiscoveryResult,

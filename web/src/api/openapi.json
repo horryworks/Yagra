@@ -6105,7 +6105,7 @@
             }
           },
           "409": {
-            "description": "A Meraki organization or a NetBox server still uses it (`credential_in_use`); nothing was deleted",
+            "description": "An integration still uses it: a Meraki, Juniper Mist, NetBox or Yagra Census connection (`credential_in_use`); nothing was deleted",
             "content": {
               "application/json": {
                 "schema": {
@@ -15045,7 +15045,7 @@
           {
             "name": "kind",
             "in": "query",
-            "description": "Comma-separated monitoring kinds (`wireless_ap` | `meraki` | `url` | `dns` | `device`);\nempty or absent means every kind.",
+            "description": "Comma-separated monitoring kinds (`wireless_ap` | `meraki` | `cloud` | `url` | `dns` |\n`device`); empty or absent means every kind.",
             "required": false,
             "schema": {
               "type": "string"
@@ -29488,7 +29488,7 @@
           "system"
         ],
         "summary": "A downloadable archive of this deployment's logs and status.",
-        "description": "Written for a deployment behind an air gap: every entry is text, `MANIFEST.json` lists what is\ncarried **and what is deliberately not**, and a redaction scan leaves out any file that holds a\nsecret, naming it and the rule there.",
+        "description": "Written for a deployment behind an air gap: every entry is text, `MANIFEST.json` lists what is\ncarried **and what is deliberately not**, and a redaction scan leaves out any file that holds a\nsecret, naming it and the rule there. Making it asks the cloud service of up to five connected\nJuniper Mist organizations one page of each listing.",
         "operationId": "support_bundle",
         "parameters": [
           {
@@ -29515,7 +29515,7 @@
         ],
         "responses": {
           "200": {
-            "description": "A gzipped tar of JSON and text files: build provenance, every system-health section, the environment allow-list, applied migrations, table sizes, active alerts, the audit tail, the Prometheus scrape, and rotated log files — core's, any co-located poller's, and any remote-site poller's that answered a request on the bus within the collection deadline. With `node_id`, also a `node/` section describing that one node — its inventory row and owning poller, its stored interface rows, the metrics it is configured to collect, which of those are arriving, and its alerts. A file that matches the redaction scan is left out — see MANIFEST.json's `omitted` and `redaction` sections",
+            "description": "A gzipped tar of JSON and text files: build provenance, every system-health section, the environment allow-list, applied migrations, table sizes, active alerts and their recent history, notification deliveries and routing, maintenance windows, config-backup attempts, cloud organizations, the audit tail, the Prometheus scrape, and rotated log files — core's, any co-located poller's, and any remote-site poller's that answered a request on the bus within the collection deadline. With `node_id`, also a `node/` section describing that one node — its inventory row and owning poller, its stored interface rows, the metrics it is configured to collect, which of those are arriving, and its alerts. A file that matches the redaction scan is left out — see MANIFEST.json's `omitted` and `redaction` sections",
             "content": {
               "application/gzip": {}
             }
@@ -29593,7 +29593,7 @@
             }
           },
           "400": {
-            "description": "No description, one that is too long, a start in the future, or a device request that names no value",
+            "description": "No description, one that is too long, a start in the future, or a device request that names no maker",
             "content": {
               "application/json": {
                 "schema": {
@@ -29633,7 +29633,7 @@
             }
           },
           "409": {
-            "description": "Somebody else's file is being made",
+            "description": "Somebody else's file is being made, or a file is being sent or its issue posted",
             "content": {
               "application/json": {
                 "schema": {
@@ -30264,7 +30264,7 @@
           "system"
         ],
         "summary": "What the developers replied to a request, and what was written back.",
-        "description": "Core asks them when this is called and at no other time.",
+        "description": "Core has no copy: it asks them each time this is called.",
         "operationId": "get_support_conversation",
         "parameters": [
           {
@@ -30330,7 +30330,7 @@
             }
           },
           "502": {
-            "description": "The developers' server could not be reached",
+            "description": "The developers' server could not be reached (`support_unreachable`), or refused (`support_refused`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -30444,7 +30444,7 @@
             }
           },
           "502": {
-            "description": "The developers' server could not be reached",
+            "description": "The developers' server could not be reached (`support_unreachable`), or refused (`support_refused`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -43122,7 +43122,7 @@
             "items": {
               "$ref": "#/components/schemas/LocatedHost"
             },
-            "description": "Empty when nothing stored has the address; `coverage` says how much that is worth."
+            "description": "At most 8. Empty when nothing stored has the address; `coverage` says how much that is worth."
           }
         }
       },
@@ -45196,7 +45196,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The IP addresses monitored routers resolved to this MAC address, latest first."
+            "description": "The IP addresses monitored routers resolved to this MAC address: the ones a latest read still\nhas first, then by when they were seen. At most 16."
           },
           "mac": {
             "type": "string"
@@ -51431,7 +51431,7 @@
           "since": {
             "type": "string",
             "format": "date-time",
-            "description": "When it started. Logs are carried from an hour before this."
+            "description": "When it started. Logs are carried from an hour before this, for at most the last 168 hours."
           },
           "what": {
             "type": "string",
@@ -56134,7 +56134,7 @@
       },
       "SubjectKind": {
         "type": "string",
-        "description": "Which kind of thing an alert is about: a monitored `node`; a poller `pool`, when Yagra is\nreporting on its own polling coverage; a `meraki_org`, when the Dashboard API has stopped\nanswering the collects of a whole Cisco Meraki organization; or a `cloud_org`, when another\ncloud service has stopped answering for a whole organization.",
+        "description": "Which kind of thing an alert is about: a monitored `node`; a poller `pool`, when Yagra is\nreporting on its own polling coverage; a `meraki_org`, when the Dashboard API has stopped\nanswering the collects of a whole Cisco Meraki organization; a `cloud_org`, when another cloud\nservice has stopped answering for a whole organization; or a `config_remote`, when config backups\ncannot be pushed to their Git repository.",
         "enum": [
           "node",
           "pool",
@@ -56497,7 +56497,7 @@
               },
               {
                 "$ref": "#/components/schemas/SupportText",
-                "description": "What its sender may publish: the title and the body as they were entered, to be changed or\nnot, and the facts as they are. Present when `state` is `ready`."
+                "description": "What its sender may publish: the title and the body, to be changed or not, and the facts as they are. Present when `state` is `ready`."
               }
             ]
           }
@@ -56791,7 +56791,7 @@
               "string",
               "null"
             ],
-            "description": "What it said. Absent for one sent without a text, or before core kept it."
+            "description": "What it said. Absent for one sent without a text, for one sent before core kept it, and when\nthe stored text cannot be decrypted."
           },
           "created_at": {
             "type": "string",
@@ -56803,7 +56803,7 @@
           },
           "file_sent": {
             "type": "boolean",
-            "description": "Whether the file arrived. False while it is on its way."
+            "description": "Whether the file arrived. False while it is on its way, and when it never did."
           },
           "id": {
             "type": "string",

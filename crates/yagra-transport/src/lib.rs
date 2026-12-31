@@ -51,6 +51,10 @@ pub use meraki::{
     MerakiNetworkLan, MerakiOrgInfo, MERAKI_MIN_RPS,
 };
 pub use meraki_neighbors::MERAKI_NEIGHBOR_FORMAT;
+#[cfg(any(test, feature = "test-util"))]
+pub use raw_read::FakeAgent;
+pub use raw_read::{RawPage, RawReadError, RawRow, RawSnmpSession, RawValue};
+pub use shape::{FieldShape, ReadShape, RowsShape};
 /// Why a multi-column walk stopped early, how long one may run, and how each of its columns ended.
 ///
 /// The rest of `walk_budget` stays private: the budget, the per-column outcome and the counter are
@@ -60,10 +64,6 @@ pub use meraki_neighbors::MERAKI_NEIGHBOR_FORMAT;
 /// able to say so, and to be told which column the deadline fell in (Increment 10). The budget's
 /// multiple of the timeout is exported too, so a caller running two walks back to back can size the
 /// second to the time the first left (ADR-201 Increment 2).
-#[cfg(any(test, feature = "test-util"))]
-pub use raw_read::FakeAgent;
-pub use raw_read::{RawPage, RawReadError, RawRow, RawSnmpSession, RawValue};
-pub use shape::{FieldShape, ReadShape, RowsShape};
 pub use walk_budget::{
     ColumnEnd, ColumnReport, TableWalk, Truncation, WalkLimits, WALK_BUDGET_TIMEOUTS,
 };

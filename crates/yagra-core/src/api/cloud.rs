@@ -1073,6 +1073,32 @@ mod tests {
         assert_eq!(row["file_by_prefix"], true);
         assert_eq!(row["collect_failure"], serde_json::Value::Null);
 
+        // A problem report asks five, and says of the sixth that it did not.
+        for n in 0..4 {
+            let more = NewCloudOrg {
+                provider: CloudProvider::Mist,
+                org_id: format!("more-{n}"),
+                name: format!("Zz {n}"),
+                api_host: org.api_host.clone(),
+            };
+            let made = admin.cloud_orgs.create(&more, org.credential_id).await;
+            assert!(made.expect("create").is_some());
+        }
+        let resumed = yagra_cloud::OrgSettings {
+            enabled: Some(true),
+            ..Default::default()
+        };
+        assert!(admin.cloud_orgs.update(org.id, resumed).await.unwrap());
+        let asked = super::super::support_cloud::organizations(admin).await;
+        let asked = serde_json::to_value(asked.unwrap()).unwrap();
+        let skipped: Vec<bool> = asked
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|o| o["not_asked"].is_string())
+            .collect();
+        assert_eq!(skipped, [false, false, false, false, false, true]);
+
         let (status, _) = send(&st, "DELETE", &one, &operator, None).await;
         assert_eq!(status, StatusCode::NO_CONTENT);
         let (status, _) = send(&st, "DELETE", &one, &operator, None).await;

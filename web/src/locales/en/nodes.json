@@ -116,7 +116,8 @@
     "notFound": "No host with this address was seen.",
     "failed": "Could not search for this address.",
     "more_one": "{{count}} more port",
-    "more_other": "{{count}} more ports"
+    "more_other": "{{count}} more ports",
+    "first": "The first {{shown}} of {{total}}"
   },
   "inventory": {
     "groupCount": "{{count}} folders",

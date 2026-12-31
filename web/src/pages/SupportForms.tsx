@@ -139,19 +139,17 @@ export function ProblemForm({
             }
             error={errors.since && t(`support.problem.error.${errors.since}`)}
             status={
-              <>
-                {t(
-                  from !== null && logsCapped(draft.since, now)
-                    ? 'support.problem.logsWeek'
-                    : 'support.problem.logsWhy',
-                )}
-                {from !== null && (
-                  <>
-                    <br />
-                    {t('support.problem.logs', { from: formatScheduleTime(isoOf(from)) })}
-                  </>
-                )}
-              </>
+              from !== null && (
+                <>
+                  {t('support.problem.logs', { from: formatScheduleTime(isoOf(from)) })}
+                  {logsCapped(draft.since, now) && (
+                    <>
+                      <br />
+                      {t('support.problem.logsWeek')}
+                    </>
+                  )}
+                </>
+              )
             }
           >
             <DateTimeInput

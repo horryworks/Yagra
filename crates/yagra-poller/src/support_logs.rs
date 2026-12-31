@@ -96,7 +96,19 @@ pub(crate) async fn run_log_request_loop<S>(
         // the poll loop must never wait behind a support request.
         let scan = working_set.lock().ok().map(|ws| scan_for(&ws));
         let reply = match scan {
-            Some(scan) => build_reply(&req, &poller_id, &dir, &scan),
+            Some(scan) => {
+                // Up to 24 MB is read and looked through, which must not hold up a poll.
+                let (asked, id, dir) = (req.clone(), poller_id.clone(), dir.clone());
+                let made =
+                    tokio::task::spawn_blocking(move || build_reply(&asked, &id, &dir, &scan));
+                match made.await {
+                    Ok(reply) => reply,
+                    Err(e) => {
+                        tracing::error!(error = %e, "support-log request failed");
+                        refusal(&req, &poller_id, "the log could not be put together")
+                    }
+                }
+            }
             // A poisoned lock means another task panicked holding it. Refuse rather than ship with
             // an empty literal set: "we could not build the check" must never read as "the check
             // passed" (ADR-045's lesson about a `0` that means its own opposite).

@@ -77,7 +77,8 @@ pub(crate) struct HostPort {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
 pub(crate) struct LocatedHost {
     pub(crate) mac: String,
-    /// The IP addresses monitored routers resolved to this MAC address, latest first.
+    /// The IP addresses monitored routers resolved to this MAC address: the ones a latest read still
+    /// has first, then by when they were seen. At most 16.
     pub(crate) ips: Vec<String>,
     /// The port it is behind. `null` when no switch's stored table has it.
     pub(crate) port: Option<HostPort>,
@@ -103,7 +104,7 @@ pub(crate) struct HostSearchCoverage {
 /// Where a host is.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
 pub(crate) struct HostLocation {
-    /// Empty when nothing stored has the address; `coverage` says how much that is worth.
+    /// At most 8. Empty when nothing stored has the address; `coverage` says how much that is worth.
     pub(crate) hosts: Vec<LocatedHost>,
     pub(crate) coverage: HostSearchCoverage,
 }
@@ -140,7 +141,8 @@ pub(crate) async fn locate(
 ) -> ApiResult<HostLocation> {
     let address = address.trim();
     let wanted = if let Ok(ip) = address.parse::<IpAddr>() {
-        Wanted::Ip(ip)
+        // `::ffff:192.0.2.1` is how some tools write the IPv4 address the tables hold.
+        Wanted::Ip(ip.to_canonical())
     } else if let Some(mac) =
         yagra_common::mac::parse_typed_mac(address).and_then(|m| yagra_common::render_mac(&m))
     {
@@ -523,7 +525,7 @@ mod tests {
             .await
             .expect("lldp");
 
-        for address in ["192.0.2.25", "0000.5e00.5325"] {
+        for address in ["192.0.2.25", "::ffff:192.0.2.25", "0000.5e00.5325"] {
             let got = locate(admin, &NodeScope::All, address)
                 .await
                 .expect("found");

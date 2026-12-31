@@ -49,7 +49,7 @@ pub(super) async fn build(
     }
 
     // ── Which binary is this, really ──────────────────────────────────────────────────────────
-    // First, and first in the archive, because every other answer is conditional on it.
+    // First of what is collected, because every other answer is conditional on it.
     b.add_json(
         "provenance.json",
         "Which binary is running: crate version, image source ref, build profile, uptime",
@@ -201,7 +201,7 @@ pub(super) async fn build(
     {
         Ok(rows) => b.add_json(
             "audit/recent.json",
-            "The newest audit entries: who changed or acknowledged what",
+            "The newest audit entries: who changed what",
             &rows,
         )?,
         Err(e) => {
@@ -664,8 +664,7 @@ fn add_remote_poller_logs(
         b.add_bytes(
             &format!("logs/remote/{}", f.name),
             "One rotated hour of a remote-site poller's structured log (JSON lines), sent over the \
-             bus. The poller scanned it for its own device credentials before sending — core's scan \
-             cannot see those",
+             bus. The poller scanned it for its own device credentials before sending",
             f.bytes,
         );
     }

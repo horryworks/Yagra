@@ -19,9 +19,9 @@ import '../components/ui/ScreenLink.css';
 import { ChevronDownIcon } from '../components/ui/icons';
 import { api } from '../services/api';
 import { formatScheduleTime } from '../lib/format';
-import { pollWhileVisible } from '../lib/sharedPoll';
+import { createReadGate, pollWhileVisible } from '../lib/sharedPoll';
 import type { SupportConversation, SupportMessage, SupportRequestRow } from '../types/api';
-import { answered, isPosted, talkFailure, threadOf, WHAT_MAX, type TalkFailure } from './supportFile';
+import { answered, gained, isPosted, talkFailure, threadOf, WHAT_MAX, type TalkFailure } from './supportFile';
 
 const FIRST = 10;
 
@@ -62,11 +62,10 @@ function Request({ request }: { request: SupportRequestRow }) {
 
   // Counts what was sent, so that a question asked before a message cannot take it off the screen.
   const sent = useRef(0);
-  const asking = useRef(false);
+  const [gate] = useState(createReadGate);
 
   const ask = useCallback(() => {
-    if (asking.current) return;
-    asking.current = true;
+    const done = gate.begin();
     const before = sent.current;
     api
       .getSupportConversation(request.id)
@@ -75,26 +74,40 @@ function Request({ request }: { request: SupportRequestRow }) {
         if (sent.current === before) setTalk(next);
       })
       .catch((e: unknown) => setUnread(talkFailure(e)))
-      .finally(() => {
-        asking.current = false;
-      });
-  }, [request.id]);
+      .finally(done);
+  }, [request.id, gate]);
   useEffect(ask, [ask]);
   // What the developers no longer keep does not come back.
-  const gone = unread === 'gone';
-  useEffect(() => (gone ? undefined : pollWhileVisible(ask, ANSWER_POLL_MS)), [ask, gone]);
+  const gone = unread === 'gone' || unsent === 'gone';
+  useEffect(() => {
+    if (gone) return undefined;
+    return pollWhileVisible(() => {
+      if (!gate.busy()) ask();
+    }, ANSWER_POLL_MS);
+  }, [ask, gate, gone]);
 
   const say = () => {
+    const words = text.trim();
+    const took = (next: SupportConversation) => {
+      sent.current += 1;
+      setTalk(next);
+      setText('');
+    };
     setSending(true);
     setUnsent(null);
     api
-      .addSupportMessage(request.id, text.trim())
-      .then((next) => {
-        sent.current += 1;
-        setTalk(next);
-        setText('');
+      .addSupportMessage(request.id, words)
+      .then(took)
+      .catch(async (e: unknown) => {
+        const why = talkFailure(e);
+        // Only the answer may have been lost; sent again, the message would be there twice.
+        const now =
+          why === 'unreachable' || why === 'internal'
+            ? await api.getSupportConversation(request.id).catch(() => null)
+            : null;
+        if (now && gained(talk, now, words)) took(now);
+        else setUnsent(why);
       })
-      .catch((e: unknown) => setUnsent(talkFailure(e)))
       .finally(() => setSending(false));
   };
 
@@ -152,7 +165,7 @@ function Request({ request }: { request: SupportRequestRow }) {
           ]}
         />
         {trouble && <SaveNote tone="error">{t(`support.requests.failure.${trouble}`)}</SaveNote>}
-        {talk ? (
+        {gone ? null : talk ? (
           <Stack gap={8}>
             <Field label={t('support.requests.message')}>
               <TextArea

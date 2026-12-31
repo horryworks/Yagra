@@ -68,9 +68,9 @@ pub struct CredentialSummary {
 pub enum CredentialDelete {
     Deleted,
     NotFound,
-    /// A Meraki organization or a NetBox server still holds it. Those references are
-    /// `ON DELETE RESTRICT` — an integration with no key is not a state either table can express —
-    /// so PostgreSQL refused, and nothing was removed.
+    /// An integration still holds it: a Meraki or other cloud organization, a NetBox or a Census
+    /// server. Those references are `ON DELETE RESTRICT` — an integration with no key is not a state
+    /// any of those tables can express — so PostgreSQL refused, and nothing was removed.
     InUse,
 }
 
@@ -1244,8 +1244,6 @@ mod tests {
         );
     }
 
-    /// The ids of one kind are the ones `list` would give for that kind, in the same order, and
-    /// nothing of another kind (the config backup schedule reads its logins this way, ADR-222).
     /// Only the secret half of each kind is looked for, so an ordinary user name costs no file.
     #[test]
     fn the_literals_of_a_credential_are_its_secret_half() {
@@ -1306,6 +1304,8 @@ mod tests {
         assert!(!format!("{err:#}").contains("community"));
     }
 
+    /// The ids of one kind are the ones `list` would give for that kind, in the same order, and
+    /// nothing of another kind (the config backup schedule reads its logins this way, ADR-222).
     #[sqlx::test(migrator = "crate::repo::MIGRATIONS")]
     #[ignore = "needs DATABASE_URL"]
     async fn ids_of_kind_match_the_list_for_that_kind(pool: PgPool) {

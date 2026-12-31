@@ -25,7 +25,7 @@ import { OpenOutsideIcon } from '../components/ui/icons';
 import { useEntityNames } from '../components/ui/entityNames';
 import { useCan } from '../store';
 import { api, ApiError, errMsg } from '../services/api';
-import { pollWhileVisible } from '../lib/sharedPoll';
+import { createReadGate, pollWhileVisible } from '../lib/sharedPoll';
 import { displayTimeZone } from '../lib/timeZone';
 import { formatCount } from '../lib/format';
 import type { SupportFile, SupportFileRequest, SupportRequests } from '../types/api';
@@ -62,6 +62,7 @@ export function SupportBundlePage() {
   const { t } = useTranslation('nav');
   /** Counts the requests made here, so that a new one starts from nothing. */
   const [nth, setNth] = useState(0);
+  const [params] = useSearchParams();
   const canSystem = useCan('manage_system');
   const canCredentials = useCan('manage_credentials');
   const canAudit = useCan('view_audit');
@@ -80,7 +81,12 @@ export function SupportBundlePage() {
         trail={[{ label: t('sections.settings') }, { label: t('settings.supportBundle') }]}
       />
       {missing === null ? (
-        <SupportWizard key={nth} onFresh={() => setNth((n) => n + 1)} />
+        <SupportWizard
+          key={nth}
+          // The node a link named is the first request's, not the next one's.
+          opened={nth === 0 ? params.get('node') : null}
+          onFresh={() => setNth((n) => n + 1)}
+        />
       ) : (
         <Card>
           <PermissionHint permission={missing} />
@@ -90,22 +96,18 @@ export function SupportBundlePage() {
   );
 }
 
-function SupportWizard({ onFresh }: { onFresh: () => void }) {
+function SupportWizard({ opened, onFresh }: { opened: string | null; onFresh: () => void }) {
   const { t, i18n } = useTranslation('system');
-  const [params] = useSearchParams();
   const { nodeName } = useEntityNames();
   const [topic, setTopic] = useState<SupportTopic | ''>('');
   const [device, setDevice] = useState<DeviceDraft>(EMPTY_DEVICE);
-  const [draft, setDraft] = useState<ProblemDraft>(() => {
-    const id = params.get('node');
-    return {
-      area: '',
-      what: '',
-      since: '',
-      where: id ? 'node' : '',
-      node: id ? { id, name: '' } : null,
-    };
-  });
+  const [draft, setDraft] = useState<ProblemDraft>(() => ({
+    area: '',
+    what: '',
+    since: '',
+    where: opened ? 'node' : '',
+    node: opened ? { id: opened, name: '' } : null,
+  }));
   const [github, setGithub] = useState<GithubDraft>(EMPTY_GITHUB);
   /** Set by the first press of the button: errors are not shown on a form nobody has sent. */
   const [tried, setTried] = useState(false);
@@ -117,18 +119,20 @@ function SupportWizard({ onFresh }: { onFresh: () => void }) {
 
   /** Choose a node nobody picked from the list, if it is a device: only those can be read. What
    *  Yagra knows it to be is filled in, unless something was typed meanwhile. */
+  const choice = useRef(0);
   const chooseDevice = useCallback((id: string) => {
+    const mine = ++choice.current;
     api
       .getNode(id)
       .then((n) => {
         setDraft((d) => (d.node?.id === n.id ? { ...d, node: { id: n.id, name: n.name } } : d));
-        if (n.kind !== 'device') return;
+        // Another one was chosen, or this one cleared, while it was read.
+        if (n.kind !== 'device' || mine !== choice.current) return;
         setDevice((d) => withKnown(d, n));
       })
       // Left empty: the form asks for what is missing.
       .catch(() => undefined);
   }, []);
-  const opened = params.get('node');
   useEffect(() => {
     if (opened) chooseDevice(opened);
   }, [opened, chooseDevice]);
@@ -141,10 +145,14 @@ function SupportWizard({ onFresh }: { onFresh: () => void }) {
   /** The issue is posted after the request has arrived, so its address is news to the list. */
   const issueUrl = file?.issue?.url;
   useEffect(() => {
+    let cancelled = false;
     api
       .listSupportRequests()
-      .then(setRequests)
+      .then((next) => !cancelled && setRequests(next))
       .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
   }, [arrived, issueUrl]);
   const sentBefore = canSend && !!requests && requests.items.length > 0 && (
     <SupportRequestList items={requests.items} />
@@ -156,7 +164,10 @@ function SupportWizard({ onFresh }: { onFresh: () => void }) {
   useEffect(() => {
     if (moving === null) return undefined;
     let gone = false;
+    const gate = createReadGate();
     const ask = () => {
+      if (gate.busy()) return;
+      const done = gate.begin();
       api
         .getSupportFile(moving)
         .then((next) => {
@@ -174,7 +185,8 @@ function SupportWizard({ onFresh }: { onFresh: () => void }) {
           if (gone || !(e instanceof ApiError) || e.status !== 404) return;
           setFile(null);
           setError(t('support.failure.gone'));
-        });
+        })
+        .finally(done);
     };
     const stop = pollWhileVisible(ask, PROGRESS_POLL_MS);
     return () => {
@@ -340,10 +352,14 @@ function SupportWizard({ onFresh }: { onFresh: () => void }) {
                 nodeLabel={labelOf(device.node)}
                 onChange={(patch) => setDevice((d) => ({ ...d, ...patch }))}
                 onNode={(node) => {
+                  // What went wrong was about the node chosen before.
+                  setError(null);
                   setDevice((d) => withNode(d, node));
                   if (node) chooseDevice(node.id);
+                  else choice.current += 1;
                 }}
                 onAdded={(id) => {
+                  setError(null);
                   setDevice((d) => withNode(d, null));
                   chooseDevice(id);
                 }}

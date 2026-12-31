@@ -99,6 +99,21 @@ const NEVER: &[&[u32]] = &[
     // ── Fortinet ──
     &[1, 3, 6, 1, 4, 1, 12356, 101, 5, 2], // administrators and users
     &[1, 3, 6, 1, 4, 1, 12356, 101, 12],   // VPN peers
+    // ── Aruba ──
+    &[1, 3, 6, 1, 4, 1, 14823, 2, 2, 1, 1, 1, 8], // licence keys
+    &[1, 3, 6, 1, 4, 1, 14823, 2, 2, 1, 1, 2],    // users and stations
+    &[1, 3, 6, 1, 4, 1, 14823, 2, 2, 1, 1, 5],    // branches, with their keys
+    &[1, 3, 6, 1, 4, 1, 14823, 2, 2, 1, 4],       // users
+    &[1, 3, 6, 1, 4, 1, 14823, 2, 2, 1, 5, 2, 2], // wireless clients
+    &[1, 3, 6, 1, 4, 1, 14823, 2, 2, 1, 5, 2, 3], // which client is on which access point
+    &[1, 3, 6, 1, 4, 1, 14823, 2, 2, 1, 5, 3, 2], // the clients' counters
+    &[1, 3, 6, 1, 4, 1, 14823, 2, 2, 1, 6],       // what each access point hears around it
+    &[1, 3, 6, 1, 4, 1, 14823, 2, 2, 1, 8],       // authentication servers
+    &[1, 3, 6, 1, 4, 1, 14823, 2, 2, 1, 12],      // phones and their calls
+    &[1, 3, 6, 1, 4, 1, 14823, 2, 2, 1, 14],      // users, by IPv6 address
+    &[1, 3, 6, 1, 4, 1, 14823, 2, 3, 3, 1, 1, 8], // Instant: neighbours' access points
+    &[1, 3, 6, 1, 4, 1, 14823, 2, 3, 3, 1, 2, 4], // Instant: wireless clients
+    &[1, 3, 6, 1, 4, 1, 14823, 2, 3, 3, 1, 2, 5], // Instant: phones
     // ── Juniper ──
     &[1, 3, 6, 1, 4, 1, 2636, 3, 48], // MAC tables
     &[1, 3, 6, 1, 4, 1, 2636, 5, 1],  // BGP
@@ -197,6 +212,7 @@ mod tests {
             &[1, 3, 6, 1, 4, 1, 14179, 2, 1, 7, 1, 11][..], // a neighbour's network name
             &[1, 3, 6, 1, 4, 1, 9, 9, 610, 1, 1, 8, 1, 1][..], // the same, in Cisco's own range
             &[1, 3, 6, 1, 4, 1, 9, 9, 513, 1, 4, 1, 0][..], // the access points' login name
+            &[1, 3, 6, 1, 4, 1, 14823, 2, 2, 1, 4, 1, 2, 1, 3][..], // a wireless user's name
         ] {
             assert!(never.iter().any(|n| oid.starts_with(n)), "{oid:?}");
         }
@@ -208,6 +224,8 @@ mod tests {
             &[1, 3, 6, 1, 4, 1, 9, 9, 13, 1, 3, 1, 3][..],
             &[1, 3, 6, 1, 4, 1, 14179, 1, 1, 5, 1, 0][..], // agentCurrentCPUUtilization
             &[1, 3, 6, 1, 4, 1, 14179, 2, 2, 1, 1, 6][..], // bsnAPOperationStatus
+            &[1, 3, 6, 1, 4, 1, 14823, 2, 2, 1, 1, 1, 9, 1, 3][..], // sysXProcessorLoad
+            &[1, 3, 6, 1, 4, 1, 14823, 2, 2, 1, 5, 2, 1, 4, 1, 19][..], // an access point's state
         ] {
             assert!(!never.iter().any(|n| oid.starts_with(n)), "{oid:?}");
         }

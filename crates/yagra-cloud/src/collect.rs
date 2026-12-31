@@ -32,7 +32,8 @@ use crate::{open_saved_token, CloudOrg, CloudOrgRepo};
 
 /// How often the loop looks at what is due and what has been heard.
 const TICK: Duration = Duration::from_secs(15);
-/// How long a collect may stay unanswered. A large organization is read a page at a time.
+/// How long a collect may stay unanswered. A large organization is read a page at a time. Longer than
+/// [`yagra_bus::CLOUD_COLLECT_MAX`], so that a slow one has answered before the next is sent.
 const LEASE: Duration = Duration::from_secs(600);
 /// Per request.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
@@ -45,11 +46,17 @@ const POLLERS_HEARD_AFTER: Duration = Duration::from_secs(90);
 #[schema(as = CloudCollectFailure)]
 pub struct CollectFailure {
     /// Why the most recent one failed.
+    #[serde(deserialize_with = "stored_reason")]
     pub reason: SyncFailure,
     /// When the first of the run failed.
     pub since_unix_ms: i64,
     /// How many in a row.
     pub failures: u32,
+}
+
+/// A reason only a newer core knows is still a failure, never none.
+fn stored_reason<'de, D: serde::Deserializer<'de>>(d: D) -> Result<SyncFailure, D::Error> {
+    Ok(SyncFailure::from_stored(&String::deserialize(d)?))
 }
 
 /// How an organization's collects have been ending. No entry is "not heard yet", which is neither.

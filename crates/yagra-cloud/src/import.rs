@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Turning an organization's devices into nodes (ADR-299): which ones the sync takes on its own, and
-//! the one writer that both the sync and an operator's pick go through.
+//! Turning an organization's devices into nodes (ADR-299): which ones the sync takes, and the one
+//! writer it does that with.
 //!
 //! The rules are Meraki's (ADR-164), without the parts that are Meraki's alone.
 

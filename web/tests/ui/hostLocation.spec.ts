@@ -29,7 +29,15 @@ const found = {
       ips: ['192.0.2.25'],
       port: port(12),
       other_ports: [port(48, { uplink: true })],
-      other_ports_total: 1,
+      other_ports_total: 3,
+    },
+    // Another host that holds the same address.
+    {
+      mac: '00:00:5e:00:53:26',
+      ips: ['192.0.2.25'],
+      port: port(7),
+      other_ports: [],
+      other_ports_total: 0,
     },
   ],
   coverage: { fdb_nodes: 3, fdb_partial: 0, arp_nodes: 1, arp_partial: 0 },
@@ -76,10 +84,12 @@ test.describe('an address a switch has', () => {
     );
     // Anchors are reset to the text around them, so a bare one does not look pressable.
     await expect(link).toHaveCSS('text-decoration-line', 'underline');
-    await expect(line(page).getByRole('link')).toHaveCount(1);
-    await line(page).getByRole('button', { name: '1 more port' }).click();
-    await expect(line(page)).toContainText('behind another switch');
     await expect(line(page).getByRole('link')).toHaveCount(2);
+    await expect(line(page)).toContainText('00:00:5e:00:53:26');
+    await line(page).getByRole('button', { name: '3 more ports' }).click();
+    await expect(line(page)).toContainText('behind another switch');
+    await expect(line(page).getByRole('link')).toHaveCount(3);
+    await expect(line(page)).toContainText('The first 1 of 3');
 
     await box(page).fill('');
     await expect(line(page)).toHaveCount(0);

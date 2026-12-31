@@ -18,7 +18,7 @@ use ring::rand::{SecureRandom, SystemRandom};
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 use uuid::Uuid;
-use yagra_base::http::{client, Redirects};
+use yagra_base::http::{client, read_json, Redirects, Unread};
 use yagra_common::secret_scan::{contains_private_key_block, SecretScan};
 
 /// Where requests go. Not a setting: a deployment that must not send switches it off, and one that
@@ -592,10 +592,16 @@ async fn answered<T: serde::de::DeserializeOwned>(
     let resp = sent.map_err(nobody)?;
     let status = resp.status();
     if status.is_success() {
-        return resp.json().await.map_err(nobody);
+        return read_json(resp).await.map_err(|e| match e {
+            Unread::Lost(e) => nobody(e),
+            Unread::Odd => {
+                tracing::warn!("support request: the intake's answer could not be read");
+                NoAnswer::Nobody
+            }
+        });
     }
     // A proxy or a sign-in page in between answers too, but not in the intake's words.
-    let Ok(Problem { error }) = resp.json::<Problem>().await else {
+    let Ok(Problem { error }) = read_json::<Problem>(resp).await else {
         tracing::warn!(%status, "support request: something else answered for the intake");
         return Err(NoAnswer::Nobody);
     };

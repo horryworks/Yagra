@@ -228,8 +228,7 @@ pub struct SupportFile {
     pub logs_from: Option<DateTime<Utc>>,
     /// How reading the device went. Present when `state` is `ready` and `kind` is `device`.
     pub device: Option<DeviceOutcome>,
-    /// What its sender may publish: the title and the body as they were entered, to be changed or
-    /// not, and the facts as they are. Present when `state` is `ready`.
+    /// What its sender may publish: the title and the body, to be changed or not, and the facts as they are. Present when `state` is `ready`.
     pub text: Option<SupportText>,
     /// Whether it has been downloaded. It cannot be sent before: whoever sends it looks at it first.
     pub downloaded: bool,
@@ -421,7 +420,7 @@ pub struct SupportFiles {
     slot: Arc<Mutex<Option<Slot>>>,
 }
 
-/// Somebody else's file is being made.
+/// The file held cannot be replaced: somebody else's is being made, or one is on its way.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Busy;
 
@@ -483,7 +482,10 @@ impl SupportFiles {
         let id = Uuid::new_v4();
         {
             let mut slot = self.slot();
-            if slot.as_ref().is_some_and(|s| s.by != by && s.is_at_work()) {
+            if slot
+                .as_ref()
+                .is_some_and(|s| s.is_leaving() || s.by != by && s.is_at_work())
+            {
                 return Err(Busy);
             }
             *slot = Some(Slot {
@@ -880,11 +882,14 @@ impl Slot {
 
     /// The file is being made or sent, or its issue posted.
     fn is_at_work(&self) -> bool {
-        matches!(self.phase, Phase::Making(..))
-            || self
-                .sending
-                .as_ref()
-                .is_some_and(|s| s.now.state == SupportSendState::Sending)
+        matches!(self.phase, Phase::Making(..)) || self.is_leaving()
+    }
+
+    /// The file is being sent, or its issue posted. Whoever asks, a new file would cut it short.
+    fn is_leaving(&self) -> bool {
+        self.sending
+            .as_ref()
+            .is_some_and(|s| s.now.state == SupportSendState::Sending)
             || self.has_arrived()
                 && self
                     .issue
@@ -1084,6 +1089,11 @@ mod tests {
             Ok(ready())
         });
         assert_eq!(other, Err(Busy));
+        // Nor does the person who sends it, from another tab.
+        let same = files.start(SupportFileKind::Problem, "a", today(), |_| async {
+            Ok(ready())
+        });
+        assert_eq!(same, Err(Busy));
         go.send(()).unwrap();
         until(SupportSendState::Failed).await;
         assert_eq!(state().unwrap().failure, Some(SupportSendFailure::Full));

@@ -11,7 +11,8 @@
 //!   than asked for.
 //! * **Only named fields are read.** The rows below name the few this needs. In particular an
 //!   inventory row's `magic` is the device's claim code, and is not one of them. The one place that
-//!   looks at whole answers is [`Session::shapes`], which keeps types and counts, not values.
+//!   looks at whole answers is [`Session::shapes`], which keeps types and counts, and the
+//!   values of the few fields [`kept`] names.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::LazyLock;
@@ -131,8 +132,11 @@ impl Session {
         }
     }
 
-    async fn object<T: DeserializeOwned>(&self, path: &str) -> Result<T, CloudFetchError> {
-        parse(&self.get(path, &[]).await?.body, path)
+    async fn object<T: DeserializeOwned + Send + 'static>(
+        &self,
+        path: &str,
+    ) -> Result<T, CloudFetchError> {
+        parse_apart(self.get(path, &[]).await?.body, path).await
     }
 
     /// Every row of a paged listing, each `key` once.
@@ -140,7 +144,7 @@ impl Session {
     /// A row an earlier page already had means the listing moved under the read, so another row was
     /// missed: with `exact` that fails the listing. Without it — for a listing nothing is concluded
     /// missing from — only a page holding nothing new does, which is a service that ignores `page`.
-    async fn list<R: DeserializeOwned>(
+    async fn list<R: DeserializeOwned + Send + 'static>(
         &self,
         path: &str,
         filter: &[(&str, &str)],
@@ -155,7 +159,7 @@ impl Session {
             let mut query = filter.to_vec();
             query.extend([("limit", PAGE_LIMIT), ("page", number.as_str())]);
             let answer = self.get(path, &query).await?;
-            let got: Vec<R> = parse(&answer.body, path)?;
+            let got: Vec<R> = parse_apart(answer.body, path).await?;
             let ended = got.is_empty();
             read += got.len();
             let mut here: HashSet<String> = HashSet::new();
@@ -466,6 +470,17 @@ fn checked_id(id: &str) -> Result<String, CloudFetchError> {
     uuid::Uuid::parse_str(id.trim())
         .map(|u| u.to_string())
         .map_err(|_| CloudFetchError::Config)
+}
+
+/// [`parse`], on a thread that may block: a page of statistics is megabytes.
+async fn parse_apart<T: DeserializeOwned + Send + 'static>(
+    body: Vec<u8>,
+    path: &str,
+) -> Result<T, CloudFetchError> {
+    let path = path.to_owned();
+    tokio::task::spawn_blocking(move || parse(&body, &path))
+        .await
+        .map_err(|_| CloudFetchError::Malformed)?
 }
 
 /// 🚨 A 200 of the wrong shape is an error, never an empty listing: an empty one says every device

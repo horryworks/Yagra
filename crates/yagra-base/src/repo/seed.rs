@@ -438,8 +438,7 @@ impl NodeRepo {
         }
         // 7. The fleet defaults (ADR-075) — `global` scope, so they reach every node including
         //    the ones no profile-scoped rule can: a node with no profile, and a node on a profile
-        //    the operator created. Three rows, and each is an ordinary row: editable per scope,
-        //    and deletable. Deleting the reachability one stops node-down paging, which is the
+        //    the operator created. Each is an ordinary row: editable per scope, and deletable. Deleting the reachability one stops node-down paging, which is the
         //    point of making it a rule; the screen says so.
         //
         //    WARNING: the bounds on the 0/1 gauges are **0.5, not 1.0**. The engine's `below`

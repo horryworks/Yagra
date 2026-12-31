@@ -16,7 +16,7 @@
   - It is Beta because it was built from Mist's published API and has not been confirmed against a real Mist organization. If something looks wrong, make a support bundle in Settings ▸ Support. It holds the shape of Mist's answers (field names, types, counts and the range of the measurements) in `cloud/organizations.json`. That file holds no name, address, MAC address, serial number or token.
   - Yagra reads whether each device is connected, CPU and memory, and for access points the wireless clients and the radios. It does not read switch ports or alarms yet.
   - It only reads. A token with the Observer role is enough. The poller that reads it needs HTTPS access to the Mist API host of your region, and so does core.
-  - An organization is read every 5 minutes. You can set 1 minute to 1 hour. Mist allows 5,000 requests an hour for one token.
+  - An organization is read every 5 minutes. You can set 1 minute to 1 hour. Mist allows 5,000 requests an hour for one token. One read stops at 9 minutes.
   - Yagra monitors up to 10,000 devices of one organization. The organization's page says how many were left out.
   - New alerts for these devices: not connected, and CPU or memory at 80% (warning) and 90% (critical). When Yagra cannot read an organization three times in a row, one alert opens for the organization, and its devices keep their last state.
   - The poller must run this version or later. `YAGRA_CLOUD_POOL` chooses the poller pool (default `default`).
@@ -31,7 +31,7 @@
   - API: `POST /api/v1/system/support-files`, `GET` and `DELETE …/{id}`, `GET …/{id}/archive`. `GET /api/v1/system/support-bundle` still works.
 - **Settings ▸ Support can also ask for better support of a device.** Choose a device and press the button. What kind of device it is, its maker and its model are filled in when Yagra knows them; the model and the values you want monitored are optional. The node's poller then reads what the device answers over SNMP and puts it in one file.
   - "Read more of the device" reads a wider range.
-  - Routes, ARP, MAC tables, neighbors and the ranges known to hold passwords are never read. A value that holds a stored credential is left out; if one of the credentials cannot be read, no file is made. Names, addresses and serial numbers are replaced. This is a best effort: a name can remain in a maker's own range, so send the file privately.
+  - Routes, ARP, MAC tables, neighbors and the ranges known to hold passwords are never read. A value that holds a stored credential is left out; if one of the credentials cannot be read, no file is made. Nor are the lists of wireless clients and users of an Aruba controller. Names, addresses and serial numbers are replaced. This is a best effort: a name can remain in a maker's own range, so send the file privately.
   - A read stops at 50,000 values or 10 minutes, and the file and the screen say so. It can be stopped at any time.
   - Here `public.json` also holds the maker, the model, its SNMP model number and the OS version.
   - The node's poller must run this version or later; with an older one the screen says to upgrade it. The message bus gains two subjects, so an upgrade restarts the NATS container once.
@@ -47,7 +47,7 @@
   - It needs the same privileges as making the file, and is written to the audit log. API: `POST /api/v1/system/support-files/{id}/send`, `POST` and `DELETE …/{id}/github`, `POST …/{id}/issue`, `GET /api/v1/system/support-requests`.
 - **Find which switch port a host is plugged into.** Type a whole IP or MAC address in the inventory search box. A line above the tree names the switch, the port and the VLAN, and links to that port. The host does not have to be monitored.
   - It is off until you turn it on: Settings ▸ Monitoring settings ▸ Discovery walks ▸ "MAC address table". Finding a host by IP address needs the ARP walk too.
-  - Tables are read every 6 hours by default (5 minutes to 24 hours). A switch forgets a quiet host within minutes, so a host that was silent at the time is missed. A host that has gone stays findable for 7 days, with the time it was last seen.
+  - Tables are read every 6 hours by default (5 minutes to 24 hours). A switch forgets a quiet host within minutes, so a host that was silent at the time is missed. A host that has gone stays findable for 7 days, with the time it was last seen. Of one switch or router, the latest 20,000 such entries are kept.
   - Reading a large table adds load to the switch. On one switch with about 600 addresses it took 9 to 14 seconds. A read stops at 45 seconds or 16,384 addresses, and a search then says that some tables were read only in part.
   - A port that leads to another switch is not given as the answer, unless nothing better is known; then the line says "behind another switch".
   - Cisco switches are read one VLAN at a time, which needs SNMP v2c. Cisco switches on SNMPv3, and Meraki and Mist switches, are not read.
@@ -61,6 +61,7 @@
 
 ### Improvements
 
+- **The dialog that deletes a Meraki organization now says that everything in its folder goes with it.** That was so before, and includes nodes and folders you put there yourself.
 - **A Cisco wireless controller's CPU and memory are now monitored**, on AireOS and on the Catalyst 9800. A new metric set, "Cisco WLC health", is attached to the "Cisco wireless controller" profile. The node's Overview shows both, and existing controllers start collecting them after the upgrade.
   - Four default alert rules come with it: CPU and the 9800's memory at 80% (Warning) and 90% (Critical), AireOS memory at 90% and 95%. A controller already above them raises an alert after the upgrade.
 - **One secret in one log no longer stops the whole support bundle.** Only the file that holds it is left out, and `MANIFEST.json` names the file and the reason, never the value. `GET /api/v1/system/support-bundle` no longer answers `500 support_bundle_redaction_failed`.

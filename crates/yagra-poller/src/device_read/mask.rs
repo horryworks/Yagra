@@ -7,12 +7,12 @@
 //!    shaped like a secret, by the workspace's one scan; and any value that *is* this device's own
 //!    credential, however short it is, which that scan cannot enforce.
 //! 2. **Names, addresses and serial numbers are replaced.** The same value always becomes the same
-//!    replacement, so a table that refers to another one by address still does.
+//!    replacement wherever it is recognized, so a table that refers to another one by address still does.
 //!
 //! ⚠️ **The second is a best effort and nothing may call it complete.** A maker's range holds text
 //! nobody here has seen, and a customer's name in it looks like any other word.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::sync::OnceLock;
 
@@ -32,12 +32,18 @@ impl Secrets {
     pub(super) fn new(all: Vec<String>, own: Vec<String>) -> Self {
         Self {
             scan: SecretScan::new().with_literals("a device credential", all),
-            own: own.into_iter().map(String::into_bytes).collect(),
+            own: own
+                .into_iter()
+                .filter(|s| !s.is_empty())
+                .map(String::into_bytes)
+                .collect(),
         }
     }
 
     pub(super) fn in_row(&self, row: &RawRow) -> bool {
-        if self.scan.check_oid(&row.oid).is_some() {
+        if self.scan.check_oid(&row.oid).is_some()
+            || self.own.iter().any(|o| spelled_in_index(&row.oid, o))
+        {
             return true;
         }
         let (RawValue::OctetString(v) | RawValue::Opaque(v)) = &row.value else {
@@ -46,6 +52,17 @@ impl Secrets {
         let trimmed = trim(v);
         self.own.iter().any(|o| o == trimmed) || self.scan.check(v).is_some()
     }
+}
+
+/// Whether an index of `oid` is exactly `word`: behind its length, or up to the end. A short word
+/// stands inside a longer index by chance.
+fn spelled_in_index(oid: &[u32], word: &[u8]) -> bool {
+    (MIN_COLUMN_ARCS..oid.len()).any(|i| {
+        oid.get(i..i + word.len()).is_some_and(|arcs| {
+            arcs.iter().zip(word).all(|(a, b)| *a == u32::from(*b))
+                && (oid[i - 1] as usize == word.len() || i + word.len() == oid.len())
+        })
+    })
 }
 
 fn trim(v: &[u8]) -> &[u8] {
@@ -160,6 +177,8 @@ pub(super) struct Masker {
     v4: HashMap<Ipv4Addr, Ipv4Addr>,
     v6: HashMap<Ipv6Addr, Ipv6Addr>,
     macs: HashMap<[u8; 6], [u8; 6]>,
+    /// The replacements in `macs`. One read again must not change twice.
+    issued: HashSet<[u8; 6]>,
     index_names: HashMap<Vec<u8>, Vec<u8>>,
 }
 
@@ -201,11 +220,8 @@ impl Masker {
                 (RawValue::OctetString(v), Some(what)) if what != Identity::Remark => {
                     self.learn_identity(v, what);
                 }
-                (RawValue::OctetString(v), None) => {
-                    self.binary(v);
-                    if let Ok(s) = std::str::from_utf8(v) {
-                        self.text(s);
-                    }
+                (RawValue::OctetString(v) | RawValue::Opaque(v), None) => {
+                    self.octets(v.clone());
                 }
                 (RawValue::IpAddress(a), _) => {
                     self.ipv4(*a);
@@ -283,7 +299,10 @@ impl Masker {
                 RawValue::OctetString(self.identity(&v, what))
             }
             (RawValue::OctetString(v), None) => RawValue::OctetString(self.octets(v)),
+            (RawValue::Opaque(v), _) => RawValue::Opaque(self.octets(v)),
             (RawValue::IpAddress(a), _) => RawValue::IpAddress(self.ipv4(a)),
+            // One may name a row of a table, index and all.
+            (RawValue::ObjectId(v), _) => RawValue::ObjectId(self.index(v)),
             (other, _) => other,
         };
         RawRow {
@@ -319,7 +338,16 @@ impl Masker {
         let v = self.words(v);
         match std::str::from_utf8(&v) {
             Ok(s) => self.text(s).into_bytes(),
-            Err(_) => v,
+            // Another encoding. An address in it is still written in ASCII, so each byte stands for
+            // one character and goes back as it came.
+            Err(_) => {
+                let s: String = v.iter().map(|&b| char::from(b)).collect();
+                let s = self.text(&s);
+                s.chars()
+                    .map(u8::try_from)
+                    .collect::<Result<_, _>>()
+                    .unwrap_or(v)
+            }
         }
     }
 
@@ -332,9 +360,12 @@ impl Masker {
             return Some(self.mac(mac).to_vec());
         }
         if let Ok(a) = <[u8; 4]>::try_from(v) {
-            // Four bytes are as often a set of flags, so only an address nobody routes counts.
+            // Four bytes are as often a set of flags, so only an address nobody routes counts, and
+            // one that was written as an address somewhere else.
             let a = Ipv4Addr::from(a);
-            return a.is_private().then(|| self.ipv4(a).octets().to_vec());
+            let shared = matches!(a.octets(), [100, 64..=127, ..]);
+            return (a.is_private() || shared || self.v4.contains_key(&a))
+                .then(|| self.ipv4(a).octets().to_vec());
         }
         if let Ok(a) = <[u8; 16]>::try_from(v) {
             let a = Ipv6Addr::from(a);
@@ -379,6 +410,10 @@ impl Masker {
             for (i, b) in mac.iter_mut().enumerate() {
                 *b = u8::from_str_radix(hex.get(i * 2..i * 2 + 2)?, 16).ok()?;
             }
+            // Twelve digits with nothing between them are as often a number of another kind.
+            if m.len() == 12 && !self.macs.contains_key(&mac) {
+                return None;
+            }
             let mut digits = self
                 .mac(mac)
                 .iter()
@@ -411,6 +446,17 @@ impl Masker {
     fn index(&mut self, mut oid: Vec<u32>) -> Vec<u32> {
         let byte = |a: &u32| u8::try_from(*a).ok();
         for i in MIN_COLUMN_ARCS..oid.len() {
+            if let Some(w) = oid.get(i..i + 16) {
+                let w: Option<Vec<u8>> = w.iter().map(byte).collect();
+                if let Some(to) = w
+                    .and_then(|w| <[u8; 16]>::try_from(w).ok())
+                    .and_then(|a| self.v6.get(&Ipv6Addr::from(a)))
+                {
+                    for (arc, b) in oid[i..].iter_mut().zip(to.octets()) {
+                        *arc = u32::from(b);
+                    }
+                }
+            }
             if let Some(w) = oid.get(i..i + 6) {
                 let w: Option<Vec<u8>> = w.iter().map(byte).collect();
                 if let Some(to) = w
@@ -495,14 +541,16 @@ impl Masker {
 
     /// The first half says who made the part, which is worth keeping; the second half is the part.
     fn mac(&mut self, m: [u8; 6]) -> [u8; 6] {
-        if m == [0; 6] || m == [0xff; 6] || self.macs.values().any(|v| *v == m) {
+        if m == [0; 6] || m == [0xff; 6] || self.issued.contains(&m) {
             return m;
         }
         let n = self.macs.len() + 1;
-        *self.macs.entry(m).or_insert_with(|| {
+        let to = *self.macs.entry(m).or_insert_with(|| {
             let [_, .., a, b, c] = n.to_be_bytes();
             [m[0], m[1], m[2], a, b, c]
-        })
+        });
+        self.issued.insert(to);
+        to
     }
 }
 
@@ -599,7 +647,7 @@ fn mac_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     compiled(
         &RE,
-        r"(?i)[0-9a-f]{2}(?::[0-9a-f]{2}){5}|[0-9a-f]{2}(?:-[0-9a-f]{2}){5}|[0-9a-f]{4}(?:[.-][0-9a-f]{4}){2}",
+        r"(?i)[0-9a-f]{2}(?::[0-9a-f]{2}){5}|[0-9a-f]{2}(?:-[0-9a-f]{2}){5}|[0-9a-f]{4}(?:[.-][0-9a-f]{4}){2}|[0-9a-f]{12}",
     )
 }
 
@@ -793,6 +841,60 @@ mod tests {
         assert_eq!(by_mac.oid[11..], [0, 27, 33, 0, 0, 1]);
     }
 
+    /// The places an address was not looked for in: an IPv6 one in an index, a value that names a
+    /// row, bytes of a type the maker chose, text in another encoding, and a MAC without separators.
+    #[test]
+    fn an_address_is_replaced_in_the_rarer_places_too() {
+        let mut m = learned();
+        let v6: Ipv6Addr = "fd12:3456::5".parse().unwrap();
+        m.learn(&[
+            text(VENDOR, "fd12:3456::5 00:1b:21:aa:bb:cc 100.64.3.4"),
+            row(VENDOR, RawValue::IpAddress("203.0.113.9".parse().unwrap())),
+        ]);
+        let arcs: Vec<String> = v6.octets().iter().map(u8::to_string).collect();
+        let to: Vec<u32> = "2001:db8::1"
+            .parse::<Ipv6Addr>()
+            .unwrap()
+            .octets()
+            .map(u32::from)
+            .to_vec();
+        let got = m.apply(row(
+            &format!("{VENDOR}.16.{}", arcs.join(".")),
+            RawValue::Integer(1),
+        ));
+        assert_eq!(got.oid[11..], to);
+
+        let named = row(&format!("{VENDOR}.10.1.2.3"), RawValue::Integer(1)).oid;
+        let RawValue::ObjectId(got) = m.apply(row(VENDOR, RawValue::ObjectId(named))).value else {
+            panic!("the type changed");
+        };
+        assert_eq!(got[10..], [198, 18, 0, 1]);
+
+        let got = m.apply(row(VENDOR, RawValue::Opaque(b"peer 10.1.2.3".to_vec())));
+        assert_eq!(got.value, RawValue::Opaque(b"peer 198.18.0.1".to_vec()));
+
+        let got = m.apply(row(
+            VENDOR,
+            RawValue::OctetString(b"\x83\x4b ip 10.1.2.3".to_vec()),
+        ));
+        assert_eq!(
+            got.value,
+            RawValue::OctetString(b"\x83\x4b ip 198.18.0.1".to_vec())
+        );
+
+        assert_eq!(shown(m.apply(text(VENDOR, "001B21AABBCC"))), "001b21000001");
+        assert_eq!(shown(m.apply(text(VENDOR, "123456789012"))), "123456789012");
+
+        // Four bytes: a shared address, and a public one that was seen as an address.
+        for (bytes, to) in [
+            ([100, 64, 3, 4], [198, 18, 0, 2]),
+            ([203, 0, 113, 9], [198, 18, 0, 3]),
+        ] {
+            let got = m.apply(row(VENDOR, RawValue::OctetString(bytes.to_vec())));
+            assert_eq!(got.value, RawValue::OctetString(to.to_vec()));
+        }
+    }
+
     #[test]
     fn a_label_or_a_word_like_version_does_not_hide_an_address() {
         let mut m = learned();
@@ -876,5 +978,16 @@ mod tests {
             &format!("{VENDOR}.{}", arcs.join(".")),
             RawValue::Integer(1)
         )));
+        // `ro7`, too short to be looked for everywhere: as a whole index, and not inside one.
+        for (index, held) in [
+            ("3.114.111.55.1", true),
+            ("114.111.55", true),
+            ("9.114.111.55.1", false),
+        ] {
+            let r = row(&format!("{VENDOR}.{index}"), RawValue::Integer(1));
+            assert_eq!(s.in_row(&r), held, "{index}");
+        }
+        let none = Secrets::new(Vec::new(), vec![String::new()]);
+        assert!(!none.in_row(&text(VENDOR, "")), "no credential is not one");
     }
 }

@@ -127,8 +127,8 @@ pub(super) struct ListNodesParams {
     /// `unreachable` | `unknown` | `maintenance`. Omit for all. `warning,critical,unreachable` is
     /// "everything that is not healthy". An unknown token is an error rather than being ignored.
     state: Option<String>,
-    /// Monitoring kinds to include, comma-separated: `wireless_ap` | `meraki` | `url` | `dns` |
-    /// `device`. Omit for all.
+    /// Monitoring kinds to include, comma-separated: `wireless_ap` | `meraki` | `cloud` | `url` |
+    /// `dns` | `device`. Omit for all.
     kind: Option<String>,
     /// Effective poll pools to include, comma-separated (a node's own pool, else the nearest folder
     /// ancestor that sets one, else `default`). Omit for all. Pool names are chosen by the

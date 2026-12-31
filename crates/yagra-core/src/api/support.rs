@@ -103,12 +103,13 @@ pub(crate) struct BundleQuery {
 ///
 /// Written for a deployment behind an air gap: every entry is text, `MANIFEST.json` lists what is
 /// carried **and what is deliberately not**, and a redaction scan leaves out any file that holds a
-/// secret, naming it and the rule there.
+/// secret, naming it and the rule there. Making it asks the cloud service of up to five connected
+/// Juniper Mist organizations one page of each listing.
 #[utoipa::path(
     get, path = "/api/v1/system/support-bundle", tag = "system",
     params(BundleQuery),
     responses(
-        (status = 200, description = "A gzipped tar of JSON and text files: build provenance, every system-health section, the environment allow-list, applied migrations, table sizes, active alerts, the audit tail, the Prometheus scrape, and rotated log files — core's, any co-located poller's, and any remote-site poller's that answered a request on the bus within the collection deadline. With `node_id`, also a `node/` section describing that one node — its inventory row and owning poller, its stored interface rows, the metrics it is configured to collect, which of those are arriving, and its alerts. A file that matches the redaction scan is left out — see MANIFEST.json's `omitted` and `redaction` sections", content_type = "application/gzip"),
+        (status = 200, description = "A gzipped tar of JSON and text files: build provenance, every system-health section, the environment allow-list, applied migrations, table sizes, active alerts and their recent history, notification deliveries and routing, maintenance windows, config-backup attempts, cloud organizations, the audit tail, the Prometheus scrape, and rotated log files — core's, any co-located poller's, and any remote-site poller's that answered a request on the bus within the collection deadline. With `node_id`, also a `node/` section describing that one node — its inventory row and owning poller, its stored interface rows, the metrics it is configured to collect, which of those are arriving, and its alerts. A file that matches the redaction scan is left out — see MANIFEST.json's `omitted` and `redaction` sections", content_type = "application/gzip"),
         (status = 401, description = "No valid bearer token", body = super::error::ErrorBody),
         (status = 403, description = "Role lacks any of ManageSystem, ManageCredentials or ViewAudit", body = super::error::ErrorBody),
         (status = 500, description = "The archive could not be assembled", body = super::error::ErrorBody),
@@ -223,7 +224,7 @@ pub(crate) struct ProblemReport {
     area: ProblemArea,
     /// What happened, in the person's own words. At most 4000 characters.
     what: String,
-    /// When it started. Logs are carried from an hour before this.
+    /// When it started. Logs are carried from an hour before this, for at most the last 168 hours.
     since: DateTime<Utc>,
     /// The node it happened to. Absent when it is not about one node.
     node_id: Option<uuid::Uuid>,
@@ -435,11 +436,11 @@ async fn make_problem_file(
     request_body = SupportFileRequest,
     responses(
         (status = 202, description = "Started", body = SupportFile),
-        (status = 400, description = "No description, one that is too long, a start in the future, or a device request that names no value", body = super::error::ErrorBody),
+        (status = 400, description = "No description, one that is too long, a start in the future, or a device request that names no maker", body = super::error::ErrorBody),
         (status = 401, description = "No valid bearer token", body = super::error::ErrorBody),
         (status = 403, description = "Role lacks any of ManageSystem, ManageCredentials or ViewAudit, or the caller is an API token", body = super::error::ErrorBody),
         (status = 404, description = "The node does not exist", body = super::error::ErrorBody),
-        (status = 409, description = "Somebody else's file is being made", body = super::error::ErrorBody),
+        (status = 409, description = "Somebody else's file is being made, or a file is being sent or its issue posted", body = super::error::ErrorBody),
         (status = 503, description = "Inventory storage is unavailable (skeleton mode), or this core is not the leader", body = super::error::ErrorBody),
     ),
 )]
@@ -482,7 +483,7 @@ async fn start_support_file(
     made.map(|f| (StatusCode::ACCEPTED, Json(f))).map_err(|_| {
         ApiError::conflict(
             "support_file_busy",
-            "somebody else is making a support file; try again when it is finished",
+            "a support file is being made or sent; try again when it is finished",
         )
     })
 }

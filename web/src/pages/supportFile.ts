@@ -325,6 +325,17 @@ export const talkFailure = (e: unknown): TalkFailure =>
   Object.entries(TALK_FAILURES).find(([c]) => e instanceof ApiError && c === e.code)?.[1] ??
   'internal';
 
+/** Whether `after` holds one more message with these words from here than `before`. */
+export function gained(
+  before: Pick<SupportConversation, 'messages'> | null,
+  after: Pick<SupportConversation, 'messages'>,
+  words: string,
+): boolean {
+  const count = (c: Pick<SupportConversation, 'messages'> | null) =>
+    c?.messages.filter((m) => m.sender === 'user' && m.text === words).length ?? 0;
+  return count(after) > count(before);
+}
+
 /** Whose turn it is. */
 export const answered = (c: Pick<SupportConversation, 'messages'>): boolean =>
   c.messages.at(-1)?.sender === 'developer';

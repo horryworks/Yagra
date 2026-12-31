@@ -42,6 +42,8 @@ describe('a cloud service screen', () => {
     expect(cloudChip('mist', [org(), org({ last_sync_ok: false })]).labelKey).toBe(
       'integrations.status.readFailed',
     );
+    // One that is paused is not among the connected.
+    expect(cloudChip('mist', [org(), org({ enabled: false })]).count).toBe(1);
     // A paused organization's old failure is not a failure now.
     expect(cloudChip('mist', [org({ enabled: false, last_sync_ok: false })]).labelKey).toBe(
       'integrations.status.pollingPaused',

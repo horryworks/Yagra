@@ -63,8 +63,8 @@ pub const DEFAULT_SINCE_HOURS: u32 = 6;
 /// against a request that would try to read a directory somebody pointed at `/var/log`.
 pub const MAX_SINCE_HOURS: u32 = 168;
 
-/// Ceiling on the log bytes carried, newest file first. Everything else in the bundle is bounded by
-/// its own row limits and measures in tens of KB, so this is effectively the bundle's size.
+/// Ceiling on the log bytes carried, newest file first. A remote-site poller's log has a
+/// budget of its own, and everything else is bounded by row limits.
 ///
 /// When it bites, the manifest says so — a silently truncated log reads as "nothing was logged",
 /// which is a wrong answer rather than a missing one.
@@ -417,7 +417,7 @@ fn standing_omissions() -> Vec<Omission> {
             "Node addresses, inventory and thresholds beyond the configuration bundle",
             "config/bundle.json already carries the deployment's configuration in the reviewed, \
              secret-free form ADR-040 defined. Nothing here duplicates it in a less reviewed one. \
-             The one exception is deliberate: when this bundle was asked for with `?node_id=`, the \
+             Node names do appear in the alert history and the config-backup attempts. When this bundle was asked for with `?node_id=`, the \
              node/ section carries that single node's observed state — including its stored \
              interface rows, which are an observation and not configuration, so ADR-040's form has \
              no place for them.",
@@ -441,13 +441,14 @@ fn device_omissions() -> Vec<Omission> {
         ),
         Omission::new(
             "Names, addresses and serial numbers",
-            "They are replaced before the rows leave the poller, the same value always by the same \
-             replacement. ⚠️ This is a best effort: a maker's own range can hold a name in a place \
+            "They are replaced before the rows leave the poller, a value that is recognized elsewhere \
+             always by the same replacement. ⚠️ This is a best effort: a maker's own range can hold a name in a place \
              nobody expects, so this archive is one to send privately.",
         ),
         Omission::new(
-            "Anything about this deployment besides its version",
-            "No configuration, log, alert or audit entry is carried.",
+            "This deployment's configuration and logs",
+            "No configuration, log, alert or audit entry is carried. What is: Yagra's version, which \
+             metrics it collects from this device today, and the browser the request was written in.",
         ),
     ]
 }

@@ -42,8 +42,8 @@ const TICK: Duration = Duration::from_secs(300);
 
 /// How long a candidate's own series may be silent before the alert is considered unevaluated.
 ///
-/// **Six times the slowest interval an operator can configure.** With Meraki excluded (see
-/// [`OrgNodeSet`]) the slowest cadence an *alertable* series can have is the node's own poll
+/// **Six times the slowest interval an operator can configure.** With the nodes of cloud organizations
+/// excluded (see [`OrgNodeSet`]) the slowest cadence an *alertable* series can have is the node's own poll
 /// interval, which `app_settings_default_poll_interval_secs_check` and the identical CHECK on
 /// `profiles.poll_interval_secs` cap at 3600 seconds. Every slower cadence in the tree — neighbours,
 /// media, l3, arp (21600 default, 86400 max), routing — rides a check whose result is
@@ -77,7 +77,9 @@ const LIVE_WINDOW_SECS: u64 = 7_200;
 /// A seam, for one reason: the concrete [`OrgCollected`] needs a live PostgreSQL,
 /// and the fail-closed behaviour below is the part most worth testing.
 ///
-/// # 🚨 Why Meraki is excluded at all
+/// # 🚨 Why they are excluded at all
+///
+/// Every kind an organization's collector polls is out, and Meraki is why.
 ///
 /// `MERAKI_TRAFFIC_MAX_SECS` is 86_400 and `MERAKI_INVENTORY_MAX_SECS` is **604_800 — seven days**
 /// (`config::…`). A Meraki node's liveness arrives on the organization collector's availability

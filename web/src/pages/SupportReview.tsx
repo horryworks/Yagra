@@ -107,15 +107,33 @@ export function SupportReview({
       .catch(failed(t('support.failure.download')))
       .finally(() => setBusy(false));
   };
-  const run = (what: Promise<SupportFile>, fallback: string) => {
+  /** `took`: whether the file says that the request got through. Its answer can be lost on the way
+   *  while core does what was asked, and offering to send again would then be wrong. */
+  const run = (
+    what: Promise<SupportFile>,
+    fallback: string,
+    took: (now: SupportFile) => boolean,
+  ) => {
     setBusy(true);
     setError(null);
     what
       .then(onFile)
-      .catch(failed(fallback))
+      .catch(async (e: unknown) => {
+        const now =
+          e instanceof ApiError && e.status === 404
+            ? null
+            : await api.getSupportFile(file.id).catch(() => null);
+        if (now && took(now)) onFile(now);
+        else failed(fallback)(e);
+      })
       .finally(() => setBusy(false));
   };
-  const allow = () => run(api.askSupportGithub(file.id), t('support.send.permission.refused'));
+  const allow = () =>
+    run(
+      api.askSupportGithub(file.id),
+      t('support.send.permission.refused'),
+      (now) => now.github?.state === 'waiting' || now.github?.state === 'allowed',
+    );
   /** What was allowed is not kept for somebody who no longer wants it. */
   const forget = () => {
     if (!file.github) return;
@@ -134,6 +152,7 @@ export function SupportReview({
         contact: contact.trim() || null,
       }),
       t('support.send.failure.internal'),
+      (now) => now.send?.state === 'sending' || now.send?.state === 'sent',
     );
   };
   const trouble = error ?? (send?.failure ? t(`support.send.failure.${send.failure}`) : null);
@@ -161,7 +180,13 @@ export function SupportReview({
             {why && allowed && (
               <Button
                 variant="outline"
-                onClick={() => run(api.postSupportIssue(file.id), t('support.send.issueFailure.unreachable'))}
+                onClick={() =>
+                  run(
+                    api.postSupportIssue(file.id),
+                    t('support.send.issueFailure.unreachable'),
+                    (now) => now.issue?.state === 'posting' || !!now.issue?.url,
+                  )
+                }
                 disabled={busy}
               >
                 {t('support.send.postAgain')}

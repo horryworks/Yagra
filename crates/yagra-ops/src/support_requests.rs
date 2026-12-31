@@ -2,7 +2,7 @@
 //! The requests this deployment sent to the developers (ADR-300), and sending one.
 //!
 //! A row is written once the intake has taken the request, so every row is something to ask about.
-//! What it keeps is the token that reads the replies, sealed; the words and the file are not kept.
+//! It keeps what was written and the token that reads the replies, both sealed. The file is not kept.
 
 use crate::support_files::{receipt_of, Ready, SupportFileKind};
 use crate::support_github::{Github, GithubFailure, Post, Posted};
@@ -30,13 +30,14 @@ pub struct SupportRequest {
     pub receipt: String,
     pub kind: SupportFileKind,
     pub title: String,
-    /// What it said. Absent for one sent without a text, or before core kept it.
+    /// What it said. Absent for one sent without a text, for one sent before core kept it, and when
+    /// the stored text cannot be decrypted.
     pub body: Option<String>,
     /// Its sender agreed that the text may be published.
     pub public: bool,
     /// The GitHub issue its sender posted with their own account. Absent when they did not.
     pub issue_url: Option<String>,
-    /// Whether the file arrived. False while it is on its way.
+    /// Whether the file arrived. False while it is on its way, and when it never did.
     pub file_sent: bool,
     /// Who sent it.
     pub created_by: String,

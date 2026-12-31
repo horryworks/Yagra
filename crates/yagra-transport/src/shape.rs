@@ -215,12 +215,13 @@ fn is_field_name(name: &str) -> bool {
         && name.contains(|c: char| matches!(c, 'g'..='z'))
 }
 
-/// A state, a model or a version: short, and with no character an address has.
+/// A state, a model or a version: short, and neither an IP address nor a MAC.
 pub(crate) fn is_word(s: &str) -> bool {
     (1..=40).contains(&s.len())
         && s.chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | ' '))
         && s.parse::<std::net::IpAddr>().is_err()
+        && yagra_common::mac::parse_typed_mac(s).is_none()
 }
 
 #[cfg(test)]
@@ -294,7 +295,15 @@ mod tests {
 
     #[test]
     fn a_word_is_never_an_address() {
-        for no in ["192.0.2.1", "2001:db8::1", "02:00:00:00:00:01", "a@b", ""] {
+        for no in [
+            "192.0.2.1",
+            "2001:db8::1",
+            "02:00:00:00:00:01",
+            "02-00-00-00-00-01",
+            "020000000001",
+            "a@b",
+            "",
+        ] {
             assert!(!is_word(no), "{no}");
         }
         assert!(is_word("0.14.29313") && is_word("EX4100-48P"));

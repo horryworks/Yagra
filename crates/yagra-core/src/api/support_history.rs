@@ -3,8 +3,9 @@
 //! bundle (ADR-297 decision 8).
 //!
 //! The rest of the bundle says how the system stands now; a report is mostly about something that
-//! has already passed. Every file here covers the bundle's own window, stops at a row limit and
-//! says so when it did, and is collected on its own: one that cannot be read costs only itself.
+//! has already passed. A file of events covers the bundle's own window, stops at a row limit and says
+//! so when it did; the others say how something stands now. Each is collected on its own: one that
+//! cannot be read costs only itself.
 //!
 //! ⚠️ A channel goes in as its name and its kind. Where a notification was sent (a webhook's host,
 //! the people an email went to) is left out of the delivery rows too.

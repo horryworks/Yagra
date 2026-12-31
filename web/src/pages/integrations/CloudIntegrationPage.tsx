@@ -146,7 +146,7 @@ function AddOrgModal({
               name="cloud-token-source"
               value={source}
               onChange={setSource}
-              label={t('cloud.add.token')}
+              label={t('cloud.add.source')}
               options={[
                 { value: 'typed', label: t('cloud.add.typed') },
                 { value: 'saved', label: t('cloud.add.saved') },

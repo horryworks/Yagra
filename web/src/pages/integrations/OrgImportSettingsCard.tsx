@@ -57,12 +57,18 @@ export function OrgImportSettingsCard({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  /** What was just saved, until the page has read it: when that read fails, `org` is still the old
+   *  one, and following it would look as if the save had been undone. */
+  const [saved, setSaved] = useState<OrgImportSettings | null>(null);
+  useEffect(() => setSaved(null), [org]);
+  const stored = saved ?? org;
+
   useEffect(() => {
     if (edited) return;
-    setImportDevices(org.import_devices);
-    setFileByPrefix(org.file_by_prefix);
-    setMaxText(String(org.max_devices));
-  }, [edited, org.import_devices, org.file_by_prefix, org.max_devices]);
+    setImportDevices(stored.import_devices);
+    setFileByPrefix(stored.file_by_prefix);
+    setMaxText(String(stored.max_devices));
+  }, [edited, stored.import_devices, stored.file_by_prefix, stored.max_devices]);
 
   const max = parseMaxDevices(maxText, maxDevices);
 
@@ -70,7 +76,9 @@ export function OrgImportSettingsCard({
     if (max === null) return;
     setBusy(true);
     setError(null);
-    send({ import_devices: importDevices, file_by_prefix: fileByPrefix, max_devices: max })
+    const next = { import_devices: importDevices, file_by_prefix: fileByPrefix, max_devices: max };
+    send(next)
+      .then(() => setSaved(next))
       // Still `busy` while the reload runs, so nothing can be typed into a form about to follow it.
       .then(() => onSaved())
       .then(() => setEdited(false))

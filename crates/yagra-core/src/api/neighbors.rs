@@ -1293,7 +1293,7 @@ async fn update_neighbor_settings(
         return Err(ApiError::bad_request(
             "invalid_neighbor_interval",
             format!(
-                "the neighbor and interface-address intervals must be between {} and {} seconds",
+                "every interval of the walks must be between {} and {} seconds",
                 adjacency_settings::MIN_NEIGHBOR_INTERVAL_SECS,
                 adjacency_settings::MAX_NEIGHBOR_INTERVAL_SECS,
             ),

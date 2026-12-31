@@ -3,7 +3,7 @@
 //! and for the reasons of [`super::meraki`].
 
 use super::*;
-use yagra_bus::{CloudCollectReport, RadioReadings};
+use yagra_bus::{CloudCollectReport, RadioReadings, CLOUD_COLLECT_MAX};
 use yagra_common::cloud::{
     CloudDeviceKind, METRIC_CLOUD_DEVICE_CPU_PCT, METRIC_CLOUD_DEVICE_MEM_PCT,
     METRIC_CLOUD_DEVICE_UP,
@@ -12,7 +12,7 @@ use yagra_common::{
     METRIC_WLAN_AP_CLIENT_COUNT, METRIC_WLAN_AP_CPU_PCT, METRIC_WLAN_AP_MEM_PCT,
     METRIC_WLAN_AP_SSID_COUNT,
 };
-use yagra_transport::{CloudRadio, CloudReading};
+use yagra_transport::{CloudFetchError, CloudRadio, CloudReading};
 
 /// Ask the service about the organization's devices.
 ///
@@ -41,9 +41,11 @@ pub async fn execute_cloud(
         keys: &keys,
     };
     let timeout = Duration::from_millis(u64::from(check.timeout_ms));
-    let (readings, failure) = match transport.collect_cloud(spec, timeout).await {
-        Ok(got) => (got.readings, got.failed),
-        Err(why) => (Vec::new(), Some(why)),
+    let got = tokio::time::timeout(CLOUD_COLLECT_MAX, transport.collect_cloud(spec, timeout)).await;
+    let (readings, failure) = match got {
+        Ok(Ok(got)) => (got.readings, got.failed),
+        Ok(Err(why)) => (Vec::new(), Some(why)),
+        Err(_) => (Vec::new(), Some(CloudFetchError::Network)),
     };
     if let Some(why) = failure {
         tracing::warn!(

@@ -21,7 +21,7 @@ use crate::groups::{fold_prefix_matches, GroupRepo, PrefixFold};
 /// 🚨 **Five, and four of them file the device in the same place.** They are kept apart because they
 /// are different facts about the deployment: `Ambiguous` means two folders carry overlapping ranges
 /// (a thing to go and fix), `Unmatched` means no range covers the address (add one, or nothing to
-/// do), `NoAddress` means Meraki reported none (nothing a range could ever fix) and `NotAsked` means
+/// do), `NoAddress` means the service reported none (nothing a range could ever fix) and `NotAsked` means
 /// the operator switched the match off. Folding them into "fell back" loses the actionable one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Filing {
@@ -32,14 +32,15 @@ pub enum Filing {
     Ambiguous { folders: usize },
     /// No folder's range contains the address.
     Unmatched,
-    /// Meraki reported no usable address for the device.
+    /// The service reported no usable address for the device.
     NoAddress,
     /// Filing by IP range was switched off for this import.
     NotAsked,
 }
 
 impl Filing {
-    /// The folder the match chose, if it chose one. `None` means the network folder.
+    /// The folder the match chose, if it chose one. `None` means the folder of the organization's own
+    /// layout: Meraki's network, a cloud service's site.
     #[must_use]
     pub fn folder(&self) -> Option<Uuid> {
         match self {

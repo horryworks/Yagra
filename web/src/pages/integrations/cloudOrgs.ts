@@ -54,7 +54,7 @@ export function cloudChip(
     return { labelKey: 'integrations.status.readFailed', tone: 'muted' };
   }
   if (on.length === 0) return { labelKey: 'integrations.status.pollingPaused', tone: 'paused' };
-  return { labelKey: 'integrations.status.connected', count: mine.length, tone: 'ok' };
+  return { labelKey: 'integrations.status.connected', count: on.length, tone: 'ok' };
 }
 
 /** The one token field a request carries, or `null` while it cannot be sent. Never both: the server

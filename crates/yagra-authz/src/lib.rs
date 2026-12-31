@@ -719,9 +719,7 @@ mod tests {
         assert!(perms.publish.contains(&"yagra.poller.heartbeat".to_owned()));
     }
 
-    /// The support-log family (ADR-045 Inc.4), whose asymmetry is the security property: a poller
-    /// may **answer** on the shared reply subject and may **be asked** only on its own id. The
-    /// inverse of either would let one site pull another site's log body off the bus.
+    /// The device-read family (ADR-297): the same asymmetry as the support-log one below.
     #[test]
     fn a_poller_may_answer_a_device_read_but_never_ask_for_one() {
         let perms = allow_list(&PollerScope::new("edge-1", "tokyo"));
@@ -743,6 +741,9 @@ mod tests {
         }
     }
 
+    /// The support-log family (ADR-045 Inc.4), whose asymmetry is the security property: a poller
+    /// may **answer** on the shared reply subject and may **be asked** only on its own id. The
+    /// inverse of either would let one site pull another site's log body off the bus.
     #[test]
     fn a_poller_may_answer_a_log_request_but_never_issue_one() {
         let perms = allow_list(&PollerScope::new("edge-1", "tokyo"));

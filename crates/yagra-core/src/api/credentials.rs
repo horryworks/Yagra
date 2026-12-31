@@ -462,7 +462,7 @@ async fn update_credential(
         (status = 401, description = "No valid bearer token", body = super::error::ErrorBody),
         (status = 403, description = "Role does not hold ManageCredentials, or the account is restricted to folders (`scope_unsupported`)", body = super::error::ErrorBody),
         (status = 404, description = "No such credential", body = super::error::ErrorBody),
-        (status = 409, description = "A Meraki organization or a NetBox server still uses it (`credential_in_use`); nothing was deleted", body = super::error::ErrorBody),
+        (status = 409, description = "An integration still uses it: a Meraki, Juniper Mist, NetBox or Yagra Census connection (`credential_in_use`); nothing was deleted", body = super::error::ErrorBody),
         (status = 503, description = "Skeleton mode has no write side", body = super::error::ErrorBody),
     ),
 )]
@@ -480,13 +480,13 @@ async fn delete_credential(
             "credential_not_found",
             format!("no credential {id}"),
         )),
-        // A node's binding is cleared by the delete; an integration's cannot be, because a Meraki
-        // organization or a NetBox server with no key is not a row either table can hold. This
+        // A node's binding is cleared by the delete; an integration's cannot be, because an
+        // organization or a server with no key is not a row any of those tables can hold. This
         // used to reach the client as a 500 that named nothing (ADR-164 Inc.6).
         Ok(CredentialDelete::InUse) => Err(ApiError::conflict(
             "credential_in_use",
-            "a Meraki organization or a NetBox server still uses this credential; remove it \
-             there first",
+            "an integration (Meraki, Juniper Mist, NetBox or Yagra Census) still uses this \
+             credential; remove it there first",
         )),
         Err(e) => Err(ApiError::from_internal(
             e.as_ref(),

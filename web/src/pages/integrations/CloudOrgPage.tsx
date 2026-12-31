@@ -2,7 +2,7 @@
 // Settings ▸ Integrations ▸ <a cloud service> ▸ <organization> (ADR-299): the devices the last sync
 // found, monitored here or not. Laid out as `MerakiOrgPage` is, and wearing its styles.
 
-import { useCallback, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router-dom';
 import { api } from '../../services/api';
@@ -50,16 +50,29 @@ export function CloudOrgPage() {
       return org ? { org, devices: await api.listCloudDevices(orgId) } : NOTHING;
     },
     [orgId],
-    { initial: NOTHING },
+    { initial: NOTHING, errorFallback: t('meraki.err.loadOrg') },
   );
-  const { data, loading, reload: load } = list;
-  const { org, devices } = data;
+  const { data, loading, error, reload: load } = list;
+  const { devices } = data;
+  /** The organization as the poll below last saw it, until the next full read. */
+  const [polled, setPolled] = useState<CloudOrg | null>(null);
+  useEffect(() => setPolled(null), [data]);
+  const org = polled ?? data.org;
   // The organization's own service first: a link from an alert knows only the organization
   // (`cloudOrgPathById`).
   const provider = org?.provider ?? cloudProviderOf(segment);
   const service = provider ? t(`cloud.provider.${provider}`) : '';
   const sync = useCloudSync(orgId, load);
-  useSyncWatch(org !== null && cloudSyncPending(org), load, load);
+  // While a sync is out only the organization is read again; its devices, thousands of rows, are read
+  // once when it has ended.
+  const pollOrg = useCallback(() => {
+    api
+      .listCloudOrgs()
+      .then((all) => setPolled(all.find((o) => o.id === orgId) ?? null))
+      // The next one is seconds away, and the page's own read reports what it cannot read.
+      .catch(() => undefined);
+  }, [orgId]);
+  useSyncWatch(org !== null && cloudSyncPending(org), pollOrg, load);
 
   // The filter specs apart from the drawn columns, so a filter hook is not handed a new list with
   // every render (`merakiDeviceFilterColumns`).
@@ -88,7 +101,11 @@ export function CloudOrgPage() {
         width: '1.6fr',
         render: (d) =>
           d.node_id ? (
-            <Link className="meraki-dev-line meraki-dev-link" to={nodeHref(d.node_id)}>
+            <Link
+              className="meraki-dev-line meraki-dev-link"
+              to={nodeHref(d.node_id)}
+              title={cloudDeviceName(d)}
+            >
               {cloudDeviceName(d)}
             </Link>
           ) : (
@@ -111,13 +128,20 @@ export function CloudOrgPage() {
         key: 'address',
         header: t('cloud.devices.cols.address'),
         width: '1.1fr',
-        render: (d) => <span className="mono">{d.address ?? '—'}</span>,
+        render: (d) => (
+          <span className="mono" title={d.address ?? undefined}>
+            {d.address ?? '—'}
+          </span>
+        ),
       },
       {
         key: 'state',
         header: t('cloud.devices.cols.state'),
         width: '180px',
-        render: (d) => <span>{t(`cloud.devices.state.${d.state}`, { service })}</span>,
+        render: (d) => {
+          const state = t(`cloud.devices.state.${d.state}`, { service });
+          return <span title={state}>{state}</span>;
+        },
       },
     ];
     for (const { key, filter } of filterColumns) {
@@ -134,7 +158,7 @@ export function CloudOrgPage() {
   return (
     <Page layout="sections">
       <PageHeader
-        title={org?.name ?? service}
+        title={org?.name ?? (service || t('nav:settings.integrations'))}
         writePermission="manage_config"
         trail={[
           { label: t('nav:sections.settings') },
@@ -198,6 +222,8 @@ export function CloudOrgPage() {
           </>
         ) : loading ? (
           <p className="muted">{t('common:loading')}</p>
+        ) : error ? (
+          <Callout tone="critical">{error}</Callout>
         ) : (
           <Card>
             <p className="muted">{t('meraki.orgPage.notFound')}</p>

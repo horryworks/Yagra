@@ -41,7 +41,8 @@
   overflow-wrap: anywhere;
 }
 
-.sup-said {
+.sup-said,
+.sup-notices p {
   margin: 0;
   white-space: pre-wrap;
 }
@@ -58,7 +59,7 @@
 .sup-account code {
   margin-right: var(--space-2);
   font-size: var(--font-xl);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   line-height: 28px;
   user-select: all;
 }
@@ -122,9 +123,6 @@
   gap: var(--space-2);
   min-height: 36px;
   padding: 0 var(--space-3);
-}
-
-.sup-row > summary {
   cursor: pointer;
   list-style: none;
 }
@@ -178,10 +176,6 @@
   overflow-wrap: anywhere;
 }
 
-.sup-notices p {
-  margin: 0;
-}
-
 /* A request reads as a ticket: a line that names it, and one card per message.
    After .sup-row, whose look it changes. */
 .sup-ticket > summary {
@@ -193,7 +187,7 @@
 
 .sup-ticket .sup-title {
   font-size: var(--font-lg);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   line-height: 20px;
 }
 
@@ -272,4 +266,10 @@
 
 .sup-fold[aria-expanded='true'] svg {
   transform: rotate(180deg);
+}
+
+@media (max-width: 767px) {
+  .sup-link, .sup-row > summary {
+    min-height: var(--touch-target);
+  }
 }

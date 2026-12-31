@@ -22,7 +22,8 @@ export function hostAddressKind(term: string): 'ip' | 'mac' | null {
 }
 
 export type HostLine =
-  | { kind: 'found'; host: LocatedHost; port: HostPort }
+  /** Each host that is behind a port: a router can hold one address for two MAC addresses. */
+  | { kind: 'found'; hosts: { host: LocatedHost; port: HostPort }[] }
   /** A router knows its MAC address and no switch table has it. */
   | { kind: 'noPort'; host: LocatedHost }
   /** The table the search needs has never been read here. */
@@ -40,9 +41,10 @@ export function hostLine(
   asked: 'ip' | 'mac',
   treeHasMatches: boolean,
 ): HostLine | null {
-  const host = answer.hosts.find((h) => h.port) ?? answer.hosts[0];
-  if (host?.port) return { kind: 'found', host, port: host.port };
+  const hosts = answer.hosts.flatMap((host) => (host.port ? [{ host, port: host.port }] : []));
+  if (hosts.length > 0) return { kind: 'found', hosts };
   if (treeHasMatches) return null;
+  const host = answer.hosts[0];
   const c = answer.coverage;
   if (c.fdb_nodes === 0 || (asked === 'ip' && !host && c.arp_nodes === 0)) return { kind: 'notRead' };
   if (c.fdb_partial > 0 || (asked === 'ip' && !host && c.arp_partial > 0)) return { kind: 'partial' };

@@ -498,9 +498,34 @@ test.describe('the requests that were sent', () => {
       gone = true;
       await page.clock.runFor(60_000);
       await expect(page.getByText('The developers no longer keep this request.')).toBeVisible();
+      await expect(page.getByLabel('Reply')).toHaveCount(0);
       const until = asked;
       await page.clock.runFor(180_000);
       expect(asked).toBe(until);
+    });
+  });
+
+  test.describe('and written to while the answer is lost', () => {
+    test.use(config([row(1)], talk));
+
+    test('do not offer to send what arrived once more', async ({ page }) => {
+      let sent = 0;
+      const mine = { id: 2, sender: 'user', text: '1.0.0', at: '2026-01-03T00:00:00Z' };
+      await page.route(`**${LIST}/*/messages`, (route) => {
+        sent += 1;
+        return route.abort();
+      });
+      await page.route(`**${LIST}/*`, (route) =>
+        route.fulfill({ json: { ...talk, messages: sent ? [...talk.messages, mine] : talk.messages } }),
+      );
+      await page.goto(PATH);
+      const one = page.locator('.sup-row', { hasText: 'request 1' });
+      await one.locator('summary').click();
+      await one.getByLabel('Reply').fill('1.0.0');
+      await one.getByRole('button', { name: 'Send reply' }).click();
+      await expect(one.locator('.sup-said').first()).toHaveText('1.0.0');
+      await expect(one.getByLabel('Reply')).toHaveValue('');
+      expect(sent).toBe(1);
     });
   });
 

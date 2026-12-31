@@ -126,7 +126,7 @@ async fn serve(
         Ok(found) => found,
         Err(why) => return answer.refuse(why).await,
     };
-    let secrets = Secrets::new(all, access.secret_literals());
+    let secrets = Arc::new(Secrets::new(all, access.secret_literals()));
     let session = transport
         .open_raw_snmp(access.target, &access.credential, PAGE_TIMEOUT)
         .await;
@@ -157,7 +157,7 @@ fn refusal_of(e: &TransportError) -> DeviceReadRefusal {
 async fn read(
     session: &mut dyn RawSnmpSession,
     wide: bool,
-    secrets: &Secrets,
+    secrets: &Arc<Secrets>,
     mut masker: Masker,
     limits: &Limits,
     mut answer: Answer<'_>,
@@ -190,20 +190,63 @@ async fn read(
     });
     let entity = walk.range(ranges::ENTITY, &mut answer).await;
     // Both before the first row is sent: the serial numbers and the name are in them.
-    masker.learn(&system);
-    masker.learn(&entity);
-    answer.rows(system, secrets, &mut masker).await;
-    answer.rows(entity, secrets, &mut masker).await;
+    match clean(masker, vec![system, entity], secrets).await {
+        Some(cleaned) => masker = answer.add(cleaned).await,
+        None => return answer.refuse(DeviceReadRefusal::Other).await,
+    }
     for range in ranges::after_the_first_two(maker, wide) {
         if walk.over_limit(&answer) {
             break;
         }
         let rows = walk.range(&range, &mut answer).await;
-        masker.learn(&rows);
-        answer.rows(rows, secrets, &mut masker).await;
+        match clean(masker, vec![rows], secrets).await {
+            Some(cleaned) => masker = answer.add(cleaned).await,
+            None => return answer.refuse(DeviceReadRefusal::Other).await,
+        }
     }
     let stopped = walk.stopped;
     answer.end(stopped).await;
+}
+
+/// Rows as they may leave this poller.
+struct Cleaned {
+    masker: Masker,
+    lines: Vec<String>,
+    /// Rows that hold a secret, and so are not among the lines.
+    left_out: u32,
+}
+
+/// Take out of `ranges` what must stay here, after learning from all of them. On a thread that may
+/// block: fifty thousand rows take a while, and the polls run on the others. `None` when it failed,
+/// and then nothing of them may be sent.
+async fn clean(
+    mut masker: Masker,
+    ranges: Vec<Vec<RawRow>>,
+    secrets: &Arc<Secrets>,
+) -> Option<Cleaned> {
+    let secrets = secrets.clone();
+    let done = tokio::task::spawn_blocking(move || {
+        for rows in &ranges {
+            masker.learn(rows);
+        }
+        let mut left_out = 0;
+        let mut lines = Vec::new();
+        for row in ranges.into_iter().flatten() {
+            if secrets.in_row(&row) {
+                left_out += 1;
+            } else {
+                lines.push(line_of(&masker.apply(row)));
+            }
+        }
+        Cleaned {
+            masker,
+            lines,
+            left_out,
+        }
+    });
+    done.await
+        .inspect_err(|e| tracing::error!(error = %e, "a device's answers could not be cleaned"))
+        .ok()
 }
 
 /// The reading side: where it is allowed to go, and when it stops.
@@ -396,19 +439,16 @@ impl<'a> Answer<'a> {
         }
     }
 
-    /// Add rows to the recording, without the ones that hold a secret.
-    async fn rows(&mut self, rows: Vec<RawRow>, secrets: &Secrets, masker: &mut Masker) {
-        for row in rows {
-            if secrets.in_row(&row) {
-                self.left_out += 1;
-                continue;
-            }
-            let line = line_of(&masker.apply(row));
+    /// Add rows to the recording. Gives back what the next ones are cleaned with.
+    async fn add(&mut self, cleaned: Cleaned) -> Masker {
+        self.left_out += cleaned.left_out;
+        for line in cleaned.lines {
             if self.lines.len() + line.len() > CHUNK_CHARS {
                 self.flush(false, None).await;
             }
             self.lines.push_str(&line);
         }
+        cleaned.masker
     }
 
     async fn flush(&mut self, last: bool, stopped: Option<DeviceReadStop>) {
@@ -557,7 +597,7 @@ mod tests {
         let bus = InMemoryBus::new(1024);
         let mut rx = bus.subscribe_device_read_chunks();
         let req = request();
-        let secrets = Secrets::new(vec!["ro7".to_owned()], vec!["ro7".to_owned()]);
+        let secrets = Arc::new(Secrets::new(vec!["ro7".to_owned()], vec!["ro7".to_owned()]));
         let answer = Answer::new(&req, "edge-1", &bus);
         read(agent, wide, &secrets, Masker::default(), limits, answer).await;
         let mut out = Vec::new();

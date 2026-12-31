@@ -2642,6 +2642,10 @@ pub struct MerakiDeviceRef {
     pub node_id: NodeId,
 }
 
+/// The longest a poller spends on one [`CloudCollectCheck`]. Core waits longer than this before it
+/// calls a collect lost and sends another.
+pub const CLOUD_COLLECT_MAX: std::time::Duration = std::time::Duration::from_secs(540);
+
 /// One organization's collect from a cloud service (ADR-299). Read-only.
 ///
 /// `token` is inlined by core at send time and never logged; the reader sends it only to a host on

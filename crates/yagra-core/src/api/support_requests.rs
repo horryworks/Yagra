@@ -453,7 +453,7 @@ fn not_known(why: AskFailure) -> ApiError {
 
 /// What the developers replied to a request, and what was written back.
 ///
-/// Core asks them when this is called and at no other time.
+/// Core has no copy: it asks them each time this is called.
 #[utoipa::path(
     get, path = "/api/v1/system/support-requests/{id}", tag = "system",
     params(("id" = uuid::Uuid, Path, description = "The request's id")),
@@ -463,7 +463,7 @@ fn not_known(why: AskFailure) -> ApiError {
         (status = 403, description = "Role lacks any of ManageSystem, ManageCredentials or ViewAudit", body = super::error::ErrorBody),
         (status = 404, description = "There is no such request, or the developers no longer keep it", body = super::error::ErrorBody),
         (status = 409, description = "`YAGRA_ENABLE_SUPPORT_SEND` is off", body = super::error::ErrorBody),
-        (status = 502, description = "The developers' server could not be reached", body = super::error::ErrorBody),
+        (status = 502, description = "The developers' server could not be reached (`support_unreachable`), or refused (`support_refused`)", body = super::error::ErrorBody),
         (status = 503, description = "Inventory storage is unavailable (skeleton mode), or this core is not the leader", body = super::error::ErrorBody),
     ),
 )]
@@ -500,7 +500,7 @@ pub(crate) struct SupportMessageRequest {
         (status = 403, description = "Role lacks any of ManageSystem, ManageCredentials or ViewAudit, or the caller is an API token", body = super::error::ErrorBody),
         (status = 404, description = "There is no such request, or the developers no longer keep it", body = super::error::ErrorBody),
         (status = 409, description = "No more messages are taken for this request, or `YAGRA_ENABLE_SUPPORT_SEND` is off", body = super::error::ErrorBody),
-        (status = 502, description = "The developers' server could not be reached", body = super::error::ErrorBody),
+        (status = 502, description = "The developers' server could not be reached (`support_unreachable`), or refused (`support_refused`)", body = super::error::ErrorBody),
         (status = 503, description = "Inventory storage is unavailable (skeleton mode), or this core is not the leader", body = super::error::ErrorBody),
     ),
 )]

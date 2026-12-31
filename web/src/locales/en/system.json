@@ -372,7 +372,6 @@
         "upgrade": "Upgrade",
         "other": "Something else"
       },
-      "logsWhy": "Logs from one hour earlier are included, to show what led up to it.",
       "logsWeek": "Logs go back one week at most."
     },
     "device": {
@@ -908,7 +907,7 @@
     },
     "delete": {
       "title": "Delete organization",
-      "confirmText": "Delete <b>{{name}}</b>? Its imported device nodes, network scope, and folders are removed. Metric history in the TSDB is left. This cannot be undone."
+      "confirmText": "Delete <b>{{name}}</b>? Its nodes, network scope and folder go, with all in the folder. Metric history is kept. This cannot be undone."
     },
     "orgPage": {
       "note": "The devices Meraki lists for this organization, and how new ones are imported",
@@ -1291,6 +1290,7 @@
     "add": {
       "title": "Add organization",
       "token": "API token",
+      "source": "Token to use",
       "typed": "Enter a new token",
       "saved": "Use a saved token",
       "savedToken": "Saved token",

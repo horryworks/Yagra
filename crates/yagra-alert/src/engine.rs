@@ -62,8 +62,8 @@ fn collect_check(subject: &Subject) -> Option<CheckId> {
 ///
 /// At the default 300 s cadence that is about a quarter of an hour. The liveness rule's own dwell is
 /// the same number ([`DEFAULT_LIVENESS_DWELL`]), which is the intent: an organization is not called
-/// unreachable on less evidence than a node is. Core's Meraki health watch counts the failures; the
-/// alert records this as its threshold, so the two read one constant.
+/// unreachable on less evidence than a node is. Core's Meraki health watch and the cloud collect
+/// loop count the failures; the alert records this as its threshold, so all read one constant.
 pub const ORG_RAISE_AFTER_FAILURES: u32 = 3;
 
 /// What the config-backup destination is called on a screen and in a notification: there is one,

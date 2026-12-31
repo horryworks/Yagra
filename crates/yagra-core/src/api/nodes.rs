@@ -297,8 +297,8 @@ pub(crate) struct NodePageQuery {
     /// `maintenance`); empty or absent means every state. An unknown token is rejected rather than
     /// ignored.
     pub state: Option<String>,
-    /// Comma-separated monitoring kinds (`wireless_ap` | `meraki` | `url` | `dns` | `device`);
-    /// empty or absent means every kind.
+    /// Comma-separated monitoring kinds (`wireless_ap` | `meraki` | `cloud` | `url` | `dns` |
+    /// `device`); empty or absent means every kind.
     pub kind: Option<String>,
     /// Comma-separated **effective** poll pools — a node's own pool when it sets one, otherwise the
     /// nearest folder ancestor that does, otherwise the default pool. Filtering on the stored column

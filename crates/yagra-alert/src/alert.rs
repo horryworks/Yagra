@@ -44,8 +44,9 @@ const SUBJECT_NAMESPACE: uuid::Uuid =
 
 /// Which kind of thing an alert is about: a monitored `node`; a poller `pool`, when Yagra is
 /// reporting on its own polling coverage; a `meraki_org`, when the Dashboard API has stopped
-/// answering the collects of a whole Cisco Meraki organization; or a `cloud_org`, when another
-/// cloud service has stopped answering for a whole organization.
+/// answering the collects of a whole Cisco Meraki organization; a `cloud_org`, when another cloud
+/// service has stopped answering for a whole organization; or a `config_remote`, when config backups
+/// cannot be pushed to their Git repository.
 //
 // This doc comment is published verbatim to API clients (ADR-035), so the internal note goes here:
 // the value is both a database column and a JSON field, produced by two different mechanisms, and

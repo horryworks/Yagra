@@ -25,6 +25,9 @@ const RETENTION_SECS: i64 = super::arp::DISCOVERED_RETENTION_SECS;
 /// The most switch ports one address is looked up on. Every switch of a flat network holds every
 /// address, so this is about the switches of one broadcast domain; current sightings come first.
 const MAX_SIGHTINGS: i64 = 1000;
+/// Pairs a node no longer has that are kept, latest first. A network where every address changes
+/// between two reads would otherwise add a whole table to them four times a day.
+const MAX_GONE: i64 = 20_000;
 
 /// One switch port a MAC address was seen on.
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
@@ -140,6 +143,17 @@ impl EndpointLocationRepo {
         .bind(&ports)
         .execute(&mut *tx)
         .await?;
+        sqlx::query(
+            "DELETE FROM node_fdb f USING ( \
+                 SELECT mac, vlan, ifindex FROM node_fdb \
+                 WHERE node_id = $1 AND last_seen_at IS NOT NULL \
+                 ORDER BY last_seen_at DESC, mac, vlan, ifindex OFFSET $2) AS o \
+             WHERE f.node_id = $1 AND f.mac = o.mac AND f.vlan = o.vlan AND f.ifindex = o.ifindex",
+        )
+        .bind(node)
+        .bind(MAX_GONE)
+        .execute(&mut *tx)
+        .await?;
         finish_read(
             &mut tx,
             node,
@@ -189,6 +203,17 @@ impl EndpointLocationRepo {
         .bind(node)
         .bind(&ips)
         .bind(&macs)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query(
+            "DELETE FROM node_arp_hosts a USING ( \
+                 SELECT ip, mac FROM node_arp_hosts \
+                 WHERE node_id = $1 AND last_seen_at IS NOT NULL \
+                 ORDER BY last_seen_at DESC, ip, mac OFFSET $2) AS o \
+             WHERE a.node_id = $1 AND a.ip = o.ip AND a.mac = o.mac",
+        )
+        .bind(node)
+        .bind(MAX_GONE)
         .execute(&mut *tx)
         .await?;
         finish_read(
@@ -497,6 +522,48 @@ mod tests {
             seen(&pool).await,
             [(m(1), 5, true), (m(1), 6, false), (m(2), 5, true)]
         );
+    }
+
+    /// Where every address changes between two reads, what is gone would otherwise only grow.
+    #[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn a_node_keeps_only_the_latest_of_what_is_gone(pool: PgPool) {
+        let node = pgtest::node(&pool, "sw-01", 1, None).await;
+        let repo = EndpointLocationRepo::new(pool.clone());
+        let old = MAX_GONE + 5;
+        for sql in [
+            "INSERT INTO node_fdb (node_id, mac, vlan, ifindex, last_seen_at) \
+             SELECT $1, ('02000000' || lpad(to_hex(n), 4, '0'))::macaddr, 0, 1, \
+                    now() - n * interval '1 minute' FROM generate_series(1, $2::int) n",
+            "INSERT INTO node_arp_hosts (node_id, ip, mac, last_seen_at) \
+             SELECT $1, '10.0.0.0'::inet + n, '02:00:00:00:00:01', \
+                    now() - n * interval '1 minute' FROM generate_series(1, $2::int) n",
+        ] {
+            sqlx::query(sql)
+                .bind(node)
+                .bind(old as i32)
+                .execute(&pool)
+                .await
+                .expect("old rows");
+        }
+        let fdb = FdbSnapshot::new(vec![entry(1, 5)], false);
+        repo.record_fdb(node, &fdb, Utc::now()).await.expect("fdb");
+        let arp = ArpHosts {
+            hosts: vec![],
+            truncated: false,
+        };
+        repo.record_arp(node, &arp, Utc::now()).await.expect("arp");
+        for (table, current) in [("node_fdb", 1), ("node_arp_hosts", 0)] {
+            let (rows, oldest): (i64, f64) = sqlx::query_as(&format!(
+                "SELECT count(*), extract(epoch FROM now() - min(last_seen_at))::float8 FROM {table}"
+            ))
+            .fetch_one(&pool)
+            .await
+            .expect("count");
+            assert_eq!(rows, MAX_GONE + current, "{table}");
+            // One minute apart, so the five that went are the oldest five.
+            assert!(oldest < 60.0 * (MAX_GONE as f64 + 1.0), "{table}: {oldest}");
+        }
     }
 
     /// A read kept through an outage: stored as of when it was made, and never over a newer one.

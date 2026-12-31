@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Whether a text holds a secret: the one place that decides (ADR-297 decision 1).
 //!
-//! Three users with one set of shapes: core's support bundle, a poller's own log before it leaves
-//! the site, and the device-configuration redaction (`yagra-core`'s `mcp/config_text.rs`). Each had
-//! its own copy before, and the poller's lacked two of the four shapes.
+//! One set of shapes for everything that leaves a deployment or is shown without its secrets: core's
+//! support bundle, a poller's log and device reads, what a person types into a support request, and the
+//! device-configuration redaction (`yagra-core`'s `mcp/config_text.rs`).
 //!
 //! What stays with the caller is **which values are secret here**: core knows its environment and
 //! its credential store, a poller knows its working set. They hand those in as literals.

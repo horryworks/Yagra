@@ -27,6 +27,20 @@ fn failing(reason: SyncFailure, failures: u32) -> Heard {
     })
 }
 
+/// A reason only a newer core knows is still a failure on the row.
+#[test]
+fn a_failure_this_core_cannot_name_is_still_one() {
+    let row = r#"{"reason":"quota_exhausted","since_unix_ms":7,"failures":2}"#;
+    let f: CollectFailure = serde_json::from_str(row).unwrap();
+    assert_eq!((f.reason, f.failures), (SyncFailure::Internal, 2));
+}
+
+/// A slow collect has answered before the next one is sent.
+#[test]
+fn a_poller_gives_up_before_core_asks_again() {
+    assert!(yagra_bus::CLOUD_COLLECT_MAX < LEASE);
+}
+
 /// NATS refuses a message over 1 MiB, and then no device of the organization is read.
 #[test]
 fn a_collect_of_a_full_organization_fits_the_bus() {

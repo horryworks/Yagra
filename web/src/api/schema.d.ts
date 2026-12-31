@@ -6082,7 +6082,8 @@ export interface paths {
          * A downloadable archive of this deployment's logs and status.
          * @description Written for a deployment behind an air gap: every entry is text, `MANIFEST.json` lists what is
          *     carried **and what is deliberately not**, and a redaction scan leaves out any file that holds a
-         *     secret, naming it and the rule there.
+         *     secret, naming it and the rule there. Making it asks the cloud service of up to five connected
+         *     Juniper Mist organizations one page of each listing.
          */
         get: operations["support_bundle"];
         put?: never;
@@ -6240,7 +6241,7 @@ export interface paths {
         };
         /**
          * What the developers replied to a request, and what was written back.
-         * @description Core asks them when this is called and at no other time.
+         * @description Core has no copy: it asks them each time this is called.
          */
         get: operations["get_support_conversation"];
         put?: never;
@@ -11648,7 +11649,7 @@ export interface components {
         /** @description Where a host is. */
         HostLocation: {
             coverage: components["schemas"]["HostSearchCoverage"];
-            /** @description Empty when nothing stored has the address; `coverage` says how much that is worth. */
+            /** @description At most 8. Empty when nothing stored has the address; `coverage` says how much that is worth. */
             hosts: components["schemas"]["LocatedHost"][];
         };
         /**
@@ -12596,7 +12597,10 @@ export interface components {
         };
         /** @description One host. */
         LocatedHost: {
-            /** @description The IP addresses monitored routers resolved to this MAC address, latest first. */
+            /**
+             * @description The IP addresses monitored routers resolved to this MAC address: the ones a latest read still
+             *     has first, then by when they were seen. At most 16.
+             */
             ips: string[];
             mac: string;
             /** @description The other ports it was seen on, most likely first. At most 20. */
@@ -15824,7 +15828,7 @@ export interface components {
             node_id?: string | null;
             /**
              * Format: date-time
-             * @description When it started. Logs are carried from an hour before this.
+             * @description When it started. Logs are carried from an hour before this, for at most the last 168 hours.
              */
             since: string;
             /** @description What happened, in the person's own words. At most 4000 characters. */
@@ -17982,8 +17986,9 @@ export interface components {
         /**
          * @description Which kind of thing an alert is about: a monitored `node`; a poller `pool`, when Yagra is
          *     reporting on its own polling coverage; a `meraki_org`, when the Dashboard API has stopped
-         *     answering the collects of a whole Cisco Meraki organization; or a `cloud_org`, when another
-         *     cloud service has stopped answering for a whole organization.
+         *     answering the collects of a whole Cisco Meraki organization; a `cloud_org`, when another cloud
+         *     service has stopped answering for a whole organization; or a `config_remote`, when config backups
+         *     cannot be pushed to their Git repository.
          * @enum {string}
          */
         SubjectKind: "node" | "pool" | "meraki_org" | "cloud_org" | "config_remote";
@@ -18208,13 +18213,16 @@ export interface components {
         SupportPublisher: "sender" | "developers";
         /** @description One request that was sent. */
         SupportRequest: {
-            /** @description What it said. Absent for one sent without a text, or before core kept it. */
+            /**
+             * @description What it said. Absent for one sent without a text, for one sent before core kept it, and when
+             *     the stored text cannot be decrypted.
+             */
             body?: string | null;
             /** Format: date-time */
             created_at: string;
             /** @description Who sent it. */
             created_by: string;
-            /** @description Whether the file arrived. False while it is on its way. */
+            /** @description Whether the file arrived. False while it is on its way, and when it never did. */
             file_sent: boolean;
             /** Format: uuid */
             id: string;
@@ -24714,7 +24722,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
-            /** @description A Meraki organization or a NetBox server still uses it (`credential_in_use`); nothing was deleted */
+            /** @description An integration still uses it: a Meraki, Juniper Mist, NetBox or Yagra Census connection (`credential_in_use`); nothing was deleted */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -31654,8 +31662,8 @@ export interface operations {
                  */
                 state?: string;
                 /**
-                 * @description Comma-separated monitoring kinds (`wireless_ap` | `meraki` | `url` | `dns` | `device`);
-                 *     empty or absent means every kind.
+                 * @description Comma-separated monitoring kinds (`wireless_ap` | `meraki` | `cloud` | `url` | `dns` |
+                 *     `device`); empty or absent means every kind.
                  */
                 kind?: string;
                 /**
@@ -43295,7 +43303,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description A gzipped tar of JSON and text files: build provenance, every system-health section, the environment allow-list, applied migrations, table sizes, active alerts, the audit tail, the Prometheus scrape, and rotated log files — core's, any co-located poller's, and any remote-site poller's that answered a request on the bus within the collection deadline. With `node_id`, also a `node/` section describing that one node — its inventory row and owning poller, its stored interface rows, the metrics it is configured to collect, which of those are arriving, and its alerts. A file that matches the redaction scan is left out — see MANIFEST.json's `omitted` and `redaction` sections */
+            /** @description A gzipped tar of JSON and text files: build provenance, every system-health section, the environment allow-list, applied migrations, table sizes, active alerts and their recent history, notification deliveries and routing, maintenance windows, config-backup attempts, cloud organizations, the audit tail, the Prometheus scrape, and rotated log files — core's, any co-located poller's, and any remote-site poller's that answered a request on the bus within the collection deadline. With `node_id`, also a `node/` section describing that one node — its inventory row and owning poller, its stored interface rows, the metrics it is configured to collect, which of those are arriving, and its alerts. A file that matches the redaction scan is left out — see MANIFEST.json's `omitted` and `redaction` sections */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -43364,7 +43372,7 @@ export interface operations {
                     "application/json": components["schemas"]["SupportFile"];
                 };
             };
-            /** @description No description, one that is too long, a start in the future, or a device request that names no value */
+            /** @description No description, one that is too long, a start in the future, or a device request that names no maker */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -43400,7 +43408,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
-            /** @description Somebody else's file is being made */
+            /** @description Somebody else's file is being made, or a file is being sent or its issue posted */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -43982,7 +43990,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
-            /** @description The developers' server could not be reached */
+            /** @description The developers' server could not be reached (`support_unreachable`), or refused (`support_refused`) */
             502: {
                 headers: {
                     [name: string]: unknown;
@@ -44072,7 +44080,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorBody"];
                 };
             };
-            /** @description The developers' server could not be reached */
+            /** @description The developers' server could not be reached (`support_unreachable`), or refused (`support_refused`) */
             502: {
                 headers: {
                     [name: string]: unknown;

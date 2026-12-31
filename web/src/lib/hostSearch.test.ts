@@ -43,8 +43,13 @@ describe('hostAddressKind', () => {
 
 describe('hostLine', () => {
   it('prefers a host that has a port, whatever the tree found', () => {
-    const got = hostLine(answer([host({ port: null }), host()]), 'ip', true);
-    expect(got?.kind).toBe('found');
+    const second = host({ mac: '00:00:5e:00:53:26' });
+    const got = hostLine(answer([host({ port: null }), host(), second]), 'ip', true);
+    // Every one that has a port: two hosts can hold one address.
+    expect(got?.kind === 'found' && got.hosts.map((h) => h.host.mac)).toEqual([
+      '00:00:5e:00:53:25',
+      '00:00:5e:00:53:26',
+    ]);
   });
 
   it('stays quiet about a miss when the tree has an answer', () => {

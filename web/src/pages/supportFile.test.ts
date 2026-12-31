@@ -26,6 +26,7 @@ import {
   supportHref,
   threadOf,
   WHAT_MAX,
+  gained,
   withKnown,
   withNode,
   type DeviceDraft,
@@ -156,6 +157,17 @@ describe('a device request', () => {
     expect(withKnown({ ...picked, vendor: 'Other' }, known).known).toBe(false);
     // The answer for a node that is no longer the chosen one.
     expect(withKnown(picked, { ...known, id: 'm' })).toBe(picked);
+  });
+});
+
+describe('a reply whose answer was lost', () => {
+  it('arrived when the conversation holds one more of it from here', () => {
+    const m = (id: number, sender: 'user' | 'developer', text: string) => ({ id, sender, text, at: '' });
+    const before = { messages: [m(1, 'user', 'yes'), m(2, 'developer', 'which?')] };
+    const after = { messages: [...before.messages, m(3, 'user', 'yes')] };
+    expect(gained(before, after, 'yes')).toBe(true);
+    expect(gained(before, before, 'yes')).toBe(false);
+    expect(gained(before, { messages: [...before.messages, m(3, 'developer', 'no')] }, 'no')).toBe(false);
   });
 });
 
