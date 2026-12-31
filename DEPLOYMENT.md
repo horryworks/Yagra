@@ -902,7 +902,7 @@ A backup restores *this* deployment. A **configuration bundle** is a third thing
 monitoring configuration you built in one deployment and applying it to a *different, existing* one
 — staging to production, say. ⚠️ **It is not how you move a server.** A bundle moves a
 *configuration*; a relocation archive moves the *deployment*, keys and history included — see
-[Moving to another server](#relocation). **Settings ▸ Configuration bundle**, or
+[Moving to another server](#relocation). **Settings ▸ Copy settings**, or
 `GET`/`POST /api/v1/config/bundle`. Admin only, in both directions.
 
 ```bash

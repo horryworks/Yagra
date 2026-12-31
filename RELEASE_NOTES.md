@@ -10,6 +10,8 @@
 
 ## Unreleased
 
+## v0.3.117 — Juniper Mist monitored as a Beta, a Support screen that sends the developers a report and shows their answer, and a search that finds the switch port a host is plugged into
+
 ### New Features
 
 - **Yagra can monitor Juniper Mist (Beta).** Add an organization with its API token in Settings ▸ Integrations ▸ Juniper Mist. Its access points, switches and gateways become nodes, filed by site and IP range.
@@ -52,7 +54,6 @@
   - A port that leads to another switch is not given as the answer, unless nothing better is known; then the line says "behind another switch".
   - Cisco switches are read one VLAN at a time, which needs SNMP v2c. Cisco switches on SNMPv3, and Meraki and Mist switches, are not read.
   - The poller must run this version or later. API: `GET /api/v1/host-location?address=…`, and `fdb_enabled` / `fdb_interval_secs` in `/api/v1/settings/neighbors`. MCP: `locate_host`.
-- **Empty date and time boxes now show the format (YYYY-MM-DD, HH, MM) instead of an example date.**
 - **The Support screen shows what you sent and what the developers answered.** Below the form, "Requests sent" lists each request with its receipt number. Open one to read what you asked and the answers, newest first, and to write back. A long exchange or a long message is folded.
   - Yagra asks `support.yagra.dev` for answers when somebody opens the Support screen, and once a minute while it stays in view. It never asks in the background. An answer appears by itself, about six minutes after it was written at the latest.
   - A message that holds a stored credential, a token or a private key is refused.
@@ -61,6 +62,7 @@
 
 ### Improvements
 
+- **Empty date and time boxes now show the format (YYYY-MM-DD, HH, MM) instead of an example date.**
 - **The dialog that deletes a Meraki organization now says that everything in its folder goes with it.** That was so before, and includes nodes and folders you put there yourself.
 - **A Cisco wireless controller's CPU and memory are now monitored**, on AireOS and on the Catalyst 9800. A new metric set, "Cisco WLC health", is attached to the "Cisco wireless controller" profile. The node's Overview shows both, and existing controllers start collecting them after the upgrade.
   - Four default alert rules come with it: CPU and the 9800's memory at 80% (Warning) and 90% (Critical), AireOS memory at 90% and 95%. A controller already above them raises an alert after the upgrade.

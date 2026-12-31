@@ -28,7 +28,7 @@ polling**. Users access it through the WebUI.
 > smaller the deployment the worse it is, so a first installation is hit hardest. v0.2.6 fixed it;
 > see [RELEASE_NOTES.md](RELEASE_NOTES.md) for the full explanation.
 
-> Status: **v0.3.116 — Alert notifications that failed are sent again, incidents close when an alert changes severity, and a cleared alert shows when it cleared**
+> Status: **v0.3.117 — Juniper Mist monitored as a Beta, a Support screen that sends the developers a report and shows their answer, and a search that finds the switch port a host is plugged into**
 > A functional stack (ICMP / SNMP v2c+v3 / URL monitoring / DNS monitoring / Cisco Meraki via
 > the read-only Dashboard API, Juniper Mist via its read-only API (Beta: not yet confirmed against a real
 > Mist organization), a folder tree pulled read-only from NetBox or Yagra Census, passive event
