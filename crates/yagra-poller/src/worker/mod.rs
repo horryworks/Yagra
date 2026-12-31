@@ -104,8 +104,8 @@ use yagra_common::{
     OID_HW_ETHERNET_DUPLEX, OID_HW_ETHERNET_PORT_TYPE, OID_IF_HIGH_SPEED, OID_IF_TYPE,
 };
 use yagra_transport::{
-    DnsProbeSpec, HttpProbeSpec, MerakiCollectSpec, SnmpTableSample, SnmpTableString, SnmpV3Params,
-    TableWalk, Transport, TransportError, Truncation, WalkLimits,
+    DnsProbeSpec, HttpProbeSpec, MerakiCollectSpec, MerakiCollected, SnmpTableSample,
+    SnmpTableString, SnmpV3Params, TableWalk, Transport, TransportError, Truncation, WalkLimits,
 };
 
 /// Execute one job and build its result, reading as much identity as the job asks for on its own

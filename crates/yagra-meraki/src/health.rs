@@ -84,6 +84,10 @@ pub struct TierFailure {
         deserialize_with = "lenient_listing"
     )]
     pub listing: Option<MerakiListing>,
+    /// Not a failure: the Dashboard answered, and the read of `listing` ended before its last page,
+    /// so the devices past that have no new reading (ADR-164 decision 45). It raises nothing.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cut_short: bool,
 }
 
 /// A stored listing token, or `None` for one this build does not know.
@@ -133,6 +137,19 @@ pub struct MerakiCollectHealth {
     /// will ever answer such a tier again, so a failure it carried would be shown, and an alert it
     /// raised kept open, for good. Marked by the scheduler, cleared when it sends one again.
     idle: Mutex<HashSet<(Uuid, MerakiTier)>>,
+    /// How each read last ended: `None` when it ran to its end, the run of cuts when it did not. No
+    /// entry is ignorance, as in `tiers`.
+    cuts: Mutex<HashMap<(Uuid, MerakiListing), ReadEnd>>,
+}
+
+/// The tier a read belongs to, and the run of cuts it is in.
+type ReadEnd = (MerakiTier, Option<Cuts>);
+
+/// A read that has been ending early.
+#[derive(Debug, Clone, Copy)]
+struct Cuts {
+    since_unix_ms: i64,
+    times: u32,
 }
 
 impl MerakiCollectHealth {
@@ -199,6 +216,7 @@ impl MerakiCollectHealth {
     /// Read one collect report off the bus. An unknown failure token costs the *reason* (it reads
     /// as `internal`), never the fact that the collect failed.
     pub fn record_report(&self, report: &yagra_bus::MerakiCollectReport, at_unix_ms: i64) {
+        self.record_reads(report, at_unix_ms);
         match report.failure.as_deref() {
             None => self.record_answered(report.org, report.tier),
             Some(token) => self.record_failed_in(
@@ -212,6 +230,56 @@ impl MerakiCollectHealth {
                 at_unix_ms,
             ),
         }
+    }
+
+    /// Which of its reads the poller got to the end of. One it did not make is not named.
+    fn record_reads(&self, report: &yagra_bus::MerakiCollectReport, at_unix_ms: i64) {
+        if self.is_idle(report.org, report.tier) {
+            return;
+        }
+        let mut cuts = self.cuts.lock().expect("meraki collect health poisoned");
+        let known = |tokens: &[String]| -> Vec<MerakiListing> {
+            tokens
+                .iter()
+                .filter_map(|t| MerakiListing::from_token(t))
+                .collect()
+        };
+        for listing in known(&report.complete) {
+            cuts.insert((report.org, listing), (report.tier, None));
+        }
+        for listing in known(&report.cut_short) {
+            let (_, cut) = cuts
+                .entry((report.org, listing))
+                .or_insert((report.tier, None));
+            let cut = cut.get_or_insert(Cuts {
+                since_unix_ms: at_unix_ms,
+                times: 0,
+            });
+            cut.times = cut.times.saturating_add(1);
+        }
+    }
+
+    /// What the row should say of `org`'s reads that end early, given what it says now.
+    fn cut_short(&self, stored: &[TierFailure], org: Uuid) -> Vec<TierFailure> {
+        let cuts = self.cuts.lock().expect("meraki collect health poisoned");
+        MerakiListing::ALL
+            .into_iter()
+            .filter_map(|listing| match cuts.get(&(org, listing)) {
+                Some((tier, cut)) => cut.map(|cut| TierFailure {
+                    tier: *tier,
+                    reason: MerakiSyncFailure::Truncated,
+                    since_unix_ms: cut.since_unix_ms,
+                    failures: cut.times,
+                    listing: Some(listing),
+                    cut_short: true,
+                }),
+                None => stored
+                    .iter()
+                    .find(|f| f.cut_short && f.listing == Some(listing))
+                    .copied(),
+            })
+            .filter(|f| !self.is_idle(org, f.tier))
+            .collect()
     }
 
     /// Whether the last collect of `tier` for `org` was answered. `None` when nothing is known.
@@ -238,6 +306,7 @@ impl MerakiCollectHealth {
                     since_unix_ms: s.since_unix_ms,
                     failures: s.failures,
                     listing: s.listing,
+                    cut_short: false,
                 })
             })
             .collect()
@@ -258,6 +327,10 @@ impl MerakiCollectHealth {
             .lock()
             .expect("meraki collect health poisoned")
             .retain(|(org, _)| keep.contains(org));
+        self.cuts
+            .lock()
+            .expect("meraki collect health poisoned")
+            .retain(|(org, _), _| keep.contains(org));
     }
 
     /// The scheduler has stopped asking about `tier` for `org` (ADR-164 decision 35): forget how its
@@ -267,6 +340,10 @@ impl MerakiCollectHealth {
             .lock()
             .expect("meraki collect health poisoned")
             .remove(&(org, tier));
+        self.cuts
+            .lock()
+            .expect("meraki collect health poisoned")
+            .retain(|(o, _), (t, _)| *o != org || *t != tier);
         self.idle
             .lock()
             .expect("meraki collect health poisoned")
@@ -474,6 +551,9 @@ pub fn raised_orgs(active: &[yagra_alert::Alert]) -> Vec<Uuid> {
 /// organization nobody is collected for (`collected == false`) says nothing is failing: nothing is
 /// being asked — and neither does a tier the scheduler has stopped asking about (ADR-164 decision 35),
 /// which nothing will ever answer again.
+///
+/// After the failures come the reads that end early, one entry each, kept and cleared by the same
+/// rule.
 #[must_use]
 pub fn row_failures(
     stored: &[TierFailure],
@@ -485,7 +565,7 @@ pub fn row_failures(
         return Vec::new();
     }
     let failing = health.failing(org);
-    MerakiTier::ALL
+    let mut out: Vec<TierFailure> = MerakiTier::ALL
         .into_iter()
         .filter_map(|tier| {
             if health.is_idle(org, tier) {
@@ -496,10 +576,15 @@ pub fn row_failures(
             }
             match health.answered(org, tier) {
                 Some(true) => None,
-                _ => stored.iter().find(|f| f.tier == tier).copied(),
+                _ => stored
+                    .iter()
+                    .find(|f| f.tier == tier && !f.cut_short)
+                    .copied(),
             }
         })
-        .collect()
+        .collect();
+    out.extend(health.cut_short(stored, org));
+    out
 }
 
 /// How often the watch looks. The scheduler's own tick: a run of three failures cannot complete
@@ -785,6 +870,7 @@ mod tests {
             since_unix_ms: 1,
             failures: 2,
             listing: None,
+            cut_short: false,
         }];
         assert_eq!(
             row_failures(&stored, ORG, true, &health),
@@ -940,6 +1026,8 @@ mod tests {
             tier: MerakiTier::Availability,
             failure: failure.map(str::to_owned),
             listing: None,
+            cut_short: Vec::new(),
+            complete: Vec::new(),
         };
         health.record_report(&report(Some("a_token_from_the_future")), 5);
         let failing = health.failing(ORG);
@@ -972,6 +1060,7 @@ mod tests {
             since_unix_ms: 500,
             failures: 7,
             listing: None,
+            cut_short: false,
         }
     }
 
@@ -1007,6 +1096,60 @@ mod tests {
 
         // Nobody is collected for a paused organization, so nothing is failing.
         assert_eq!(row_failures(&on_the_row, ORG, false, &health), vec![]);
+    }
+
+    /// ADR-164 decision 45: a read that ends early is on the row until the same read runs to its end,
+    /// through a restart and through collects that do not make it, and raises nothing.
+    #[test]
+    fn a_read_that_ends_early_is_shown_until_it_is_whole_and_raises_nothing() {
+        let report = |tier, cut: &[&str], whole: &[&str]| yagra_bus::MerakiCollectReport {
+            org: ORG,
+            tier,
+            failure: None,
+            listing: None,
+            cut_short: cut.iter().map(|s| (*s).to_owned()).collect(),
+            complete: whole.iter().map(|s| (*s).to_owned()).collect(),
+        };
+        let ports = |cut: &[&str], whole: &[&str]| report(MerakiTier::SwitchPorts, cut, whole);
+        let health = MerakiCollectHealth::default();
+        for at in 1..=4 {
+            health.record_report(
+                &report(MerakiTier::Availability, &["availabilities"], &[]),
+                at,
+            );
+        }
+        assert_eq!(
+            CollectWatch::default().evaluate(&[on(ORG)], true, &health),
+            vec![]
+        );
+        assert_eq!(health.failing(ORG), vec![]);
+        health.record_report(&ports(&["switch_port_config", "from_the_future"], &[]), 9);
+        let row = row_failures(&[], ORG, true, &health);
+        let said: Vec<_> = row
+            .iter()
+            .map(|f| (f.listing, f.since_unix_ms, f.failures, f.cut_short))
+            .collect();
+        assert_eq!(
+            said,
+            [
+                (Some(MerakiListing::Availabilities), 1, 4, true),
+                (Some(MerakiListing::SwitchPortConfig), 9, 1, true),
+            ]
+        );
+        let row = TierFailure::from_stored(serde_json::to_value(&row).expect("serialize"));
+
+        // After a restart, and after a collect that did not read the names.
+        let health = MerakiCollectHealth::default();
+        assert_eq!(row_failures(&row, ORG, true, &health), row);
+        health.record_report(&ports(&[], &["switch_port_statuses"]), 10);
+        assert_eq!(row_failures(&row, ORG, true, &health), row);
+        health.record_report(&ports(&[], &["switch_port_config"]), 11);
+        assert_eq!(row_failures(&row, ORG, true, &health), row[..1]);
+
+        // Asked no more, and then not collected.
+        health.set_idle(ORG, MerakiTier::Availability);
+        assert_eq!(row_failures(&row, ORG, true, &health), vec![]);
+        assert_eq!(row_failures(&row, ORG, false, &health), vec![]);
     }
 
     /// The seed adopts this loop's own alerts and nothing else: another alert about the same
@@ -1093,6 +1236,8 @@ mod tests {
                 tier: MerakiTier::Uplink,
                 failure: Some("upstream".to_owned()),
                 listing: Some("appliance_vpn_statuses".to_owned()),
+                cut_short: Vec::new(),
+                complete: Vec::new(),
             },
             7,
         );

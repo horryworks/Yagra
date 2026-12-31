@@ -22,6 +22,7 @@ use yagra_transport::{
     CloudApi, CloudFetchError, CloudInventory, CloudOrgInfo, CloudUsage, ReadShape, WireOrigin,
 };
 
+use crate::collect::CloudCollects;
 use crate::import::{pick_automatic, CloudImporter};
 use crate::inventory::{plan_sync, CloudInventoryRepo};
 use crate::{open_saved_token, CloudOrg, CloudOrgRepo, SavedTokenError, INTERVAL_SECS};
@@ -31,7 +32,7 @@ const TICK: Duration = Duration::from_secs(15);
 /// One request's timeout. A page of a thousand devices' statistics is large.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 /// How long one organization's listings may take together.
-const INVENTORY_TIMEOUT: Duration = Duration::from_secs(600);
+const INVENTORY_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 
 /// The reason an operator is shown for a failed read.
 #[must_use]
@@ -168,6 +169,7 @@ pub struct CloudSync {
     creds: Arc<CredentialStore>,
     directory: Arc<dyn CloudDirectory>,
     importer: Arc<CloudImporter>,
+    collects: Arc<CloudCollects>,
 }
 
 impl CloudSync {
@@ -178,6 +180,7 @@ impl CloudSync {
         creds: Arc<CredentialStore>,
         directory: Arc<dyn CloudDirectory>,
         importer: Arc<CloudImporter>,
+        collects: Arc<CloudCollects>,
     ) -> Self {
         Self {
             orgs,
@@ -185,6 +188,7 @@ impl CloudSync {
             creds,
             directory,
             importer,
+            collects,
         }
     }
 
@@ -193,6 +197,12 @@ impl CloudSync {
     #[must_use]
     pub fn directory(&self) -> &dyn CloudDirectory {
         self.directory.as_ref()
+    }
+
+    /// How often `org` is read, when that is less often than it is set to be.
+    #[must_use]
+    pub fn slowed_to(&self, org: Uuid) -> Option<u32> {
+        self.collects.slowed_to(org)
     }
 
     /// Read one organization and record how it went.
@@ -252,6 +262,7 @@ impl CloudSync {
                 .await
                 .map_err(|_| SyncFailure::Timeout)?
                 .map_err(failure_of)?;
+        self.collects.record_sync_requests(org.id, listing.requests);
         // Shown, and never a reason to fail: the listing is already here.
         let usage = self.directory.usage(org, &token).await.ok();
         let internal = |e: anyhow::Error| {
@@ -292,7 +303,6 @@ impl CloudSync {
             return Ok(0);
         };
         if !org.import_devices {
-            self.orgs.record_over_cap(id, 0).await?;
             return Ok(0);
         }
         let devices = self.inventory.devices(id).await?;
@@ -303,12 +313,10 @@ impl CloudSync {
                 "cloud import: waiting for the service to report an address"
             );
         }
-        self.orgs.record_over_cap(id, pick.over_cap).await?;
         let done = self.importer.import(&org, &pick.chosen).await?;
         if done.imported > 0 {
             tracing::info!(
-                org = %id, imported = done.imported, filed = ?done.filed,
-                over_cap = pick.over_cap, "cloud import: devices became nodes"
+                org = %id, imported = done.imported, filed = ?done.filed, "cloud import: devices became nodes"
             );
         }
         Ok(done.imported)
@@ -349,10 +357,11 @@ pub async fn run_sync_loop(sync: Arc<CloudSync>) {
         running.stop_unless(&orgs.iter().map(|o| o.id).collect());
         for org in orgs {
             let requested = org.sync_requested_at.is_some();
-            let every = Duration::from_secs(u64::from(
-                org.interval_secs
-                    .clamp(*INTERVAL_SECS.start(), *INTERVAL_SECS.end()),
-            ));
+            let set = org
+                .interval_secs
+                .clamp(*INTERVAL_SECS.start(), *INTERVAL_SECS.end());
+            let every = sync.collects.slowed_to(org.id).unwrap_or(set).max(set);
+            let every = Duration::from_secs(u64::from(every));
             if running.contains(org.id)
                 || !(requested
                     || schedule.is_due(org.id, every, org.last_sync_at, Utc::now(), Instant::now()))

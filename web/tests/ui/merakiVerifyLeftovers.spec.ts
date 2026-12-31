@@ -17,13 +17,11 @@ import { MERAKI_ORG_SCREEN } from './screens';
 
 type Schemas = components['schemas'];
 
-const STORED_CAP = 500;
-const TYPED_CAP = 777;
 const MERAKI_KEY_NAME = 'ymock-meraki-key';
 
-const orgWithCap = (cap: number): Json => {
+const orgFiling = (byPrefix: boolean): Json => {
   const body = defaultBodyFor('/api/v1/meraki/orgs') as unknown as Schemas['MerakiOrgView'][];
-  body[0] = { ...body[0], name: 'ymock-acme', max_devices: cap, collect_failures: [] };
+  body[0] = { ...body[0], name: 'ymock-acme', file_by_prefix: byPrefix, collect_failures: [] };
   return body as unknown as Json;
 };
 
@@ -42,20 +40,20 @@ test.use({
   mockConfig: {
     overrides: {
       ...BOOTSTRAP_OVERRIDES,
-      '/api/v1/meraki/orgs': orgWithCap(STORED_CAP),
+      '/api/v1/meraki/orgs': orgFiling(false),
       '/api/v1/credentials': credentials,
     },
   },
 });
 
 // The form follows the server until it is touched, and again once a save's reload has ARRIVED.
-// It used to start following at the moment of the save, while `org` was still the old one — so the
-// cap just saved flicked back to the stored one for as long as the reload took (two round trips and
+// It used to start following at the moment of the save, while `org` was still the old one — so what
+// was just saved flicked back to the stored value for as long as the reload took (two round trips and
 // the whole device list). The reload is held open here, which is the window the defect lived in.
-test('a saved cap stays on screen while the page reloads', async ({ page, errors }) => {
+test('a saved setting stays on screen while the page reloads', async ({ page, errors }) => {
   await page.goto(MERAKI_ORG_SCREEN);
-  const cap = page.locator('.meraki-orgpage-settings input[type="number"]');
-  await expect(cap).toHaveValue(String(STORED_CAP));
+  const box = page.locator('.meraki-orgpage-settings input[type="checkbox"]').nth(1);
+  await expect(box).not.toBeChecked();
 
   // Registered after the page has loaded, so the only `GET …/meraki/orgs` it can meet is the
   // reload the save asks for. That one is held, then answered with what was saved.
@@ -66,24 +64,24 @@ test('a saved cap stays on screen while the page reloads', async ({ page, errors
   await page.route('**/api/v1/meraki/orgs', async (route) => {
     if (route.request().method() !== 'GET') return route.fallback();
     await held;
-    return route.fulfill({ json: orgWithCap(TYPED_CAP) });
+    return route.fulfill({ json: orgFiling(true) });
   });
 
-  await cap.fill(String(TYPED_CAP));
+  await box.click();
   const put = page.waitForRequest(
     (r) => r.method() === 'PUT' && new URL(r.url()).pathname.endsWith('/import-settings'),
   );
   await page.getByRole('button', { name: 'Save' }).click();
-  expect(((await put).postDataJSON() as { max_devices: number }).max_devices).toBe(TYPED_CAP);
+  expect(((await put).postDataJSON() as { file_by_prefix: boolean }).file_by_prefix).toBe(true);
 
-  // The reload is in flight and held. The typed value is still what the box says…
-  await expect(cap).toHaveValue(String(TYPED_CAP));
-  // …and it is locked, so nothing can be typed into a form about to follow the server.
-  await expect(cap).toBeDisabled();
+  // The reload is in flight and held. The new value is still what the box says…
+  await expect(box).toBeChecked();
+  // …and it is locked, so nothing can be changed in a form about to follow the server.
+  await expect(box).toBeDisabled();
 
   release();
-  await expect(cap).toBeEnabled();
-  await expect(cap).toHaveValue(String(TYPED_CAP));
+  await expect(box).toBeEnabled();
+  await expect(box).toBeChecked();
   // Following again: nothing is edited, so there is nothing to save.
   await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled();
   expect(errors.uncaught).toEqual([]);

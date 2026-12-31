@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* Settings ▸ Integrations ▸ Cisco Meraki ▸ <organization> (ADR-164 Inc.4/5). The frame is the
-   shared parts (ADR-246): Page, Card and its footer, CheckField, Field, Callout. The table is
-   `DataTable`'s. What is here is this screen's own: the status strip, the width of the cap, the
+   shared parts (ADR-246): Page, Card and its footer, CheckField, Callout. The table is
+   `DataTable`'s. What is here is this screen's own: the status strip, the
    import's result line, the table's height and the cells that carry two lines. */
 
 /* How the organization is doing, in one wrapping line under the header. */
@@ -16,11 +16,6 @@
 
 .meraki-orgpage-orgid {
   color: var(--text-tertiary);
-}
-
-/* The cap is one short number; a full-width box would say it takes a sentence. */
-.meraki-orgpage-max {
-  max-width: 16rem;
 }
 
 /* The result of the import. Neutral on purpose, like the NetBox page's `.netbox-probe.ok`: a green
@@ -95,10 +90,6 @@ html:not([data-viewport='mobile']) .meraki-dev-line .icon-btn {
    state. The words carry the meaning; the colour only finds them. */
 .meraki-dev-flag {
   color: var(--accent-color);
-}
-
-html[data-viewport='mobile'] .meraki-orgpage-max {
-  max-width: none;
 }
 
 /* Cards stack to their content on a phone, so the scroller needs the room a desktop table does

@@ -1623,7 +1623,7 @@ describe('api client', () => {
     expect(JSON.parse(init.body)).toEqual({ network_ids: ['N_1', 'N_2'], monitored: true });
   });
 
-  it('saves an org’s import settings via PUT, and leaves the cap out when it is not given', async () => {
+  it('saves an org’s import settings via PUT', async () => {
     const spy = vi
       .fn()
       .mockResolvedValue({ ok: true, status: 204, json: async () => ({}) } as Response);
@@ -1631,7 +1631,6 @@ describe('api client', () => {
     await api.setMerakiImportSettings('org-1', {
       import_devices: true,
       file_by_prefix: false,
-      max_devices: 250,
     });
     const [url, init] = spy.mock.calls[0];
     expect(url).toBe('/api/v1/meraki/orgs/org-1/import-settings');
@@ -1640,14 +1639,6 @@ describe('api client', () => {
     expect(JSON.parse(init.body)).toEqual({
       import_devices: true,
       file_by_prefix: false,
-      max_devices: 250,
-    });
-
-    // Absent means "keep the stored cap" on the server, so it must not be sent as null or 0.
-    await api.setMerakiImportSettings('org-1', { import_devices: false, file_by_prefix: true });
-    expect(JSON.parse(spy.mock.calls[1][1].body)).toEqual({
-      import_devices: false,
-      file_by_prefix: true,
     });
   });
 

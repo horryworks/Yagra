@@ -77,6 +77,7 @@ fn device(id: &str, connected: bool) -> CloudListedDevice {
 
 fn listing(devices: &[CloudListedDevice], sites: &[(&str, &str)]) -> CloudInventory {
     CloudInventory {
+        requests: 0,
         sites: sites
             .iter()
             .map(|(id, name)| CloudSiteInfo {
@@ -123,6 +124,7 @@ async fn rig(pool: &PgPool) -> (CloudSync, Arc<Fake>, Uuid) {
             Arc::new(yagra_base::groups::GroupRepo::new(pool.clone())),
             Arc::new(yagra_base::repo::NodeRepo::from_pool(pool.clone())),
         )),
+        Arc::default(),
     );
     (sync, fake, org)
 }
@@ -384,29 +386,36 @@ async fn devices_become_nodes_and_follow_the_service(pool: PgPool) {
 /// What an operator switched off while the listing was being read holds.
 #[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
 #[ignore = "needs a real PostgreSQL (ADR-114)"]
-async fn nothing_is_imported_past_the_cap_or_once_it_is_switched_off(pool: PgPool) {
+async fn nothing_is_imported_once_it_is_switched_off(pool: PgPool) {
     let (sync, fake, org) = rig(&pool).await;
     let all: Vec<_> = (1..=4).map(|n| device(&n.to_string(), true)).collect();
     *fake.0.lock().unwrap() = Ok(listing(&all, &[]));
     let before = sync.orgs.get(org).await.expect("get").expect("org");
-    let capped = OrgSettings {
+    let off = OrgSettings {
         enabled: Some(true),
-        import_devices: Some(true),
-        max_devices: Some(3),
+        import_devices: Some(false),
         ..PAUSED
     };
-    assert!(sync.orgs.update(org, capped).await.expect("update"));
-    // Started with the settings from before the change.
-    assert_eq!(sync.sync_org(&before).await.expect("sync").imported, 3);
-    let row = sync.orgs.get(org).await.expect("get").expect("org");
-    assert_eq!(row.devices_over_cap, 1);
-    let off = OrgSettings {
-        import_devices: Some(false),
-        max_devices: Some(10),
-        ..capped
-    };
     assert!(sync.orgs.update(org, off).await.expect("update"));
-    assert_eq!(sync.sync_org(&row).await.expect("sync").imported, 0);
+    // Started with the settings from before the change.
+    assert_eq!(sync.sync_org(&before).await.expect("sync").imported, 0);
+}
+
+/// More than one batch, past the limit an earlier version kept on the row.
+#[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
+#[ignore = "needs a real PostgreSQL (ADR-114)"]
+async fn every_device_of_a_large_organization_is_imported(pool: PgPool) {
+    let (sync, fake, org) = rig(&pool).await;
+    sqlx::query("UPDATE cloud_orgs SET max_devices = 1 WHERE id = $1")
+        .bind(org)
+        .execute(&pool)
+        .await
+        .expect("an earlier limit");
+    let n = yagra_base::device_import::write::IMPORT_BATCH + 7;
+    let all: Vec<_> = (1..=n).map(|n| device(&n.to_string(), true)).collect();
+    *fake.0.lock().unwrap() = Ok(listing(&all, &[]));
     let row = sync.orgs.get(org).await.expect("get").expect("org");
-    assert_eq!(row.devices_over_cap, 0);
+    let done = sync.sync_org(&row).await.expect("sync");
+    assert_eq!(usize::try_from(done.imported).unwrap(), n);
+    assert_eq!(sync.sync_org(&row).await.expect("again").imported, 0);
 }

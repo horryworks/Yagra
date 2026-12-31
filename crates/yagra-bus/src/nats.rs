@@ -14,9 +14,9 @@ use crate::bus::{
     Bus, BusError, DeviceReadBus, DiscoveryBus, LogBus, PeerBus, RelayBus, SyncBus, UpgradeBus,
 };
 use crate::messages::{
-    AuthRevoke, DeviceReadChunk, DeviceReadRequest, DiscoveryCancel, DiscoveryJob, DiscoveryResult,
-    EventMsg, FlowBatch, HeartbeatMsg, PollJob, PollResult, PollerLogChunk, PollerLogRequest,
-    PollerUpgradeMsg, RawFlowDatagram, RelayFrame, SyncMsg, SyncRequest,
+    AuthRevoke, CollectPart, DeviceReadChunk, DeviceReadRequest, DiscoveryCancel, DiscoveryJob,
+    DiscoveryResult, EventMsg, FlowBatch, HeartbeatMsg, PollJob, PollResult, PollerLogChunk,
+    PollerLogRequest, PollerUpgradeMsg, RawFlowDatagram, RelayFrame, SyncMsg, SyncRequest,
 };
 use crate::subjects;
 use async_nats::Client;
@@ -567,6 +567,24 @@ impl NatsBus {
         ))
     }
 
+    /// Subscribe to the parts of the large collects this poller is asked for - poller side (ADR-299
+    /// Inc.1).
+    pub async fn subscribe_collect_parts(
+        &self,
+        poller_id: &str,
+    ) -> Result<impl Stream<Item = CollectPart>, BusError> {
+        let sub = self
+            .client
+            .subscribe(subjects::collect_for(poller_id))
+            .await
+            .map_err(|e| BusError::Publish(format!("subscribe collect parts: {e}")))?;
+        Ok(decoded::<CollectPart>(
+            Arc::clone(&self.bytes),
+            sub,
+            "CollectPart",
+        ))
+    }
+
     /// Subscribe to the requests to read one of this poller's own devices - poller side (ADR-297
     /// stage 4).
     pub async fn subscribe_device_read_requests(
@@ -904,6 +922,16 @@ impl SyncBus for NatsBus {
             &job,
             "job",
             Some(("for pool", pool)),
+        )
+        .await
+    }
+
+    async fn publish_collect_part(&self, part: CollectPart) -> Result<(), BusError> {
+        self.publish_json(
+            subjects::collect_for(&part.poller_id),
+            &part,
+            "collect part",
+            Some(("to", &part.poller_id)),
         )
         .await
     }

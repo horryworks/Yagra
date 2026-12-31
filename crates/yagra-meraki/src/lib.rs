@@ -38,7 +38,7 @@ use yagra_bus::{MerakiCollectCheck, MerakiDeviceRef};
 use yagra_common::{MerakiDeviceConfig, MerakiTier};
 
 use yagra_base::device_import::filing::{Filed as MerakiFiled, Filing};
-use yagra_base::device_import::write::{ensure_folder, insert_node, DeviceNode};
+use yagra_base::device_import::write::{ensure_folder, insert_node, DeviceNode, IMPORT_BATCH};
 use yagra_base::secrets::{CredentialStore, MerakiApiSecret, KIND_MERAKI_API};
 
 /// Default page-size cap sent to paginated Dashboard endpoints.
@@ -99,11 +99,6 @@ pub struct MerakiOrg {
     pub import_devices: bool,
     /// Whether an imported device is filed by its address into the folder whose IP range holds it.
     pub file_by_prefix: bool,
-    /// The most nodes automatic import lets this organization hold. The column defaults to 10,000
-    /// since migration 0134; an organization added before it keeps the 1,000 it was given.
-    pub max_devices: u32,
-    /// How many devices that cap left out on the last sync.
-    pub devices_over_cap: u32,
     /// The collect tiers that are failing right now, as the health loop last wrote them
     /// (migration 0127, ADR-164 decision 18). Empty means none is *known* to be failing.
     pub collect_failures: Vec<crate::health::TierFailure>,
@@ -133,8 +128,6 @@ impl MerakiOrg {
         let inventory_secs: i32 = row.try_get("inventory_secs")?;
         let switch_ports_secs: i32 = row.try_get("switch_ports_secs")?;
         let wireless_secs: i32 = row.try_get("wireless_secs")?;
-        let max_devices: i32 = row.try_get("max_devices")?;
-        let devices_over_cap: i32 = row.try_get("devices_over_cap")?;
         Ok(Self {
             id: row.try_get("id")?,
             org_id: row.try_get("org_id")?,
@@ -156,8 +149,6 @@ impl MerakiOrg {
             last_sync_error: row.try_get("last_sync_error")?,
             import_devices: row.try_get("import_devices")?,
             file_by_prefix: row.try_get("file_by_prefix")?,
-            max_devices: max_devices.max(0) as u32,
-            devices_over_cap: devices_over_cap.max(0) as u32,
             // Read leniently: an entry a newer core wrote with a tier or a shape this build does
             // not know costs that entry, never the organization (the row is read by the
             // scheduler, and failing it here would stop the collects it describes).
@@ -266,6 +257,27 @@ pub struct SlowReads {
     pub neighbors: bool,
 }
 
+/// How long the poller may read, in seconds: what every collect gets, and longer for an
+/// organization that needs it (ADR-164 decision 45).
+fn collect_budget_secs(tier: MerakiTier, devices: usize) -> u32 {
+    // Devices a second at half the default request rate: a port or an SSID row is most of a page,
+    // an availability row a line of one.
+    let rate = match tier {
+        MerakiTier::SwitchPorts => 4,
+        MerakiTier::Wireless => 16,
+        MerakiTier::Availability
+        | MerakiTier::Uplink
+        | MerakiTier::Traffic
+        | MerakiTier::Inventory => 50,
+    };
+    let secs = u64::try_from(devices / rate).unwrap_or(u64::MAX);
+    let secs = secs.clamp(
+        yagra_bus::MERAKI_COLLECT_MAX.as_secs(),
+        yagra_bus::COLLECT_LONGEST.as_secs(),
+    );
+    u32::try_from(secs).unwrap_or(u32::MAX)
+}
+
 /// Build the collect-job check for `(org, tier)` given the resolved key, the serial→node_id map,
 /// the in-scope networks, and which of the slow reads this one makes ([`SlowReads`]). Pure —
 /// unit-tested without a database.
@@ -284,6 +296,7 @@ pub fn build_collect_check(
         tier,
         base_url: org.base_url.clone(),
         api_key,
+        budget_secs: collect_budget_secs(tier, devices.len()),
         devices,
         network_ids,
         per_page: DEFAULT_PER_PAGE,
@@ -679,7 +692,7 @@ pub struct MerakiImportOutcome {
     /// Serials skipped because a node is already bound to them **under another organization** —
     /// a device Meraki moved between organizations (ADR-164 Inc.18). A serial is one node
     /// deployment-wide, so this organization cannot import it; counted and logged rather than
-    /// skipped in silence, which left it "New" here, holding a seat under the cap, for good.
+    /// skipped in silence, which left it "New" here for good.
     pub bound_elsewhere: u32,
 }
 
@@ -697,7 +710,7 @@ impl MerakiOrgRepo {
     const COLUMNS: &'static str = "id, org_id, name, base_url, credential_id, availability_secs, \
         uplink_secs, traffic_secs, inventory_secs, switch_ports_secs, wireless_secs, enabled_tiers, \
         target_rps, group_id, enabled, last_sync_at, last_sync_ok, last_sync_error, import_devices, \
-        file_by_prefix, max_devices, devices_over_cap, collect_failures, full_sync_requested_at, \
+        file_by_prefix, collect_failures, full_sync_requested_at, \
         full_sync_started_at, full_sync_networks, full_sync_read";
 
     /// Every org (for the Integrations UI).
@@ -917,45 +930,23 @@ impl MerakiOrgRepo {
 
     /// Set how the sync imports this organization's devices (ADR-164 Inc.4). Returns whether the
     /// organization exists.
-    ///
-    /// Switching the import **off** also clears `devices_over_cap`: that number is a statement about
-    /// the last import pass, and with no pass running it would stay on the page forever, describing
-    /// a cap nothing is applying.
     pub async fn set_import_settings(
         &self,
         id: Uuid,
         import_devices: bool,
         file_by_prefix: bool,
-        max_devices: i32,
     ) -> anyhow::Result<bool> {
         let res = sqlx::query(
-            "UPDATE meraki_orgs SET import_devices = $2, file_by_prefix = $3, max_devices = $4, \
-                    devices_over_cap = CASE WHEN $2 THEN devices_over_cap ELSE 0 END, \
+            "UPDATE meraki_orgs SET import_devices = $2, file_by_prefix = $3, \
                     updated_at = now() \
              WHERE id = $1",
         )
         .bind(id)
         .bind(import_devices)
         .bind(file_by_prefix)
-        .bind(max_devices)
         .execute(&self.pool)
         .await?;
         Ok(res.rows_affected() > 0)
-    }
-
-    /// Write back how many devices the cap left out on this sync. Returns how many rows changed —
-    /// zero on the ordinary sync, where the number is what it already was (ADR-164 decision 4: a sync
-    /// that finds nothing changed writes nothing).
-    pub async fn record_over_cap(&self, id: Uuid, over: u32) -> anyhow::Result<u64> {
-        let res = sqlx::query(
-            "UPDATE meraki_orgs SET devices_over_cap = $2, updated_at = now() \
-             WHERE id = $1 AND devices_over_cap IS DISTINCT FROM $2",
-        )
-        .bind(id)
-        .bind(i32::try_from(over).unwrap_or(i32::MAX))
-        .execute(&self.pool)
-        .await?;
-        Ok(res.rows_affected())
     }
 
     /// Fully remove an org: delete its device **nodes** (which cascades their `meraki_devices`
@@ -1218,8 +1209,37 @@ impl MerakiOrgRepo {
     /// leave it held. (The bytes spell `YAGRMRKI`.)
     const IMPORT_LOCK_KEY: i64 = 0x5941_4752_4d52_4b49;
 
-    /// Turn Meraki devices into nodes, **atomically** — the one writer every import goes through
-    /// (ADR-164). Each device arrives with its [`Filing`] decided; this only writes.
+    /// Turn Meraki devices into nodes, [`IMPORT_BATCH`] in a transaction (decision 46) — the one way
+    /// every import goes. When a batch fails, the ones before it stand, and the next import goes on
+    /// from there.
+    pub async fn import_devices(
+        &self,
+        org: &MerakiOrg,
+        devices: &[MerakiImportDevice],
+    ) -> anyhow::Result<MerakiImportOutcome> {
+        let mut outcome = MerakiImportOutcome::default();
+        let mut ended = Ok(());
+        for batch in devices.chunks(IMPORT_BATCH) {
+            match self.import_batch(org, batch).await {
+                Ok(done) => {
+                    outcome.imported += done.imported;
+                    outcome.filed.add(&done.filed);
+                    outcome.bound_elsewhere += done.bound_elsewhere;
+                }
+                Err(e) => {
+                    ended = Err(e);
+                    break;
+                }
+            }
+        }
+        // Whether or not a later batch failed: the nodes written are there to be polled.
+        if outcome.imported > 0 {
+            yagra_base::config_gen::bump();
+        }
+        ended.map(|()| outcome)
+    }
+
+    /// Turn one batch of Meraki devices into nodes, **atomically** (ADR-164). Each device arrives with its [`Filing`] decided; this only writes.
     ///
     /// - **A serial that is already a node is skipped, and that is decided in here**, under
     ///   [`Self::IMPORT_LOCK_KEY`]. The caller used to read the bound serials first and filter, so
@@ -1240,7 +1260,7 @@ impl MerakiOrgRepo {
     ///   the two, which is the fact that keeps a deleted device from being imported again.
     ///
     /// Nodes carry no per-node credential (the organization owns the key).
-    pub async fn import_devices(
+    async fn import_batch(
         &self,
         org: &MerakiOrg,
         devices: &[MerakiImportDevice],
@@ -1668,6 +1688,18 @@ fn blank_is_none(name: Option<String>) -> Option<String> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_small_organization_keeps_its_time_and_a_large_one_gets_more_up_to_a_limit() {
+        for tier in MerakiTier::ALL {
+            assert_eq!(collect_budget_secs(tier, 0), 240);
+            assert_eq!(collect_budget_secs(tier, 900), 240);
+            assert_eq!(collect_budget_secs(tier, 1_000_000), 1_800);
+        }
+        assert_eq!(collect_budget_secs(MerakiTier::SwitchPorts, 4_000), 1_000);
+        assert_eq!(collect_budget_secs(MerakiTier::Wireless, 16_000), 1_000);
+        assert_eq!(collect_budget_secs(MerakiTier::Availability, 50_000), 1_000);
+    }
+
     /// ADR-185: the column's `''` default and a whitespace-only name are "not named yet", the same
     /// answer as a network with no row at all.
     #[test]
@@ -1706,8 +1738,6 @@ mod tests {
             last_sync_error: None,
             import_devices: true,
             file_by_prefix: true,
-            max_devices: 1000,
-            devices_over_cap: 0,
             collect_failures: Vec::new(),
             full_sync_requested_at: None,
             full_sync: None,
@@ -3113,6 +3143,7 @@ mod tests {
             since_unix_ms: 1_790_000_000_000,
             failures: 3,
             listing: None,
+            cut_short: false,
         }];
         assert!(repo
             .record_collect_failures(id, &failing)
@@ -3820,71 +3851,16 @@ mod tests {
             new.import_devices,
             "a new organization must import on its own"
         );
-        // The other three are the same for both.
+        // The other setting is the same for both.
         for o in [&old, &new] {
             assert!(o.file_by_prefix, "{}", o.name);
-            assert_eq!((o.max_devices, o.devices_over_cap), (1000, 0), "{}", o.name);
         }
-    }
-
-    /// **Migration 0134 raises the import cap only for an organization added after it** (ADR-164
-    /// decision 33).
-    ///
-    /// It changes nothing but the column's default, so an organization already added keeps the 1,000
-    /// it was given — which may be one an operator chose, and nothing tells the two apart — while
-    /// one added afterwards starts at 10,000. The history is applied in two steps with an
-    /// organization created in between, for the reason the 0125 test above gives.
-    #[sqlx::test(migrations = false)]
-    #[ignore = "needs DATABASE_URL"]
-    async fn migration_0134_raises_the_cap_only_for_organizations_added_after_it(
-        pool: sqlx::PgPool,
-    ) {
-        const CAP_DEFAULT: i64 = 134;
-        let embedded = yagra_base::repo::embedded_migrations();
-        let (before, from): (Vec<_>, Vec<_>) =
-            embedded.iter().partition(|m| m.version < CAP_DEFAULT);
-        assert!(
-            from.iter().any(|m| m.version == CAP_DEFAULT),
-            "migration 0134 is not embedded"
-        );
-
-        for m in before {
-            sqlx::raw_sql(&m.sql)
-                .execute(&pool)
-                .await
-                .unwrap_or_else(|e| panic!("apply {}: {e}", m.version));
-        }
-        let credential = yagra_base::pgtest::credential(&pool, "meraki-key", "meraki_api").await;
-        let orgs = crate::MerakiOrgRepo::new(pool.clone());
-        let old = orgs
-            .create("1", "Added before", "https://api.meraki.com", credential)
-            .await
-            .expect("an organization from before 0134");
-
-        for m in from {
-            sqlx::raw_sql(&m.sql)
-                .execute(&pool)
-                .await
-                .unwrap_or_else(|e| panic!("apply {}: {e}", m.version));
-        }
-        let new = orgs
-            .create("2", "Added after", "https://api.meraki.com", credential)
-            .await
-            .expect("an organization from after 0134");
-
-        let old = orgs.get(old).await.expect("get").expect("old");
-        let new = orgs.get(new).await.expect("get").expect("new");
-        assert_eq!(
-            old.max_devices, 1000,
-            "the upgrade changed the cap of an organization already added"
-        );
-        assert_eq!(new.max_devices, 10_000);
     }
 
     /// **Migration 0135 shortens the traffic interval only for an organization added after it**
     /// (ADR-164 decision 34).
     ///
-    /// Like 0134 it changes nothing but the column's default: an organization already added keeps
+    /// It changes nothing but the column's default: an organization already added keeps
     /// the 1,800 seconds it was given — which may be one an operator chose — while one added
     /// afterwards collects its MX uplinks' traffic every 300. The history is applied in two steps
     /// with an organization created in between, for the reason the 0125 test above gives.

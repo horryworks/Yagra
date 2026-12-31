@@ -220,6 +220,12 @@ async fn run_heartbeat_loop<B>(
             .chain(std::iter::once(relay_cap(
                 refused.contains(&yagra_bus::subjects::relay_for(&poller_id)),
             )))
+            // This build puts together a collect that comes in parts (ADR-299 Inc.1). Not claimed
+            // while the bus refuses the subscription: core would send to nobody.
+            .chain(
+                (!refused.contains(&yagra_bus::subjects::collect_for(&poller_id)))
+                    .then(|| yagra_bus::CAP_COLLECT_PARTS.to_owned()),
+            )
             .collect(),
             // The interface total comes from the collector; this process's share of it that crossed
             // the bus comes from the bus itself, and the page subtracts one from the other (ADR-137).

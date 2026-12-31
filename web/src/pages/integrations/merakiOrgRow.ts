@@ -104,6 +104,9 @@ export interface CollectFailureLine {
   /** Which of the tier's reads failed while the others answered (ADR-164 decision 25), when the server
    *  said and this bundle knows the token. `null` reads as "the tier's collect". */
   listing: MerakiListing | null;
+  /** Not a failure: the read answered and ended before its last page (ADR-164 decision 45), so
+   *  only the devices past that point keep their old reading. */
+  cutShort: boolean;
 }
 
 /** Which of an organization's collects are failing, the one that matters first (ADR-164 decision 18).
@@ -121,10 +124,19 @@ export function orgCollectFailures(
     .map((f) => ({
       tier: f.tier,
       reason: (known.has(f.reason) ? f.reason : 'internal') as MerakiSyncFailure,
-      stalesNodes: f.tier === 'availability',
+      stalesNodes: f.tier === 'availability' && !f.cut_short,
       listing: f.listing && listings.has(f.listing) ? (f.listing as MerakiListing) : null,
+      cutShort: f.cut_short ?? false,
     }))
     .sort((a, b) => Number(b.stalesNodes) - Number(a.stalesNodes));
+}
+
+/** Which sentence under `meraki.sync` says it. */
+export function collectLineKey(
+  line: Pick<CollectFailureLine, 'stalesNodes' | 'cutShort'>,
+): 'cutShort' | 'collectFailing' | 'tierFailing' {
+  if (line.cutShort) return 'cutShort';
+  return line.stalesNodes ? 'collectFailing' : 'tierFailing';
 }
 
 /** The Meraki integration's own page. */

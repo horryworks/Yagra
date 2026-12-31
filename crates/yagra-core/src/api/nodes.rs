@@ -2185,7 +2185,7 @@ pub(crate) async fn collection_fault_of(st: &ApiState, node: NodeId) -> Option<C
             .and_then(|o| {
                 o.collect_failures
                     .into_iter()
-                    .find(|f| f.tier == yagra_common::MerakiTier::Availability)
+                    .find(|f| f.tier == yagra_common::MerakiTier::Availability && !f.cut_short)
             })
             .map(|f| f.reason),
         None => None,

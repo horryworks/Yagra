@@ -23,7 +23,10 @@ use yagra_alert::action::AlertSink;
 use yagra_alert::engine::{AlertManager, CLOUD_COLLECT_METRIC, ORG_RAISE_AFTER_FAILURES};
 use yagra_base::device_import::sync::SyncFailure;
 use yagra_base::secrets::CredentialStore;
-use yagra_bus::{CloudCollectCheck, CloudCollectReport, PollJob, SyncBus};
+use yagra_bus::{
+    send_collect, CloudCollectCheck, CloudCollectReport, CollectSent, PollJob, SyncBus,
+    CLOUD_COLLECT_MAX, COLLECT_LEASE_MARGIN, COLLECT_LONGEST,
+};
 use yagra_common::clock::now_unix_ms;
 use yagra_common::cloud::CloudProvider;
 
@@ -32,14 +35,62 @@ use crate::{open_saved_token, CloudOrg, CloudOrgRepo};
 
 /// How often the loop looks at what is due and what has been heard.
 const TICK: Duration = Duration::from_secs(15);
-/// How long a collect may stay unanswered. A large organization is read a page at a time. Longer than
-/// [`yagra_bus::CLOUD_COLLECT_MAX`], so that a slow one has answered before the next is sent.
-const LEASE: Duration = Duration::from_secs(600);
 /// Per request.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 /// How long after the start "no poller can run it" is not yet a fact: the pollers have to be heard
 /// first.
 const POLLERS_HEARD_AFTER: Duration = Duration::from_secs(90);
+
+/// How many devices a collect is given a second for, once an organization needs more than the time
+/// every one gets. A service that grants 100 a page is then given four seconds a page.
+const DEVICES_A_SECOND: usize = 25;
+/// The part of a token's hourly allowance used here. The rest is for whatever else uses the token.
+const ALLOWANCE_USED: f64 = 0.8;
+
+/// How long the poller may read an organization of this many devices, in seconds.
+fn budget_secs(devices: usize) -> u32 {
+    let secs = u64::try_from(devices / DEVICES_A_SECOND).unwrap_or(u64::MAX);
+    let secs = secs.clamp(CLOUD_COLLECT_MAX.as_secs(), COLLECT_LONGEST.as_secs());
+    u32::try_from(secs).unwrap_or(u32::MAX)
+}
+
+/// How often each organization is read when its token's allowance does not last at the interval it
+/// was set to, in seconds. One that is not named is read at its own. Pure.
+///
+/// Organizations under one token share one allowance, and each is slowed by the same factor.
+/// `spent` is the requests one read of an organization took, last time. A poller reports it, so
+/// however large it is, no organization is read less often than the longest interval one can be set to.
+fn slowed(orgs: &[&CloudOrg], spent: impl Fn(Uuid) -> u32) -> HashMap<Uuid, u32> {
+    let mut by_token: HashMap<Uuid, Vec<&CloudOrg>> = HashMap::new();
+    for org in orgs {
+        by_token.entry(org.credential_id).or_default().push(org);
+    }
+    let mut out = HashMap::new();
+    for shared in by_token.into_values() {
+        let limit = shared.iter().filter_map(|o| o.usage).map(|u| u.limit).min();
+        let Some(limit) = limit.filter(|l| *l > 0) else {
+            continue;
+        };
+        let an_hour: f64 = shared
+            .iter()
+            .map(|o| f64::from(spent(o.id)) * 3600.0 / f64::from(o.interval_secs.max(1)))
+            .sum();
+        let factor = an_hour / (f64::from(limit) * ALLOWANCE_USED);
+        if factor <= 1.0 {
+            continue;
+        }
+        for org in shared {
+            // A float cast saturates, which here is "never".
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let secs = (f64::from(org.interval_secs) * factor).ceil() as u32;
+            out.insert(
+                org.id,
+                secs.min((*crate::INTERVAL_SECS.end()).max(org.interval_secs)),
+            );
+        }
+    }
+    out
+}
 
 /// A run of failed collects, as `cloud_orgs.collect_failure` keeps it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
@@ -78,17 +129,33 @@ struct Flight {
 pub struct CloudCollects {
     flights: Mutex<HashMap<Uuid, Flight>>,
     heard: Mutex<HashMap<Uuid, Heard>>,
+    spent: Mutex<HashMap<Uuid, Spent>>,
+    slowed: Mutex<HashMap<Uuid, u32>>,
+}
+
+/// The requests one organization's reads took, last time. Zero is "not known".
+#[derive(Debug, Clone, Copy, Default)]
+struct Spent {
+    collect: u32,
+    sync: u32,
 }
 
 impl CloudCollects {
     /// Read one collect's report off the bus. A reason this build does not know still counts as a
     /// failure.
     pub fn record_report(&self, job: Uuid, report: &CloudCollectReport, at_unix_ms: i64) {
-        {
+        let asked = {
             let mut flights = self.flights.lock().expect("cloud flights poisoned");
-            if flights.get(&report.org).is_some_and(|f| f.job == job) {
+            let asked = flights.get(&report.org).is_some_and(|f| f.job == job);
+            if asked {
                 flights.remove(&report.org);
             }
+            asked
+        };
+        // Only an answer to the read that is out: this number decides when the next one is sent.
+        if asked && report.requests > 0 {
+            let mut spent = self.spent.lock().expect("cloud requests poisoned");
+            spent.entry(report.org).or_default().collect = report.requests;
         }
         match report.failure.as_deref() {
             None => {
@@ -117,6 +184,37 @@ impl CloudCollects {
                 failures: failures.saturating_add(1),
             }),
         );
+    }
+
+    /// How many requests a sync took, which are the same token's.
+    pub fn record_sync_requests(&self, org: Uuid, requests: u32) {
+        let mut spent = self.spent.lock().expect("cloud requests poisoned");
+        spent.entry(org).or_default().sync = requests;
+    }
+
+    /// How often `org` is read, when that is less often than it is set to: its token's allowance
+    /// would not last.
+    #[must_use]
+    pub fn slowed_to(&self, org: Uuid) -> Option<u32> {
+        let slowed = self.slowed.lock().expect("cloud intervals poisoned");
+        slowed.get(&org).copied()
+    }
+
+    /// Work the intervals out again. Both reads of an organization run at one interval.
+    fn pace(&self, orgs: &[&CloudOrg]) {
+        let next = {
+            let mut spent = self.spent.lock().expect("cloud requests poisoned");
+            spent.retain(|id, _| orgs.iter().any(|o| o.id == *id));
+            slowed(orgs, |id| {
+                let s = spent.get(&id).copied().unwrap_or_default();
+                s.collect.saturating_add(s.sync)
+            })
+        };
+        let mut now = self.slowed.lock().expect("cloud intervals poisoned");
+        if *now != next {
+            tracing::info!(slowed = ?next, "cloud: reading intervals changed to fit the API allowance");
+            *now = next;
+        }
     }
 
     fn get(&self, org: Uuid) -> Option<Heard> {
@@ -269,6 +367,8 @@ pub struct CloudCollector {
     pub pool: String,
     /// Whether every live poller of that pool can ask this service.
     pub pollers_can: Arc<dyn Fn(CloudProvider) -> bool + Send + Sync>,
+    /// One live poller of that pool that can also put a list sent in parts together.
+    pub pick_poller: Arc<dyn Fn(CloudProvider) -> Option<String> + Send + Sync>,
     pub alerts: Arc<AlertManager>,
     pub sink: Arc<dyn AlertSink>,
 }
@@ -295,14 +395,25 @@ impl CloudCollector {
             token,
             devices,
             timeout_ms: u32::try_from(REQUEST_TIMEOUT.as_millis()).unwrap_or(u32::MAX),
+            budget_secs: budget_secs(count),
         };
+        // Longer than the poller may read, so a slow one has answered before the next is sent.
+        let lease = check.budget() + COLLECT_LEASE_MARGIN;
         let job = PollJob::cloud_collect(Uuid::new_v4(), check, org.interval_secs);
         // Before the publish: the answer may be read before it returns.
-        self.collects.sent(org.id, job.job_id, now + LEASE);
-        if let Err(e) = self.bus.publish_job_for_pool(&self.pool, job).await {
-            self.collects.unsent(org.id);
-            tracing::error!(org = %org.id, devices = count, error = %e, "cloud collect: publish failed");
-            return Err(SyncFailure::Internal);
+        self.collects.sent(org.id, job.job_id, now + lease);
+        let pick = || (self.pick_poller)(org.provider);
+        match send_collect(self.bus.as_ref(), &self.pool, job, pick).await {
+            Ok(CollectSent::Whole | CollectSent::Parts(_)) => {}
+            Ok(CollectSent::NoPoller) => {
+                self.collects.unsent(org.id);
+                return Err(SyncFailure::NoPoller);
+            }
+            Err(e) => {
+                self.collects.unsent(org.id);
+                tracing::error!(org = %org.id, devices = count, error = %e, "cloud collect: publish failed");
+                return Err(SyncFailure::Internal);
+            }
         }
         metrics::counter!(
             "yagra_cloud_collects_dispatched_total",
@@ -327,6 +438,8 @@ impl CloudCollector {
             .map(|o| o.id)
             .collect();
         self.collects.retain(&collected);
+        let read: Vec<&CloudOrg> = orgs.iter().filter(|o| o.enabled).collect();
+        self.collects.pace(&read);
         schedule.retain(&collected);
         let now = Instant::now();
         for org in self.collects.take_unanswered(now) {
@@ -336,7 +449,8 @@ impl CloudCollector {
         }
 
         for org in orgs.iter().filter(|o| collected.contains(&o.id)) {
-            let every = Duration::from_secs(u64::from(org.interval_secs));
+            let every = self.collects.slowed_to(org.id).unwrap_or(org.interval_secs);
+            let every = Duration::from_secs(u64::from(every));
             if self.collects.is_out(org.id) || !schedule.due(org.id, every, now) {
                 continue;
             }

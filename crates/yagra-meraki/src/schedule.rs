@@ -269,7 +269,7 @@ impl MerakiSchedule {
         crate::health::count_once_per_cadence(&mut self.core_failures, org, tier, cadence, now)
     }
 
-    /// `(org, tier)` got past everything core checks before a job is sent.
+    /// A job for `(org, tier)` was sent.
     pub fn clear_core_failure(&mut self, org: Uuid, tier: MerakiTier) {
         self.core_failures.remove(&(org, tier));
     }
@@ -307,8 +307,6 @@ mod tests {
             last_sync_error: None,
             import_devices: true,
             file_by_prefix: true,
-            max_devices: 1000,
-            devices_over_cap: 0,
             collect_failures: Vec::new(),
             full_sync_requested_at: None,
             full_sync: None,

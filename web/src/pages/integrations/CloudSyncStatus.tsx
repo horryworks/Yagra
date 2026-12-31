@@ -6,7 +6,7 @@
 import { useTranslation } from 'react-i18next';
 import type { CloudOrg } from '../../types/api';
 import { Button } from '../../components/ui/Button';
-import { formatTimestamp } from '../../lib/format';
+import { formatDuration, formatTimestamp } from '../../lib/format';
 import { cloudSyncPending } from './cloudOrgs';
 import { orgHasInventory, orgSyncSummary } from './merakiOrgRow';
 import type { SyncRequest } from './useSyncRequest';
@@ -59,6 +59,11 @@ export function CloudSyncStatus({ org, error }: { org: CloudOrg; error?: string 
       )}
       {org.usage && (
         <span>{t('cloud.sync.usage', { requests: org.usage.requests, limit: org.usage.limit })}</span>
+      )}
+      {org.slowed_to_secs != null && (
+        <span>
+          {t('cloud.sync.slowed', { every: formatDuration(org.slowed_to_secs, { skipZero: true }) })}
+        </span>
       )}
       {error && <span className="meraki-org-sync-failed">{error}</span>}
     </div>

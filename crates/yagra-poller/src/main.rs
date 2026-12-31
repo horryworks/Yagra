@@ -30,6 +30,7 @@ static GLOBAL_ALLOC: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 mod arp;
 mod assignment;
+mod collect_parts;
 mod device_read;
 mod discovery;
 mod fdb;
@@ -316,6 +317,9 @@ async fn main() -> anyhow::Result<()> {
     // Device support requests (ADR-297 stage 4): core asks what one of this poller's devices answers.
     device_read::start(&bus, &identity.id, &working_set, &transport, &shutdown).await?;
 
+    // Collects of an organization too large for one message (ADR-299 Inc.1).
+    let joined_collects = collect_parts::start(&bus, &identity.id, &shutdown).await?;
+
     // The config-backup relay (ADR-210 stage 5): core's oxidized logs in to this poller's devices
     // through here.
     relay::start(&bus, &identity.id, &working_set, &shutdown).await?;
@@ -337,7 +341,10 @@ async fn main() -> anyhow::Result<()> {
         })
     };
     let unified = Box::pin(futures::stream::select(
-        ReceiverStream::new(legacy_jobs),
+        futures::stream::select(
+            ReceiverStream::new(legacy_jobs),
+            ReceiverStream::new(joined_collects),
+        ),
         ReceiverStream::new(jobs_rx),
     ));
     let poller_id: Arc<str> = Arc::from(identity.id.as_str());

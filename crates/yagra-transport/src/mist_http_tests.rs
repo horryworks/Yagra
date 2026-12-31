@@ -141,7 +141,12 @@ async fn every_page_is_read_with_and_without_the_count() {
         assert_eq!(got.sites.len(), 1);
     }
     let empty = inventory(|_| ok(&json!([]))).await.unwrap();
-    assert_eq!(empty, CloudInventory::default());
+    let nothing = CloudInventory {
+        requests: empty.requests,
+        ..CloudInventory::default()
+    };
+    assert_eq!(empty, nothing);
+    assert_eq!(empty.requests, 3, "one a listing");
 }
 
 #[tokio::test]
@@ -398,6 +403,25 @@ async fn a_device_the_statistics_leave_out_is_looked_up_in_the_inventory() {
     let got = collect_absent(500).await;
     assert_eq!(got.readings.len(), 1);
     assert_eq!(got.failed, Some(CloudFetchError::Status(500)));
+    // Two pages of statistics and the refused one: a refusal is counted against the token too.
+    assert_eq!(got.requests, 3);
+}
+
+/// The service may grant a row a page, and there is no number of pages at which a listing ends.
+#[tokio::test]
+async fn a_listing_is_read_to_its_end_however_many_pages_it_takes() {
+    let pages = 700;
+    let (wire, _) = serve(move |t| match param(t, "page") {
+        Some(n) if n <= pages => ok(&json!([
+            {"mac": format!("02000000{n:04x}"), "status": "connected"}
+        ])),
+        _ => ok(&json!([])),
+    })
+    .await;
+    let last = "02:00:00:00:02:bc";
+    let got = api(&wire).collect(ORG, &[last]).await.unwrap();
+    assert_eq!(got.readings[0].up, Some(true));
+    assert_eq!(u64::from(got.requests), u64::try_from(pages).unwrap() + 1);
 }
 
 #[tokio::test]

@@ -124,6 +124,8 @@ pub struct CloudListedDevice {
 pub struct CloudInventory {
     pub sites: Vec<CloudSiteInfo>,
     pub devices: Vec<CloudListedDevice>,
+    /// How many requests it took.
+    pub requests: u32,
 }
 
 /// What a collect reads of one device.
@@ -177,6 +179,8 @@ pub struct CloudCollected {
     pub readings: Vec<CloudReading>,
     /// Why a second read, for the devices the first did not name, failed.
     pub failed: Option<CloudFetchError>,
+    /// How many requests it took.
+    pub requests: u32,
 }
 
 /// Which devices of which organization a collect asks about.

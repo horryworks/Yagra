@@ -1769,6 +1769,8 @@ mod tests {
                 tier: MerakiTier::Uplink,
                 failure: Some("status".into()),
                 listing: Some("appliance_vpn_statuses".into()),
+                cut_short: Vec::new(),
+                complete: Vec::new(),
             };
             // The order a poller publishes in since decision 36: the report, then a device.
             record_collect_outcome(&inflight, &result(job, Some(report)));

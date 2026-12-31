@@ -3,7 +3,7 @@
 //! and for the reasons of [`super::meraki`].
 
 use super::*;
-use yagra_bus::{CloudCollectReport, RadioReadings, CLOUD_COLLECT_MAX};
+use yagra_bus::{CloudCollectReport, RadioReadings};
 use yagra_common::cloud::{
     CloudDeviceKind, METRIC_CLOUD_DEVICE_CPU_PCT, METRIC_CLOUD_DEVICE_MEM_PCT,
     METRIC_CLOUD_DEVICE_UP,
@@ -41,11 +41,11 @@ pub async fn execute_cloud(
         keys: &keys,
     };
     let timeout = Duration::from_millis(u64::from(check.timeout_ms));
-    let got = tokio::time::timeout(CLOUD_COLLECT_MAX, transport.collect_cloud(spec, timeout)).await;
-    let (readings, failure) = match got {
-        Ok(Ok(got)) => (got.readings, got.failed),
-        Ok(Err(why)) => (Vec::new(), Some(why)),
-        Err(_) => (Vec::new(), Some(CloudFetchError::Network)),
+    let got = tokio::time::timeout(check.budget(), transport.collect_cloud(spec, timeout)).await;
+    let (readings, failure, requests) = match got {
+        Ok(Ok(got)) => (got.readings, got.failed, got.requests),
+        Ok(Err(why)) => (Vec::new(), Some(why), 0),
+        Err(_) => (Vec::new(), Some(CloudFetchError::Truncated), 0),
     };
     if let Some(why) = failure {
         tracing::warn!(
@@ -57,6 +57,7 @@ pub async fn execute_cloud(
         cloud_collect: Some(CloudCollectReport {
             org: check.org,
             failure: failure.map(|why| why.token().to_owned()),
+            requests,
         }),
         // `Reachable` is a placeholder the engine never reads for an observational result.
         ..PollResult::new(job.job_id, job.node_id, at_unix_ms, CheckOutcome::Reachable)
@@ -138,6 +139,7 @@ mod tests {
                 token: "a-token".to_owned(),
                 devices: vec![device("a", 1), device("b", 2), device("c", 3)],
                 timeout_ms: 1_000,
+                budget_secs: 0,
             },
             300,
         )
@@ -191,6 +193,7 @@ mod tests {
                 },
             ],
             failed: None,
+            requests: 12,
         }))
         .await;
         let named = |r: &PollResult| -> Vec<(String, Option<u32>, f64)> {
@@ -244,6 +247,7 @@ mod tests {
                 reading("not a node here", Some(false)),
             ],
             failed: None,
+            requests: 12,
         }))
         .await;
         assert_eq!(got.len(), 4);
@@ -252,6 +256,7 @@ mod tests {
             (report.org, &report.failure),
             (Uuid::from_u128(0xACE), &None)
         );
+        assert_eq!(report.requests, 12);
         assert!(got[0].observational);
         let devices: Vec<_> = got[1..]
             .iter()
@@ -288,6 +293,7 @@ mod tests {
         let got = run(Ok(CloudCollected {
             readings: vec![reading("a", Some(true))],
             failed: Some(CloudFetchError::RateLimited),
+            requests: 3,
         }))
         .await;
         assert_eq!(got.len(), 2);

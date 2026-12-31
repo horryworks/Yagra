@@ -196,6 +196,14 @@ pub fn device_read_for(poller: &str) -> String {
     format!("{ROOT}.poller.deviceread.{}", sanitize_token(poller))
 }
 
+/// Subject core sends one poller the parts of a large collect on, e.g. `yagra.poller.collect.edge-1`
+/// (ADR-299 Inc.1). Addressed, because a pool's queue would hand each part to a different poller.
+/// The parts carry a credential, so both allow-lists scope it to the poller's own id.
+#[must_use]
+pub fn collect_for(poller: &str) -> String {
+    format!("{ROOT}.poller.collect.{}", sanitize_token(poller))
+}
+
 /// Subject pollers publish [`crate::messages::DeviceReadChunk`]s back on, consumed by core. Outside
 /// the request family, so a poller's publish grant cannot reach a request subject.
 #[must_use]
@@ -402,6 +410,10 @@ mod tests {
         );
         assert_eq!(device_read_reply(), "yagra.poller.devicereadreply");
         assert!(!device_read_reply().starts_with("yagra.poller.deviceread."));
+        assert_eq!(
+            collect_for("edge.example.com"),
+            "yagra.poller.collect.edge-example-com"
+        );
     }
 
     #[test]

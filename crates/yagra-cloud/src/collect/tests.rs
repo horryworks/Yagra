@@ -10,12 +10,15 @@ use yagra_bus::{CheckSpec, InMemoryBus};
 use crate::tests::PAUSED;
 use crate::{NewCloudOrg, OrgSettings};
 
+/// Any organization small enough to get the ordinary time.
+const LEASE: Duration = Duration::from_secs(600);
 const ORG: Uuid = Uuid::from_u128(0xACE);
 
 fn report(failure: Option<&str>) -> CloudCollectReport {
     CloudCollectReport {
         org: ORG,
         failure: failure.map(str::to_owned),
+        requests: 0,
     }
 }
 
@@ -35,34 +38,70 @@ fn a_failure_this_core_cannot_name_is_still_one() {
     assert_eq!((f.reason, f.failures), (SyncFailure::Internal, 2));
 }
 
-/// A slow collect has answered before the next one is sent.
+/// A small organization keeps the time every one had, and none is read for longer than a screen
+/// shows a value.
 #[test]
-fn a_poller_gives_up_before_core_asks_again() {
-    assert!(yagra_bus::CLOUD_COLLECT_MAX < LEASE);
+fn the_time_to_read_follows_the_number_of_devices() {
+    assert_eq!(budget_secs(0), 540);
+    assert_eq!(budget_secs(10_000), 540);
+    assert_eq!(budget_secs(20_000), 800);
+    assert_eq!(budget_secs(100_000), 1_800);
 }
 
-/// NATS refuses a message over 1 MiB, and then no device of the organization is read.
+/// 5,000 requests an hour, of which 4,000 are used here.
 #[test]
-fn a_collect_of_a_full_organization_fits_the_bus() {
-    let devices = (0..*crate::MAX_DEVICES.end())
-        .map(|n| yagra_bus::CloudDeviceRef {
-            // The longer of the two keys: a service id, for a device with no MAC.
-            key: Uuid::from_u128(u128::from(n)).to_string(),
-            node_id: Uuid::from_u128(u128::from(n)).into(),
-        })
-        .collect();
-    let check = CloudCollectCheck {
-        org: ORG,
-        provider: CloudProvider::Mist,
-        api_host: "api.mist.com".to_owned(),
-        org_id: ORG.to_string(),
-        token: "t".repeat(1024),
-        devices,
-        timeout_ms: u32::MAX,
+fn organizations_under_one_token_are_slowed_together_and_only_when_it_would_run_out() {
+    let org = |id: u128, token: u128, limit: Option<u32>| CloudOrg {
+        id: Uuid::from_u128(id),
+        credential_id: Uuid::from_u128(token),
+        interval_secs: 300,
+        usage: limit.map(|limit| yagra_transport::CloudUsage { requests: 0, limit }),
+        ..crate::tests::org()
     };
-    let job = PollJob::cloud_collect(Uuid::nil(), check, 3600);
-    let bytes = serde_json::to_vec(&job).expect("encode").len();
-    assert!(bytes < 1024 * 1024 - 16 * 1024, "{bytes}");
+    let (a, b) = (org(1, 1, Some(5_000)), org(2, 1, None));
+    let (other, unknown) = (org(3, 2, Some(5_000)), org(4, 3, None));
+    let all = [&a, &b, &other, &unknown];
+    // Two under one token at 300 each is 7,200 an hour, 1.8 times what may be used.
+    let slow = slowed(&all, |_| 300);
+    assert_eq!(slow, HashMap::from([(a.id, 540), (b.id, 540)]));
+    // Exactly what may be used, and nothing known yet.
+    let quiet = slowed(&all, |id| if id == a.id { 333 } else { 0 });
+    assert!(quiet.is_empty(), "{quiet:?}");
+
+    // However many were reported, an organization is read at least once an hour.
+    let most = slowed(&all, |_| u32::MAX);
+    assert_eq!(most[&a.id], 3_600);
+
+    let c = CloudCollects::default();
+    let read = CloudCollectReport {
+        org: a.id,
+        requests: 500,
+        ..report(None)
+    };
+    // A number nobody asked for decides nothing.
+    c.record_report(Uuid::nil(), &read, 1);
+    c.pace(&[&a]);
+    assert_eq!(c.slowed_to(a.id), None);
+    let job = Uuid::from_u128(1);
+    c.sent(a.id, job, Instant::now() + LEASE);
+    c.record_report(job, &read, 1);
+    c.record_sync_requests(a.id, 1_000);
+    c.pace(&[&a]);
+    // 1,500 every five minutes is 18,000 an hour: four and a half times too many.
+    assert_eq!(c.slowed_to(a.id), Some(1_350));
+    // A report that names no number says nothing about it.
+    c.record_report(
+        Uuid::nil(),
+        &CloudCollectReport {
+            org: a.id,
+            ..report(None)
+        },
+        2,
+    );
+    c.pace(&[&a]);
+    assert_eq!(c.slowed_to(a.id), Some(1_350));
+    c.pace(&[]);
+    assert_eq!(c.slowed_to(a.id), None);
 }
 
 #[test]
@@ -196,6 +235,7 @@ async fn a_round_asks_about_the_organizations_nodes_and_says_when_it_cannot(pool
         collects: Arc::new(CloudCollects::default()),
         pool: "site-a".to_owned(),
         pollers_can: Arc::new(move |_| asked.load(Ordering::Relaxed)),
+        pick_poller: Arc::new(|_| None),
         alerts: Arc::new(AlertManager::new(|_| None)),
         sink: sink.clone(),
     };
@@ -231,7 +271,10 @@ async fn a_round_asks_about_the_organizations_nodes_and_says_when_it_cannot(pool
     assert_eq!((check.org, check.token.as_str()), (org, "a-token"));
     let nodes: Vec<_> = check.devices.iter().map(|d| d.node_id).collect();
     assert_eq!(nodes, [yagra_common::NodeId::from(node)]);
-    let answered = CloudCollectReport { org, failure: None };
+    let answered = CloudCollectReport {
+        org,
+        ..report(None)
+    };
     collector.collects.record_report(job.job_id, &answered, 1);
 
     // No poller can ask: said once per interval, but not before the pollers were heard.
@@ -276,5 +319,81 @@ async fn a_round_asks_about_the_organizations_nodes_and_says_when_it_cannot(pool
     assert_eq!(*sink.0.lock().unwrap(), [true, false]);
     let row = orgs.get(org).await.expect("get").expect("row");
     assert_eq!(row.collect_failure, None);
+    assert!(jobs.try_recv().is_err());
+}
+
+/// An organization too large for one message: nothing goes to the pool's queue, and without a poller
+/// that can put parts together the row says so.
+#[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
+#[ignore = "needs a real PostgreSQL (ADR-114)"]
+async fn a_large_organization_goes_to_one_poller_in_parts_or_says_there_is_none(pool: PgPool) {
+    let kek = yagra_base::pgtest::kek();
+    let creds = Arc::new(CredentialStore::new(pool.clone(), kek));
+    let token = creds
+        .create("token", KIND_MIST_API, br#"{"token":"a-token"}"#)
+        .await
+        .expect("seal the token");
+    let orgs = Arc::new(CloudOrgRepo::new(pool.clone()));
+    let new = NewCloudOrg {
+        provider: CloudProvider::Mist,
+        org_id: "org-1".to_owned(),
+        name: "Example".to_owned(),
+        api_host: "api.mist.com".to_owned(),
+    };
+    let org = orgs
+        .create(&new, token)
+        .await
+        .expect("create")
+        .expect("new");
+    sqlx::query(
+        "WITH made AS (INSERT INTO nodes (id, name, address, sort_order) \
+             SELECT gen_random_uuid(), 'ap-' || n, '192.0.2.1', n FROM generate_series(1, 20000) n RETURNING id) \
+         INSERT INTO cloud_devices (node_id, org_id, device_id) SELECT id, $1, id::text FROM made",
+    )
+    .bind(org)
+    .execute(&pool)
+    .await
+    .expect("twenty thousand devices");
+    let bus = Arc::new(InMemoryBus::new(16));
+    let (mut jobs, mut parts) = (bus.subscribe_pool_jobs(), bus.subscribe_collect_parts());
+    let able = Arc::new(AtomicBool::new(false));
+    let asked = able.clone();
+    let collector = CloudCollector {
+        orgs: orgs.clone(),
+        devices: Arc::new(CloudDeviceRepo::new(pool.clone())),
+        creds,
+        bus,
+        collects: Arc::new(CloudCollects::default()),
+        pool: "site-a".to_owned(),
+        pollers_can: Arc::new(|_| true),
+        pick_poller: Arc::new(move |_| asked.load(Ordering::Relaxed).then(|| "edge-1".to_owned())),
+        alerts: Arc::new(AlertManager::new(|_| None)),
+        sink: Arc::new(Captured::default()),
+    };
+    let mut raised = HashSet::new();
+    let mut schedule = Schedule::default();
+    collector
+        .round(&mut schedule, &mut raised, true)
+        .await
+        .expect("round");
+    assert!(parts.try_recv().is_err());
+    let row = orgs.get(org).await.expect("get").expect("row");
+    let why = row.collect_failure.map(|f| f.reason);
+    assert_eq!(why, Some(SyncFailure::NoPoller));
+
+    able.store(true, Ordering::Relaxed);
+    collector
+        .round(&mut schedule, &mut raised, true)
+        .await
+        .expect("round");
+    let mut named = 0;
+    while let Ok(part) = parts.try_recv() {
+        assert_eq!(part.poller_id, "edge-1");
+        let CheckSpec::CloudCollect(check) = &part.job.check else {
+            panic!("not a cloud collect");
+        };
+        named += check.devices.len();
+    }
+    assert_eq!(named, 20_000);
     assert!(jobs.try_recv().is_err());
 }

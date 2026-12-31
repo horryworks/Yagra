@@ -22,7 +22,6 @@ import { nodeHref } from '../../lib/entityHref';
 import { useSyncWatch } from './useSyncWatch';
 import {
   CLOUD_DEVICE_FILTER_KEYS,
-  CLOUD_MAX_DEVICES,
   cloudDeviceFilters,
   cloudDeviceName,
   cloudKindLabel,
@@ -185,13 +184,9 @@ export function CloudOrgPage() {
               org={org}
               importLabel={t('meraki.settings.importSeenOnline')}
               canConfig={canConfig}
-              maxDevices={CLOUD_MAX_DEVICES}
               save={(settings) => api.updateCloudOrg(org.id, settings)}
               onSaved={list.reloadDone}
             />
-            {org.devices_over_cap > 0 && (
-              <Callout>{t('meraki.settings.overCap', { count: org.devices_over_cap })}</Callout>
-            )}
             <ListToolbar
               list={filtering}
               labels={{

@@ -102,9 +102,6 @@ export function cloudSyncPending(
   return org.enabled && (org.sync_requested || org.last_sync_ok == null);
 }
 
-/** The most devices of one organization that may be nodes: core's `yagra_cloud::MAX_DEVICES`. */
-export const CLOUD_MAX_DEVICES = 10_000;
-
 export const CLOUD_INTERVAL_MIN = 60;
 export const CLOUD_INTERVAL_MAX = 3600;
 

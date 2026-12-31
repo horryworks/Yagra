@@ -244,6 +244,11 @@ pub const CAP_MERAKI_WIRELESS: &str = "meraki-wireless";
 /// 🚨 Asked of the whole pool for the reason [`CAP_MERAKI_SWITCH_PORTS`] gives.
 pub const CAP_CLOUD_COLLECT_MIST: &str = "cloud-collect-mist";
 
+/// Capability token a poller advertises in [`HeartbeatMsg::caps`] when it can put a collect's list
+/// back together from [`CollectPart`]s (ADR-299 Inc.1). Core sends parts to one such poller by name,
+/// so it is asked of that poller and not of the whole pool.
+pub const CAP_COLLECT_PARTS: &str = "collect-parts";
+
 /// The capability a poller needs to collect from `provider`.
 #[must_use]
 pub const fn cloud_collect_cap(provider: CloudProvider) -> &'static str {
@@ -2618,6 +2623,10 @@ pub struct MerakiCollectCheck {
     /// an interval late until that poller is upgraded, and nothing is erased (decision 7).
     #[serde(default)]
     pub neighbors: bool,
+    /// How long the collect may run, in seconds. Core lengthens it with the organization's size;
+    /// 0, and a core from before it, mean [`MERAKI_COLLECT_MAX`].
+    #[serde(default)]
+    pub budget_secs: u32,
 }
 
 const fn default_meraki_per_page() -> u32 {
@@ -2642,9 +2651,63 @@ pub struct MerakiDeviceRef {
     pub node_id: NodeId,
 }
 
-/// The longest a poller spends on one [`CloudCollectCheck`]. Core waits longer than this before it
-/// calls a collect lost and sends another.
+/// One part of a collect whose list of devices does not fit one message (see
+/// [`crate::collect_parts`]). Core → one poller, on [`crate::subjects::collect_for`].
+///
+/// Carries the credential [`PollJob`] carries, so it is never logged.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CollectPart {
+    /// Sanitized id of the poller this is addressed to, redundant with the subject like
+    /// [`PollerLogRequest::poller_id`].
+    pub poller_id: String,
+    /// Which part this is, from 0.
+    pub index: u32,
+    /// How many there are.
+    pub total: u32,
+    /// The whole job but for its lists, which hold this part's share. Every part has its `job_id`.
+    pub job: PollJob,
+}
+
+/// How long a poller spends on one [`MerakiCollectCheck`] that sets no
+/// [`MerakiCollectCheck::budget_secs`].
+pub const MERAKI_COLLECT_MAX: std::time::Duration = std::time::Duration::from_secs(240);
+
+/// How long a poller spends on one [`CloudCollectCheck`] that sets no
+/// [`CloudCollectCheck::budget_secs`].
 pub const CLOUD_COLLECT_MAX: std::time::Duration = std::time::Duration::from_secs(540);
+
+/// The longest any organization's collect may run, however many devices it has. A latest reading is
+/// looked back for thirty minutes, so a longer read would leave its first values blank before the
+/// next one replaced them.
+pub const COLLECT_LONGEST: std::time::Duration = std::time::Duration::from_secs(30 * 60);
+
+/// How much longer core waits for a collect than the poller may spend on it, before it calls the
+/// collect lost and sends another. Covers a list sent in parts, which is put together first.
+pub const COLLECT_LEASE_MARGIN: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// What `budget_secs` says, or `default` when it says nothing.
+fn collect_budget(budget_secs: u32, default: std::time::Duration) -> std::time::Duration {
+    match budget_secs {
+        0 => default,
+        secs => std::time::Duration::from_secs(u64::from(secs)).min(COLLECT_LONGEST),
+    }
+}
+
+impl MerakiCollectCheck {
+    /// How long the poller may spend on this collect.
+    #[must_use]
+    pub fn budget(&self) -> std::time::Duration {
+        collect_budget(self.budget_secs, MERAKI_COLLECT_MAX)
+    }
+}
+
+impl CloudCollectCheck {
+    /// How long the poller may spend on this collect.
+    #[must_use]
+    pub fn budget(&self) -> std::time::Duration {
+        collect_budget(self.budget_secs, CLOUD_COLLECT_MAX)
+    }
+}
 
 /// One organization's collect from a cloud service (ADR-299). Read-only.
 ///
@@ -2663,10 +2726,14 @@ pub struct CloudCollectCheck {
     pub devices: Vec<CloudDeviceRef>,
     /// Per request.
     pub timeout_ms: u32,
+    /// How long the collect may run, in seconds. Core lengthens it with the organization's size;
+    /// 0, and a core from before it, mean [`CLOUD_COLLECT_MAX`].
+    #[serde(default)]
+    pub budget_secs: u32,
 }
 
-/// A device and the node it is. Kept to two short fields: every device of the organization is in
-/// one message, and a message is at most 1 MiB.
+/// A device and the node it is. Kept to two short fields: one message then holds about thirteen
+/// thousand of them, and only a larger organization needs [`CollectPart`]s.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CloudDeviceRef {
     /// Its canonical MAC, or the service's id for one with none.
@@ -3009,6 +3076,15 @@ pub struct MerakiCollectReport {
     /// byte-identical to what it has always read.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub listing: Option<String>,
+    /// The reads that ended early with some of their rows (`MerakiListing::as_str`): the devices
+    /// they had not reached have no new reading. Not a failure, because the Dashboard did answer.
+    /// Left off the wire when empty, like `listing`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cut_short: Vec<String>,
+    /// The reads that ran to their end. A tier does not make every read every time, so this is what
+    /// says an earlier cut is over.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub complete: Vec<String>,
 }
 
 /// How one cloud organization's collect ended (see [`PollResult::cloud_collect`]).
@@ -3021,6 +3097,9 @@ pub struct CloudCollectReport {
     /// [`MerakiCollectReport::failure`] is one.
     #[serde(default)]
     pub failure: Option<String>,
+    /// How many requests the collect sent. 0 from a poller from before it.
+    #[serde(default)]
+    pub requests: u32,
 }
 
 /// An interface discovered during a table walk: its index and the descriptive metadata
@@ -3953,6 +4032,7 @@ mod tests {
                 ssid_statuses: false,
                 ssid_only: false,
                 neighbors: false,
+                budget_secs: 0,
             },
             300,
         );
@@ -4840,12 +4920,16 @@ mod tests {
             tier: MerakiTier::Availability,
             failure: Some("auth".to_owned()),
             listing: None,
+            cut_short: Vec::new(),
+            complete: Vec::new(),
         });
         let wire = serde_json::to_string(&result).unwrap();
-        assert!(
-            !wire.contains("listing"),
-            "an absent listing stays off the wire: {wire}"
-        );
+        for absent in ["listing", "cut_short", "complete"] {
+            assert!(
+                !wire.contains(absent),
+                "an absent {absent} stays off the wire: {wire}"
+            );
+        }
         let back: PollResult =
             serde_json::from_str(&serde_json::to_string(&result).unwrap()).unwrap();
         assert_eq!(back.meraki_collect, result.meraki_collect);
@@ -4896,13 +4980,21 @@ mod tests {
                 node_id: NodeId::from(Uuid::from_u128(1)),
             }],
             timeout_ms: 30_000,
+            budget_secs: 0,
         };
+        assert_eq!(check.budget(), CLOUD_COLLECT_MAX);
         let job = PollJob::cloud_collect(Uuid::nil(), check, 300);
         assert_eq!(job.node_id.as_uuid(), org);
         assert_eq!(job.check.secret_literals(), ["a-token"]);
         let mut wire = serde_json::to_value(&job).unwrap();
         assert_eq!(wire["check"]["kind"], "cloud_collect");
         wire["check"]["later"] = 1.into();
+        assert_eq!(
+            serde_json::from_value::<PollJob>(wire.clone()).unwrap(),
+            job
+        );
+        // From a core that never heard of the budget.
+        wire["check"].as_object_mut().unwrap().remove("budget_secs");
         assert_eq!(serde_json::from_value::<PollJob>(wire).unwrap(), job);
 
         let mut result = PollResult::new(Uuid::nil(), job.node_id, 0, CheckOutcome::Reachable);
@@ -4912,11 +5004,36 @@ mod tests {
         result.cloud_collect = Some(CloudCollectReport {
             org,
             failure: Some("later".to_owned()),
+            requests: 0,
         });
         assert_eq!(serde_json::from_value::<PollResult>(wire).unwrap(), result);
     }
 
-    /// The size [`CloudDeviceRef`] is kept to: what the default cap allows fits one bus message.
+    #[test]
+    fn a_collect_part_tolerates_unknown_fields() {
+        let check: MerakiCollectCheck = serde_json::from_value(serde_json::json!({
+            "org_id": "1", "meraki_org_uuid": Uuid::nil(), "tier": MerakiTier::Availability,
+            "base_url": "https://api.meraki.com", "api_key": "k",
+        }))
+        .unwrap();
+        assert_eq!(check.budget(), MERAKI_COLLECT_MAX);
+        let long = MerakiCollectCheck {
+            budget_secs: u32::MAX,
+            ..check.clone()
+        };
+        assert_eq!(long.budget(), COLLECT_LONGEST);
+        let part = CollectPart {
+            poller_id: "edge-1".to_owned(),
+            index: 0,
+            total: 2,
+            job: PollJob::meraki_collect(Uuid::nil(), check, 300),
+        };
+        let mut wire = serde_json::to_value(&part).unwrap();
+        wire["later"] = 1.into();
+        assert_eq!(serde_json::from_value::<CollectPart>(wire).unwrap(), part);
+    }
+
+    /// The size [`CloudDeviceRef`] is kept to: an organization of this size needs no parts.
     #[test]
     fn ten_thousand_cloud_devices_fit_one_message() {
         let one = CloudDeviceRef {

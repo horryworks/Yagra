@@ -27,9 +27,7 @@ use yagra_base::device_import::sync::SyncFailure;
 use yagra_base::secrets::cloud_token_kind;
 use yagra_cloud::collect::CollectFailure;
 use yagra_cloud::inventory::{CloudDeviceCounts, DeviceRecord};
-use yagra_cloud::{
-    CloudOrg, NewCloudOrg, OrgSettings, SavedTokenError, INTERVAL_SECS, MAX_DEVICES,
-};
+use yagra_cloud::{CloudOrg, NewCloudOrg, OrgSettings, SavedTokenError, INTERVAL_SECS};
 use yagra_common::cloud::{CloudDeviceKind, CloudProvider};
 use yagra_transport::{CloudFetchError, CloudOrgInfo};
 
@@ -341,8 +339,11 @@ pub(crate) struct CloudOrgView {
     name: String,
     api_host: String,
     enabled: bool,
-    /// How often it is read, in seconds.
+    /// How often it is set to be read, in seconds.
     interval_secs: u32,
+    /// How often it is read, in seconds, while that is less often than `interval_secs`: its token's
+    /// hourly allowance of API requests would not last. `null` while it is read as set.
+    slowed_to_secs: Option<u32>,
     /// Which stored credential holds its token. An id, never the token.
     credential_id: Uuid,
     /// When the last **successful** sync ran. A failed one does not move it.
@@ -363,16 +364,17 @@ pub(crate) struct CloudOrgView {
     /// Whether a new node is filed in the folder whose IP range holds its address, before the
     /// organization's own folders are used.
     file_by_prefix: bool,
-    /// The most devices of it that may be nodes here.
-    max_devices: u32,
-    /// How many the last sync left out because of `max_devices`.
-    devices_over_cap: u32,
     /// The reads of its devices' states that are failing now; `null` while they succeed, or when
     /// none is sent.
     collect_failure: Option<CollectFailure>,
 }
 
-fn org_view(o: CloudOrg, devices: CloudDeviceCounts, sites: u32) -> CloudOrgView {
+fn org_view(
+    o: CloudOrg,
+    devices: CloudDeviceCounts,
+    sites: u32,
+    slowed_to_secs: Option<u32>,
+) -> CloudOrgView {
     CloudOrgView {
         id: o.id,
         provider: o.provider,
@@ -381,6 +383,7 @@ fn org_view(o: CloudOrg, devices: CloudDeviceCounts, sites: u32) -> CloudOrgView
         api_host: o.api_host,
         enabled: o.enabled,
         interval_secs: o.interval_secs,
+        slowed_to_secs,
         credential_id: o.credential_id,
         last_sync_at: o.last_sync_at,
         last_sync_ok: o.last_sync_ok,
@@ -398,8 +401,6 @@ fn org_view(o: CloudOrg, devices: CloudDeviceCounts, sites: u32) -> CloudOrgView
         }),
         import_devices: o.import_devices,
         file_by_prefix: o.file_by_prefix,
-        max_devices: o.max_devices,
-        devices_over_cap: o.devices_over_cap,
         collect_failure: o.collect_failure,
     }
 }
@@ -432,6 +433,7 @@ pub(crate) async fn org_views(admin: &super::AdminState) -> ApiResult<Vec<CloudO
                 o,
                 devices.get(&id).copied().unwrap_or_default(),
                 sites.get(&id).copied().unwrap_or_default(),
+                admin.cloud_sync.slowed_to(id),
             )
         })
         .collect())
@@ -569,9 +571,6 @@ pub(super) struct UpdateCloudOrgReq {
     import_devices: Option<bool>,
     #[serde(default)]
     file_by_prefix: Option<bool>,
-    /// The most devices of it that may be nodes here: 1 to 10000. Lowering it removes none.
-    #[serde(default)]
-    max_devices: Option<u32>,
 }
 
 /// Change how an organization is read.
@@ -581,7 +580,7 @@ pub(super) struct UpdateCloudOrgReq {
     request_body = UpdateCloudOrgReq,
     responses(
         (status = 204, description = "Stored"),
-        (status = 400, description = "`invalid_interval` or `invalid_max_devices`", body = super::error::ErrorBody),
+        (status = 400, description = "`invalid_interval`", body = super::error::ErrorBody),
         (status = 401, description = "No valid bearer token", body = super::error::ErrorBody),
         (status = 403, description = "Role lacks ManageConfig, or the account is restricted to folders (`scope_unsupported`)", body = super::error::ErrorBody),
         (status = 404, description = "No such organization", body = super::error::ErrorBody),
@@ -609,22 +608,11 @@ async fn update_cloud_org(
             ),
         ));
     }
-    if body.max_devices.is_some_and(|n| !MAX_DEVICES.contains(&n)) {
-        return Err(ApiError::bad_request(
-            "invalid_max_devices",
-            format!(
-                "max_devices must be between {} and {}",
-                MAX_DEVICES.start(),
-                MAX_DEVICES.end()
-            ),
-        ));
-    }
     let to = OrgSettings {
         enabled: body.enabled,
         interval_secs: body.interval_secs,
         import_devices: body.import_devices,
         file_by_prefix: body.file_by_prefix,
-        max_devices: body.max_devices,
     };
     if admin
         .cloud_orgs
@@ -863,6 +851,7 @@ mod tests {
             _: &str,
         ) -> Result<CloudInventory, CloudFetchError> {
             Ok(CloudInventory {
+                requests: 0,
                 sites: vec![CloudSiteInfo {
                     id: "site-a".to_owned(),
                     name: "Site A".to_owned(),
@@ -1048,15 +1037,9 @@ mod tests {
         assert_eq!(asked[1]["reads"][0]["outcome"], "ok");
 
         // What the request leaves out stays as it was.
-        let mut more = put(false, 600).unwrap();
-        more["max_devices"] = json!(0);
-        let (status, _) = send(&st, "PUT", &one, &operator, Some(more.clone())).await;
-        assert_eq!(status, StatusCode::BAD_REQUEST);
-        more["max_devices"] = json!(10_001);
-        let (status, _) = send(&st, "PUT", &one, &operator, Some(more.clone())).await;
-        assert_eq!(status, StatusCode::BAD_REQUEST);
-        // The import settings alone: the pause and the interval above are another operator's.
-        let more = json!({ "max_devices": 7, "import_devices": false });
+        // The import settings alone: the pause and the interval above are another operator's. A limit an
+        // earlier version took is read past.
+        let more = json!({ "max_devices": 0, "import_devices": false });
         let (status, _) = send(&st, "PUT", &one, &operator, Some(more)).await;
         assert_eq!(status, StatusCode::NO_CONTENT);
         let (_, list) = send(&st, "GET", ORGS, &operator, None).await;
@@ -1066,7 +1049,7 @@ mod tests {
             .iter()
             .find(|o| o["id"] == id.as_str())
             .unwrap();
-        assert_eq!(row["max_devices"], 7, "{row}");
+        assert_eq!(row["slowed_to_secs"], json!(null), "{row}");
         assert_eq!(row["enabled"], false);
         assert_eq!(row["interval_secs"], 600);
         assert_eq!(row["import_devices"], false);

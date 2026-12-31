@@ -3578,7 +3578,7 @@
             "description": "Stored"
           },
           "400": {
-            "description": "`invalid_interval` or `invalid_max_devices`",
+            "description": "`invalid_interval`",
             "content": {
               "application/json": {
                 "schema": {
@@ -11870,16 +11870,6 @@
         "responses": {
           "204": {
             "description": "Import settings stored; they take effect at the next sync"
-          },
-          "400": {
-            "description": "max_devices outside 1–50000 (`invalid_max_devices`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorBody"
-                }
-              }
-            }
           },
           "401": {
             "description": "No valid bearer token",
@@ -36464,9 +36454,7 @@
           "sites",
           "devices",
           "import_devices",
-          "file_by_prefix",
-          "max_devices",
-          "devices_over_cap"
+          "file_by_prefix"
         ],
         "properties": {
           "api_host": {
@@ -36491,12 +36479,6 @@
           "devices": {
             "$ref": "#/components/schemas/CloudDeviceCountsView"
           },
-          "devices_over_cap": {
-            "type": "integer",
-            "format": "int32",
-            "description": "How many the last sync left out because of `max_devices`.",
-            "minimum": 0
-          },
           "enabled": {
             "type": "boolean"
           },
@@ -36515,7 +36497,7 @@
           "interval_secs": {
             "type": "integer",
             "format": "int32",
-            "description": "How often it is read, in seconds.",
+            "description": "How often it is set to be read, in seconds.",
             "minimum": 0
           },
           "last_sync_at": {
@@ -36544,12 +36526,6 @@
             ],
             "description": "`null` until a sync has run."
           },
-          "max_devices": {
-            "type": "integer",
-            "format": "int32",
-            "description": "The most devices of it that may be nodes here.",
-            "minimum": 0
-          },
           "name": {
             "type": "string"
           },
@@ -36564,6 +36540,15 @@
             "type": "integer",
             "format": "int32",
             "description": "How many sites it has.",
+            "minimum": 0
+          },
+          "slowed_to_secs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "How often it is read, in seconds, while that is less often than `interval_secs`: its token's\nhourly allowance of API requests would not last. `null` while it is read as set.",
             "minimum": 0
           },
           "sync_requested": {
@@ -46192,6 +46177,10 @@
           "failures"
         ],
         "properties": {
+          "cut_short": {
+            "type": "boolean",
+            "description": "The read of `listing` answered and ended before its last page: the devices past that point\nhave no new reading. `reason` is `truncated`, and `failures` is how many times in a row."
+          },
           "failures": {
             "type": "integer",
             "format": "int32",
@@ -46682,14 +46671,6 @@
           "import_devices": {
             "type": "boolean",
             "description": "Turn newly listed devices into nodes on every sync, and watch newly found networks."
-          },
-          "max_devices": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int32",
-            "description": "The most nodes automatic import lets the organization hold. Absent keeps the current cap."
           }
         }
       },
@@ -46809,8 +46790,6 @@
           "devices",
           "import_devices",
           "file_by_prefix",
-          "max_devices",
-          "devices_over_cap",
           "collect_failures"
         ],
         "properties": {
@@ -46827,7 +46806,7 @@
             "items": {
               "$ref": "#/components/schemas/MerakiCollectFailureView"
             },
-            "description": "The collect tiers the Dashboard API is **not answering** right now, each with why and since\nwhen. Empty when none is known to be failing.\n\nDistinct from `last_sync_error`, which is the inventory sync — this server asking what the\norganization holds. A collect is a poller asking how the devices are, and it is what a\ndevice's state depends on: while `availability` is listed here the organization's nodes keep\nthe last state they had, and after three failures in a row one alert is raised about the\norganization (`subject_kind: meraki_org`) — never one per device. `uplink`, `wireless`,\n`switch_ports` or `traffic` listed alone raises nothing: readings are missing, liveness is not."
+            "description": "The collect tiers the Dashboard API is **not answering** right now, each with why and since\nwhen. Empty when none is known to be failing.\n\nDistinct from `last_sync_error`, which is the inventory sync — this server asking what the\norganization holds. A collect is a poller asking how the devices are, and it is what a\ndevice's state depends on: while `availability` is listed here the organization's nodes keep\nthe last state they had, and after three failures in a row one alert is raised about the\norganization (`subject_kind: meraki_org`) — never one per device. `uplink`, `wireless`,\n`switch_ports` or `traffic` listed alone raises nothing: readings are missing, liveness is not.\n\nAn entry with `cut_short` is not a failure and raises nothing."
           },
           "credential_id": {
             "type": "string",
@@ -46837,12 +46816,6 @@
           "devices": {
             "$ref": "#/components/schemas/MerakiDeviceCounts",
             "description": "What the last successful sync found, read against which devices are nodes here."
-          },
-          "devices_over_cap": {
-            "type": "integer",
-            "format": "int32",
-            "description": "How many devices that cap left out on the last sync; zero while automatic import is off.",
-            "minimum": 0
           },
           "enabled": {
             "type": "boolean"
@@ -46913,12 +46886,6 @@
               "null"
             ],
             "description": "`null` until a sync has run — \"has not synced yet\" is not \"failed\"."
-          },
-          "max_devices": {
-            "type": "integer",
-            "format": "int32",
-            "description": "The most nodes automatic import lets this organization hold. A new organization starts at\n10,000; one added by an earlier version keeps the 1,000 it started with.",
-            "minimum": 0
           },
           "name": {
             "type": "string"
@@ -58735,15 +58702,6 @@
             ],
             "format": "int32",
             "description": "How often it is read, in seconds: 60 to 3600.",
-            "minimum": 0
-          },
-          "max_devices": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int32",
-            "description": "The most devices of it that may be nodes here: 1 to 10000. Lowering it removes none.",
             "minimum": 0
           }
         }

@@ -237,6 +237,14 @@ impl Filed {
             Filing::NotAsked => {}
         }
     }
+
+    /// Add another batch's counts.
+    pub fn add(&mut self, other: &Self) {
+        self.matched += other.matched;
+        self.ambiguous += other.ambiguous;
+        self.unmatched += other.unmatched;
+        self.no_address += other.no_address;
+    }
 }
 
 #[cfg(test)]

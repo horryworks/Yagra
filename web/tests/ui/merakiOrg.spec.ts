@@ -31,8 +31,6 @@ const orgs = (() => {
     name: ORG_NAME,
     import_devices: true,
     file_by_prefix: true,
-    max_devices: 500,
-    devices_over_cap: 3,
     // The generator fills this array; this spec is about the page, not a failing collect.
     collect_failures: [],
   };
@@ -94,23 +92,20 @@ test('the settings card shows the stored import settings', async ({ page }) => {
   const card = page.locator('.meraki-orgpage-settings');
   await expect(card).toHaveCount(1);
 
-  // Both switches and the cap, as served. `toBeChecked` reads the DOM property, which is the
+  // Both switches, as served. `toBeChecked` reads the DOM property, which is the
   // question here — the mock's `true` reached the control.
   const boxes = card.locator('input[type="checkbox"]');
   await expect(boxes).toHaveCount(2);
   await expect(boxes.nth(0)).toBeChecked();
   await expect(boxes.nth(1)).toBeChecked();
-  await expect(card.locator('input[type="number"]')).toHaveValue('500');
 
   // The second switch names the folder everything else goes under: the organization's own.
   await expect(card).toContainText(ORG_NAME);
 
-  // The two notices under it, each through its own sentence. A class alone would pass on either.
   const notices = page.locator('.ui-callout');
-  await expect(notices).toHaveCount(2);
+  await expect(notices).toHaveCount(1);
   // The generated network list is one network, not watched.
-  await expect(notices.nth(0)).toContainText('1 network is not watched');
-  await expect(notices.nth(1)).toContainText('3 devices were not imported');
+  await expect(notices).toContainText('1 network is not watched');
 });
 
 test('the device table shows both kinds of row, and says where the new one would go', async ({

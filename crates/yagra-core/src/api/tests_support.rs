@@ -449,6 +449,7 @@ async fn live_state_with(
             group_repo.clone(),
             repo.clone(),
         )),
+        Arc::default(),
     ));
     let reports_repo = Arc::new(crate::reports::ReportsRepo::new(pool.clone()));
     let audit_repo = Arc::new(yagra_auth::audit::AuditRepo::new(pool.clone()));

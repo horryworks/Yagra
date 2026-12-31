@@ -8466,11 +8466,6 @@ export interface components {
              */
             credential_id: string;
             devices: components["schemas"]["CloudDeviceCountsView"];
-            /**
-             * Format: int32
-             * @description How many the last sync left out because of `max_devices`.
-             */
-            devices_over_cap: number;
             enabled: boolean;
             /**
              * @description Whether a new node is filed in the folder whose IP range holds its address, before the
@@ -8483,7 +8478,7 @@ export interface components {
             import_devices: boolean;
             /**
              * Format: int32
-             * @description How often it is read, in seconds.
+             * @description How often it is set to be read, in seconds.
              */
             interval_secs: number;
             /**
@@ -8494,11 +8489,6 @@ export interface components {
             last_sync_error?: null | components["schemas"]["MerakiSyncFailure"];
             /** @description `null` until a sync has run. */
             last_sync_ok?: boolean | null;
-            /**
-             * Format: int32
-             * @description The most devices of it that may be nodes here.
-             */
-            max_devices: number;
             name: string;
             /** @description The service's own id for it. */
             org_id: string;
@@ -8508,6 +8498,12 @@ export interface components {
              * @description How many sites it has.
              */
             sites: number;
+            /**
+             * Format: int32
+             * @description How often it is read, in seconds, while that is less often than `interval_secs`: its token's
+             *     hourly allowance of API requests would not last. `null` while it is read as set.
+             */
+            slowed_to_secs?: number | null;
             /** @description A sync was asked for and has not been answered yet. */
             sync_requested: boolean;
             usage?: null | components["schemas"]["CloudUsageView"];
@@ -13058,6 +13054,11 @@ export interface components {
         /** @description One collect tier the Dashboard API is not answering (see `MerakiOrgView.collect_failures`). */
         MerakiCollectFailureView: {
             /**
+             * @description The read of `listing` answered and ended before its last page: the devices past that point
+             *     have no new reading. `reason` is `truncated`, and `failures` is how many times in a row.
+             */
+            cut_short?: boolean;
+            /**
              * Format: int32
              * @description How many collects in a row have failed.
              */
@@ -13338,11 +13339,6 @@ export interface components {
             file_by_prefix: boolean;
             /** @description Turn newly listed devices into nodes on every sync, and watch newly found networks. */
             import_devices: boolean;
-            /**
-             * Format: int32
-             * @description The most nodes automatic import lets the organization hold. Absent keeps the current cap.
-             */
-            max_devices?: number | null;
         };
         /** @description What an import created, and where it put it. */
         MerakiImported: {
@@ -13408,6 +13404,8 @@ export interface components {
              *     the last state they had, and after three failures in a row one alert is raised about the
              *     organization (`subject_kind: meraki_org`) — never one per device. `uplink`, `wireless`,
              *     `switch_ports` or `traffic` listed alone raises nothing: readings are missing, liveness is not.
+             *
+             *     An entry with `cut_short` is not a failure and raises nothing.
              */
             collect_failures: components["schemas"]["MerakiCollectFailureView"][];
             /**
@@ -13419,11 +13417,6 @@ export interface components {
             credential_id: string;
             /** @description What the last successful sync found, read against which devices are nodes here. */
             devices: components["schemas"]["MerakiDeviceCounts"];
-            /**
-             * Format: int32
-             * @description How many devices that cap left out on the last sync; zero while automatic import is off.
-             */
-            devices_over_cap: number;
             enabled: boolean;
             enabled_tiers: string[];
             /** @description Whether an imported device is filed by its address into the folder whose IP range holds it. */
@@ -13445,12 +13438,6 @@ export interface components {
             last_sync_error?: null | components["schemas"]["MerakiSyncFailure"];
             /** @description `null` until a sync has run — "has not synced yet" is not "failed". */
             last_sync_ok?: boolean | null;
-            /**
-             * Format: int32
-             * @description The most nodes automatic import lets this organization hold. A new organization starts at
-             *     10,000; one added by an earlier version keeps the 1,000 it started with.
-             */
-            max_devices: number;
             name: string;
             org_id: string;
             /**
@@ -19193,11 +19180,6 @@ export interface components {
              * @description How often it is read, in seconds: 60 to 3600.
              */
             interval_secs?: number | null;
-            /**
-             * Format: int32
-             * @description The most devices of it that may be nodes here: 1 to 10000. Lowering it removes none.
-             */
-            max_devices?: number | null;
         };
         /**
          * @description Update body. `name` is required; `secret` is optional — see the module doc for why omitting it
@@ -22634,7 +22616,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description `invalid_interval` or `invalid_max_devices` */
+            /** @description `invalid_interval` */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -29242,15 +29224,6 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
-            };
-            /** @description max_devices outside 1–50000 (`invalid_max_devices`) */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorBody"];
-                };
             };
             /** @description No valid bearer token */
             401: {

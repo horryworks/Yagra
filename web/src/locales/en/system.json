@@ -860,6 +860,7 @@
       "uncollected_other": "{{count}} not collected",
       "collectFailing": "Collection failing: {{reason}}. Device states are the last ones collected.",
       "tierFailing": "{{tier}} collection failing: {{reason}}",
+      "cutShort": "{{tier}}: not read to the end. Some devices keep older values.",
       "tierWithListing": "{{tier}} ({{listing}})",
       "now": "Sync now",
       "running": "Syncing…",
@@ -925,16 +926,12 @@
       "importDevices": "Automatically import devices seen online in watched networks",
       "importSeenOnline": "Automatically import devices seen online",
       "fileByPrefix": "File by IP range, the rest under {{folder}}",
-      "maxDevices": "Most devices to import",
-      "maxDevicesInvalid": "Enter a whole number from {{min}} to {{max}}.",
       "unwatched_one": "{{count}} network is not watched, so its devices are not imported.",
       "unwatched_other": "{{count}} networks are not watched, so their devices are not imported.",
       "watchAll": "Watch all",
       "uncollected_one": "{{count}} monitored device is in a network that is not watched, so nothing is collected for it. The state shown for it is the last one seen.",
       "uncollected_other": "{{count}} monitored devices are in networks that are not watched, so nothing is collected for them. The state shown for them is the last one seen.",
-      "watchThese": "Watch these networks",
-      "overCap_one": "{{count}} device was not imported because the limit was reached.",
-      "overCap_other": "{{count}} devices were not imported because the limit was reached."
+      "watchThese": "Watch these networks"
     },
     "devices": {
       "cols": {
@@ -1288,7 +1285,7 @@
     "tokenHint": {
       "mist": "Organization token, Observer role"
     },
-    "note": "Monitors up to 10,000 devices per organization",
+    "note": "Read-only monitoring through the service's API",
     "orgs": {
       "empty": "No {{service}} organizations yet.",
       "token": "API token: {{name}}"
@@ -1316,7 +1313,8 @@
       "sites_other": "{{count}} sites",
       "missing_one": "{{count}} not found in {{service}}",
       "missing_other": "{{count}} not found in {{service}}",
-      "usage": "API requests: {{requests}} / {{limit}}"
+      "usage": "API requests: {{requests}} / {{limit}}",
+      "slowed": "Read every {{every}} (API request limit)"
     },
     "reason": {
       "credential": "the stored API token could not be read",

@@ -12,6 +12,7 @@ import type { MerakiOrg } from '../../types/api';
 import { Button } from '../../components/ui/Button';
 import { formatTimestamp } from '../../lib/format';
 import {
+  collectLineKey,
   orgCollectFailures,
   orgFullRead,
   orgHasInventory,
@@ -100,8 +101,8 @@ export function MerakiSyncStatus({
           a device's state depends on. While availability fails the nodes keep their last state
           (ADR-164 decision 18) — said here because no node says it on the tree. */}
       {orgCollectFailures(org).map((f) => (
-        <span className="meraki-org-sync-failed" key={f.tier}>
-          {t(f.stalesNodes ? 'meraki.sync.collectFailing' : 'meraki.sync.tierFailing', {
+        <span className="meraki-org-sync-failed" key={`${f.tier}:${f.listing}:${f.cutShort}`}>
+          {t(`meraki.sync.${collectLineKey(f)}`, {
             tier: f.listing
               ? t('meraki.sync.tierWithListing', {
                   tier: t(`meraki.tier.${f.tier}`),

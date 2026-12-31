@@ -16,7 +16,7 @@ const ORG = '00000000-0000-4000-8000-0000000000a1';
 const orgs = (() => {
   const [first] = defaultBodyFor('/api/v1/cloud/orgs') as unknown as Schemas['CloudOrgView'][];
   return [
-    { ...first, id: ORG, name: 'ymock-cloud-org', enabled: true, last_sync_ok: false, last_sync_error: 'auth' },
+    { ...first, id: ORG, name: 'ymock-cloud-org', enabled: true, last_sync_ok: false, last_sync_error: 'auth', slowed_to_secs: 900 },
   ] as unknown as Json;
 })();
 
@@ -74,30 +74,34 @@ test('a token that names no organization asks for its id, and then adds it', asy
 });
 
 // A link from an alert knows only the organization (`cloudOrgPathById`), so the page has to find the
-// service itself; and a saved limit goes out with the import settings alone.
+// service itself; and the import settings go out alone.
 test('the page an alert links to is the organization’s, and saves what was changed', async ({
   page,
   errors,
 }) => {
   await page.goto(`/settings/integrations/cloud/org/${ORG}`);
   await expect(page.getByText('Sync failed: Juniper Mist refused the API token')).toBeVisible();
-  await page.locator('#meraki-max-devices').fill('77');
+  const settings = page.locator('.meraki-orgpage-settings input[type="checkbox"]');
+  const before = await settings.first().isChecked();
+  await settings.first().click();
   const put = page.waitForRequest((r) => r.method() === 'PUT');
   await page.getByRole('button', { name: 'Save' }).click();
   const request = await put;
   expect(new URL(request.url()).pathname).toBe(`/api/v1/cloud/orgs/${ORG}`);
   // Not `enabled` or the interval: sent along, they would undo a pause made since the page was read.
   const sent = request.postDataJSON() as Record<string, unknown>;
-  expect(Object.keys(sent).sort()).toEqual(['file_by_prefix', 'import_devices', 'max_devices']);
-  expect(sent.max_devices).toBe(77);
+  expect(Object.keys(sent).sort()).toEqual(['file_by_prefix', 'import_devices']);
+  expect(sent.import_devices).toBe(!before);
   expect(errors.uncaught).toEqual([]);
 });
 
-test('the page says how many devices an organization may have, and Pause sends only the pause', async ({
+test('an interval longer than the one set is said, and Pause sends only the pause', async ({
   page,
 }) => {
   await page.goto('/settings/integrations/cloud/mist');
-  await expect(page.getByText('Monitors up to 10,000 devices per organization')).toBeVisible();
+  await expect(
+    page.getByText('Read every 15m (API request limit)'),
+  ).toBeVisible();
   const put = page.waitForRequest((r) => r.method() === 'PUT');
   await page.getByRole('button', { name: 'Pause' }).click();
   expect((await put).postDataJSON()).toEqual({ enabled: false });

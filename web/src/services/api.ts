@@ -1207,7 +1207,7 @@ export const api = {
     body: Partial<
       Pick<
         CloudOrg,
-        'enabled' | 'interval_secs' | 'import_devices' | 'file_by_prefix' | 'max_devices'
+        'enabled' | 'interval_secs' | 'import_devices' | 'file_by_prefix'
       >
     >,
   ): Promise<void> =>
@@ -1287,12 +1287,10 @@ export const api = {
     apiPut('/api/v1/meraki/orgs/{id}/networks', { path: { id }, body: { network_ids, monitored } }),
 
   /** Set how an org's devices become nodes: whether every sync imports the newly listed ones (and
-   *  watches newly found networks), whether an imported device is filed by IP range, and the most
-   *  nodes automatic import lets the org hold. `max_devices` absent keeps the stored cap; outside
-   *  1–50000 the server answers 400 `invalid_max_devices`. */
+   *  watches newly found networks), and whether an imported device is filed by IP range. */
   setMerakiImportSettings: (
     id: string,
-    body: { import_devices: boolean; file_by_prefix: boolean; max_devices?: number },
+    body: { import_devices: boolean; file_by_prefix: boolean },
   ): Promise<void> =>
     apiPut('/api/v1/meraki/orgs/{id}/import-settings', { path: { id }, body }),
 

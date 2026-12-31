@@ -101,6 +101,8 @@ fn specs_fingerprint<T: serde::Serialize>(specs: &[T]) -> u64 {
 struct PollerEntry {
     /// Pool this poller serves (from its latest heartbeat / sync request).
     pool: String,
+    /// Whether `pool` came from the inventory or an operator, not only from the poller itself.
+    pool_confirmed: bool,
     /// Per-process incarnation — a change means the poller restarted (⇒ resync).
     incarnation: Uuid,
     /// When core last heard from this poller (heartbeat or sync request).
@@ -240,6 +242,8 @@ pub struct Coordinator {
     /// next scheduled round. A [`tokio::sync::Notify`] rather than a channel because the signal
     /// carries nothing and coalescing several nudges into one sweep is exactly right.
     sweep_wake: tokio::sync::Notify,
+    /// Whose turn it is in [`Self::pick_poller`].
+    turn: std::sync::atomic::AtomicUsize,
 }
 
 /// Current Unix time in milliseconds (UTC), saturating on the impossible pre-epoch case.
@@ -267,6 +271,7 @@ impl Coordinator {
             state: Mutex::new(CoordState::default()),
             results_seen: RwLock::new(HashMap::new()),
             sweep_wake: tokio::sync::Notify::new(),
+            turn: std::sync::atomic::AtomicUsize::new(0),
         }
     }
 
@@ -321,6 +326,7 @@ impl Coordinator {
                     // First contact: the poller's own environment is the only answer that exists
                     // (ADR-107 Inc.2). Every later beat is a report, not an instruction.
                     pool: hb.pool.clone(),
+                    pool_confirmed: false,
                     incarnation: hb.incarnation,
                     last_seen: now,
                     version: hb.version.clone(),
@@ -493,6 +499,7 @@ impl Coordinator {
                 .entry(req.poller_id.clone())
                 .or_insert_with(|| PollerEntry {
                     pool: req.pool.clone(),
+                    pool_confirmed: false,
                     incarnation: req.incarnation,
                     last_seen: now,
                     version: String::new(),
@@ -646,6 +653,31 @@ impl Coordinator {
             .filter(|e| pool.is_none_or(|p| e.pool == p))
             .peekable();
         live.peek().is_some() && live.all(|e| e.caps.iter().any(|c| c == cap))
+    }
+
+    /// One live poller of `pool` that claims every one of `caps`, for work that goes to one poller by
+    /// name (ADR-299 Inc.1). They take turns, so work one of them never answered goes to another.
+    ///
+    /// Such work carries an organization's API key, so a poller whose pool is only its own word is
+    /// not picked: the inventory answers within its first heartbeat.
+    #[must_use]
+    pub fn pick_poller(&self, pool: &str, caps: &[&str], now: Instant) -> Option<String> {
+        let st = self.state.lock().expect("coordinator state poisoned");
+        let mut able: Vec<&String> = st
+            .pollers
+            .iter()
+            .filter(|(_, e)| {
+                e.pool == pool
+                    && (e.pool_confirmed || self.pollers_repo.is_none())
+                    && now.saturating_duration_since(e.last_seen) < OFFLINE_AFTER
+                    && caps.iter().all(|cap| e.caps.iter().any(|c| c == cap))
+            })
+            .map(|(id, _)| id)
+            .collect();
+        able.sort_unstable();
+        let turn = self.turn.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        able.get(turn.checked_rem(able.len())?)
+            .map(|id| (*id).clone())
     }
 
     /// Reconcile one pool's desired working set to its live pollers (ADR-009/020).
@@ -1015,7 +1047,11 @@ impl Coordinator {
     pub fn set_pool(&self, poller_id: &str, pool: &str) {
         let moved = {
             let mut st = self.state.lock().expect("coordinator state poisoned");
-            match st.pollers.get_mut(poller_id) {
+            let mut entry = st.pollers.get_mut(poller_id);
+            if let Some(entry) = entry.as_mut() {
+                entry.pool_confirmed = true;
+            }
+            match entry {
                 Some(entry) if entry.pool != pool => {
                     entry.pool = pool.to_owned();
                     // A delta would describe a change to the *old* pool's set. The poller must
@@ -1042,7 +1078,11 @@ impl Coordinator {
     fn adopt_pool(&self, poller_id: &str, pool: &str) {
         let changed = {
             let mut st = self.state.lock().expect("coordinator state poisoned");
-            match st.pollers.get_mut(poller_id) {
+            let mut entry = st.pollers.get_mut(poller_id);
+            if let Some(entry) = entry.as_mut() {
+                entry.pool_confirmed = true;
+            }
+            match entry {
                 Some(entry) if entry.pool != pool => {
                     entry.pool = pool.to_owned();
                     entry.needs_snapshot = true;
@@ -1728,6 +1768,67 @@ mod tests {
         // nobody to receive the snapshot that tells the poller where it went.
         assert_eq!(coord.caps_of("new", now + OFFLINE_AFTER), None);
         assert_eq!(coord.caps_of("nobody", now), None);
+    }
+
+    /// ADR-299 Inc.1: work that goes to one poller by name goes to one that is alive, in the pool
+    /// and able, and the next piece to another.
+    #[tokio::test]
+    async fn the_able_pollers_of_a_pool_take_turns() {
+        let (coord, _bus, _) = coordinator();
+        let now = t0();
+        let caps = ["parts", "read"];
+        assert_eq!(coord.pick_poller("site-a", &caps, now), None);
+        for (id, pool, has) in [
+            ("a", "site-a", &caps[..]),
+            ("b", "site-a", &caps[..]),
+            ("old", "site-a", &caps[1..]),
+            ("elsewhere", "site-b", &caps[..]),
+        ] {
+            let mut hb = heartbeat(id, pool, Uuid::new_v4());
+            hb.caps = has.iter().map(|c| (*c).to_owned()).collect();
+            coord.observe_heartbeat(hb, now).await;
+        }
+        let picked: std::collections::HashSet<_> = (0..2)
+            .map(|_| {
+                coord
+                    .pick_poller("site-a", &caps, now)
+                    .expect("one is able")
+            })
+            .collect();
+        assert_eq!(picked, ["a".to_owned(), "b".to_owned()].into());
+        assert_eq!(
+            coord.pick_poller("site-a", &caps, now + OFFLINE_AFTER),
+            None
+        );
+    }
+
+    /// The work carries an API key: with an inventory that has not answered, a poller's own claim to
+    /// a pool earns it nothing.
+    #[tokio::test]
+    async fn a_poller_is_not_picked_on_its_own_word_for_its_pool() {
+        let unreachable = sqlx::postgres::PgPoolOptions::new()
+            .acquire_timeout(Duration::from_millis(50))
+            .connect_lazy("postgres://127.0.0.1:1/unused")
+            .expect("a lazy pool");
+        let coord = Coordinator::new(
+            Arc::new(InMemoryBus::new(16)),
+            Arc::new(VolatileStore::disabled()),
+            Some(Arc::new(PollerRepo::new(unreachable))),
+            Arc::new(SchedulerStats::default()),
+            None,
+        );
+        let now = t0();
+        let mut hb = heartbeat("a", "site-a", Uuid::new_v4());
+        hb.caps = vec!["parts".to_owned()];
+        coord.observe_heartbeat(hb, now).await;
+        assert_eq!(coord.pick_poller("site-a", &["parts"], now), None);
+        coord.adopt_pool("a", "site-a");
+        assert_eq!(
+            coord.pick_poller("site-a", &["parts"], now),
+            Some("a".to_owned())
+        );
+        coord.adopt_pool("a", "site-b");
+        assert_eq!(coord.pick_poller("site-a", &["parts"], now), None);
     }
 
     /// ADR-167 decision 9, the gate the Meraki scheduler reads: the switch-port tier goes to a pool only

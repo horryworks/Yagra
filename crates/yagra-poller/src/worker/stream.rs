@@ -61,6 +61,11 @@ pub(crate) const POLL_PHASE_BUCKETS: &[f64] = &[
     0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0,
 ];
 
+/// How many results of one organization's collect go out together, and how often: 2,000 a second.
+/// Core's subscription holds 65,536 messages, and what does not fit is dropped (ADR-299 Inc.1).
+const ORG_RESULTS_AT_ONCE: usize = 200;
+const ORG_RESULTS_EVERY: Duration = Duration::from_millis(100);
+
 /// Record one phase of one poll, broken out by the kind of check it was (ADR-110).
 ///
 /// 🚨 **The `kind` label is what makes the histogram readable at all on an SNMP fleet.** Without
@@ -162,7 +167,12 @@ pub async fn run_stream<S>(
                     } else {
                         execute_meraki(&job, transport.as_ref(), at).await
                     };
-                    for mut result in results {
+                    let mut pace = tokio::time::interval(ORG_RESULTS_EVERY);
+                    pace.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+                    for (n, mut result) in results.into_iter().enumerate() {
+                        if n % ORG_RESULTS_AT_ONCE == 0 {
+                            pace.tick().await;
+                        }
                         stamp_poller_id(&mut result, &poller_id);
                         result.trace_context = ctx.clone();
                         // Store-and-forward: publishes live when connected, else buffers for replay

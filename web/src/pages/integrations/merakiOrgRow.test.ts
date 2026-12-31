@@ -6,6 +6,7 @@ import {
   MERAKI_PAGE_PATH,
   canSyncNow,
   merakiOrgPath,
+  collectLineKey,
   orgCollectFailures,
   orgFullRead,
   orgHasInventory,
@@ -174,8 +175,8 @@ describe('which of an organization’s collects are failing (ADR-164 決定 18)'
       collect_failures: [failing('traffic', 'upstream'), failing('availability', 'auth')],
     });
     expect(got).toEqual([
-      { tier: 'availability', reason: 'auth', stalesNodes: true, listing: null },
-      { tier: 'traffic', reason: 'upstream', stalesNodes: false, listing: null },
+      { tier: 'availability', reason: 'auth', stalesNodes: true, listing: null, cutShort: false },
+      { tier: 'traffic', reason: 'upstream', stalesNodes: false, listing: null, cutShort: false },
     ]);
   });
 
@@ -190,7 +191,7 @@ describe('which of an organization’s collects are failing (ADR-164 決定 18)'
     const got = orgCollectFailures({
       collect_failures: [failing('availability', 'a_reason_from_the_future')],
     });
-    expect(got).toEqual([{ tier: 'availability', reason: 'internal', stalesNodes: true, listing: null }]);
+    expect(got).toEqual([{ tier: 'availability', reason: 'internal', stalesNodes: true, listing: null, cutShort: false }]);
   });
 
   it('names which read of the tier failed, and reads one this bundle does not know as none (ADR-164 決定 25)', () => {
@@ -201,6 +202,25 @@ describe('which of an organization’s collects are failing (ADR-164 決定 18)'
       ],
     });
     expect(got.map((f) => f.listing)).toEqual(['appliance_vpn_statuses', null]);
+  });
+
+  it('says a read ended early as that, and never as the nodes keeping their last state', () => {
+    const cut = { failing: failing('availability', 'truncated'), listing: 'availabilities' };
+    const got = orgCollectFailures({
+      collect_failures: [{ ...cut.failing, listing: cut.listing, cut_short: true }],
+    });
+    expect(got).toEqual([
+      {
+        tier: 'availability',
+        reason: 'truncated',
+        stalesNodes: false,
+        listing: 'availabilities',
+        cutShort: true,
+      },
+    ]);
+    expect(collectLineKey(got[0])).toBe('cutShort');
+    expect(collectLineKey({ stalesNodes: true, cutShort: false })).toBe('collectFailing');
+    expect(collectLineKey({ stalesNodes: false, cutShort: false })).toBe('tierFailing');
   });
 
   it('carries `no_answer` through: a collect that was sent and never came back', () => {

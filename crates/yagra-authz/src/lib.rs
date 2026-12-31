@@ -140,6 +140,9 @@ pub(crate) fn allow_list(scope: &PollerScope) -> Permissions {
             // Requests to read one of its own devices, and only its own (ADR-297 stage 4).
             // Appended rather than inserted because the JWT-shape test names `sub.allow[0]`.
             subjects::device_read_for(&scope.id),
+            // The large collects it is asked for (ADR-299 Inc.1). They carry an organization's API
+            // key, so its own only; subscribe only, or one site could start another's collect.
+            subjects::collect_for(&scope.id),
             "_INBOX.>".to_owned(),
         ],
     }
@@ -726,6 +729,9 @@ mod tests {
         assert!(perms
             .subscribe
             .contains(&"yagra.poller.deviceread.edge-1".to_owned()));
+        let collect = "yagra.poller.collect.edge-1".to_owned();
+        assert!(perms.subscribe.contains(&collect));
+        assert!(!perms.publish.iter().any(|s| s.contains(".poller.collect")));
         assert!(perms
             .publish
             .contains(&"yagra.poller.devicereadreply".to_owned()));

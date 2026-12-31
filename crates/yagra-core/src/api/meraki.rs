@@ -362,11 +362,6 @@ pub(crate) struct MerakiOrgView {
     import_devices: bool,
     /// Whether an imported device is filed by its address into the folder whose IP range holds it.
     file_by_prefix: bool,
-    /// The most nodes automatic import lets this organization hold. A new organization starts at
-    /// 10,000; one added by an earlier version keeps the 1,000 it started with.
-    max_devices: u32,
-    /// How many devices that cap left out on the last sync; zero while automatic import is off.
-    devices_over_cap: u32,
     /// The collect tiers the Dashboard API is **not answering** right now, each with why and since
     /// when. Empty when none is known to be failing.
     ///
@@ -376,6 +371,8 @@ pub(crate) struct MerakiOrgView {
     /// the last state they had, and after three failures in a row one alert is raised about the
     /// organization (`subject_kind: meraki_org`) — never one per device. `uplink`, `wireless`,
     /// `switch_ports` or `traffic` listed alone raises nothing: readings are missing, liveness is not.
+    ///
+    /// An entry with `cut_short` is not a failure and raises nothing.
     collect_failures: Vec<MerakiCollectFailureView>,
     /// A whole-organization read asked for or running (ADR-164 decision 30–32); `null` when there is
     /// none. "Sync now" asks for one; an organization's first sync is one nobody asked for.
@@ -432,6 +429,11 @@ pub(crate) struct MerakiCollectFailureView {
     /// the whole collect failed, or a poller from before this reported it.
     #[serde(skip_serializing_if = "Option::is_none")]
     listing: Option<String>,
+    /// The read of `listing` answered and ended before its last page: the devices past that point
+    /// have no new reading. `reason` is `truncated`, and `failures` is how many times in a row.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[schema(required = false)]
+    cut_short: bool,
 }
 
 impl MerakiCollectFailureView {
@@ -443,6 +445,7 @@ impl MerakiCollectFailureView {
             since: chrono::DateTime::from_timestamp_millis(f.since_unix_ms).unwrap_or_default(),
             failures: f.failures,
             listing: f.listing.map(|l| l.as_str().to_owned()),
+            cut_short: f.cut_short,
         }
     }
 }
@@ -480,8 +483,6 @@ fn meraki_org_view(o: &yagra_meraki::MerakiOrg, devices: MerakiDeviceCounts) -> 
         devices,
         import_devices: o.import_devices,
         file_by_prefix: o.file_by_prefix,
-        max_devices: o.max_devices,
-        devices_over_cap: o.devices_over_cap,
         collect_failures: o
             .collect_failures
             .iter()
@@ -1052,9 +1053,6 @@ pub(super) struct MerakiImportSettingsReq {
     import_devices: bool,
     /// File an imported device by its address into the folder whose IP range holds it.
     file_by_prefix: bool,
-    /// The most nodes automatic import lets the organization hold. Absent keeps the current cap.
-    #[serde(default)]
-    max_devices: Option<i32>,
 }
 
 /// Set how the inventory sync imports an organization's devices.
@@ -1069,7 +1067,6 @@ pub(super) struct MerakiImportSettingsReq {
     request_body = MerakiImportSettingsReq,
     responses(
         (status = 204, description = "Import settings stored; they take effect at the next sync"),
-        (status = 400, description = "max_devices outside 1–50000 (`invalid_max_devices`)", body = super::error::ErrorBody),
         (status = 401, description = "No valid bearer token", body = super::error::ErrorBody),
         (status = 403, description = "Role lacks ManageConfig, or the account is restricted to folders (`scope_unsupported`)", body = super::error::ErrorBody),
         (status = 404, description = "No such organization", body = super::error::ErrorBody),
@@ -1084,34 +1081,9 @@ async fn set_meraki_import_settings(
     Json(body): Json<MerakiImportSettingsReq>,
 ) -> ApiResult<StatusCode> {
     meraki_is_deployment_wide(&scope)?;
-    let org = admin
-        .meraki_orgs
-        .get(id)
-        .await
-        .map_err(|e| {
-            ApiError::from_internal(
-                e.as_ref(),
-                "import settings: load org",
-                "failed to load meraki organization",
-            )
-        })?
-        .ok_or_else(|| no_org(id))?;
-    let max_devices = body
-        .max_devices
-        .unwrap_or_else(|| i32::try_from(org.max_devices).unwrap_or(i32::MAX));
-    // Refused, not clamped: a cap silently moved is a cap the operator does not know they have.
-    if !(1..=yagra_meraki::bounds::MERAKI_MAX_DEVICES_HARD).contains(&max_devices) {
-        return Err(ApiError::bad_request(
-            "invalid_max_devices",
-            format!(
-                "max_devices must be between 1 and {}",
-                yagra_meraki::bounds::MERAKI_MAX_DEVICES_HARD
-            ),
-        ));
-    }
     match admin
         .meraki_orgs
-        .set_import_settings(id, body.import_devices, body.file_by_prefix, max_devices)
+        .set_import_settings(id, body.import_devices, body.file_by_prefix)
         .await
     {
         Ok(true) => Ok(StatusCode::NO_CONTENT),
@@ -2137,26 +2109,6 @@ mod tests {
                 "the WebUI offers {url}, which this API refuses as invalid_base_url"
             );
         }
-    }
-
-    /// The import cap's bounds exist twice — `config::MERAKI_MAX_DEVICES_HARD` (with migration
-    /// 0125's CHECK) and the organization page's own constants, which refuse a value before the
-    /// request is sent. A form stricter than the server hides a legal setting; a looser one lets the
-    /// operator press Save into a 400. Same shape as the region check above.
-    ///
-    /// ⚠️ It finds each bound as `NAME = <digits>;`, so one computed from another goes unchecked.
-    #[test]
-    fn the_import_cap_the_webui_accepts_is_the_one_this_api_accepts() {
-        let path = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../web/src/pages/integrations/merakiDevices.ts"
-        );
-        let text = std::fs::read_to_string(path).expect("the organization page's judgement module");
-        assert_eq!(declared_number(&text, path, "MAX_DEVICES_MIN"), 1);
-        assert_eq!(
-            declared_number(&text, path, "MAX_DEVICES_MAX"),
-            yagra_meraki::bounds::MERAKI_MAX_DEVICES_HARD
-        );
     }
 
     /// The number a TypeScript module declares as `export const NAME = <digits>;`. Panics naming the
@@ -3305,11 +3257,11 @@ mod tests {
         );
     }
 
-    /// The import settings are accepted and reach the row, and an absurd cap is refused rather than
-    /// clamped (ADR-164 Inc.4). An absent `max_devices` keeps the cap the organization has.
+    /// The import settings are accepted and reach the row (ADR-164 Inc.4), and the limit an earlier
+    /// version took with them is read past.
     #[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
     #[ignore = "needs DATABASE_URL"]
-    async fn the_import_settings_are_stored_and_an_absurd_cap_is_refused(pool: sqlx::PgPool) {
+    async fn the_import_settings_are_stored_and_a_limit_is_read_past(pool: sqlx::PgPool) {
         use crate::api::tests_support::{live_state, send, token};
         let st = live_state(pool.clone()).await;
         let admin = st.admin.clone().expect("live state");
@@ -3328,27 +3280,21 @@ mod tests {
             &path,
             &operator,
             Some(serde_json::json!({
-                "import_devices": false, "file_by_prefix": false, "max_devices": 50,
+                "import_devices": false, "file_by_prefix": false, "max_devices": 0,
             })),
         )
         .await;
         assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
         let stored = admin.meraki_orgs.get(org).await.expect("get").expect("org");
         assert_eq!(
-            (
-                stored.import_devices,
-                stored.file_by_prefix,
-                stored.max_devices
-            ),
-            (false, false, 50)
+            (stored.import_devices, stored.file_by_prefix),
+            (false, false)
         );
         let (_, orgs) = send(&st, "GET", "/api/v1/meraki/orgs", &operator, None).await;
         assert_eq!(orgs[0]["import_devices"], false, "{orgs}");
         assert_eq!(orgs[0]["file_by_prefix"], false, "{orgs}");
-        assert_eq!(orgs[0]["max_devices"], 50, "{orgs}");
-        assert_eq!(orgs[0]["devices_over_cap"], 0, "{orgs}");
+        assert!(orgs[0].get("max_devices").is_none(), "{orgs}");
 
-        // No cap named: the one it has stays.
         let (status, body) = send(
             &st,
             "PUT",
@@ -3359,24 +3305,7 @@ mod tests {
         .await;
         assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
         let stored = admin.meraki_orgs.get(org).await.expect("get").expect("org");
-        assert_eq!((stored.import_devices, stored.max_devices), (true, 50));
-
-        for absurd in [0, -1, 50_001] {
-            let (status, answer) = send(
-                &st,
-                "PUT",
-                &path,
-                &operator,
-                Some(serde_json::json!({
-                    "import_devices": true, "file_by_prefix": true, "max_devices": absurd,
-                })),
-            )
-            .await;
-            assert_eq!(status, StatusCode::BAD_REQUEST, "{absurd}: {answer}");
-            assert_eq!(answer["error"]["code"], "invalid_max_devices", "{absurd}");
-        }
-        let stored = admin.meraki_orgs.get(org).await.expect("get").expect("org");
-        assert_eq!(stored.max_devices, 50, "a refused cap was stored");
+        assert!(stored.import_devices && stored.file_by_prefix);
 
         let unknown = format!("/api/v1/meraki/orgs/{ID}/import-settings");
         let (status, answer) = send(
@@ -3484,6 +3413,7 @@ mod tests {
                     since_unix_ms: 1_789_999_100_000,
                     failures: 3,
                     listing: None,
+                    cut_short: false,
                 }],
             )
             .await
@@ -3771,7 +3701,7 @@ mod tests {
         // With filing by range switched off for the organization, nothing is claimed about ranges.
         admin
             .meraki_orgs
-            .set_import_settings(org, true, false, 1000)
+            .set_import_settings(org, true, false)
             .await
             .expect("stop filing by range");
         let (_, list) = send(&st, "GET", &path, &caller, None).await;

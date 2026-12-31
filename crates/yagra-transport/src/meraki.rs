@@ -21,7 +21,9 @@
 //! * **Paced + Retry-After.** Requests are spaced to `target_rps` (well under the org cap, headroom
 //!   for the customer), and a 429 is obeyed via its `Retry-After` header — retried up to
 //!   `MAX_RATE_LIMIT_RETRIES` times in a row, then given up on.
-//! * **Bounded.** Pagination is capped; a transient network/5xx failure returns the partial results
+//! * **Bounded.** A listing ends where the server says, at a page already fetched, or when the
+//!   call's time is up — never at a number of pages, which would leave out the end of a large
+//!   organization without saying so (ADR-164 Inc.21). A transient network/5xx failure returns the partial results
 //!   collected so far rather than hammering.
 
 use crate::meraki_neighbors::{parse_switch_port_topology, SWITCH_PORT_TOPOLOGY_PER_PAGE};
@@ -47,9 +49,9 @@ use yagra_common::{
 
 /// Dashboard API v1 path prefix (appended to the org's `base_url`).
 const API_PREFIX: &str = "/api/v1";
-/// Hard cap on pages per endpoint (bounded-pagination safeguard). The switch-port listings have
-/// their own ([`SWITCH_PORT_MAX_PAGES`]) and a clock besides ([`SWITCH_PORTS_BUDGET`]).
-const MAX_PAGES: usize = 50;
+/// How long the list of organizations a key sees may take. Every other read is bounded by its
+/// collect's budget or by its caller.
+const ORGANIZATIONS_BUDGET: Duration = Duration::from_secs(60);
 /// The slowest a Meraki session paces, whatever it is asked for: one request every ten seconds.
 ///
 /// Public because core halves an organization's `target_rps` between its two collect lanes
@@ -142,10 +144,8 @@ struct Session {
     wire: Option<WireOrigin>,
     min_interval: Duration,
     last: Option<Instant>,
-    /// How many pages one listing may run to. [`MAX_PAGES`] unless a collect says otherwise.
-    max_pages: usize,
-    /// When no further request may be sent, if the collect set one (ADR-167: the switch-port tier
-    /// must end inside the organization's collect lease).
+    /// When no further request may be sent, if the caller set one. A collect must end inside the
+    /// lease core holds for it (ADR-164 decision 37).
     deadline: Option<Instant>,
 }
 
@@ -196,7 +196,6 @@ impl Session {
             wire: wire.cloned(),
             min_interval: Duration::from_secs_f64(1.0 / rps),
             last: None,
-            max_pages: MAX_PAGES,
             deadline: None,
         })
     }
@@ -311,7 +310,7 @@ impl Session {
             }
         }
 
-        let mut visited: Vec<reqwest::Url> = Vec::new();
+        let mut visited: HashSet<reqwest::Url> = HashSet::new();
         let mut rate_retries = 0u32;
 
         loop {
@@ -333,7 +332,7 @@ impl Session {
             // What goes on the wire (ADR-166). `url` itself stays the logical one: the allow-list
             // above and `visited` below compare logical URLs. A physical URL in `visited` would
             // never equal a `Link` again, so a server answering with its own page would be paged
-            // to the cap instead of stopped at `Cycle`.
+            // until the time was up instead of stopped at `Cycle`.
             let sent = match &self.wire {
                 Some(origin) => origin.wire(&url),
                 None => url.clone(),
@@ -388,9 +387,9 @@ impl Session {
                 Stop::Malformed
             })?;
             items.extend(page_items(&body, shape)?);
-            visited.push(url);
+            visited.insert(url);
 
-            match next_page(&visited, next.as_deref(), self.max_pages) {
+            match next_page(&visited, next.as_deref()) {
                 PageStep::Next(n) => url = n,
                 PageStep::Done => return Ok(()),
                 PageStep::Stop(stop) => return Err(stop),
@@ -453,12 +452,9 @@ enum Stop {
     Status(u16),
     /// The next link named a page already fetched (ADR-158 B5).
     Cycle,
-    /// The session's page cap ([`MAX_PAGES`] unless the collect set its own) was read and the
-    /// server still offered another.
-    PageCap,
     /// The collect's time budget ran out before the next request (ADR-167), or a 429's wait would
-    /// have outlasted it. Every collect sets one since ADR-164 decision 37 ([`COLLECT_BUDGET`]), and the
-    /// LAN reads their own.
+    /// have outlasted it. Every collect sets one since ADR-164 decision 37
+    /// ([`MerakiCollectSpec::budget`]), and the LAN reads their own.
     Budget,
 }
 
@@ -469,12 +465,9 @@ impl Stop {
     fn fails_a_collect(self) -> bool {
         match self {
             Self::Host | Self::Auth(_) | Self::Malformed => true,
-            Self::Network
-            | Self::RateLimited
-            | Self::Status(_)
-            | Self::Cycle
-            | Self::PageCap
-            | Self::Budget => false,
+            Self::Network | Self::RateLimited | Self::Status(_) | Self::Cycle | Self::Budget => {
+                false
+            }
         }
     }
 
@@ -488,7 +481,6 @@ impl Stop {
             | Self::RateLimited
             | Self::Status(_)
             | Self::Cycle
-            | Self::PageCap
             | Self::Budget => "meraki response could not be read".into(),
         }
     }
@@ -524,7 +516,7 @@ pub enum MerakiFetchError {
     /// A response could not be read as JSON, or a next link as a URL.
     #[error("the Dashboard API answered something that could not be read")]
     Malformed,
-    /// The listing did not run to its end: a repeating next link, or more pages than the cap.
+    /// The listing did not run to its end: a repeating next link, or no time left.
     #[error("the listing did not run to its end")]
     Truncated,
 }
@@ -575,7 +567,7 @@ impl From<Stop> for MerakiFetchError {
             Stop::Network => Self::Network,
             Stop::RateLimited => Self::RateLimited,
             Stop::Status(code) => Self::Status(code),
-            Stop::Cycle | Stop::PageCap | Stop::Budget => Self::Truncated,
+            Stop::Cycle | Stop::Budget => Self::Truncated,
         }
     }
 }
@@ -632,15 +624,15 @@ enum PageStep {
 
 /// Decide the step after the pages in `visited`, given the response's `rel=next` URL.
 ///
-/// Stops at `max_pages` ([`MAX_PAGES`] for every listing but the switch ports'), and — ADR-158 B5 —
-/// at a next link naming a page already fetched. A server that answered with its own URL, or a
-/// cycle between two pages, used to be followed to the cap and every repeat taken in again: the
-/// same devices fifty times over, each one a sample.
+/// Stops at a next link naming a page already fetched (ADR-158 B5). A server that answered with its
+/// own URL, or a cycle between two pages, used to have every repeat taken in again: the same
+/// devices fifty times over, each one a sample. The number of pages is no reason to stop: the end
+/// of a large organization would be left out, and nothing would say so (ADR-164 Inc.21).
 ///
-/// 🚨 Those two stops are **not** [`PageStep::Done`]. They used to be indistinguishable from it
+/// 🚨 That stop is **not** [`PageStep::Done`]. It used to be indistinguishable from it
 /// (both were `None`), which is harmless to a collect and would be read by the inventory sync as
 /// "the organization has exactly these devices" (ADR-164).
-fn next_page(visited: &[reqwest::Url], next: Option<&str>, max_pages: usize) -> PageStep {
+fn next_page(visited: &HashSet<reqwest::Url>, next: Option<&str>) -> PageStep {
     let Some(next) = next else {
         return PageStep::Done;
     };
@@ -654,10 +646,6 @@ fn next_page(visited: &[reqwest::Url], next: Option<&str>, max_pages: usize) -> 
             "meraki next link names a page already fetched; stopping pagination"
         );
         return PageStep::Stop(Stop::Cycle);
-    }
-    if visited.len() >= max_pages {
-        tracing::warn!(max = max_pages, "meraki pagination truncated at page cap");
-        return PageStep::Stop(Stop::PageCap);
     }
     PageStep::Next(next)
 }
@@ -729,12 +717,12 @@ pub(crate) async fn collect(
         tracing::debug!(error = %e, "meraki collect session refused");
         MerakiFetchError::Config
     })?;
-    // Every collect stops asking at a budget under core's 300-second lease (ADR-164 decision 37). The
-    // switch-port and wireless tiers had one; availability, uplink and traffic did not, and a slow
-    // or rate-limiting Dashboard could hold them past the lease — core then read the collect as
-    // unanswered and sent a second into the same lane, doubling the requests at the moment the
-    // Dashboard was asking for fewer. Those two tiers set the same budget again below.
-    session.deadline = Some(Instant::now() + COLLECT_BUDGET);
+    // Every collect stops asking at a budget under the lease core holds for it (ADR-164 decision 37).
+    // A slow or rate-limiting Dashboard could hold one without a budget past the lease — core then
+    // read the collect as unanswered and sent a second into the same lane, doubling the requests at
+    // the moment the Dashboard was asking for fewer. Core sizes both by the organization
+    // (Inc.21).
+    session.deadline = Some(Instant::now() + spec.budget);
     // How each listing of this collect ended (ADR-164 decision 18 and 25).
     let mut listings = Listings::default();
     // Every listing asks the WHOLE organization and keeps the watched networks' rows here
@@ -848,12 +836,8 @@ pub(crate) async fn collect(
         // listings joined by serial; the first is the spine.
         MerakiTier::SwitchPorts => {
             // Measured on a real organization (854 switches): statuses 76 s, one usage bucket
-            // 20–30 s, the configured names 84 s. Core leases the collect lane for 300 s, so it
-            // stops asking at the budget and keeps what it read — the names, read last, go first.
-            // (Since ADR-169 availability no longer waits behind this: it has the other lane.)
-            session.max_pages = SWITCH_PORT_MAX_PAGES;
-            session.deadline = Some(Instant::now() + SWITCH_PORTS_BUDGET);
-
+            // 20–30 s, the configured names 84 s. At the budget it keeps what it read — the names,
+            // read last, go first.
             let status_path = format!(
                 "{API_PREFIX}/organizations/{}/switch/ports/statuses/bySwitch",
                 spec.org_id
@@ -949,17 +933,13 @@ pub(crate) async fn collect(
         // (ADR-168). Organization-wide listings joined by serial.
         MerakiTier::Wireless => {
             // Measured on a real organization (1,710 access points): clients about 3 s, utilization
-            // about 2 s, the SSIDs 78 s at 500 a page. The budget is the switch ports' reason: core
-            // leases the collect lane for 300 s.
+            // about 2 s, the SSIDs 78 s at 500 a page.
             //
             // 🚨 Since ADR-169 core sends the SSID read as a job of its own (`ssid_only`), in the
             // slow lane: no clients, and the utilization is read only to know which radios
             // answered — its values are the rounds' to publish. A second client count or
             // utilization sample between two rounds shrinks VictoriaMetrics' interval estimate,
             // and the ordinary interval is then drawn as a gap.
-            session.max_pages = WIRELESS_MAX_PAGES;
-            session.deadline = Some(Instant::now() + WIRELESS_BUDGET);
-
             if !spec.ssid_only {
                 let clients_path = format!(
                     "{API_PREFIX}/organizations/{}/wireless/clients/overview/byDevice",
@@ -1051,6 +1031,8 @@ pub(crate) async fn collect(
         observations,
         stopped: listings.stopped,
         failed_listing: listings.failed,
+        cut_short: listings.cut_short,
+        complete: listings.complete,
     })
 }
 
@@ -1063,19 +1045,6 @@ const SWITCH_PORT_STATUSES_PER_PAGE: u32 = 20;
 const SWITCH_PORT_USAGE_PER_PAGE: u32 = 50;
 /// The largest page `switch/ports/bySwitch` accepts (3–50, measured).
 const SWITCH_PORT_CONFIG_PER_PAGE: u32 = 50;
-/// How many pages one switch-port listing may run to: enough for the most switches one
-/// organization may hold as nodes (50,000, `max_devices`' ceiling) at 20 a page. It is a bound
-/// against a server that never stops, not the thing that bounds a collect — the clock is
-/// ([`SWITCH_PORTS_BUDGET`]). At the measured 1.7 s a page the fixed [`MAX_PAGES`] would have cut
-/// the listing at 1,000 switches, silently.
-const SWITCH_PORT_MAX_PAGES: usize = 2_500;
-/// How long one switch-port collect may keep asking. Core leases the lane it sends one in (the
-/// organization's slow lane, ADR-169) for 300 s ("LEASE" in its Meraki scheduler) and counts a
-/// flight that outlives it as unanswered, so this stops well inside it.
-const SWITCH_PORTS_BUDGET: Duration = Duration::from_secs(240);
-/// How long any collect may keep asking (ADR-164 decision 37): the same as the two slow tiers', under
-/// core's 300-second collect lease with room for the one request still in flight.
-const COLLECT_BUDGET: Duration = Duration::from_secs(240);
 /// The Dashboard's switch-port usage buckets are five minutes long.
 const SWITCH_USAGE_BUCKET_SECS: u64 = 300;
 /// How long after a bucket ends it is read. Measured on a real organization: 78 s after its end no
@@ -1417,13 +1386,6 @@ const WIRELESS_UTIL_PER_PAGE: u32 = 1000;
 /// took 20–25 s on a real organization — close to the 30 s a request may take. Half of that keeps
 /// each page near 11 s; the time is per row, so the whole listing costs the same either way.
 const WIRELESS_SSIDS_PER_PAGE: u32 = 250;
-/// How many pages one wireless listing may run to: the most access points one organization may hold
-/// as nodes (50,000, `max_devices`' ceiling) at [`WIRELESS_SSIDS_PER_PAGE`]. A bound against a
-/// server that never stops; the clock is what bounds a collect ([`WIRELESS_BUDGET`]).
-const WIRELESS_MAX_PAGES: usize = 200;
-/// How long one wireless collect may keep asking — inside core's 300 s collect lease, for the reason
-/// [`SWITCH_PORTS_BUDGET`] gives.
-const WIRELESS_BUDGET: Duration = Duration::from_secs(240);
 /// The channel-utilization window, asked as both `interval` and `timespan`: the last five minutes,
 /// one bucket. Measured: accepted, and nearly every value changed from one five-minute read to the
 /// next. The Dashboard refuses windows it has no bucket for.
@@ -1655,11 +1617,16 @@ struct Listings {
     stopped: Option<MerakiFetchError>,
     /// The first listing that stopped early **with none of the rows this collect keeps** — and why.
     failed: Option<(MerakiListing, MerakiFetchError)>,
+    /// The listings that stopped early with some of the rows this collect keeps.
+    cut_short: Vec<MerakiListing>,
+    /// The listings that ran to their end.
+    complete: Vec<MerakiListing>,
 }
 
 impl Listings {
     /// Record one listing's end. `kept` is how many of its rows the collect keeps: a listing that
-    /// stopped early with some is a partial answer, which is still an answer; one that stopped with
+    /// stopped early with some is a partial answer, which is still an answer, and is named as cut
+    /// short; one that stopped with
     /// none is a failed listing, and is named even when the tier's other listings answered — that
     /// used to be hidden, because a collect only counted as failed when it brought back nothing at
     /// all.
@@ -1668,7 +1635,11 @@ impl Listings {
             self.stopped = self.stopped.or(Some(why));
             if kept == 0 {
                 self.failed = self.failed.or(Some((listing, why)));
+            } else {
+                self.cut_short.push(listing);
             }
+        } else {
+            self.complete.push(listing);
         }
     }
 }
@@ -2120,6 +2091,7 @@ pub async fn list_organizations(
     wire: Option<&WireOrigin>,
 ) -> Result<Vec<MerakiOrgInfo>, TransportError> {
     let mut s = Session::new(base_url, api_key, 2.0, timeout, wire)?;
+    s.deadline = Some(Instant::now() + ORGANIZATIONS_BUDGET);
     let items = s
         .get_paged(
             &format!("{API_PREFIX}/organizations"),
@@ -2888,17 +2860,17 @@ mod tests {
         .unwrap()
     }
 
+    fn visited(pages: impl IntoIterator<Item = reqwest::Url>) -> HashSet<reqwest::Url> {
+        pages.into_iter().collect()
+    }
+
     /// ADR-158 B5. A next link naming the page just fetched ends the paging — it used to be
-    /// followed to the fifty-page cap, taking in the same items every time.
+    /// followed, taking in the same items every time.
     #[test]
     fn a_next_link_that_repeats_the_current_page_ends_the_paging() {
         let first = page("Q2-A");
         assert_eq!(
-            next_page(
-                std::slice::from_ref(&first),
-                Some(first.as_str()),
-                MAX_PAGES
-            ),
+            next_page(&visited([first.clone()]), Some(first.as_str())),
             PageStep::Stop(Stop::Cycle)
         );
     }
@@ -2907,52 +2879,42 @@ mod tests {
     fn a_next_link_back_to_an_earlier_page_ends_the_paging() {
         let (a, b) = (page("Q2-A"), page("Q2-B"));
         assert_eq!(
-            next_page(&[a.clone(), b], Some(a.as_str()), MAX_PAGES),
+            next_page(&visited([a.clone(), b]), Some(a.as_str())),
             PageStep::Stop(Stop::Cycle)
         );
     }
 
-    /// The ordinary case still pages, and the cap still stops it.
+    /// ADR-164 Inc.21: however many pages came before it. A cap left out the end of a large
+    /// organization, silently.
     #[test]
-    fn a_new_next_link_is_followed_until_the_page_cap() {
+    fn a_new_next_link_is_followed_however_many_pages_came_before_it() {
         let fresh = page("Q2-NEW");
+        let many = visited((0..5_000).map(|i| page(&i.to_string())));
+        for before in [visited([page("Q2-A")]), many] {
+            assert_eq!(
+                next_page(&before, Some(fresh.as_str())),
+                PageStep::Next(fresh.clone())
+            );
+        }
         assert_eq!(
-            next_page(&[page("Q2-A")], Some(fresh.as_str()), MAX_PAGES),
-            PageStep::Next(fresh.clone())
-        );
-
-        let full: Vec<reqwest::Url> = (0..MAX_PAGES).map(|i| page(&i.to_string())).collect();
-        assert_eq!(
-            next_page(&full, Some(fresh.as_str()), MAX_PAGES),
-            PageStep::Stop(Stop::PageCap)
-        );
-        assert_eq!(
-            next_page(&full[..MAX_PAGES - 1], Some(fresh.as_str()), MAX_PAGES),
-            PageStep::Next(fresh)
-        );
-        assert_eq!(
-            next_page(&[], Some("not a url"), MAX_PAGES),
+            next_page(&visited([]), Some("not a url")),
             PageStep::Stop(Stop::Malformed)
         );
     }
 
     /// ADR-164 decision 2, the distinction the inventory sync rests on. "The server offered no next
-    /// page" is the **only** complete ending. A cycle and the page cap used to be spelled the same
+    /// page" is the **only** complete ending. A cycle used to be spelled the same
     /// way (`None`), so nothing downstream could tell a finished listing from an abandoned one —
     /// and the sync marks every device the listing does not contain as missing.
     #[test]
     fn only_the_absence_of_a_next_link_is_a_complete_listing() {
-        let (a, fresh) = (page("Q2-A"), page("Q2-NEW"));
-        assert_eq!(
-            next_page(std::slice::from_ref(&a), None, MAX_PAGES),
-            PageStep::Done
-        );
+        let a = page("Q2-A");
+        let before = visited([a.clone()]);
+        assert_eq!(next_page(&before, None), PageStep::Done);
 
-        let full: Vec<reqwest::Url> = (0..MAX_PAGES).map(|i| page(&i.to_string())).collect();
         for abandoned in [
-            next_page(std::slice::from_ref(&a), Some(a.as_str()), MAX_PAGES),
-            next_page(&full, Some(fresh.as_str()), MAX_PAGES),
-            next_page(&[], Some("not a url"), MAX_PAGES),
+            next_page(&before, Some(a.as_str())),
+            next_page(&visited([]), Some("not a url")),
         ] {
             assert_ne!(abandoned, PageStep::Done);
             assert!(matches!(abandoned, PageStep::Stop(_)), "{abandoned:?}");
@@ -3024,26 +2986,6 @@ mod tests {
             page_items(r#"{"items":[{"serial":"Q2-A"}]}"#, Shape::Array),
             Err(Stop::Malformed)
         );
-    }
-
-    /// decision 3's page cap is the session's, not a constant's: a switch-port listing runs past 50.
-    #[test]
-    fn the_page_cap_is_the_one_the_session_was_given() {
-        let fresh = page("Q2-NEW");
-        let fifty: Vec<reqwest::Url> = (0..MAX_PAGES).map(|i| page(&i.to_string())).collect();
-        assert_eq!(
-            next_page(&fifty, Some(fresh.as_str()), SWITCH_PORT_MAX_PAGES),
-            PageStep::Next(fresh.clone())
-        );
-        assert_eq!(
-            next_page(&fifty, Some(fresh.as_str()), MAX_PAGES),
-            PageStep::Stop(Stop::PageCap)
-        );
-        assert_eq!(
-            MerakiFetchError::from(Stop::Budget),
-            MerakiFetchError::Truncated
-        );
-        assert!(!Stop::Budget.fails_a_collect());
     }
 
     /// decision 6. The bucket read ended at least twelve minutes ago, lies on the five-minute grid, and
@@ -3337,7 +3279,7 @@ mod tests {
             Stop::RateLimited,
             Stop::Status(503),
             Stop::Cycle,
-            Stop::PageCap,
+            Stop::Budget,
         ];
         let failing: Vec<Stop> = all.into_iter().filter(|s| s.fails_a_collect()).collect();
         assert_eq!(failing, [Stop::Host, Stop::Auth(401), Stop::Malformed]);
@@ -3356,7 +3298,7 @@ mod tests {
             MerakiFetchError::Truncated
         );
         assert_eq!(
-            MerakiFetchError::from(Stop::PageCap),
+            MerakiFetchError::from(Stop::Budget),
             MerakiFetchError::Truncated
         );
         assert_eq!(
@@ -3982,7 +3924,7 @@ mod tests {
         let nothing = MerakiCollected {
             observations: Vec::new(),
             stopped: Some(MerakiFetchError::Network),
-            failed_listing: None,
+            ..MerakiCollected::default()
         };
         assert_eq!(
             nothing.failure(),
@@ -3993,7 +3935,7 @@ mod tests {
         let partial = MerakiCollected {
             observations: vec![one_observation()],
             stopped: Some(MerakiFetchError::RateLimited),
-            failed_listing: None,
+            ..MerakiCollected::default()
         };
         assert_eq!(
             partial.failure(),
@@ -4013,6 +3955,7 @@ mod tests {
                 MerakiListing::ApplianceVpnStatuses,
                 MerakiFetchError::Status(400),
             )),
+            ..MerakiCollected::default()
         };
         assert_eq!(one_listing.failure(), Some(MerakiFetchError::Status(400)));
     }
@@ -4026,7 +3969,7 @@ mod tests {
             Stop::RateLimited,
             Stop::Status(503),
             Stop::Cycle,
-            Stop::PageCap,
+            Stop::Budget,
         ] {
             assert!(
                 !stop.fails_a_collect(),

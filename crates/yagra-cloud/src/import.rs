@@ -14,7 +14,7 @@ use uuid::Uuid;
 
 use yagra_base::device_import::filing::{file_addresses, Filed, Filing};
 use yagra_base::device_import::state::DeviceState;
-use yagra_base::device_import::write::{ensure_folder, insert_node, DeviceNode};
+use yagra_base::device_import::write::{ensure_folder, insert_node, DeviceNode, IMPORT_BATCH};
 use yagra_base::groups::{cloud_org_group_id, cloud_site_group_id, GroupRepo};
 use yagra_base::repo::NodeRepo;
 use yagra_common::cloud::{CloudDeviceKind, CloudProvider};
@@ -47,8 +47,6 @@ fn node_id_for(provider: CloudProvider, org_id: &str, device_id: &str) -> Uuid {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct AutoPick<'a> {
     pub chosen: Vec<&'a DeviceRecord>,
-    /// Devices left out by the organization's `max_devices`. Kept on its row and shown.
-    pub over_cap: u32,
     /// Devices whose address the service has not reported yet.
     pub address_pending: u32,
 }
@@ -62,9 +60,7 @@ pub fn importable(d: &DeviceRecord) -> bool {
 /// The devices the sync imports on its own. Pure.
 ///
 /// One that has connected at least once and was never a node here: that keeps out a spare still in
-/// its box, and one an operator deleted. The cap counts every node the organization holds, and
-/// devices are taken in the order given, so which ones it leaves out does not change from sync to
-/// sync. A device waiting for its address keeps its place under the cap.
+/// its box, and one an operator deleted.
 #[must_use]
 pub fn pick_automatic<'a>(
     devices: &'a [DeviceRecord],
@@ -76,22 +72,13 @@ pub fn pick_automatic<'a>(
             && d.described.address.is_none()
             && d.first_online_at.is_some_and(|at| now - at < ADDRESS_WAIT)
     };
-    let held = devices.iter().filter(|d| d.node_id.is_some()).count();
-    let room = usize::try_from(org.max_devices)
-        .unwrap_or(usize::MAX)
-        .saturating_sub(held);
-    let qualifying: Vec<&DeviceRecord> = devices
+    let (waiting, chosen): (Vec<_>, Vec<_>) = devices
         .iter()
         .filter(|d| d.state == DeviceState::New && importable(d))
-        .collect();
-    let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
-    let over_cap = count(qualifying.len().saturating_sub(room));
-    let (waiting, chosen): (Vec<_>, Vec<_>) =
-        qualifying.into_iter().take(room).partition(|d| waits(d));
+        .partition(|d| waits(d));
     AutoPick {
         chosen,
-        over_cap,
-        address_pending: count(waiting.len()),
+        address_pending: u32::try_from(waiting.len()).unwrap_or(u32::MAX),
     }
 }
 
@@ -133,7 +120,35 @@ impl CloudImporter {
         }
     }
 
-    /// Turn devices into nodes, atomically. A device that is a node already, or is of a kind this
+    /// Turn devices into nodes, [`IMPORT_BATCH`] in a transaction. When one fails, the ones before it
+    /// stand, and the next sync goes on from there.
+    pub async fn import(
+        &self,
+        org: &CloudOrg,
+        devices: &[&DeviceRecord],
+    ) -> anyhow::Result<ImportOutcome> {
+        let mut outcome = ImportOutcome::default();
+        let mut ended = Ok(());
+        for batch in devices.chunks(IMPORT_BATCH) {
+            match self.import_batch(org, batch).await {
+                Ok(done) => {
+                    outcome.imported += done.imported;
+                    outcome.filed.add(&done.filed);
+                }
+                Err(e) => {
+                    ended = Err(e);
+                    break;
+                }
+            }
+        }
+        // Whether or not a later batch failed: the nodes written are there to be polled.
+        if outcome.imported > 0 {
+            yagra_base::config_gen::bump();
+        }
+        ended.map(|()| outcome)
+    }
+
+    /// Turn one batch of devices into nodes, atomically. A device that is a node already, or is of a kind this
     /// build does not know, is skipped.
     ///
     /// Each goes to the folder whose IP range holds its address, otherwise under
@@ -142,7 +157,7 @@ impl CloudImporter {
     ///
     /// 🚨 `imported_at` is stamped in this transaction: it is what keeps a node an operator deletes
     /// from coming back.
-    pub async fn import(
+    async fn import_batch(
         &self,
         org: &CloudOrg,
         devices: &[&DeviceRecord],
@@ -277,9 +292,8 @@ mod tests {
         DateTime::from_timestamp(1_800_000_000 + secs, 0).expect("in range")
     }
 
-    fn org(max_devices: u32, file_by_prefix: bool) -> CloudOrg {
+    fn org(file_by_prefix: bool) -> CloudOrg {
         CloudOrg {
-            max_devices,
             file_by_prefix,
             ..crate::tests::org()
         }
@@ -323,42 +337,30 @@ mod tests {
             record("gone", S::Missing),
             unknown,
         ];
-        let pick = pick_automatic(&devices, &org(100, true), at(0));
+        let pick = pick_automatic(&devices, &org(true), at(0));
         assert_eq!(ids(&pick), ["qualifies"]);
-        assert_eq!((pick.over_cap, pick.address_pending), (0, 0));
-    }
-
-    #[test]
-    fn the_cap_counts_the_nodes_there_are_and_says_what_it_left_out() {
-        use DeviceState as S;
-        let devices = [
-            record("node", S::Monitored),
-            record("gone", S::Missing),
-            record("a", S::New),
-            record("b", S::New),
-        ];
-        let pick = pick_automatic(&devices, &org(3, true), at(0));
-        assert_eq!((ids(&pick), pick.over_cap), (vec!["a".to_owned()], 1));
-        assert_eq!(pick_automatic(&devices, &org(1, true), at(0)).over_cap, 2);
+        assert_eq!(pick.address_pending, 0);
     }
 
     /// It would be filed by no address and never moved.
     #[test]
-    fn a_device_waits_for_its_address_in_its_place_and_not_for_ever() {
+    fn a_device_waits_for_its_address_and_not_for_ever() {
         let mut first = record("a", DeviceState::New);
         first.described.address = None;
         let devices = [first, record("b", DeviceState::New)];
-        let pick = pick_automatic(&devices, &org(1, true), at(60));
-        assert!(pick.chosen.is_empty());
-        assert_eq!((pick.over_cap, pick.address_pending), (1, 1));
+        let pick = pick_automatic(&devices, &org(true), at(60));
         assert_eq!(
-            ids(&pick_automatic(&devices, &org(1, true), at(3600))),
-            ["a"]
+            (ids(&pick), pick.address_pending),
+            (vec!["b".to_owned()], 1)
+        );
+        assert_eq!(
+            ids(&pick_automatic(&devices, &org(true), at(3600))),
+            ["a", "b"]
         );
         // Nothing to wait for when no range is asked.
         assert_eq!(
-            ids(&pick_automatic(&devices, &org(1, false), at(60))),
-            ["a"]
+            ids(&pick_automatic(&devices, &org(false), at(60))),
+            ["a", "b"]
         );
     }
 }

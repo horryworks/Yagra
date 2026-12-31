@@ -12,6 +12,10 @@ use uuid::Uuid;
 
 use crate::groups::append_base_sql;
 
+/// How many devices one import transaction writes. An organization of a hundred thousand in one
+/// would hold its locks for minutes, and lose everything to one failure.
+pub const IMPORT_BATCH: usize = 1_000;
+
 /// Create an integration's folder unless it is already there. One that is there is left alone,
 /// wherever an operator moved it and whatever they called it. `parent` of `None` is the top level.
 pub async fn ensure_folder(

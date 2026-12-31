@@ -329,6 +329,8 @@ pub struct MerakiCollectSpec {
     /// The switch-port tier only: also read each port's LLDP/CDP neighbours this time (ADR-181,
     /// `yagra_bus::MerakiCollectCheck::neighbors`).
     pub neighbors: bool,
+    /// How long the collect may keep asking. It ends there with what it has read.
+    pub budget: Duration,
 }
 
 /// Raw per-device observations from a Meraki collect. The poller maps these to per-node
@@ -416,6 +418,11 @@ pub struct MerakiCollected {
     /// (ADR-164 decision 25). A tier that reads several listings — the uplink tier reads three — used to
     /// hide a listing that failed whenever another one answered.
     pub failed_listing: Option<(yagra_common::MerakiListing, MerakiFetchError)>,
+    /// The listings that stopped early with some of those rows: the devices they had not reached
+    /// are missing from [`Self::observations`] (ADR-164 decision 45).
+    pub cut_short: Vec<yagra_common::MerakiListing>,
+    /// The listings that ran to their end.
+    pub complete: Vec<yagra_common::MerakiListing>,
 }
 
 impl MerakiCollected {
@@ -1557,6 +1564,7 @@ impl Transport for FakeTransport {
             observations: self.meraki.clone(),
             stopped: self.meraki_stopped,
             failed_listing: self.meraki_failed_listing,
+            ..MerakiCollected::default()
         })
     }
 

@@ -83,15 +83,16 @@ const TICK: Duration = Duration::from_secs(15);
 /// One Dashboard request's timeout.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 /// How long the three inventory listings may take. At a request a second they are a few seconds for
-/// any organization under a few thousand devices; this is the ceiling for one that is not.
-const INVENTORY_TIMEOUT: Duration = Duration::from_secs(120);
+/// any organization under a few thousand devices; this is the ceiling for one that is not
+/// (ADR-164 decision 45).
+const INVENTORY_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 /// How long the warm-spare role read may take (ADR-164 decision 26) — one paged listing.
 const ROLES_TIMEOUT: Duration = Duration::from_secs(60);
 /// The flight's lease as a sync takes it — the backstop if the drop guard never runs (the process is
 /// killed). Longer than [`INVENTORY_TIMEOUT`], the one read before the LAN stage; each later stage
 /// extends it to cover its own reads ([`MerakiInflight::extend`]), so a sync still reading is never
 /// taken for abandoned and a collect never starts beside it.
-const LEASE: Duration = Duration::from_secs(150);
+const LEASE: Duration = Duration::from_secs(31 * 60);
 /// What an extended lease keeps beyond the reads it covers: a request still in flight when the
 /// reads' own deadline passed, and the writes after them.
 const LEASE_MARGIN: Duration = Duration::from_secs(60);
@@ -310,8 +311,6 @@ pub struct MerakiSyncReport {
     /// Devices this sync turned into nodes. Always zero for an organization whose automatic import
     /// is off.
     pub imported: u32,
-    /// Devices that qualified for import and were left out by the organization's `max_devices`.
-    pub over_cap: u32,
     /// How the devices this sync imported were filed.
     pub filed: MerakiFiled,
     /// Access points and switches this sync did not import because Meraki reports no address for
@@ -479,7 +478,6 @@ impl MerakiSync {
                     tracing::info!(
                         org = %org.org_id,
                         imported = report.imported,
-                        over_cap = report.over_cap,
                         matched = report.filed.matched,
                         ambiguous = report.filed.ambiguous,
                         unmatched = report.filed.unmatched,
@@ -657,7 +655,6 @@ impl MerakiSync {
             written: u32::try_from(network_rows + applied.rows + roles).unwrap_or(u32::MAX),
             newly_missing: count(plan.newly_missing.len()),
             imported: stage.imported,
-            over_cap: stage.over_cap,
             filed: stage.filed,
             address_pending: stage.address_pending,
             followed: applied.followed,
@@ -1047,9 +1044,8 @@ impl MerakiSync {
         0
     }
 
-    /// The import stage. Runs on every successful listing, and for an
-    /// organization whose automatic import is off it does one thing — make sure the row does not
-    /// go on claiming a cap is leaving devices out.
+    /// The import stage. Runs on every successful listing; an organization whose automatic import is
+    /// off gets nothing from it.
     ///
     /// Read from the table rather than from the listing in hand: the three conditions are facts the
     /// inventory holds (`first_online_at`, `imported_at`, the network's watch flag), and reading
@@ -1057,7 +1053,7 @@ impl MerakiSync {
     /// and "imported by the sync" the same set.
     ///
     /// `mx_ready` is whether this sync's LAN reads ran to the end (decision 31); without it no MX is
-    /// picked, and each keeps its place under the cap.
+    /// picked.
     async fn import(
         &self,
         org: &MerakiOrg,
@@ -1070,10 +1066,6 @@ impl MerakiSync {
             }
         };
         if !org.import_devices {
-            self.orgs
-                .record_over_cap(org.id, 0)
-                .await
-                .map_err(internal("clearing the import cap count failed"))?;
             return Ok(ImportStage::default());
         }
         let devices = self
@@ -1081,7 +1073,7 @@ impl MerakiSync {
             .devices(org.id)
             .await
             .map_err(internal("reading the devices to import failed"))?;
-        let pick = pick_automatic(&devices, org.max_devices, mx_ready, org.file_by_prefix);
+        let pick = pick_automatic(&devices, mx_ready, org.file_by_prefix);
         let mut imported = 0;
         let mut filed = MerakiFiled::default();
         if !pick.chosen.is_empty() {
@@ -1097,18 +1089,9 @@ impl MerakiSync {
                 .map_err(internal("importing devices failed"))?;
             imported = outcome.imported;
             filed = outcome.filed;
-            // At once, for the reason `attempt` bumps after `apply` (decision 38).
-            if imported > 0 {
-                yagra_base::config_gen::bump();
-            }
         }
-        self.orgs
-            .record_over_cap(org.id, pick.over_cap)
-            .await
-            .map_err(internal("recording the import cap count failed"))?;
         Ok(ImportStage {
             imported,
-            over_cap: pick.over_cap,
             filed,
             address_pending: pick.address_pending,
         })
@@ -1119,7 +1102,6 @@ impl MerakiSync {
 #[derive(Debug, Clone, Copy, Default)]
 struct ImportStage {
     imported: u32,
-    over_cap: u32,
     filed: MerakiFiled,
     address_pending: u32,
 }
@@ -1397,8 +1379,6 @@ mod tests {
             last_sync_error: None,
             import_devices: true,
             file_by_prefix: true,
-            max_devices: 1000,
-            devices_over_cap: 0,
             collect_failures: Vec::new(),
             full_sync_requested_at: None,
             full_sync: None,
@@ -2299,7 +2279,7 @@ mod tests {
             .sync_org_scheduled(&r.org().await)
             .await
             .expect("first sync");
-        assert_eq!((first.imported, first.over_cap), (1, 0));
+        assert_eq!(first.imported, 1);
         assert_eq!(
             nodes_of(&pool, r.org).await,
             ["Q2-A"],
@@ -2385,7 +2365,7 @@ mod tests {
         let r = rig(&pool, Ok(listing(&[("Q2-A", UP)]))).await;
         assert!(r
             .orgs
-            .set_import_settings(r.org, false, true, 1000)
+            .set_import_settings(r.org, false, true)
             .await
             .expect("switch off"));
 
@@ -2408,7 +2388,7 @@ mod tests {
         // Switched on afterwards: N_1 is already known, so it keeps the flag it has, and a device
         // in a network nobody watches is not imported.
         r.orgs
-            .set_import_settings(r.org, true, true, 1000)
+            .set_import_settings(r.org, true, true)
             .await
             .expect("switch on");
         let on = r
@@ -2435,80 +2415,26 @@ mod tests {
         assert_eq!(nodes_of(&pool, r.org).await, ["Q2-A"]);
     }
 
-    /// The cap stops the import and is never silent about it: what it left out is on the row, goes
-    /// back to zero when the cap is raised, and does not outlive the switch.
+    /// More than one import transaction's worth, past the limit an earlier version kept on the row.
     #[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
     #[ignore = "needs DATABASE_URL"]
-    async fn the_cap_stops_the_import_and_the_row_says_what_it_left_out(pool: sqlx::PgPool) {
-        let r = rig(
-            &pool,
-            Ok(listing(&[("Q2-A", UP), ("Q2-B", UP), ("Q2-C", UP)])),
-        )
-        .await;
-        assert_eq!(
-            r.org().await.max_devices,
-            10_000,
-            "the column default a new organization starts with (migration 0134, ADR-164 決定 33)"
-        );
-        r.orgs
-            .set_import_settings(r.org, true, true, 1)
+    async fn every_device_of_a_large_organization_is_imported(pool: sqlx::PgPool) {
+        let n = yagra_base::device_import::write::IMPORT_BATCH + 7;
+        let serials: Vec<String> = (0..n).map(|i| format!("Q2-{i:05}")).collect();
+        let devices: Vec<_> = serials.iter().map(|s| (s.as_str(), UP)).collect();
+        let r = rig(&pool, Ok(listing(&devices))).await;
+        sqlx::query("UPDATE meraki_orgs SET max_devices = 1 WHERE id = $1")
+            .bind(r.org)
+            .execute(&pool)
             .await
-            .expect("cap at one");
-
-        let capped = r
+            .expect("an earlier limit");
+        let done = r
             .sync
             .sync_org_scheduled(&r.org().await)
             .await
-            .expect("capped sync");
-        assert_eq!((capped.imported, capped.over_cap), (1, 2));
-        assert_eq!(nodes_of(&pool, r.org).await.len(), 1);
-        assert_eq!(r.org().await.devices_over_cap, 2);
-        assert_eq!(
-            r.orgs.record_over_cap(r.org, 2).await.expect("rewrite"),
-            0,
-            "an unchanged count must write nothing: this runs every five minutes"
-        );
-
-        // At the cap: nothing imported, the same two reported.
-        let full = r
-            .sync
-            .sync_org_scheduled(&r.org().await)
-            .await
-            .expect("full sync");
-        assert_eq!((full.imported, full.over_cap), (0, 2));
-
-        // Switching the import off clears a number that would otherwise describe a cap nothing is
-        // applying — and so does the next sync of an organization that is off.
-        r.orgs
-            .set_import_settings(r.org, false, true, 1)
-            .await
-            .expect("switch off");
-        assert_eq!(r.org().await.devices_over_cap, 0);
-
-        r.orgs
-            .set_import_settings(r.org, true, true, 50)
-            .await
-            .expect("raise the cap");
-        let raised = r
-            .sync
-            .sync_org_scheduled(&r.org().await)
-            .await
-            .expect("raised sync");
-        assert_eq!((raised.imported, raised.over_cap), (2, 0));
-        assert_eq!(r.org().await.devices_over_cap, 0);
-        assert_eq!(nodes_of(&pool, r.org).await, ["Q2-A", "Q2-B", "Q2-C"]);
-
-        // The CHECK is the last line of defence behind the API's own bounds.
-        assert!(r
-            .orgs
-            .set_import_settings(r.org, true, true, 0)
-            .await
-            .is_err());
-        assert!(r
-            .orgs
-            .set_import_settings(r.org, true, true, 50_001)
-            .await
-            .is_err());
+            .expect("sync");
+        assert_eq!(usize::try_from(done.imported).expect("fits"), n);
+        assert_eq!(nodes_of(&pool, r.org).await.len(), n);
     }
 
     /// The sync files a device exactly as a manual import does — the folder whose IP range holds
@@ -2533,7 +2459,7 @@ mod tests {
         );
 
         r.orgs
-            .set_import_settings(r.org, true, false, 1000)
+            .set_import_settings(r.org, true, false)
             .await
             .expect("stop filing by range");
         r.directory
@@ -3064,7 +2990,7 @@ mod tests {
     async fn a_node_imported_without_an_address_gets_one_and_never_loses_it(pool: sqlx::PgPool) {
         let r = rig(&pool, Ok(listing_of("Q2-A", "ap-1", "N_1", None))).await;
         r.orgs
-            .set_import_settings(r.org, true, false, 1000)
+            .set_import_settings(r.org, true, false)
             .await
             .expect("stop filing by range");
         r.sync
@@ -3331,11 +3257,11 @@ mod tests {
         assert_ne!(folder_of(&pool, "Q2-B").await, Some(home));
     }
 
-    /// An MX waiting for its network to be read keeps its slot under the cap: the access point behind
-    /// it in name order does not take it, so the MX goes in on the sync that reads its network.
+    /// An MX waiting for its network to be read holds nothing else up, and goes in on the sync that
+    /// reads its network.
     #[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
     #[ignore = "needs DATABASE_URL"]
-    async fn an_mx_waiting_for_its_network_keeps_its_slot_under_the_cap(pool: sqlx::PgPool) {
+    async fn an_mx_goes_in_on_the_sync_that_reads_its_network(pool: sqlx::PgPool) {
         let device =
             |serial: &str, name: &str, product_type: &str, network: &str| MerakiInventoryDevice {
                 info: MerakiDeviceInfo {
@@ -3365,10 +3291,6 @@ mod tests {
             ],
         };
         let r = rig(&pool, Ok(listing)).await;
-        r.orgs
-            .set_import_settings(r.org, true, true, 1)
-            .await
-            .expect("a cap of one");
         r.directory
             .lan_answer_for("N_1", Err(MerakiFetchError::Status(500)));
 
@@ -3377,8 +3299,8 @@ mod tests {
             .sync_org_scheduled(&r.org().await)
             .await
             .expect("first sync");
-        assert_eq!((first.imported, first.over_cap), (0, 1), "{first:?}");
-        assert!(nodes_of(&pool, r.org).await.is_empty());
+        assert_eq!(first.imported, 1, "{first:?}");
+        assert_eq!(nodes_of(&pool, r.org).await, ["Q2-B"]);
 
         r.directory
             .lan_answer_for("N_1", Ok(vec![vlan(10, "10.1.0.1")]));
@@ -3387,8 +3309,8 @@ mod tests {
             .sync_org_scheduled(&r.org().await)
             .await
             .expect("second sync");
-        assert_eq!((second.imported, second.over_cap), (1, 1), "{second:?}");
-        assert_eq!(nodes_of(&pool, r.org).await, ["Q2-A"]);
+        assert_eq!(second.imported, 1, "{second:?}");
+        assert_eq!(nodes_of(&pool, r.org).await, ["Q2-A", "Q2-B"]);
     }
 
     /// `n` networks, each with one MX whose own VLAN is `10.<i>.0.1`, and a folder-less lab.

@@ -7,9 +7,9 @@
 //! one is [`crate::NatsBus`].
 
 use crate::messages::{
-    AuthRevoke, DeviceReadChunk, DeviceReadRequest, DiscoveryCancel, DiscoveryJob, DiscoveryResult,
-    EventMsg, FlowBatch, HeartbeatMsg, PollJob, PollResult, PollerLogChunk, PollerLogRequest,
-    PollerUpgradeMsg, RawFlowDatagram, RelayFrame, SyncMsg, SyncRequest,
+    AuthRevoke, CollectPart, DeviceReadChunk, DeviceReadRequest, DiscoveryCancel, DiscoveryJob,
+    DiscoveryResult, EventMsg, FlowBatch, HeartbeatMsg, PollJob, PollResult, PollerLogChunk,
+    PollerLogRequest, PollerUpgradeMsg, RawFlowDatagram, RelayFrame, SyncMsg, SyncRequest,
 };
 use async_trait::async_trait;
 use thiserror::Error;
@@ -83,6 +83,8 @@ pub trait SyncBus: Send + Sync {
     async fn publish_sync_request(&self, req: SyncRequest) -> Result<(), BusError>;
     /// Publish a poll job to a specific pool's subject (per-job fallback / poll-now / legacy).
     async fn publish_job_for_pool(&self, pool: &str, job: PollJob) -> Result<(), BusError>;
+    /// Publish one part of a large collect to the poller it names.
+    async fn publish_collect_part(&self, part: CollectPart) -> Result<(), BusError>;
 
     /// Wait until everything published so far has actually left this process.
     ///
@@ -251,6 +253,7 @@ pub struct InMemoryBus {
     // the reply is a single fan-in subject, so it needs none.
     poller_log_requests: broadcast::Sender<(String, PollerLogRequest)>,
     poller_log_chunks: broadcast::Sender<PollerLogChunk>,
+    collect_parts: broadcast::Sender<CollectPart>,
     device_read_requests: broadcast::Sender<DeviceReadRequest>,
     device_read_chunks: broadcast::Sender<DeviceReadChunk>,
     // Config-backup relay frames (ADR-210 stage 5): towards a poller with its routing key, and the
@@ -281,6 +284,7 @@ impl InMemoryBus {
         let (poller_upgrades, _) = broadcast::channel(capacity);
         let (poller_log_requests, _) = broadcast::channel(capacity);
         let (poller_log_chunks, _) = broadcast::channel(capacity);
+        let (collect_parts, _) = broadcast::channel(capacity);
         let (device_read_requests, _) = broadcast::channel(capacity);
         let (device_read_chunks, _) = broadcast::channel(capacity);
         let (relay_to_poller, _) = broadcast::channel(capacity);
@@ -304,6 +308,7 @@ impl InMemoryBus {
             poller_upgrades,
             poller_log_requests,
             poller_log_chunks,
+            collect_parts,
             device_read_requests,
             device_read_chunks,
             relay_to_poller,
@@ -374,6 +379,12 @@ impl InMemoryBus {
     #[must_use]
     pub fn subscribe_pool_jobs(&self) -> broadcast::Receiver<(String, PollJob)> {
         self.pool_jobs.subscribe()
+    }
+
+    /// Subscribe to the parts of large collects, whichever poller they are for.
+    #[must_use]
+    pub fn subscribe_collect_parts(&self) -> broadcast::Receiver<CollectPart> {
+        self.collect_parts.subscribe()
     }
 
     /// Subscribe to global-subject discovery jobs (poller side).
@@ -521,6 +532,11 @@ impl SyncBus for InMemoryBus {
 
     async fn publish_job_for_pool(&self, pool: &str, job: PollJob) -> Result<(), BusError> {
         let _ = self.pool_jobs.send((pool.to_owned(), job));
+        Ok(())
+    }
+
+    async fn publish_collect_part(&self, part: CollectPart) -> Result<(), BusError> {
+        let _ = self.collect_parts.send(part);
         Ok(())
     }
 }

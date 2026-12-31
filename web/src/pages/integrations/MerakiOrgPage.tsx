@@ -47,7 +47,6 @@ import {
   importRequestDevices,
   isImportable,
   merakiDeviceFilterColumns,
-  MAX_DEVICES_MAX,
   modelSubLine,
   merakiDeviceFilters,
   networkLabel,
@@ -397,7 +396,6 @@ export function MerakiOrgPage() {
             org={org}
             importLabel={t('meraki.settings.importDevices')}
             canConfig={canConfig}
-            maxDevices={MAX_DEVICES_MAX}
             save={(settings) => api.setMerakiImportSettings(org.id, settings)}
             onSaved={load}
           />
@@ -427,9 +425,6 @@ export function MerakiOrgPage() {
                 )}
               </Inline>
             </Callout>
-          )}
-          {org.devices_over_cap > 0 && (
-            <Callout>{t('meraki.settings.overCap', { count: org.devices_over_cap })}</Callout>
           )}
 
           <ListToolbar

@@ -164,6 +164,7 @@ fn spec(tier: MerakiTier, networks: &[&str]) -> MerakiCollectSpec {
         ssid_statuses: false,
         ssid_only: false,
         neighbors: false,
+        budget: TIMEOUT,
     }
 }
 
@@ -1521,6 +1522,32 @@ async fn a_single_lan_with_no_appliance_ip_is_malformed() {
         got,
         vec![("N_1".to_owned(), Err(MerakiFetchError::Malformed))]
     );
+}
+
+/// ADR-164 decision 45: a listing the budget ended early keeps what it read, and is named.
+#[tokio::test]
+async fn a_listing_the_budget_cuts_short_is_named_and_one_read_to_its_end_is_too() {
+    let next = "https://api.meraki.com/api/v1/organizations/1/devices/availabilities?perPage=1000&startingAfter=Q2-A";
+    let page = format!("[{}]", device_up_in("Q2-A", "N_1"));
+    let (origin, _, _) = serve(vec![
+        Reply::ok(&page).header("Link", &format!("<{next}>; rel=next")),
+        Reply::json(429, r#"{"errors":["rate limited"]}"#).header("Retry-After", "60"),
+    ])
+    .await;
+    let got = collect(&spec(MerakiTier::Availability, &[]), TIMEOUT, Some(&origin))
+        .await
+        .expect("a session");
+    assert_eq!(got.observations.len(), 1);
+    assert_eq!(got.failure(), None, "the Dashboard did answer");
+    assert_eq!(got.cut_short, [MerakiListing::Availabilities]);
+    assert!(got.complete.is_empty());
+
+    let (origin, _, _) = serve(vec![Reply::ok(&page)]).await;
+    let got = collect(&spec(MerakiTier::Availability, &[]), TIMEOUT, Some(&origin))
+        .await
+        .expect("a session");
+    assert!(got.cut_short.is_empty());
+    assert_eq!(got.complete, [MerakiListing::Availabilities]);
 }
 
 /// 🚨 ADR-164 decision 37: a 429 whose wait would outlast the budget is not waited. A collect held past

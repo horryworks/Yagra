@@ -244,30 +244,6 @@ export function pruneSelection(
   );
 }
 
-// ──────────────────────────────────────────────────────────────────── the cap
-
-/** The bounds `PUT …/import-settings` accepts for `max_devices`. Outside them the server answers
- *  400 `invalid_max_devices`; the form refuses first so the operator is told before pressing. */
-export const MAX_DEVICES_MIN = 1;
-export const MAX_DEVICES_MAX = 50_000;
-
-/** What the cap's hint line reads. Built from the bounds so the two cannot disagree. */
-export function maxDevicesRange(max: number): string {
-  return `${MAX_DEVICES_MIN}–${max}`;
-}
-
-/** The cap a text box holds, or `null` when it is not one the server would take.
- *
- *  Digits only, on purpose: `parseInt('12abc')` is 12 and `Number('1e3')` is 1000, and saving a
- *  number the operator did not type is worse than asking them to retype it. Not clamped for the
- *  same reason — 60000 silently becoming 50000 is a setting nobody chose. */
-export function parseMaxDevices(raw: string, max: number): number | null {
-  const text = raw.trim();
-  if (!/^\d+$/.test(text)) return null;
-  const n = Number(text);
-  return n >= MAX_DEVICES_MIN && n <= max ? n : null;
-}
-
 // ───────────────────────────────────────────────────────────────── filter row
 
 /** What the Name filter reads: the name the row shows, and the serial under it. */

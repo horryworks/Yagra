@@ -15,6 +15,7 @@
 //!   values of the few fields [`kept`] names.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
@@ -35,8 +36,6 @@ use crate::WireOrigin;
 
 /// Rows asked for per page. What the service grants may be fewer.
 const PAGE_LIMIT: &str = "1000";
-/// Pages one listing may run to: 50,000 rows even at the documented default of 100 a page.
-const MAX_PAGES: u32 = 500;
 /// The largest answer read. A thousand devices' statistics are around ten MB by the published
 /// examples; past this the answer is not one.
 const MAX_BODY_BYTES: usize = 64 * 1024 * 1024;
@@ -48,6 +47,9 @@ pub(crate) struct Session {
     client: reqwest::Client,
     base: reqwest::Url,
     wire: Option<WireOrigin>,
+    /// Requests sent so far. Mist counts them against the token's hourly allowance whatever they
+    /// come back with.
+    requests: AtomicU32,
 }
 
 type Query<'a> = &'a [(&'a str, &'a str)];
@@ -85,6 +87,7 @@ impl Session {
             client,
             base,
             wire: api.wire.cloned(),
+            requests: AtomicU32::new(0),
         })
     }
 
@@ -99,6 +102,7 @@ impl Session {
             .wire
             .as_ref()
             .map_or_else(|| url.clone(), |w| w.wire(&url));
+        self.requests.fetch_add(1, Ordering::Relaxed);
         let mut resp = self.client.get(sent).send().await.map_err(|e| {
             tracing::debug!(error = %e.without_url(), path, "mist request did not complete");
             CloudFetchError::Network
@@ -144,6 +148,9 @@ impl Session {
     /// A row an earlier page already had means the listing moved under the read, so another row was
     /// missed: with `exact` that fails the listing. Without it — for a listing nothing is concluded
     /// missing from — only a page holding nothing new does, which is a service that ignores `page`.
+    ///
+    /// No number of pages ends it: every page either holds something new or is the last, and how
+    /// long it may take is the caller's to say (ADR-299 Inc.1).
     async fn list<R: DeserializeOwned + Send + 'static>(
         &self,
         path: &str,
@@ -154,7 +161,7 @@ impl Session {
         let mut rows: Vec<R> = Vec::new();
         let mut seen: HashSet<String> = HashSet::new();
         let mut read = 0usize;
-        for page in 1..=MAX_PAGES {
+        for page in 1u32.. {
             let number = page.to_string();
             let mut query = filter.to_vec();
             query.extend([("limit", PAGE_LIMIT), ("page", number.as_str())]);
@@ -190,7 +197,6 @@ impl Session {
                 _ => {}
             }
         }
-        tracing::warn!(path, pages = MAX_PAGES, "mist listing did not end");
         Err(CloudFetchError::Truncated)
     }
 
@@ -236,7 +242,10 @@ impl Session {
             .await?;
         // The inventory names no address.
         let stats = self.stats(&org).await?;
-        Ok(assemble(sites, devices, stats))
+        Ok(CloudInventory {
+            requests: self.requests.load(Ordering::Relaxed),
+            ..assemble(sites, devices, stats)
+        })
     }
 
     /// Every device's statistics. Without `type` Mist answers access points alone.
@@ -330,7 +339,10 @@ impl Session {
             .into_iter()
             .filter_map(|s| Some((s.key()?, s)))
             .collect();
-        let mut out = CloudCollected::default();
+        let mut out = CloudCollected {
+            requests: self.requests.load(Ordering::Relaxed),
+            ..CloudCollected::default()
+        };
         let mut odd: HashMap<String, usize> = HashMap::new();
         let mut refused = Refused::default();
         let mut absent: Vec<&str> = Vec::new();
@@ -376,6 +388,7 @@ impl Session {
                 InventoryRow::key,
             )
             .await;
+        out.requests = self.requests.load(Ordering::Relaxed);
         match listed {
             Ok(rows) => {
                 let connected: HashMap<String, Option<bool>> = rows
@@ -787,7 +800,11 @@ fn assemble(
             })
         })
         .collect();
-    CloudInventory { sites, devices }
+    CloudInventory {
+        sites,
+        devices,
+        requests: 0,
+    }
 }
 
 /// Mist's word for what a device is.

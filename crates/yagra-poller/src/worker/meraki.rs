@@ -98,14 +98,17 @@ pub async fn execute_meraki(
     // the Dashboard did answer.
     // `listing` names which of the tier's reads failed when one did while the others answered
     // (ADR-164 decision 25): those readings still go out below, and the report says what is missing.
-    let (observations, failure, listing) = match transport.collect_meraki(&spec, timeout).await {
+    let (collected, failure) = match transport.collect_meraki(&spec, timeout).await {
         Ok(collected) => {
             let failure = collected.failure();
-            let listing = collected.failed_listing.map(|(l, _)| l);
-            (collected.observations, failure, listing)
+            (collected, failure)
         }
-        Err(err) => (Vec::new(), Some(err), None),
+        Err(err) => (MerakiCollected::default(), Some(err)),
     };
+    let listing = collected.failed_listing.map(|(l, _)| l);
+    if !collected.cut_short.is_empty() {
+        tracing::warn!(job_id = %job.job_id, org = %check.org_id, tier = ?check.tier, listings = ?collected.cut_short, "meraki collect ended before these listings did");
+    }
     if let Some(why) = failure {
         tracing::warn!(job_id = %job.job_id, org = %check.org_id, tier = ?check.tier, listing = listing.map(yagra_common::MerakiListing::as_str), error = %why, "meraki collect failed");
     }
@@ -121,8 +124,8 @@ pub async fn execute_meraki(
     // answered" — resetting the tier's run of failures to nothing, before the report after it set
     // it to one. A read of the uplink tier that failed every time while the other two answered was
     // shown as failing once, since the latest collect, for as long as it went on failing.
-    let mut results = vec![collect_report(job, check, failure, listing, at_unix_ms)];
-    for obs in observations {
+    let mut results = vec![collect_report(job, check, failure, &collected, at_unix_ms)];
+    for obs in collected.observations {
         let Some(&node_id) = by_serial.get(obs.serial.as_str()) else {
             continue; // reported by the API but not imported → not in scope
         };
@@ -222,6 +225,7 @@ fn spec_for(job: &PollJob, check: &yagra_bus::MerakiCollectCheck) -> MerakiColle
         ssid_statuses: check.ssid_statuses,
         ssid_only: check.ssid_only,
         neighbors: check.neighbors,
+        budget: check.budget(),
     }
 }
 
@@ -321,16 +325,21 @@ fn collect_report(
     job: &PollJob,
     check: &yagra_bus::MerakiCollectCheck,
     failure: Option<yagra_transport::MerakiFetchError>,
-    listing: Option<yagra_common::MerakiListing>,
+    collected: &MerakiCollected,
     at_unix_ms: i64,
 ) -> PollResult {
+    let names = |listings: &[yagra_common::MerakiListing]| -> Vec<String> {
+        listings.iter().map(|l| l.as_str().to_owned()).collect()
+    };
     PollResult {
         observational: true,
         meraki_collect: Some(MerakiCollectReport {
             org: check.meraki_org_uuid,
             tier: check.tier,
             failure: failure.map(|why| why.token().to_owned()),
-            listing: listing.map(|l| l.as_str().to_owned()),
+            listing: collected.failed_listing.map(|(l, _)| l.as_str().to_owned()),
+            cut_short: names(&collected.cut_short),
+            complete: names(&collected.complete),
         }),
         // `Reachable` is a placeholder the engine never reads for an observational result.
         ..PollResult::new(job.job_id, job.node_id, at_unix_ms, CheckOutcome::Reachable)
@@ -379,6 +388,7 @@ mod tests {
             ssid_statuses: false,
             ssid_only: false,
             neighbors: false,
+            budget_secs: 0,
         };
         let job = PollJob::meraki_collect(Uuid::nil(), check, 300);
         device_results(execute_meraki(&job, &transport, 42).await)
@@ -417,6 +427,7 @@ mod tests {
             ssid_statuses: false,
             ssid_only: false,
             neighbors: false,
+            budget_secs: 0,
         };
         let job = PollJob::meraki_collect(Uuid::from_u128(7), check, 300);
         execute_meraki(&job, transport, 42).await
@@ -479,6 +490,7 @@ mod tests {
             ssid_statuses: false,
             ssid_only: false,
             neighbors: false,
+            budget_secs: 0,
         };
         let job = PollJob::meraki_collect(Uuid::nil(), check.clone(), 1_800);
         let spec = spec_for(&job, &check);
@@ -500,6 +512,7 @@ mod tests {
         let neighbours = yagra_bus::MerakiCollectCheck {
             tier: MerakiTier::SwitchPorts,
             neighbors: true,
+            budget_secs: 0,
             ..names
         };
         let job = PollJob::meraki_collect(Uuid::nil(), neighbours.clone(), 300);
@@ -556,6 +569,7 @@ mod tests {
                 ssid_statuses: false,
                 ssid_only: false,
                 neighbors: true,
+                budget_secs: 0,
             },
             300,
         );
@@ -1048,6 +1062,7 @@ mod tests {
             ssid_statuses: false,
             ssid_only: false,
             neighbors: false,
+            budget_secs: 0,
         };
         let job = PollJob::meraki_collect(Uuid::nil(), check, 300);
 

@@ -10,6 +10,15 @@
 
 ## Unreleased
 
+### Breaking changes
+- **There is no limit on how many devices of a Meraki or Juniper Mist organization become nodes.** The
+  "Most devices to import" setting is gone. **Devices held back by it become nodes at the first sync after the
+  upgrade**, in every organization that imports automatically. If you kept a limit low on purpose, turn
+  "Automatically import devices…" off before you upgrade.
+  - API: `max_devices` and `devices_over_cap` are gone from `GET /api/v1/meraki/orgs` and
+    `GET /api/v1/cloud/orgs`. A `max_devices` sent to `PUT …/import-settings` or
+    `PUT /api/v1/cloud/orgs/{id}` is ignored, and `invalid_max_devices` is no longer answered.
+
 ### New Features
 - **Restart the bus from Settings ▸ Pollers.** After the bus certificate is reissued, the panel says a
   restart is pending and now has a button for it. It makes the bus serve the stored certificate without
@@ -27,6 +36,15 @@
   `/metrics` and needs an API token (Viewer).
 
 ### Improvements
+- **Large Meraki and Juniper Mist organizations are collected.** Past about 13,000 devices the list of
+  devices did not fit one message, and nothing was collected. It is now sent in parts to one poller.
+  **Update the pollers too:** until one that can take the parts is running, the organization's page and
+  its alert say so. Smaller organizations are collected as before, by older pollers too.
+  - A large organization gets more time to be read, up to 30 minutes, and lists are read to their last page.
+    When a Meraki list still ends early, the organization's page names it. API: `cut_short` in
+    `collect_failures`.
+  - A Mist organization is read less often when its token's hourly request limit would run out. The page
+    then shows the interval in use. API: `slowed_to_secs`.
 - **Low graph cards give the lines more room.** A card too short for both drops the time labels under the
   graph and keeps the legend. The time still shows on hover.
 - **Fewer false "SNMP not responding" alerts over SNMPv3.** A device that answered last time gets one

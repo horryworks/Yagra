@@ -844,6 +844,7 @@
       "uncollected_other": "未取得 {{count}} 台",
       "collectFailing": "収集に失敗: {{reason}}。ノードの状態は、最後に取得したときのままです。",
       "tierFailing": "{{tier}}の収集に失敗: {{reason}}",
+      "cutShort": "{{tier}}を最後まで取得できませんでした。一部のデバイスは古い値のままです。",
       "tierWithListing": "{{tier}}（{{listing}}）",
       "now": "今すぐ同期",
       "running": "同期中…",
@@ -908,13 +909,10 @@
       "importDevices": "監視対象のネットワークでオンラインになったデバイスを自動でインポートする",
       "importSeenOnline": "オンラインになったデバイスを自動でインポートする",
       "fileByPrefix": "IP レンジに合うフォルダへ入れる（他は {{folder}} の下）",
-      "maxDevices": "インポートする台数の上限",
-      "maxDevicesInvalid": "{{min}} から {{max}} までの整数を入力してください。",
       "unwatched_other": "{{count}} 個のネットワークが監視対象外のため、そのデバイスはインポートされません。",
       "watchAll": "すべて監視対象にする",
       "uncollected_other": "監視中のノード {{count}} 台が監視対象外のネットワークにあります。このノードの値は取得されていません。表示中の状態は、最後に取得したときのものです。",
-      "watchThese": "このネットワークを監視対象にする",
-      "overCap_other": "上限に達したため {{count}} 台をインポートしていません。"
+      "watchThese": "このネットワークを監視対象にする"
     },
     "devices": {
       "cols": {
@@ -1258,7 +1256,7 @@
     "tokenHint": {
       "mist": "組織トークン（Observer 権限）"
     },
-    "note": "監視できるのは 1 つの組織につき 10,000 台まで",
+    "note": "サービスの API から読み取り専用で監視",
     "orgs": {
       "empty": "{{service}} 組織はまだありません。",
       "token": "API トークン: {{name}}"
@@ -1284,7 +1282,8 @@
     "sync": {
       "sites_other": "サイト {{count}} か所",
       "missing_other": "{{service}} 側に見つからない {{count}} 台",
-      "usage": "API 回数: {{requests}} / {{limit}}"
+      "usage": "API 回数: {{requests}} / {{limit}}",
+      "slowed": "{{every}}ごとに取得（API の回数の上限）"
     },
     "reason": {
       "credential": "保存した API トークンを読めません",

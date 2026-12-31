@@ -43,10 +43,6 @@ pub struct CloudOrg {
     pub import_devices: bool,
     /// Whether a device goes to the folder whose IP range holds its address.
     pub file_by_prefix: bool,
-    /// The most nodes the sync imports up to.
-    pub max_devices: u32,
-    /// Devices the last sync left out for that cap.
-    pub devices_over_cap: u32,
     /// Set while the reads that say which devices are up are failing.
     pub collect_failure: Option<collect::CollectFailure>,
     /// A "Sync now" that has not been answered.
@@ -61,7 +57,7 @@ pub struct CloudOrg {
 }
 
 const COLUMNS: &str = "id, provider, org_id, name, api_host, credential_id, interval_secs, \
-     enabled, import_devices, file_by_prefix, max_devices, devices_over_cap, collect_failure, \
+     enabled, import_devices, file_by_prefix, collect_failure, \
      sync_requested_at, last_sync_at, last_sync_ok, last_sync_error, api_requests, \
      api_limit";
 
@@ -88,9 +84,6 @@ impl CloudOrg {
             enabled: row.try_get("enabled")?,
             import_devices: row.try_get("import_devices")?,
             file_by_prefix: row.try_get("file_by_prefix")?,
-            // The table takes any number above zero.
-            max_devices: at_least_zero(row.try_get("max_devices")?).min(*MAX_DEVICES.end()),
-            devices_over_cap: at_least_zero(row.try_get("devices_over_cap")?),
             collect_failure: row
                 .try_get::<Option<serde_json::Value>, _>("collect_failure")?
                 .and_then(|v| serde_json::from_value(v).ok()),
@@ -125,12 +118,7 @@ pub struct OrgSettings {
     pub interval_secs: Option<u32>,
     pub import_devices: Option<bool>,
     pub file_by_prefix: Option<bool>,
-    pub max_devices: Option<u32>,
 }
-
-/// What `max_devices` may be. One collect names every monitored device of an organization in one
-/// bus message, so the top is what fits in one (`a_collect_of_a_full_organization_fits_the_bus`).
-pub const MAX_DEVICES: std::ops::RangeInclusive<u32> = 1..=10_000;
 
 /// PostgreSQL-backed store for `cloud_orgs`.
 pub struct CloudOrgRepo {
@@ -191,15 +179,13 @@ impl CloudOrgRepo {
             "UPDATE cloud_orgs SET enabled = COALESCE($2, enabled), \
                     interval_secs = COALESCE($3, interval_secs), \
                     import_devices = COALESCE($4, import_devices), \
-                    file_by_prefix = COALESCE($5, file_by_prefix), \
-                    max_devices = COALESCE($6, max_devices) WHERE id = $1",
+                    file_by_prefix = COALESCE($5, file_by_prefix) WHERE id = $1",
         )
         .bind(id)
         .bind(to.enabled)
         .bind(to.interval_secs.map(i32::try_from).transpose()?)
         .bind(to.import_devices)
         .bind(to.file_by_prefix)
-        .bind(to.max_devices.map(i32::try_from).transpose()?)
         .execute(&self.pool)
         .await?;
         Ok(res.rows_affected() > 0)
@@ -242,19 +228,6 @@ impl CloudOrgRepo {
         .bind(usage.map(|u| signed(u.requests)))
         .bind(usage.map(|u| signed(u.limit)))
         .bind(asked)
-        .execute(&self.pool)
-        .await?;
-        Ok(())
-    }
-
-    /// Record how many devices the cap left out.
-    pub async fn record_over_cap(&self, id: Uuid, over: u32) -> anyhow::Result<()> {
-        sqlx::query(
-            "UPDATE cloud_orgs SET devices_over_cap = $2 \
-             WHERE id = $1 AND devices_over_cap IS DISTINCT FROM $2",
-        )
-        .bind(id)
-        .bind(i32::try_from(over).unwrap_or(i32::MAX))
         .execute(&self.pool)
         .await?;
         Ok(())
@@ -357,8 +330,6 @@ mod tests {
             enabled: true,
             import_devices: true,
             file_by_prefix: true,
-            max_devices: 10_000,
-            devices_over_cap: 0,
             collect_failure: None,
             sync_requested_at: None,
             last_sync_at: None,
@@ -373,7 +344,6 @@ mod tests {
         interval_secs: Some(900),
         import_devices: Some(false),
         file_by_prefix: Some(false),
-        max_devices: Some(5),
     };
 
     fn mist(org_id: &str) -> NewCloudOrg {
@@ -407,7 +377,7 @@ mod tests {
         let row = orgs.get(id).await.expect("get").expect("the row");
         assert_eq!((row.enabled, row.interval_secs), (true, 300));
         assert_eq!((row.last_sync_ok, row.usage), (None, None));
-        assert!(row.import_devices && row.file_by_prefix && row.max_devices == 10_000);
+        assert!(row.import_devices && row.file_by_prefix);
         assert!(orgs.update(id, PAUSED).await.expect("update"));
         let failure = collect::CollectFailure {
             reason: SyncFailure::Auth,
@@ -419,7 +389,7 @@ mod tests {
             .expect("record");
         let row = orgs.get(id).await.expect("get").expect("the row");
         assert_eq!((row.enabled, row.interval_secs), (false, 900));
-        assert!(!row.import_devices && !row.file_by_prefix && row.max_devices == 5);
+        assert!(!row.import_devices && !row.file_by_prefix);
         // One setting changes one: the pause and the interval stand.
         let one = OrgSettings {
             file_by_prefix: Some(true),
@@ -428,15 +398,7 @@ mod tests {
         assert!(orgs.update(id, one).await.expect("update"));
         let row = orgs.get(id).await.expect("get").expect("the row");
         assert_eq!((row.enabled, row.interval_secs), (false, 900));
-        assert!(!row.import_devices && row.file_by_prefix && row.max_devices == 5);
-        // A number stored under the earlier, higher limit is read as today's.
-        sqlx::query("UPDATE cloud_orgs SET max_devices = 50000 WHERE id = $1")
-            .bind(id)
-            .execute(&pool)
-            .await
-            .expect("an earlier limit");
-        let high = orgs.get(id).await.expect("get").expect("the row");
-        assert_eq!(high.max_devices, *MAX_DEVICES.end());
+        assert!(!row.import_devices && row.file_by_prefix);
         assert_eq!(row.collect_failure, Some(failure));
         orgs.record_collect_failure(id, None).await.expect("clear");
         let row = orgs.get(id).await.expect("get").expect("the row");

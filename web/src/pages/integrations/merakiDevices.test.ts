@@ -10,9 +10,6 @@ import {
   type MerakiDeviceState,
 } from '../../types/api';
 import {
-  MAX_DEVICES_MAX,
-  MAX_DEVICES_MIN,
-  maxDevicesRange,
   MERAKI_DEVICE_FILTER_KEYS,
   deviceDestination,
   deviceSearchText,
@@ -23,7 +20,6 @@ import {
   modelSubLine,
   networkLabel,
   networksToWatchOnImport,
-  parseMaxDevices,
   pruneSelection,
   importRequestDevices,
   uncollectedDevices,
@@ -293,34 +289,6 @@ describe('pruneSelection', () => {
     // reload would re-render the whole table for nothing.
     const selected = new Set(['A']);
     expect(pruneSelection(selected, devices)).toBe(selected);
-  });
-});
-
-describe('parseMaxDevices', () => {
-  it('accepts the whole range the server does, bounds included', () => {
-    expect(parseMaxDevices(String(MAX_DEVICES_MIN), MAX_DEVICES_MAX)).toBe(1);
-    expect(parseMaxDevices(String(MAX_DEVICES_MAX), MAX_DEVICES_MAX)).toBe(50_000);
-    expect(parseMaxDevices(' 250 ', MAX_DEVICES_MAX)).toBe(250);
-  });
-
-  it('refuses what is outside it rather than clamping', () => {
-    // 60000 silently saved as 50000 is a setting nobody chose.
-    expect(parseMaxDevices('0', MAX_DEVICES_MAX)).toBeNull();
-    expect(parseMaxDevices('50001', MAX_DEVICES_MAX)).toBeNull();
-    expect(parseMaxDevices('-5', MAX_DEVICES_MAX)).toBeNull();
-  });
-
-  it('refuses anything that is not plain digits', () => {
-    // `parseInt('12abc')` is 12 and `Number('1e3')` is 1000 — both are numbers nobody typed.
-    for (const raw of ['', '  ', '12abc', '1e3', '1.5', '0x10', 'NaN']) {
-      expect(parseMaxDevices(raw, MAX_DEVICES_MAX), raw).toBeNull();
-    }
-  });
-
-  it('prints the same bounds it enforces', () => {
-    expect(maxDevicesRange(MAX_DEVICES_MAX)).toBe('1–50000');
-    expect(maxDevicesRange(10_000)).toBe('1–10000');
-    expect(parseMaxDevices('10001', 10_000)).toBeNull();
   });
 });
 
