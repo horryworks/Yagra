@@ -33,11 +33,12 @@ use axum::{
 use futures::StreamExt;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
+use std::time::Duration;
 use utoipa::OpenApi;
 
 use super::error::{ApiError, ApiResult};
 use super::extract::{Admin, Caller, Leader, RequireManageSystem, Upgrade};
-use super::ApiState;
+use super::{AdminState, ApiState};
 use yagra_ops::upgrade::{AvailableVersions, BundleError, Command, RunStatus, SchemaState};
 
 /// This domain's slice of the OpenAPI document (ADR-035), merged by [`super::openapi::document`].
@@ -1147,6 +1148,56 @@ pub(super) async fn hand_off(
     Ok(window)
 }
 
+/// How long [`settle_when_done`] waits for the updater before it stops watching. These changes
+/// recreate a container or two; the fleet-wide window's own bound is the backstop past this.
+const SETTLE_WAIT: Duration = Duration::from_secs(300);
+const SETTLE_TICK: Duration = Duration::from_secs(2);
+
+/// Wait until the updater has reported an outcome for run `id`, then settle it: close its window and
+/// write its audit row. Returns whether the run succeeded, or `None` when it reported nothing in
+/// time.
+///
+/// `settle_finished_run` settles whatever the last run is, so it is called only once that run is
+/// ours and finished — before the updater picks the request up, the last run is the previous one,
+/// already claimed, and settling then would return without closing anything.
+pub(super) async fn settle_when_done(
+    upgrade: &yagra_ops::upgrade::UpgradeRepo,
+    admin: &AdminState,
+    id: &str,
+) -> Option<bool> {
+    let deadline = tokio::time::Instant::now() + SETTLE_WAIT;
+    while tokio::time::Instant::now() < deadline {
+        if let Some(run) = upgrade.last_run().filter(|r| r.id == id && !r.is_running()) {
+            upgrade
+                .settle_finished_run(&admin.audit, &*admin.maintenance)
+                .await;
+            return Some(run_succeeded(&run.state));
+        }
+        tokio::time::sleep(SETTLE_TICK).await;
+    }
+    tracing::warn!(run = %id, "the change reported no outcome; its window expires on its own");
+    None
+}
+
+/// Whether a finished run's `state` means the change was applied. `failed` and `rejected` both mean
+/// the deployment still runs what it ran before.
+fn run_succeeded(state: &str) -> bool {
+    state == "succeeded"
+}
+
+/// Watch a change that recreates this core, for the times it does not: refused by the updater,
+/// failed before its restart, or already what the deployment runs. No core boots then, so nobody
+/// else would close the fleet-wide window, and nothing would be judged until it expired. When core
+/// is recreated this task goes with it and the core that boots settles the run; a run is claimed
+/// once, so the two cannot both do it.
+pub(super) fn settle_if_this_core_stays(
+    upgrade: Arc<yagra_ops::upgrade::UpgradeRepo>,
+    admin: Arc<AdminState>,
+    id: String,
+) {
+    tokio::spawn(async move { settle_when_done(&upgrade, &admin, &id).await });
+}
+
 /// The upgrade's hand-off: [`open_window_then_request`] with its name and its log line.
 async fn dispatch(
     upgrade: &Arc<yagra_ops::upgrade::UpgradeRepo>,
@@ -1187,6 +1238,14 @@ async fn dispatch(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_a_succeeded_run_counts_as_applied() {
+        assert!(super::run_succeeded("succeeded"));
+        for state in ["failed", "rejected", "running", ""] {
+            assert!(!super::run_succeeded(state), "{state}");
+        }
+    }
+
     /// A body that names only a tag still means what it always meant: everything.
     ///
     /// 🚨 N/N-1 rests on `#[serde(default)]` discipline and nothing lints it

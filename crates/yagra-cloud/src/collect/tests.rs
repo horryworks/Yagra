@@ -103,6 +103,21 @@ fn organizations_under_one_token_share_it_and_are_slowed_only_when_it_would_run_
     c.pace(&[&a]);
     // 1,500 every five minutes is 18,000 an hour: four and a half times too many.
     assert_eq!(c.slowed_to(a.id), Some(1_350));
+    // A read that failed stopped part way: it does not say a whole one takes fewer, and does say
+    // when one takes more.
+    let failed = |requests| CloudCollectReport {
+        org: a.id,
+        requests,
+        ..report(Some("truncated"))
+    };
+    for (requests, every) in [(3, 1_350), (800, 1_620), (500, 1_620)] {
+        c.sent(a.id, job, Instant::now() + LEASE);
+        c.record_report(job, &failed(requests), 2);
+        c.pace(&[&a]);
+        assert_eq!(c.slowed_to(a.id), Some(every), "{requests}");
+    }
+    c.sent(a.id, job, Instant::now() + LEASE);
+    c.record_report(job, &read, 2);
     // A report that names no number says nothing about it.
     c.record_report(
         Uuid::nil(),

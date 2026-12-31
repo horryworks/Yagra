@@ -325,6 +325,9 @@ async fn the_account_reads() {
     assert_eq!(api.organization(ORG).await.unwrap().name, "Example");
 }
 
+/// Longer than any test's service takes to answer.
+const BUDGET: Duration = Duration::from_secs(60);
+
 /// The canonical MAC of [`device`] `n`.
 fn key(n: usize) -> String {
     format!("02:00:00:00:{:02x}:{:02x}", n >> 8, n & 0xff)
@@ -348,7 +351,7 @@ async fn a_collect_takes_the_state_from_the_statistics_alone_when_they_name_ever
     .await;
     let keys: Vec<String> = (1..=4).map(key).collect();
     let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
-    let got = api(&wire).collect(ORG, &keys).await.unwrap();
+    let got = api(&wire).collect(ORG, &keys, BUDGET).await.unwrap();
     let up: Vec<_> = got.readings.iter().map(|r| r.up).collect();
     // A word nobody has seen is not "down", and neither is none.
     assert_eq!(up, [Some(true), Some(false), None, None]);
@@ -382,7 +385,7 @@ async fn collect_absent(inventory: u16) -> crate::CloudCollected {
     .await;
     let keys: Vec<String> = [1, 2, 3, 7].map(key).to_vec();
     let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
-    api(&wire).collect(ORG, &keys).await.unwrap()
+    api(&wire).collect(ORG, &keys, BUDGET).await.unwrap()
 }
 
 #[tokio::test]
@@ -419,17 +422,67 @@ async fn a_listing_is_read_to_its_end_however_many_pages_it_takes() {
     })
     .await;
     let last = "02:00:00:00:02:bc";
-    let got = api(&wire).collect(ORG, &[last]).await.unwrap();
+    let got = api(&wire).collect(ORG, &[last], BUDGET).await.unwrap();
     assert_eq!(got.readings[0].up, Some(true));
     assert_eq!(u64::from(got.requests), u64::try_from(pages).unwrap() + 1);
+}
+
+/// A page that fails takes nothing back from the ones before it, and the requests are spent either
+/// way. The device nobody read about is not looked up as one the statistics leave out.
+#[tokio::test]
+async fn a_collect_that_stops_part_way_keeps_what_it_read_and_counts_its_requests() {
+    let (wire, seen) = serve(|t| match param(t, "page") {
+        Some(n) if n <= 2 => ok(&json!([
+            {"mac": format!("02000000{n:04x}"), "status": "connected"}
+        ])),
+        _ => Reply(500, String::new(), "{}".into()),
+    })
+    .await;
+    let keys: Vec<String> = [1, 2, 3].map(key).to_vec();
+    let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
+    let got = api(&wire).collect(ORG, &keys, BUDGET).await.unwrap();
+    let read: Vec<_> = got
+        .readings
+        .iter()
+        .map(|r| (r.key.as_str(), r.up))
+        .collect();
+    assert_eq!(read, [(keys[0], Some(true)), (keys[1], Some(true))]);
+    assert_eq!(got.failed, Some(CloudFetchError::Status(500)));
+    assert_eq!(got.requests, 3);
+    let seen = seen.lock().unwrap();
+    assert!(seen.iter().all(|h| !h.contains("/inventory")), "{seen:?}");
+}
+
+/// The same for a listing that outlasts its time.
+#[tokio::test]
+async fn a_collect_that_runs_out_of_time_keeps_what_it_read_and_counts_its_requests() {
+    let (wire, _) = serve(|t| {
+        let n = param(t, "page").unwrap_or(0);
+        ok(&json!([{"mac": format!("020000{n:06x}"), "status": "connected"}]))
+    })
+    .await;
+    let keys = [key(1), "02:00:00:ff:ff:ff".to_owned()];
+    let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
+    let budget = Duration::from_millis(500);
+    let got = api(&wire).collect(ORG, &keys, budget).await.unwrap();
+    let read: Vec<_> = got
+        .readings
+        .iter()
+        .map(|r| (r.key.as_str(), r.up))
+        .collect();
+    assert_eq!(read, [(keys[0], Some(true))]);
+    assert_eq!(got.failed, Some(CloudFetchError::Truncated));
+    assert!(got.requests > 1, "{}", got.requests);
 }
 
 #[tokio::test]
 async fn a_collect_that_is_refused_reads_nothing() {
     for status in [401, 403, 429, 500] {
         let (wire, _) = serve(move |_| Reply(status, String::new(), "{}".into())).await;
-        let got = api(&wire).collect(ORG, &[key(1).as_str()]).await;
-        assert!(got.is_err(), "{status}: {got:?}");
+        let got = api(&wire).collect(ORG, &[key(1).as_str()], BUDGET).await;
+        let got = got.unwrap();
+        assert!(got.failed.is_some() && got.readings.is_empty(), "{got:?}");
+        assert_eq!(got.requests, 1, "a refusal is counted against the token");
     }
 }
 

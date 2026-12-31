@@ -254,7 +254,7 @@ async fn restart_bus(
         .map_or_else(|| "unknown".to_owned(), |c| c.0.username.clone());
     let id = uuid::Uuid::new_v4().to_string();
     let window = super::upgrade::open_window_then_request(
-        upgrade.0,
+        std::sync::Arc::clone(&upgrade.0),
         std::sync::Arc::clone(&admin.maintenance),
         super::upgrade::Handoff {
             window_name: "Restarting the bus".to_owned(),
@@ -269,6 +269,7 @@ async fn restart_bus(
         },
     )
     .await?;
+    super::upgrade::settle_if_this_core_stays(upgrade.0, admin.0, id.clone());
     tracing::warn!(run = %id, by = %by, "bus restart requested; the bus and core will restart");
     Ok((
         axum::http::StatusCode::ACCEPTED,
@@ -380,7 +381,7 @@ async fn set_bus_remote(
         };
 
         let window = super::upgrade::hand_off(
-            upgrade,
+            std::sync::Arc::clone(&upgrade),
             std::sync::Arc::clone(&admin.maintenance),
             super::upgrade::Handoff {
                 window_name: if enabled {
@@ -393,7 +394,7 @@ async fn set_bus_remote(
                 // (ADR-050 Inc.9, decision 31).
                 window_at: super::upgrade::WindowAt::HandOff,
                 command: Command::Bus,
-                id: run_id,
+                id: run_id.clone(),
                 tag: None,
                 by: run_by,
                 now: chrono::Utc::now().timestamp(),
@@ -402,6 +403,7 @@ async fn set_bus_remote(
             },
         )
         .await?;
+        super::upgrade::settle_if_this_core_stays(upgrade, admin, run_id);
         Ok::<_, ApiError>((window, poller_secret, ca_certificate))
     };
     let (window, poller_secret, ca_certificate) = tokio::spawn(change).await.map_err(|e| {
@@ -826,7 +828,9 @@ mod tests {
     #[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
     #[ignore = "needs DATABASE_URL"]
     async fn restarting_the_bus_hands_over_a_restart_and_keeps_the_certificate(pool: sqlx::PgPool) {
-        use crate::api::tests_support::{account_token, live_state_with_upgrade_dir, send};
+        use crate::api::tests_support::{
+            a_refused_run_gives_monitoring_back, account_token, live_state_with_upgrade_dir, send,
+        };
         let dir = std::env::temp_dir().join(format!("yagra-bus-api-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).expect("make the hand-off dir");
         let heartbeat = |declared: &str| {
@@ -875,6 +879,14 @@ mod tests {
             reissued["certificate"]["fingerprint_sha256"],
             "the restart reissued the certificate the sites were just given"
         );
+        a_refused_run_gives_monitoring_back(&st, &dir, &body).await;
+
+        // The switch hands over through the same procedure, and owes the same.
+        let path = "/api/v1/settings/bus/remote";
+        let off = Some(serde_json::json!({ "enabled": false, "names": [] }));
+        let (status, body) = send(&st, "PUT", path, &tok, off).await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+        a_refused_run_gives_monitoring_back(&st, &dir, &body).await;
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -52,10 +52,6 @@ pub(super) fn routes() -> Router<ApiState> {
         )
 }
 
-/// How long the watcher below waits for the updater to finish before it stops watching. The change
-/// recreates one container; the fleet-wide window's own bound is the backstop past this.
-const SETTLE_WAIT: Duration = Duration::from_secs(300);
-const SETTLE_TICK: Duration = Duration::from_secs(2);
 /// How often [`start`] looks for a fresh install's pending NetFlow close.
 const PENDING_TICK: Duration = Duration::from_secs(30);
 
@@ -404,8 +400,7 @@ async fn change(
         // that fails still leaves the run watched.
         let watched = Arc::clone(&admin);
         tokio::spawn(async move {
-            let outcome =
-                settle_when_done(&upgrade, &watched.audit, &*watched.maintenance, &run_id).await;
+            let outcome = super::upgrade::settle_when_done(&upgrade, &watched, &run_id).await;
             if outcome == Some(false) {
                 put_back(kind, &watched, before, &run_id).await;
             }
@@ -534,36 +529,6 @@ async fn close_fresh_netflow(admin: &Arc<AdminState>, upgrade: &Arc<UpgradeRepo>
             }
         }
     }
-}
-
-/// Wait until the updater has reported an outcome for run `id`, then settle it. Returns whether the
-/// run succeeded, or `None` when it reported nothing in time.
-///
-/// `settle_finished_run` settles whatever the last run is, so it is called only once that run is
-/// ours and finished — before the updater picks the request up, the last run is the previous one,
-/// already claimed, and settling then would return without closing anything.
-async fn settle_when_done(
-    upgrade: &UpgradeRepo,
-    audit: &yagra_auth::audit::AuditRepo,
-    maintenance: &dyn yagra_ops::UpgradeWindows,
-    id: &str,
-) -> Option<bool> {
-    let deadline = tokio::time::Instant::now() + SETTLE_WAIT;
-    while tokio::time::Instant::now() < deadline {
-        if let Some(run) = upgrade.last_run().filter(|r| r.id == id && !r.is_running()) {
-            upgrade.settle_finished_run(audit, maintenance).await;
-            return Some(run_succeeded(&run.state));
-        }
-        tokio::time::sleep(SETTLE_TICK).await;
-    }
-    tracing::warn!(run = %id, "the flow reception change reported no outcome; its window expires on its own");
-    None
-}
-
-/// Whether a finished run's `state` means the change was applied. `failed` and `rejected` both mean
-/// the poller still runs what it ran before.
-fn run_succeeded(state: &str) -> bool {
-    state == "succeeded"
 }
 
 #[cfg(test)]
@@ -808,14 +773,6 @@ mod tests {
             tokio::time::sleep(std::time::Duration::from_millis(200)).await;
         }
         let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn only_a_succeeded_run_counts_as_applied() {
-        assert!(super::run_succeeded("succeeded"));
-        for state in ["failed", "rejected", "running", ""] {
-            assert!(!super::run_succeeded(state), "{state}");
-        }
     }
 
     /// The pending close is taken once however many callers race for it, and put back when the

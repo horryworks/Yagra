@@ -306,6 +306,42 @@ pub(crate) async fn live_state_with_upgrade_dir(
     live_state_with(pool, None, Some(dir), None, Vec::new(), None, None).await
 }
 
+/// The updater refuses the run `accepted` names, so this core is not recreated and no booting core
+/// settles it. Its fleet-wide window has to be closed from here: until it is, nothing is judged.
+pub(crate) async fn a_refused_run_gives_monitoring_back(
+    st: &ApiState,
+    dir: &std::path::Path,
+    accepted: &serde_json::Value,
+) {
+    let run = accepted["id"].as_str().expect("a run id");
+    let admin = st.admin.as_ref().expect("live state has an AdminState");
+    let open = || async {
+        let windows = admin.maintenance.active_windows().await;
+        let windows = windows.expect("the open windows");
+        windows
+            .iter()
+            .any(|w| w.0 == crate::alerts::maintenance::WindowScope::System)
+    };
+    assert!(open().await, "the change opened no window");
+    let now = super::util::now_unix_s();
+    std::fs::write(
+        dir.join("status.json"),
+        format!(
+            r#"{{"id":"{run}","command":"bus","target":null,"state":"rejected","step":"request","message":"refused","started_at":{now},"finished_at":{now},"requested_by":"u"}}"#
+        ),
+    )
+    .expect("write the status");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while open().await {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "a refused run left the fleet-wide window open"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    }
+    let _ = std::fs::remove_file(dir.join("request"));
+}
+
 /// [`live_state`], with the deployment-wide SNMP community the scheduler falls back to.
 ///
 /// Its own entry point rather than a parameter on `live_state` so no existing call site changes,

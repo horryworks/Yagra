@@ -12,17 +12,19 @@ use yagra_common::{
     METRIC_WLAN_AP_CLIENT_COUNT, METRIC_WLAN_AP_CPU_PCT, METRIC_WLAN_AP_MEM_PCT,
     METRIC_WLAN_AP_SSID_COUNT,
 };
-use yagra_transport::{CloudFetchError, CloudRadio, CloudReading};
+use yagra_transport::{CloudRadio, CloudReading};
 
 /// Ask the service about the organization's devices.
 ///
 /// The report goes **first**: core releases the collect's flight on it. A device the service says
 /// nothing usable about is [`CheckOutcome::Error`], which core reads as unknown and never as down. One
 /// whose read failed has no result at all, and keeps the state it had.
+///
+/// `now` is asked once the service has answered: see [`super::meraki::execute_meraki`].
 pub async fn execute_cloud(
     job: &PollJob,
     transport: &dyn Transport,
-    at_unix_ms: i64,
+    now: impl Fn() -> i64,
 ) -> Vec<PollResult> {
     let CheckSpec::CloudCollect(check) = &job.check else {
         return Vec::new();
@@ -39,14 +41,14 @@ pub async fn execute_cloud(
         token: &check.token,
         org_id: &check.org_id,
         keys: &keys,
+        budget: check.budget(),
     };
     let timeout = Duration::from_millis(u64::from(check.timeout_ms));
-    let got = tokio::time::timeout(check.budget(), transport.collect_cloud(spec, timeout)).await;
-    let (readings, failure, requests) = match got {
-        Ok(Ok(got)) => (got.readings, got.failed, got.requests),
-        Ok(Err(why)) => (Vec::new(), Some(why), 0),
-        Err(_) => (Vec::new(), Some(CloudFetchError::Truncated), 0),
+    let (readings, failure, requests) = match transport.collect_cloud(spec, timeout).await {
+        Ok(got) => (got.readings, got.failed, got.requests),
+        Err(why) => (Vec::new(), Some(why), 0),
     };
+    let at_unix_ms = now();
     if let Some(why) = failure {
         tracing::warn!(
             job_id = %job.job_id, org = %check.org, error = %why, "cloud collect failed"
@@ -147,7 +149,7 @@ mod tests {
 
     async fn run(answer: Result<CloudCollected, CloudFetchError>) -> Vec<PollResult> {
         let transport = FakeTransport::reachable(1.0).with_cloud(answer);
-        execute_cloud(&job(), &transport, 5).await
+        execute_cloud(&job(), &transport, || 5).await
     }
 
     fn reading(key: &str, up: Option<bool>) -> CloudReading {
@@ -286,6 +288,24 @@ mod tests {
         assert_eq!(got.len(), 1);
         let report = got[0].cloud_collect.as_ref().expect("the report");
         assert_eq!(report.failure.as_deref(), Some("auth"));
+    }
+
+    /// Large organizations take up to half an hour to read, and core shows no reading older than
+    /// that: a result is stamped when the service has answered, not when it was asked.
+    #[tokio::test]
+    async fn results_are_stamped_once_the_read_is_over() {
+        let transport = FakeTransport::reachable(1.0)
+            .with_cloud(Ok(CloudCollected {
+                readings: vec![reading("a", Some(true))],
+                failed: None,
+                requests: 1,
+            }))
+            .answering_an_organization_after(Duration::from_millis(200));
+        let began = std::time::Instant::now();
+        let now = || i64::try_from(began.elapsed().as_millis()).unwrap();
+        let got = execute_cloud(&job(), &transport, now).await;
+        assert_eq!(got.len(), 2);
+        assert!(got.iter().all(|r| r.at_unix_ms >= 200), "{got:?}");
     }
 
     #[tokio::test]

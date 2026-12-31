@@ -81,10 +81,13 @@ fn tier_verdict(tier: MerakiTier, samples: &[Sample]) -> (CheckOutcome, bool, bo
 /// inlined serial→node_id map) so the whole consume/write/alert spine works unchanged. A device the
 /// API reports but that we didn't import is simply skipped (scope enforced at fan-out). Metrics are
 /// gauges (ADR-012 exception — the source pre-aggregates); uplinks become interface inventory rows.
+///
+/// `now` is asked once the Dashboard has answered, and stamps every result. A large organization
+/// takes up to half an hour to read, and core shows no reading older than that.
 pub async fn execute_meraki(
     job: &PollJob,
     transport: &dyn Transport,
-    at_unix_ms: i64,
+    now: impl Fn() -> i64,
 ) -> Vec<PollResult> {
     let CheckSpec::MerakiCollect(check) = &job.check else {
         return Vec::new();
@@ -105,6 +108,7 @@ pub async fn execute_meraki(
         }
         Err(err) => (MerakiCollected::default(), Some(err)),
     };
+    let at_unix_ms = now();
     let listing = collected.failed_listing.map(|(l, _)| l);
     if !collected.cut_short.is_empty() {
         tracing::warn!(job_id = %job.job_id, org = %check.org_id, tier = ?check.tier, listings = ?collected.cut_short, "meraki collect ended before these listings did");
@@ -391,7 +395,7 @@ mod tests {
             budget_secs: 0,
         };
         let job = PollJob::meraki_collect(Uuid::nil(), check, 300);
-        device_results(execute_meraki(&job, &transport, 42).await)
+        device_results(execute_meraki(&job, &transport, || 42).await)
     }
 
     /// The per-device results of a collect, without the report that says how it ended.
@@ -430,7 +434,7 @@ mod tests {
             budget_secs: 0,
         };
         let job = PollJob::meraki_collect(Uuid::from_u128(7), check, 300);
-        execute_meraki(&job, transport, 42).await
+        execute_meraki(&job, transport, || 42).await
     }
 
     fn one_device_up() -> Vec<yagra_transport::MerakiObservation> {
@@ -573,7 +577,7 @@ mod tests {
             },
             300,
         );
-        let results = device_results(execute_meraki(&job, &transport, 42).await);
+        let results = device_results(execute_meraki(&job, &transport, || 42).await);
         assert_eq!(results.len(), 2);
         let set = results[0].neighbors.as_ref().expect("Q2-A was listed");
         assert_eq!(
@@ -1066,7 +1070,16 @@ mod tests {
         };
         let job = PollJob::meraki_collect(Uuid::nil(), check, 300);
 
-        let results = device_results(execute_meraki(&job, &transport, 42).await);
+        let transport = transport.answering_an_organization_after(Duration::from_millis(200));
+        let began = std::time::Instant::now();
+        let asked = || {
+            assert!(
+                began.elapsed() >= Duration::from_millis(200),
+                "stamped before the answer"
+            );
+            42
+        };
+        let results = device_results(execute_meraki(&job, &transport, asked).await);
         assert_eq!(results.len(), 1, "only the imported device is emitted");
         let r = &results[0];
         assert_eq!(r.node_id, node_a);

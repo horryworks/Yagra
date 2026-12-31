@@ -159,6 +159,20 @@ impl Session {
         key: impl Fn(&R) -> Option<String>,
     ) -> Result<Vec<R>, CloudFetchError> {
         let mut rows: Vec<R> = Vec::new();
+        self.list_into(&mut rows, path, filter, exact, key).await?;
+        Ok(rows)
+    }
+
+    /// [`Self::list`], into the caller's `rows`: they hold what was read however this ends, a
+    /// future dropped at a deadline included.
+    async fn list_into<R: DeserializeOwned + Send + 'static>(
+        &self,
+        rows: &mut Vec<R>,
+        path: &str,
+        filter: &[(&str, &str)],
+        exact: bool,
+        key: impl Fn(&R) -> Option<String>,
+    ) -> Result<(), CloudFetchError> {
         let mut seen: HashSet<String> = HashSet::new();
         let mut read = 0usize;
         for page in 1u32.. {
@@ -188,12 +202,12 @@ impl Session {
             }
             seen.extend(here);
             match answer.total {
-                Some(total) if read == total => return Ok(rows),
+                Some(total) if read == total => return Ok(()),
                 Some(total) if ended || read > total => {
                     tracing::warn!(path, total, read, "mist listing does not add up");
                     return Err(CloudFetchError::Truncated);
                 }
-                None if ended => return Ok(rows),
+                None if ended => return Ok(()),
                 _ => {}
             }
         }
@@ -241,7 +255,8 @@ impl Session {
             )
             .await?;
         // The inventory names no address.
-        let stats = self.stats(&org).await?;
+        let mut stats = Vec::new();
+        self.stats_into(&mut stats, &org).await?;
         Ok(CloudInventory {
             requests: self.requests.load(Ordering::Relaxed),
             ..assemble(sites, devices, stats)
@@ -249,8 +264,9 @@ impl Session {
     }
 
     /// Every device's statistics. Without `type` Mist answers access points alone.
-    async fn stats(&self, org: &str) -> Result<Vec<StatsRow>, CloudFetchError> {
-        self.list(
+    async fn stats_into(&self, rows: &mut Vec<StatsRow>, org: &str) -> Result<(), CloudFetchError> {
+        self.list_into(
+            rows,
             &format!("/api/v1/orgs/{org}/stats/devices"),
             &[("type", "all")],
             false,
@@ -326,20 +342,28 @@ impl Session {
     /// What the asked-for devices are doing.
     ///
     /// The specification does not say whether a device that has been gone for long stays in the
-    /// statistics, so one they leave out is looked up in the inventory, which is read only then.
+    /// statistics, so one they leave out is looked up in the inventory, which is read only then, and
+    /// only when the statistics were read to their end: a device on a page nobody read is not left
+    /// out of them.
+    ///
+    /// A read that fails or outlasts `budget` keeps what came before it and says how many requests
+    /// it took: they are spent, and core works the interval out from them (ADR-299 Inc.1).
     pub(crate) async fn collect(
         &self,
         org_id: &str,
         keys: &[&str],
+        budget: Duration,
     ) -> Result<CloudCollected, CloudFetchError> {
         let org = checked_id(org_id)?;
-        let stats: HashMap<String, StatsRow> = self
-            .stats(&org)
-            .await?
+        let deadline = tokio::time::Instant::now() + budget;
+        let mut rows: Vec<StatsRow> = Vec::new();
+        let read = before(deadline, self.stats_into(&mut rows, &org)).await;
+        let stats: HashMap<String, StatsRow> = rows
             .into_iter()
             .filter_map(|s| Some((s.key()?, s)))
             .collect();
         let mut out = CloudCollected {
+            failed: read.err(),
             requests: self.requests.load(Ordering::Relaxed),
             ..CloudCollected::default()
         };
@@ -377,17 +401,12 @@ impl Session {
         if !odd.is_empty() {
             tracing::warn!(words = ?odd, "mist gave devices a status this build does not know");
         }
-        if absent.is_empty() {
+        if absent.is_empty() || out.failed.is_some() {
             return Ok(out);
         }
-        let listed: Result<Vec<InventoryRow>, _> = self
-            .list(
-                &format!("/api/v1/orgs/{org}/inventory"),
-                &[],
-                false,
-                InventoryRow::key,
-            )
-            .await;
+        let path = format!("/api/v1/orgs/{org}/inventory");
+        let listed: Result<Vec<InventoryRow>, _> =
+            before(deadline, self.list(&path, &[], false, InventoryRow::key)).await;
         out.requests = self.requests.load(Ordering::Relaxed);
         match listed {
             Ok(rows) => {
@@ -409,6 +428,16 @@ impl Session {
         }
         Ok(out)
     }
+}
+
+/// `read`, cut at `deadline`: a listing that ran out of time did not run to its end.
+async fn before<T>(
+    deadline: tokio::time::Instant,
+    read: impl std::future::Future<Output = Result<T, CloudFetchError>>,
+) -> Result<T, CloudFetchError> {
+    tokio::time::timeout_at(deadline, read)
+        .await
+        .unwrap_or(Err(CloudFetchError::Truncated))
 }
 
 /// How long [`Session::shapes`] goes on starting reads.

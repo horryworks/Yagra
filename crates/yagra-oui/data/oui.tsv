@@ -4,7 +4,7 @@
 #   https://standards-oui.ieee.org/oui28/mam.csv
 #   https://standards-oui.ieee.org/oui36/oui36.csv
 # fetched: 2026-12-31
-# counts: MA-L=40698 MA-L-repeats-dropped=3 MA-M=6691 MA-S=7343 withheld=3
+# counts: MA-L=40699 MA-L-repeats-dropped=3 MA-M=6691 MA-S=7343 withheld=3
 000000	XEROX CORPORATION
 000001	XEROX CORPORATION
 000002	XEROX CORPORATION
@@ -44147,6 +44147,7 @@ B0285B	JUHUA Technology Inc.
 B02A1F	Wingtech Group (HongKong）Limited
 B02A43	Google, Inc.
 B02B64	Cisco Systems, Inc
+B02BA5	Energy Quotient
 B02EBA	Earda Technologies co Ltd
 B02EE0	Huawei Device Co., Ltd.
 B02F20	VIM technology CO., LTD.

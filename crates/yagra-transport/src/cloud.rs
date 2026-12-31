@@ -177,9 +177,9 @@ pub struct CloudCollected {
     /// One per device asked for that the service was asked about. One left out by [`Self::failed`]
     /// is absent.
     pub readings: Vec<CloudReading>,
-    /// Why a second read, for the devices the first did not name, failed.
+    /// Why the read stopped before its end. What it had read by then is in [`Self::readings`].
     pub failed: Option<CloudFetchError>,
-    /// How many requests it took.
+    /// How many requests it took, a failed one included.
     pub requests: u32,
 }
 
@@ -192,6 +192,8 @@ pub struct CloudCollectSpec<'a> {
     pub org_id: &'a str,
     /// By canonical MAC, or by the service's id for a device with none.
     pub keys: &'a [&'a str],
+    /// How long the whole collect may take.
+    pub budget: Duration,
 }
 
 /// One service's API, as one token sees it.
@@ -244,14 +246,19 @@ impl CloudApi<'_> {
         }
     }
 
-    /// What an organization's devices are doing. `keys` names the ones asked for.
+    /// What an organization's devices are doing. `keys` names the ones asked for, and `budget` is how
+    /// long the whole read may take. `Err` is a read that never started.
     pub async fn collect(
         &self,
         org_id: &str,
         keys: &[&str],
+        budget: Duration,
     ) -> Result<CloudCollected, CloudFetchError> {
         match self.provider {
-            CloudProvider::Mist => mist::Session::new(self)?.collect(org_id, keys).await,
+            CloudProvider::Mist => {
+                let session = mist::Session::new(self)?;
+                session.collect(org_id, keys, budget).await
+            }
         }
     }
 }

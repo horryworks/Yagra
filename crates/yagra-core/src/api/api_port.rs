@@ -6,7 +6,7 @@
 //! and is published on every host address unless `YAGRA_API_BIND` says otherwise. That variable lives
 //! in the host's `.env`, which only the updater sidecar can write, so changing it is a hand-off like
 //! the bus switch (`api/bus.rs`): a fleet-wide window first, then the request. **Core itself is
-//! recreated**, so the booting core settles the run, not this one.
+//! recreated**, so the booting core settles the run, and this one only when it is still here.
 //!
 //! The state is read from the environment and stored nowhere: a second copy could disagree with what
 //! the composition really published.
@@ -145,7 +145,7 @@ async fn set_api_port(
         .map_or_else(|| "unknown".to_owned(), |c| c.0.username.clone());
     let id = uuid::Uuid::new_v4().to_string();
     let window = super::upgrade::open_window_then_request(
-        upgrade.0,
+        std::sync::Arc::clone(&upgrade.0),
         std::sync::Arc::clone(&admin.maintenance),
         super::upgrade::Handoff {
             window_name: if body.http_open {
@@ -168,6 +168,7 @@ async fn set_api_port(
         },
     )
     .await?;
+    super::upgrade::settle_if_this_core_stays(upgrade.0, admin.0, id.clone());
     tracing::warn!(run = %id, http_open = body.http_open, by = %by, "HTTP API port change requested; core will restart");
     Ok((
         StatusCode::ACCEPTED,
@@ -305,6 +306,7 @@ mod tests {
         for line in ["command=api-port\n", "reception_mode=off\n"] {
             assert!(request.contains(line), "no `{line:?}`:\n{request}");
         }
+        crate::api::tests_support::a_refused_run_gives_monitoring_back(&st, &dir, &json).await;
         let _ = std::fs::remove_dir_all(&dir);
     }
 

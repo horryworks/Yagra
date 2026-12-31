@@ -594,7 +594,7 @@ impl Transport for LiveTransport {
             timeout,
             wire,
         }
-        .collect(spec.org_id, spec.keys)
+        .collect(spec.org_id, spec.keys, spec.budget)
         .await
     }
 }

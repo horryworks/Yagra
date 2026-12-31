@@ -161,11 +161,10 @@ pub async fn run_stream<S>(
                     // Snapshot the poll span's context once; every fanned-out result carries it so
                     // core's ingest spans all join this trace.
                     let ctx = yagra_telemetry::current_trace_context();
-                    let at = now_unix_ms();
                     let results = if matches!(job.check, CheckSpec::CloudCollect(_)) {
-                        execute_cloud(&job, transport.as_ref(), at).await
+                        execute_cloud(&job, transport.as_ref(), now_unix_ms).await
                     } else {
-                        execute_meraki(&job, transport.as_ref(), at).await
+                        execute_meraki(&job, transport.as_ref(), now_unix_ms).await
                     };
                     let mut pace = tokio::time::interval(ORG_RESULTS_EVERY);
                     pace.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);

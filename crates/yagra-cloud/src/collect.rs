@@ -168,7 +168,12 @@ impl CloudCollects {
         // Only an answer to the read that is out: this number decides when the next one is sent.
         if asked && report.requests > 0 {
             let mut spent = self.spent.lock().expect("cloud requests poisoned");
-            spent.entry(report.org).or_default().collect = report.requests;
+            let whole = &mut spent.entry(report.org).or_default().collect;
+            // A read that failed stopped part way, so a whole one takes at least as many.
+            *whole = match report.failure {
+                Some(_) => report.requests.max(*whole),
+                None => report.requests,
+            };
         }
         match report.failure.as_deref() {
             None => {

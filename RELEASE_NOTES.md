@@ -63,6 +63,11 @@
 - **Switching remote pollers, sFlow or NetFlow on or off no longer changes the version.** The restart
   behind these switches took the version from the host's `.env`, which an upgrade does not update, so
   it could bring up an older or a newer release. It now keeps the version that is running.
+- **Monitoring resumes at once when a bus change is refused.** If the updater refused to turn remote
+  pollers on or off, or failed before restarting anything, the maintenance window stayed open and nothing
+  raised an alert until it expired. The window now closes as soon as the updater reports.
+- **A Juniper Mist read that stops part way keeps what it read.** It used to update none of the
+  organization's devices.
 
 ## v0.3.117 — Juniper Mist monitored as a Beta, a Support screen that sends the developers a report and shows their answer, and a search that finds the switch port a host is plugged into
 

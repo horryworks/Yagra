@@ -807,6 +807,8 @@ pub struct FakeTransport {
     pub meraki_refused: Option<MerakiFetchError>,
     /// What every cloud collect answers.
     pub cloud: Result<CloudCollected, CloudFetchError>,
+    /// How long every Meraki and cloud collect takes to answer.
+    pub organization_delay: Duration,
     /// A listing of every Meraki collect that failed while the others answered (ADR-164 decision 25).
     pub meraki_failed_listing: Option<(yagra_common::MerakiListing, MerakiFetchError)>,
     /// The chain every DNS resolution returns.
@@ -1138,6 +1140,7 @@ impl FakeTransport {
             meraki_stopped: None,
             meraki_refused: None,
             cloud: Ok(CloudCollected::default()),
+            organization_delay: Duration::ZERO,
             meraki_failed_listing: None,
             asked: Arc::new(Mutex::new(Vec::new())),
             snmp_get_error: None,
@@ -1185,6 +1188,7 @@ impl FakeTransport {
             meraki_stopped: None,
             meraki_refused: None,
             cloud: Ok(CloudCollected::default()),
+            organization_delay: Duration::ZERO,
             meraki_failed_listing: None,
             asked: Arc::new(Mutex::new(Vec::new())),
             snmp_get_error: None,
@@ -1353,6 +1357,13 @@ impl FakeTransport {
     #[must_use]
     pub fn with_cloud(mut self, answer: Result<CloudCollected, CloudFetchError>) -> Self {
         self.cloud = answer;
+        self
+    }
+
+    /// Make every Meraki and cloud collect take this long to answer.
+    #[must_use]
+    pub fn answering_an_organization_after(mut self, delay: Duration) -> Self {
+        self.organization_delay = delay;
         self
     }
 
@@ -1557,6 +1568,7 @@ impl Transport for FakeTransport {
         _spec: &MerakiCollectSpec,
         _timeout: Duration,
     ) -> Result<MerakiCollected, MerakiFetchError> {
+        tokio::time::sleep(self.organization_delay).await;
         if let Some(why) = self.meraki_refused {
             return Err(why);
         }
@@ -1573,6 +1585,7 @@ impl Transport for FakeTransport {
         _spec: CloudCollectSpec<'_>,
         _timeout: Duration,
     ) -> Result<CloudCollected, CloudFetchError> {
+        tokio::time::sleep(self.organization_delay).await;
         self.cloud.clone()
     }
 }
