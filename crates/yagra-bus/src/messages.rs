@@ -2548,7 +2548,7 @@ pub struct SnmpMetaColumn {
 /// [`yagra_common::is_meraki_api_host`] (validated on every request incl. pagination links) so it
 /// cannot be exfiltrated. `devices` is the serial→node_id map (built from `meraki_devices`) the
 /// stateless poller needs to attribute each API row to a node.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct MerakiCollectCheck {
     /// The Meraki organizationId (the API path segment).
     pub org_id: String,
@@ -2627,6 +2627,47 @@ pub struct MerakiCollectCheck {
     /// 0, and a core from before it, mean [`MERAKI_COLLECT_MAX`].
     #[serde(default)]
     pub budget_secs: u32,
+}
+
+/// By hand so the key cannot reach a log through `{:?}`. Destructured whole, so a new field has to
+/// be placed here.
+impl std::fmt::Debug for MerakiCollectCheck {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let Self {
+            org_id,
+            meraki_org_uuid,
+            tier,
+            base_url,
+            api_key: _,
+            devices,
+            network_ids,
+            per_page,
+            target_rps,
+            timeout_ms,
+            port_names,
+            ssid_statuses,
+            ssid_only,
+            neighbors,
+            budget_secs,
+        } = self;
+        f.debug_struct("MerakiCollectCheck")
+            .field("org_id", org_id)
+            .field("meraki_org_uuid", meraki_org_uuid)
+            .field("tier", tier)
+            .field("base_url", base_url)
+            .field("api_key", &"<redacted>")
+            .field("devices", devices)
+            .field("network_ids", network_ids)
+            .field("per_page", per_page)
+            .field("target_rps", target_rps)
+            .field("timeout_ms", timeout_ms)
+            .field("port_names", port_names)
+            .field("ssid_statuses", ssid_statuses)
+            .field("ssid_only", ssid_only)
+            .field("neighbors", neighbors)
+            .field("budget_secs", budget_secs)
+            .finish()
+    }
 }
 
 const fn default_meraki_per_page() -> u32 {
@@ -4019,7 +4060,7 @@ mod tests {
                 meraki_org_uuid: Uuid::nil(),
                 tier: MerakiTier::Uplink,
                 base_url: "https://api.meraki.com".into(),
-                api_key: "REDACTED".into(),
+                api_key: "k-plaintext".into(),
                 devices: vec![MerakiDeviceRef {
                     serial: "Q2XX-XXXX-XXXX".into(),
                     node_id: NodeId::from(Uuid::nil()),
@@ -4039,6 +4080,11 @@ mod tests {
         let json = serde_json::to_string(&job).unwrap();
         assert!(json.contains("\"kind\":\"meraki_collect\""));
         assert!(json.contains("\"tier\":\"uplink\""));
+        // The key travels, and `{:?}` of the whole job does not show it.
+        assert!(json.contains("k-plaintext"));
+        let debug = format!("{job:?}");
+        assert!(debug.contains("api_key: \"<redacted>\""), "{debug}");
+        assert!(!debug.contains("k-plaintext"), "{debug}");
         let back: PollJob = serde_json::from_str(&json).unwrap();
         assert_eq!(job, back);
         // Sentinels: node_id carries the org handle; target is unspecified (the collector uses

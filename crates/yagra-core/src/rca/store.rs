@@ -160,6 +160,8 @@ pub struct NewReport<'a> {
     pub node_id: Uuid,
     pub check_id: Uuid,
     pub context_digest: &'a str,
+    /// What the caller it was written for may see; only an equal key is handed the report.
+    pub scope_key: &'a str,
     pub provider: &'a str,
     pub model: &'a str,
     pub summary: &'a str,
@@ -350,8 +352,10 @@ impl RcaRepo {
     // ── Reports ─────────────────────────────────────────────────────────────────────────────
 
     /// The newest report explaining one incident — the node it was filed under (the root cause,
-    /// not the node clicked), the check, and the language it was written in. The TTL comparison is
-    /// the caller's.
+    /// not the node clicked), the check, the language it was written in, and what its caller could
+    /// see. The TTL comparison is the caller's.
+    ///
+    /// A row from before `scope_key` existed has NULL there and matches nobody.
     ///
     /// ⚠️ This replaced a lookup by context digest (ADR-172 decision 3). The digest changes whenever
     /// the evidence does, and during an outage it does most minutes — so an explanation generated
@@ -363,17 +367,20 @@ impl RcaRepo {
         node_id: Uuid,
         check_id: Uuid,
         language: super::prompt::Language,
+        scope_key: &str,
     ) -> anyhow::Result<Option<RcaReport>> {
         let language = serde_json::to_value(language)?;
         let row = sqlx::query(
             "SELECT id, node_id, check_id, provider, model, summary, body, generated_at, created_by \
              FROM rca_reports \
              WHERE node_id = $1 AND check_id = $2 AND body->'language' = $3 \
+               AND scope_key = $4 \
              ORDER BY generated_at DESC LIMIT 1",
         )
         .bind(node_id)
         .bind(check_id)
         .bind(language)
+        .bind(scope_key)
         .fetch_optional(&self.pool)
         .await?;
         row.as_ref().map(row_to_report).transpose()
@@ -400,8 +407,9 @@ impl RcaRepo {
         let id = Uuid::new_v4();
         let row = sqlx::query(
             "INSERT INTO rca_reports \
-             (id, node_id, check_id, context_digest, provider, model, summary, body, created_by) \
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) \
+             (id, node_id, check_id, context_digest, provider, model, summary, body, created_by, \
+              scope_key) \
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) \
              RETURNING id, node_id, check_id, provider, model, summary, body, generated_at, created_by",
         )
         .bind(id)
@@ -413,6 +421,7 @@ impl RcaRepo {
         .bind(new.summary)
         .bind(&new.body)
         .bind(new.created_by)
+        .bind(new.scope_key)
         .fetch_one(&self.pool)
         .await?;
         row_to_report(&row)
@@ -807,5 +816,47 @@ mod tests {
             repo.configured().await.unwrap().unwrap().provider.base_url,
             ""
         );
+    }
+
+    /// A stored report comes back only to a caller with the key it was written under, and a row from
+    /// before the key existed comes back to nobody.
+    #[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn a_report_is_found_only_under_the_scope_it_was_written_for(pool: sqlx::PgPool) {
+        use crate::rca::prompt::Language;
+        let repo = RcaRepo::new(pool.clone(), yagra_base::pgtest::kek());
+        let node = yagra_base::pgtest::node(&pool, "sw-1", 1, None).await;
+        let check = Uuid::from_u128(7);
+        let stored = repo
+            .insert(&NewReport {
+                node_id: node,
+                check_id: check,
+                context_digest: "d",
+                scope_key: "all",
+                provider: "gemini",
+                model: "a-model",
+                summary: "s",
+                body: serde_json::json!({ "language": Language::from_tag("en") }),
+                created_by: "admin",
+            })
+            .await
+            .unwrap();
+        let find = |key: &'static str| {
+            let repo = &repo;
+            async move {
+                repo.latest_for_incident(node, check, Language::from_tag("en"), key)
+                    .await
+                    .unwrap()
+                    .map(|r| r.id)
+            }
+        };
+        assert_eq!(find("all").await, Some(stored.id));
+        assert_eq!(find("groups:x").await, None, "another scope's report");
+
+        sqlx::query("UPDATE rca_reports SET scope_key = NULL")
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert_eq!(find("all").await, None, "written before the key existed");
     }
 }

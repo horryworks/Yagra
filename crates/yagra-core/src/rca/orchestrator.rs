@@ -9,7 +9,8 @@
 //! Three things bound what an operator's click can cost, and they are deliberately different
 //! mechanisms because they fail differently:
 //!
-//! * **The cache** removes the call entirely. The same incident within the TTL ⇒ the stored report
+//! * **The cache** removes the call entirely. The same incident within the TTL, asked by a caller who
+//!   sees the same folders ([`scope_key`]) ⇒ the stored report
 //!   (ADR-172 decision 3 — it was the same *evidence* until then, which during an outage changes most
 //!   minutes).
 //!   Beyond saving money this is a *correctness* property: model output is non-deterministic, and
@@ -158,8 +159,9 @@ struct CachedClient {
 /// What a generation hands back, to every caller waiting on it.
 type Outcome = Result<RcaReport, Arc<RcaError>>;
 
-/// One incident's explanation: the node it is filed under, the check, the language.
-type RunKey = (uuid::Uuid, uuid::Uuid, Language);
+/// One incident's explanation: the node it is filed under, the check, the language, and what the
+/// caller may see ([`scope_key`]) — the agent reads under that scope, so its answer belongs to it.
+type RunKey = (uuid::Uuid, uuid::Uuid, Language, String);
 
 /// A generation any number of callers can wait on. It runs in a task of its own, so dropping every
 /// handle does not stop it.
@@ -391,7 +393,12 @@ impl RcaOrchestrator {
         // context stays deterministic and the digest keeps working as a record of what was asked.
         let agentic = self.max_turns > 1;
         let digest = digest_of(&ctx, &config, req.language, agentic);
-        let key: RunKey = (ctx.root_node_id, req.check.0, req.language);
+        let key: RunKey = (
+            ctx.root_node_id,
+            req.check.0,
+            req.language,
+            scope_key(&req.scope),
+        );
 
         // The cache check comes before admission on purpose: a served-from-store report costs
         // nothing external, so charging it against the rate limit would punish the cheap path.
@@ -400,7 +407,11 @@ impl RcaOrchestrator {
         // the evidence, which during an outage is most minutes, so a report generated after the
         // dialog was closed would be billed again on reopening instead of shown.
         if !req.force {
-            if let Some(mut hit) = self.repo.latest_for_incident(key.0, key.1, key.2).await? {
+            if let Some(mut hit) = self
+                .repo
+                .latest_for_incident(key.0, key.1, key.2, &key.3)
+                .await?
+            {
                 if self.is_fresh(&hit, now_s) {
                     hit.cached = true;
                     metrics::counter!("yagra_rca_reports_total", "cached" => "true").increment(1);
@@ -524,6 +535,7 @@ impl RcaOrchestrator {
                 node_id: ctx.root_node_id,
                 check_id: req.check.0,
                 context_digest: digest,
+                scope_key: &scope_key(&req.scope),
                 provider: config.kind.as_str(),
                 model: &config.provider.model,
                 summary: &answer.summary,
@@ -725,6 +737,23 @@ fn config_fingerprint(config: &ActiveConfig) -> String {
             .as_bytes(),
     );
     hex(&h.finalize())
+}
+
+/// Who may be handed a report: the callers who see exactly what the one it was written for sees.
+///
+/// Equality, not containment. A report written under a narrower scope would be safe to show a wider
+/// one, but it was written without evidence the wider caller could have had.
+fn scope_key(scope: &crate::api::scope::NodeScope) -> String {
+    let Some(groups) = scope.group_filter() else {
+        return "all".to_owned();
+    };
+    // Sorted and deduplicated: the order follows how the account's roots were listed.
+    let groups: std::collections::BTreeSet<_> = groups.iter().collect();
+    let mut h = Sha256::new();
+    for g in groups {
+        h.update(g.as_bytes());
+    }
+    format!("groups:{}", hex(&h.finalize()))
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -1140,5 +1169,28 @@ mod tests {
                 false,
             )
         );
+    }
+
+    /// A report is shared only between callers who see the same folders.
+    #[test]
+    fn a_report_is_keyed_by_what_its_caller_may_see() {
+        use crate::api::scope::{NodeScope, ScopeSet};
+        let (a, b) = (uuid::Uuid::from_u128(1), uuid::Uuid::from_u128(2));
+        let groups = |visible: &[uuid::Uuid]| {
+            NodeScope::Groups(Arc::new(ScopeSet {
+                visible: visible.to_vec(),
+                breadcrumb: Vec::new(),
+            }))
+        };
+        assert_eq!(scope_key(&groups(&[a, b])), scope_key(&groups(&[b, a, a])));
+        let keys = [
+            scope_key(&NodeScope::All),
+            scope_key(&NodeScope::sees_nothing()),
+            scope_key(&groups(&[a])),
+            scope_key(&groups(&[b])),
+            scope_key(&groups(&[a, b])),
+        ];
+        let distinct: std::collections::HashSet<_> = keys.iter().collect();
+        assert_eq!(distinct.len(), keys.len(), "{keys:?}");
     }
 }

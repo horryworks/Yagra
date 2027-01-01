@@ -294,7 +294,7 @@ impl std::fmt::Debug for BodyCapture {
 /// checked against [`yagra_common::is_meraki_api_host`] so no host a server names can receive the
 /// `api_key`. Where the requests physically go differs only in a lab build, and not through this
 /// spec — see [`WireOrigin`] (ADR-166).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub struct MerakiCollectSpec {
     /// The Meraki organizationId (the API path segment).
     pub org_id: String,
@@ -331,6 +331,43 @@ pub struct MerakiCollectSpec {
     pub neighbors: bool,
     /// How long the collect may keep asking. It ends there with what it has read.
     pub budget: Duration,
+}
+
+/// By hand so the key cannot reach a log through `{:?}`. Destructured whole, so a new field has to
+/// be placed here.
+impl std::fmt::Debug for MerakiCollectSpec {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let Self {
+            org_id,
+            base_url,
+            api_key: _,
+            tier,
+            network_ids,
+            per_page,
+            target_rps,
+            interval_secs,
+            port_names,
+            ssid_statuses,
+            ssid_only,
+            neighbors,
+            budget,
+        } = self;
+        f.debug_struct("MerakiCollectSpec")
+            .field("org_id", org_id)
+            .field("base_url", base_url)
+            .field("api_key", &"<redacted>")
+            .field("tier", tier)
+            .field("network_ids", network_ids)
+            .field("per_page", per_page)
+            .field("target_rps", target_rps)
+            .field("interval_secs", interval_secs)
+            .field("port_names", port_names)
+            .field("ssid_statuses", ssid_statuses)
+            .field("ssid_only", ssid_only)
+            .field("neighbors", neighbors)
+            .field("budget", budget)
+            .finish()
+    }
 }
 
 /// Raw per-device observations from a Meraki collect. The poller maps these to per-node

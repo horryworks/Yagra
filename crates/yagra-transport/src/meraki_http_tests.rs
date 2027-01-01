@@ -168,6 +168,14 @@ fn spec(tier: MerakiTier, networks: &[&str]) -> MerakiCollectSpec {
     }
 }
 
+#[test]
+fn a_collect_spec_does_not_print_its_key() {
+    let spec = spec(MerakiTier::Uplink, &[]);
+    let debug = format!("{spec:?}");
+    assert!(!debug.contains(KEY), "{debug}");
+    assert!(debug.contains("<redacted>"), "{debug}");
+}
+
 /// The logical URL of the availability collect's first page. It names no network, whichever are
 /// watched: a collect asks the whole organization and keeps the watched rows (ADR-164 decision 22).
 const AVAILABILITY: &str =

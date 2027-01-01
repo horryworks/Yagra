@@ -10,6 +10,17 @@
 
 ## Unreleased
 
+### Improvements
+- **A maintenance window opened by an AI client takes effect at once.** A window opened with the MCP tool
+  `open_maintenance` used to reach the alert engine and the screens people had open only on their next
+  refresh. Now it does so immediately, as one opened in the WebUI does.
+
+### Security
+- **An AI explanation of an alert is shared only between people who can see the same folders.** An explanation
+  is shown again for 15 minutes to anyone who asks about the same alert. Someone limited to some folders could
+  be shown one written for a person who sees the whole fleet. Two people who see different folders now each get
+  their own, so the provider may be charged twice for one alert.
+
 ## v0.3.119 — SNMP devices that answer slowly are read to the end, deleting a Meraki or Juniper Mist organization keeps other devices, and the menu shows only the screens your role can open
 
 ### Breaking changes

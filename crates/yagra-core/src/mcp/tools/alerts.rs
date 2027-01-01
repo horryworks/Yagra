@@ -20,6 +20,7 @@ use yagra_common::{NodeId, Permission};
 use super::YagraMcp;
 use crate::api::scope::NodeScope;
 use crate::mcp::dto::{AlertDto, AlertHistoryDto};
+use crate::mcp::McpIdentity;
 
 // The shared scope: the helpers in `support.rs` and the types the other domain modules declare,
 // re-exported by `mod.rs` so no file has to name where a sibling keeps a thing.
@@ -450,6 +451,18 @@ impl YagraMcp {
         {
             return deny;
         }
+        self.open_maintenance_in(p, &identity).await
+    }
+}
+
+impl YagraMcp {
+    /// [`Self::open_maintenance`] once the caller is known to be allowed: split out to be testable.
+    async fn open_maintenance_in(
+        &self,
+        p: OpenMaintenanceParams,
+        identity: &McpIdentity,
+    ) -> Result<CallToolResult, McpError> {
+        const TOOL: &str = "open_maintenance";
         let Some(admin) = self.state.admin.as_ref() else {
             return tool_unavailable(TOOL, "maintenance requires live mode");
         };
@@ -495,9 +508,12 @@ impl YagraMcp {
             .await
         {
             Ok(id) => {
+                // `/mcp` is outside `audit_mw`, which does this for the REST edge: without it the
+                // alert engine and every open screen learn of the window only on their next refresh.
+                yagra_base::config_gen::bump();
                 record_audit(
                     &self.state,
-                    &identity,
+                    identity,
                     &format!("mcp.open_maintenance node={} window={id}", p.node_id),
                     201,
                 )
@@ -618,5 +634,31 @@ mod tests {
         let body = json_of(&r);
         assert_eq!(body["available"], serde_json::json!(false));
         assert_eq!(body["reason"], "suppression state requires live mode");
+    }
+
+    /// A window opened here tells the alert engine and the open screens at once, as the REST edge
+    /// does. ⚠️ The generation is process-wide, so another test's write can hide a missing bump in a
+    /// full run; on its own this test fails without it.
+    #[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn opening_a_window_advances_the_config_generation(pool: sqlx::PgPool) {
+        let st = crate::api::tests_support::live_state(pool.clone()).await;
+        let node = yagra_base::pgtest::node(&pool, "sw-1", 1, None).await;
+        let identity = McpIdentity {
+            principal: yagra_common::Principal::new(
+                yagra_common::Role::Operator,
+                yagra_common::Scope::All,
+            ),
+            actor: "operator".to_owned(),
+        };
+        let params: OpenMaintenanceParams =
+            serde_json::from_value(serde_json::json!({ "node_id": node })).expect("params");
+        let before = yagra_base::config_gen::current();
+        let r = YagraMcp::new(st)
+            .open_maintenance_in(params, &identity)
+            .await
+            .expect("ok result");
+        assert_eq!(json_of(&r)["created"], serde_json::json!(true));
+        assert!(yagra_base::config_gen::current() > before);
     }
 }
