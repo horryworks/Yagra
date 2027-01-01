@@ -142,6 +142,14 @@ fn render_context(ctx: &IncidentContext) -> String {
             symptom
         );
     }
+    if ctx.cause_outside_scope {
+        // Without this the model reads a lone unreachable node and blames the node itself.
+        s.push_str(
+            "Yagra attributed this alert to a failure on another node, which is outside the folders \
+this operator may see and is not described here. Say that the cause lies there, and do not guess \
+which node it is.\n",
+        );
+    }
     let _ = writeln!(
         s,
         "Alert: {} / {} on metric {} — {} ago{}",
@@ -181,14 +189,21 @@ fn render_context(ctx: &IncidentContext) -> String {
     } else {
         let _ = writeln!(
             s,
-            "{} alert(s) were rolled up under this incident{}: {}",
+            "{} alert(s) were rolled up under this incident{}{}",
             ctx.dependents.total,
-            if ctx.dependents.total > ctx.dependents.named.len() {
+            if ctx.dependents.named.is_empty() {
+                // All of them are outside the caller's folders.
+                " (names withheld)".to_owned()
+            } else if ctx.dependents.total > ctx.dependents.named.len() {
                 format!(" (first {} named)", ctx.dependents.named.len())
             } else {
                 String::new()
             },
-            ctx.dependents.named.join(", ")
+            if ctx.dependents.named.is_empty() {
+                String::new()
+            } else {
+                format!(": {}", ctx.dependents.named.join(", "))
+            }
         );
     }
 
@@ -368,6 +383,7 @@ mod tests {
             window_secs: 3_600,
             root_node_id: uuid::Uuid::from_u128(1),
             node: node("core-sw-01"),
+            cause_outside_scope: false,
             alert: AlertFacts {
                 severity: "critical".to_owned(),
                 state: "unreachable".to_owned(),
@@ -537,6 +553,25 @@ mod tests {
                 || out.seed_user().contains("None —")
         );
         assert!(out.seed_user().contains("No signals were recorded"));
+    }
+
+    #[test]
+    fn a_cause_outside_the_callers_folders_is_told_to_the_model() {
+        let mut c = ctx();
+        assert!(!render_context(&c).contains("outside the folders"));
+        c.cause_outside_scope = true;
+        assert!(render_context(&c).contains("outside the folders"));
+    }
+
+    #[test]
+    fn dependents_that_may_not_be_named_still_count() {
+        let mut c = ctx();
+        c.dependents.total = 9;
+        let out = render_context(&c);
+        assert!(
+            out.contains("9 alert(s) were rolled up under this incident (names withheld)\n"),
+            "{out}"
+        );
     }
 
     #[test]

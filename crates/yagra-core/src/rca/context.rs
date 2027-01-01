@@ -6,7 +6,7 @@
 //! [`super::prompt`] turns that into text. The split is what makes the interesting parts testable
 //! without a database, and it keeps the "what may the model see" decision in one reviewable place.
 //!
-//! **Three rules govern what goes in.**
+//! **Four rules govern what goes in.**
 //!
 //! 1. **Explain the incident, not the symptom.** If the alert the operator clicked was rolled up
 //!    under an upstream failure, the context is assembled for that upstream node instead. Forty
@@ -19,6 +19,9 @@
 //! 3. **Everything is bounded.** A cascade can touch thousands of nodes and a chatty device can log
 //!    hundreds of lines a minute; every list below has a cap, and the counts survive truncation so
 //!    the model is told "20 of 380" rather than being quietly handed 20.
+//! 4. **Nothing outside the caller's folders.** The prompt and the evidence shown to the reader are
+//!    the same object, so both are bounded here (ADR-172 increment 2): a cause they may not see is
+//!    stated without naming it, and dependents they may not see are only counted.
 //!
 //! What is deliberately *not* here: interface lists, full metric series, and configuration bodies.
 //! They are large, and the timeline already carries the part that moved.
@@ -68,6 +71,9 @@ pub struct IncidentContext {
     pub root_node_id: Uuid,
     /// The node being explained — the root cause, after any roll-up hop.
     pub node: NodeFacts,
+    /// Set when the cause is on a node outside the folders the caller may see. `node` is then the
+    /// one that was asked about, and nothing else here describes the cause.
+    pub cause_outside_scope: bool,
     /// The alert on that node.
     pub alert: AlertFacts,
     /// Alerts rolled up under this one.
@@ -114,6 +120,9 @@ impl IncidentContext {
         }
         if let Some(sym) = &a.asked_about {
             let _ = writeln!(s, "asked {sym}");
+        }
+        if self.cause_outside_scope {
+            s.push_str("cause outside scope\n");
         }
         let _ = writeln!(
             s,
@@ -227,7 +236,8 @@ pub struct BreachFacts {
 /// Alerts attributed upstream to this incident.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, utoipa::ToSchema)]
 pub struct Dependents {
-    /// The named dependents, capped — see `total` for how many there actually are.
+    /// The named dependents, capped, and only those in folders the caller may see — see `total`
+    /// for how many there actually are.
     pub named: Vec<String>,
     /// How many there are in total — kept separately so truncation is visible rather than silent.
     pub total: usize,
@@ -262,6 +272,12 @@ pub struct Sources<'a> {
 /// Assemble the context for the incident containing `node`/`check`.
 ///
 /// Resolves the root cause first (rule 1 in the module docs), then gathers around *that* node.
+///
+/// **Only what the caller may see is read**, and `visible` answers that for one node. A cause they
+/// may not see is not hopped to: the node that was asked about is described instead, and
+/// [`IncidentContext::cause_outside_scope`] says why. This bounds the prompt and the evidence shown
+/// to the reader alike (ADR-172 increment 2).
+///
 /// Every source is best-effort: a store that is unavailable contributes nothing rather than failing
 /// the request, because a partial explanation beats no explanation. The one exception is the node
 /// itself — without it there is no incident to describe.
@@ -270,6 +286,7 @@ pub struct Sources<'a> {
 /// Returns operator-facing text when the node cannot be read or does not exist.
 pub async fn gather(
     src: &Sources<'_>,
+    visible: &(dyn Fn(NodeId) -> bool + Send + Sync),
     node: NodeId,
     check: yagra_common::CheckId,
     window_secs: i64,
@@ -284,7 +301,8 @@ pub async fn gather(
 
     // Rule 1: hop to the cause. The alert's own `root_cause` is what outage grouping already
     // decided (ADR-236), so this agrees with the notification the operator received.
-    let root_id = asked.as_ref().and_then(|a| a.root_cause).unwrap_or(node);
+    let (root_id, cause_outside_scope) =
+        node_to_explain(node, asked.as_ref().and_then(|a| a.root_cause), visible);
     let asked_about_symptom = root_id != node;
 
     let root_node = src
@@ -337,7 +355,7 @@ pub async fn gather(
             crate::inventory::tagres::TagResolver::empty()
         }
     };
-    let dependents = roll_up_dependents(&active, root_id, &names_of(src, &active).await);
+    let dependents = roll_up_dependents(&active, root_id, &names_of(src, &active).await, visible);
     let timeline = src
         .analysis
         .incident_signals(
@@ -355,11 +373,26 @@ pub async fn gather(
         window_secs,
         root_node_id: uuid_of(root_id),
         node: NodeFacts::from_node(&root_node, &tags),
+        cause_outside_scope,
         alert,
         dependents,
         timeline,
         recent_changes,
     })
+}
+
+/// Which node to describe, and whether the real cause was left out because the caller may not see
+/// it.
+fn node_to_explain(
+    asked: NodeId,
+    cause: Option<NodeId>,
+    visible: impl Fn(NodeId) -> bool,
+) -> (NodeId, bool) {
+    match cause {
+        Some(c) if c == asked || visible(c) => (c, false),
+        Some(_) => (asked, true),
+        None => (asked, false),
+    }
 }
 
 fn uuid_of(id: NodeId) -> Uuid {
@@ -391,8 +424,8 @@ async fn names_of(src: &Sources<'_>, active: &[Alert]) -> BTreeMap<Uuid, String>
         .collect();
     ids.sort_unstable();
     ids.dedup();
-    // Unrestricted: `active` is the alert set this RCA was already authorized to explain, so the
-    // names are for nodes the caller has been shown. Filtering again would blank them mid-report.
+    // Unrestricted: `active` is the whole fleet's. `roll_up_dependents` decides which of these
+    // names the caller may be shown.
     src.nodes
         .node_names(None, &ids)
         .await
@@ -403,12 +436,16 @@ async fn names_of(src: &Sources<'_>, active: &[Alert]) -> BTreeMap<Uuid, String>
 
 /// Collect the alerts rolled up under `root`, naming the first [`MAX_NAMED_DEPENDENTS`].
 ///
+/// A dependent the caller may not see is counted and never named, so the size of the outage stays
+/// true without saying which nodes are in it.
+///
 /// Pure so the truncation behaviour is testable: `total` must keep counting past the cap, because
 /// "20 dependents" and "20 of 380 dependents" describe very different outages.
 fn roll_up_dependents(
     active: &[Alert],
     root: NodeId,
     names: &BTreeMap<Uuid, String>,
+    visible: impl Fn(NodeId) -> bool,
 ) -> Dependents {
     let mut named: Vec<String> = Vec::new();
     let mut seen: Vec<NodeId> = Vec::new();
@@ -423,7 +460,7 @@ fn roll_up_dependents(
         }
         seen.push(node);
         total += 1;
-        if named.len() < MAX_NAMED_DEPENDENTS {
+        if named.len() < MAX_NAMED_DEPENDENTS && visible(node) {
             let id = uuid_of(node);
             named.push(names.get(&id).cloned().unwrap_or_else(|| id.to_string()));
         }
@@ -584,7 +621,7 @@ mod tests {
                 an_alert(child, Some(root))
             })
             .collect();
-        let out = roll_up_dependents(&active, root, &names);
+        let out = roll_up_dependents(&active, root, &names, |_| true);
         assert_eq!(out.named.len(), MAX_NAMED_DEPENDENTS);
         // The count survives truncation — "20 of 380" is a different outage from "20".
         assert_eq!(out.total, 380);
@@ -602,7 +639,7 @@ mod tests {
             a.check = CheckId::from(Uuid::from_u128(c));
             checks.push(a);
         }
-        let out = roll_up_dependents(&checks, root, &names);
+        let out = roll_up_dependents(&checks, root, &names, |_| true);
         assert_eq!(out.total, 1);
         assert_eq!(out.named, vec!["srv-a".to_owned()]);
     }
@@ -618,7 +655,7 @@ mod tests {
             an_alert(node_id(12), None),        // standalone
             an_alert(root, None),               // the cause itself is not its own dependent
         ];
-        assert_eq!(roll_up_dependents(&active, root, &names).total, 1);
+        assert_eq!(roll_up_dependents(&active, root, &names, |_| true).total, 1);
     }
 
     #[test]
@@ -626,9 +663,44 @@ mod tests {
         // Losing a dependent because its name lookup missed would understate the blast radius.
         let root = node_id(1);
         let orphan = node_id(42);
-        let out = roll_up_dependents(&[an_alert(orphan, Some(root))], root, &BTreeMap::new());
+        let out = roll_up_dependents(
+            &[an_alert(orphan, Some(root))],
+            root,
+            &BTreeMap::new(),
+            |_| true,
+        );
         assert_eq!(out.total, 1);
         assert_eq!(out.named, vec![uuid_of(orphan).to_string()]);
+    }
+
+    // ── Only what the caller may see ─────────────────────────────────────────────────────────
+
+    #[test]
+    fn a_dependent_the_caller_may_not_see_is_counted_but_not_named() {
+        let root = node_id(1);
+        let (mine, theirs) = (node_id(2), node_id(3));
+        let names = BTreeMap::from([
+            (uuid_of(mine), "sw-mine".to_owned()),
+            (uuid_of(theirs), "sw-theirs".to_owned()),
+        ]);
+        let active = [an_alert(theirs, Some(root)), an_alert(mine, Some(root))];
+        let out = roll_up_dependents(&active, root, &names, |n| n == mine);
+        assert_eq!(out.total, 2);
+        assert_eq!(out.named, vec!["sw-mine".to_owned()]);
+    }
+
+    #[test]
+    fn a_cause_the_caller_may_not_see_is_not_hopped_to() {
+        let (asked, cause) = (node_id(1), node_id(2));
+        assert_eq!(
+            node_to_explain(asked, Some(cause), |_| true),
+            (cause, false)
+        );
+        assert_eq!(
+            node_to_explain(asked, Some(cause), |n| n == asked),
+            (asked, true)
+        );
+        assert_eq!(node_to_explain(asked, None, |_| false), (asked, false));
     }
 
     // ── Recent changes ───────────────────────────────────────────────────────────────────────

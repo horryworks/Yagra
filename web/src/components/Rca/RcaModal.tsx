@@ -48,6 +48,9 @@ function Evidence({ ev }: { ev: RcaEvidence }) {
         {alert.asked_about && (
           <div className="rca-ev-note">{t('evidence.hopped', { symptom: alert.asked_about })}</div>
         )}
+        {ev.cause_outside_scope && (
+          <div className="rca-ev-note">{t('evidence.causeOutsideScope')}</div>
+        )}
       </div>
 
       <div className="rca-ev-block">
@@ -82,7 +85,9 @@ function Evidence({ ev }: { ev: RcaEvidence }) {
           <div className="rca-ev-label">
             {t('evidence.dependents')} ({ev.dependents.total})
           </div>
-          <div className="rca-ev-value mono">{ev.dependents.named.join(', ')}</div>
+          {ev.dependents.named.length > 0 && (
+            <div className="rca-ev-value mono">{ev.dependents.named.join(', ')}</div>
+          )}
           {ev.dependents.total > ev.dependents.named.length && (
             <div className="rca-ev-note">
               {t('evidence.dependentsMore', {

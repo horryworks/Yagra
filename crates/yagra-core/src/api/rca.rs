@@ -53,7 +53,8 @@ pub(super) fn routes() -> Router<ApiState> {
 #[derive(Deserialize, utoipa::ToSchema)]
 pub(crate) struct RcaBody {
     /// The alerting node. May be a symptom of an upstream failure — the context builder follows
-    /// `root_cause` to the incident before assembling anything.
+    /// `root_cause` to the incident before assembling anything, unless that node is outside the
+    /// folders the caller may see. The evidence then sets `cause_outside_scope`.
     node: Uuid,
     check: Uuid,
     /// Timeline window in seconds; clamped by the orchestrator. Defaults to an hour.
@@ -557,5 +558,110 @@ mod tests {
         .await;
         assert_eq!(status, axum::http::StatusCode::BAD_REQUEST, "{body}");
         assert_eq!(body["error"]["code"], "invalid_llm_config");
+    }
+
+    /// 🚨 A caller limited to some folders gets nothing about a cause outside them — neither in the
+    /// evidence they read nor in the prompt the model answers from — and is told it is outside.
+    #[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn a_cause_outside_the_callers_folders_reaches_neither_the_model_nor_the_reader(
+        pool: sqlx::PgPool,
+    ) {
+        use crate::alerts::{AlertConfig, NodeMeta};
+        use crate::api::tests_support::{live_state, scoped_token, send, token};
+        use yagra_base::pgtest;
+        use yagra_common::{CheckId, NodeId, NodeState, Severity};
+
+        let mine = pgtest::group(&pool, "site-a").await;
+        let theirs = pgtest::group(&pool, "site-b").await;
+        let asked = pgtest::node(&pool, "access-sw-11", 11, Some(mine)).await;
+        let cause = pgtest::node(&pool, "core-sw-99", 99, Some(theirs)).await;
+        let beside = pgtest::node(&pool, "other-sw-77", 77, Some(theirs)).await;
+
+        let reply = serde_json::json!({
+            "choices": [{
+                "message": {"content": r#"{"summary":"s","root_cause":"r","confidence":"low"}"#},
+                "finish_reason": "stop"
+            }]
+        })
+        .to_string();
+        let (addr, seen) =
+            yagra_base::httpfake::serve(vec![(200, reply.clone()), (200, reply)]).await;
+
+        let st = live_state(pool).await;
+        let meta = [(asked, mine), (cause, theirs), (beside, theirs)]
+            .into_iter()
+            .map(|(n, g)| {
+                (
+                    NodeId::from(n),
+                    NodeMeta {
+                        folder_group: Some(g),
+                        ..NodeMeta::default()
+                    },
+                )
+            })
+            .collect();
+        st.alerts.set_config(AlertConfig::new(Vec::new(), meta));
+        let check = Uuid::new_v4();
+        // The engine keys open alerts by check, so each node needs its own.
+        let down = |node: Uuid, check: Uuid, root: Option<Uuid>| yagra_alert::Alert {
+            subject: yagra_alert::Subject::Node(NodeId::from(node)),
+            check: CheckId::from(check),
+            severity: Severity::Critical,
+            state: NodeState::Unreachable,
+            at_unix_ms: 1_000,
+            root_cause: root.map(NodeId::from),
+            flapping: false,
+            metric: crate::alerts::LIVENESS.to_owned(),
+            breach: None,
+            ifindex: None,
+            row: None,
+            row_name: None,
+            notify_held_until: None,
+            snmp_failure: None,
+            grouped: Vec::new(),
+        };
+        st.alerts.restore(vec![
+            down(cause, Uuid::new_v4(), None),
+            down(asked, check, Some(cause)),
+            down(beside, Uuid::new_v4(), Some(cause)),
+        ]);
+
+        let admin = token(&st, Role::Admin);
+        let config = serde_json::json!({
+            "provider": "local", "model": "fake", "base_url": format!("http://{addr}/v1"),
+            "enabled": true,
+        });
+        let (status, body) = send(&st, "PUT", "/api/v1/llm/config", &admin, Some(config)).await;
+        assert!(status.is_success(), "{status} {body}");
+
+        let ask = serde_json::json!({"node": asked, "check": check});
+        let limited = scoped_token(&st, &[mine]);
+        let (status, body) = send(&st, "POST", "/api/v1/rca", &limited, Some(ask.clone())).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let evidence = &body["body"]["evidence"];
+        assert_eq!(evidence["cause_outside_scope"], true);
+        assert_eq!(evidence["node"]["name"], "access-sw-11");
+        let sent = seen.lock().unwrap()[0].body.clone();
+        assert!(sent.contains("outside the folders"), "{sent}");
+        for (what, text) in [("answer", body.to_string()), ("prompt", sent)] {
+            for hidden in [
+                "core-sw-99".to_owned(),
+                "other-sw-77".to_owned(),
+                "10.0.0.99".to_owned(),
+                cause.to_string(),
+            ] {
+                assert!(!text.contains(&hidden), "{what} names {hidden}: {text}");
+            }
+        }
+
+        // Someone who sees the whole fleet is still taken to the cause, with every name.
+        let (status, body) = send(&st, "POST", "/api/v1/rca", &admin, Some(ask)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let evidence = &body["body"]["evidence"];
+        assert_eq!(evidence["cause_outside_scope"], false);
+        assert_eq!(evidence["node"]["name"], "core-sw-99");
+        assert_eq!(evidence["dependents"]["total"], 2);
+        assert!(seen.lock().unwrap()[1].body.contains("other-sw-77"));
     }
 }

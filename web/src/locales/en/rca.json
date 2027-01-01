@@ -30,6 +30,7 @@
   "evidence": {
     "node": "Node",
     "hopped": "You clicked {{symptom}}; this explains its upstream cause instead.",
+    "causeOutsideScope": "The cause is on a node outside your folders.",
     "alert": "Alert",
     "alertLine": "{{severity}} on {{metric}}, {{at}}",
     "alertLineLiveness": "{{severity}} — node not responding, {{at}}",

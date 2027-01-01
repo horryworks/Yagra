@@ -39685,7 +39685,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The named dependents, capped — see `total` for how many there actually are."
+            "description": "The named dependents, capped, and only those in folders the caller may see — see `total`\nfor how many there actually are."
           },
           "total": {
             "type": "integer",
@@ -44173,6 +44173,7 @@
           "window_secs",
           "root_node_id",
           "node",
+          "cause_outside_scope",
           "alert",
           "dependents",
           "timeline",
@@ -44182,6 +44183,10 @@
           "alert": {
             "$ref": "#/components/schemas/AlertFacts",
             "description": "The alert on that node."
+          },
+          "cause_outside_scope": {
+            "type": "boolean",
+            "description": "Set when the cause is on a node outside the folders the caller may see. `node` is then the\none that was asked about, and nothing else here describes the cause."
           },
           "dependents": {
             "$ref": "#/components/schemas/Dependents",
@@ -52554,7 +52559,7 @@
           "node": {
             "type": "string",
             "format": "uuid",
-            "description": "The alerting node. May be a symptom of an upstream failure — the context builder follows\n`root_cause` to the incident before assembling anything."
+            "description": "The alerting node. May be a symptom of an upstream failure — the context builder follows\n`root_cause` to the incident before assembling anything, unless that node is outside the\nfolders the caller may see. The evidence then sets `cause_outside_scope`."
           },
           "window_secs": {
             "type": [

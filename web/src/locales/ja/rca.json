@@ -30,6 +30,7 @@
   "evidence": {
     "node": "ノード",
     "hopped": "クリックしたのは {{symptom}} ですが、その上流の原因を説明しています。",
+    "causeOutsideScope": "原因は、見えるフォルダの外のノードにあります。",
     "alert": "アラート",
     "alertLine": "{{severity}} / {{metric}}（{{at}}）",
     "alertLineLiveness": "{{severity}} — ノードが応答しない（{{at}}）",

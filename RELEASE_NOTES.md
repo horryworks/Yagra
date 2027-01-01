@@ -20,6 +20,11 @@
   is shown again for 15 minutes to anyone who asks about the same alert. Someone limited to some folders could
   be shown one written for a person who sees the whole fleet. Two people who see different folders now each get
   their own, so the provider may be charged twice for one alert.
+- **An AI explanation no longer shows nodes outside the folders you can see.** When the cause was in such a
+  folder, the explanation gave that node's name, address, log messages and configuration changes. Now it
+  explains the node you asked about and says only that the cause is outside your folders. Affected nodes you
+  cannot see are counted, not named. Nothing changes for people who see the whole fleet.
+  - API: the evidence of `POST /api/v1/rca` and the MCP tool `run_rca` has a new field, `cause_outside_scope`.
 
 ## v0.3.119 — SNMP devices that answer slowly are read to the end, deleting a Meraki or Juniper Mist organization keeps other devices, and the menu shows only the screens your role can open
 

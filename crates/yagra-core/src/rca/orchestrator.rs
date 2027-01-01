@@ -383,9 +383,17 @@ impl RcaOrchestrator {
             audit: &self.audit,
             groups: &self.groups,
         };
-        let ctx = context::gather(&sources, req.node, req.check, window, SENSITIVITY, now_s)
-            .await
-            .map_err(RcaError::NoIncident)?;
+        let ctx = context::gather(
+            &sources,
+            &|n| req.scope.allows_node_in(&self.alerts, n),
+            req.node,
+            req.check,
+            window,
+            SENSITIVITY,
+            now_s,
+        )
+        .await
+        .map_err(RcaError::NoIncident)?;
 
         // Whether the model gets tools. One turn means it does not, which is Increment 1 exactly.
         //
@@ -899,6 +907,7 @@ mod tests {
             window_secs: 3_600,
             root_node_id: Uuid::from_u128(7),
             node: node_facts("core-sw-01"),
+            cause_outside_scope: false,
             alert: AlertFacts {
                 severity: "critical".to_owned(),
                 state: "unreachable".to_owned(),

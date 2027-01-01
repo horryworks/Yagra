@@ -9925,7 +9925,10 @@ export interface components {
         };
         /** @description Alerts attributed upstream to this incident. */
         Dependents: {
-            /** @description The named dependents, capped — see `total` for how many there actually are. */
+            /**
+             * @description The named dependents, capped, and only those in folders the caller may see — see `total`
+             *     for how many there actually are.
+             */
             named: string[];
             /** @description How many there are in total — kept separately so truncation is visible rather than silent. */
             total: number;
@@ -12106,6 +12109,11 @@ export interface components {
         IncidentContext: {
             /** @description The alert on that node. */
             alert: components["schemas"]["AlertFacts"];
+            /**
+             * @description Set when the cause is on a node outside the folders the caller may see. `node` is then the
+             *     one that was asked about, and nothing else here describes the cause.
+             */
+            cause_outside_scope: boolean;
             /** @description Alerts rolled up under this one. */
             dependents: components["schemas"]["Dependents"];
             /**
@@ -16301,7 +16309,8 @@ export interface components {
             /**
              * Format: uuid
              * @description The alerting node. May be a symptom of an upstream failure — the context builder follows
-             *     `root_cause` to the incident before assembling anything.
+             *     `root_cause` to the incident before assembling anything, unless that node is outside the
+             *     folders the caller may see. The evidence then sets `cause_outside_scope`.
              */
             node: string;
             /**
