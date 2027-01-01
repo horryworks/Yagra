@@ -10,7 +10,7 @@
 
 use crate::walk_budget::{
     conclude, is_silence, not_asked, note_truncation, ColumnOutcome, ColumnReport, ColumnStop,
-    TableWalk, Truncation, WalkBudget, WalkLimits, NO_SUCH_NAME, SNMP_PORT,
+    RetryAllowance, TableWalk, Truncation, WalkBudget, WalkLimits, NO_SUCH_NAME, SNMP_PORT,
     V3_MAX_REQUESTS_PER_COLUMN, WALK_MAX_REPETITIONS,
 };
 use crate::{
@@ -482,7 +482,7 @@ impl<O: Opener> WalkSession<O> {
             None => match self.opener.open().await {
                 Ok(session) => session,
                 // Recorded as this column's own silence, so a device that has died still ends the
-                // walk after two timeouts, as it did when the second one was spent on a page.
+                // walk after the page's wait and this one timeout.
                 Err(TransportError::HandshakeTimeout(_)) => return PageReply::Silent,
                 Err(e) => {
                     tracing::debug!(error = %e, "snmp v3 session could not be reopened");
@@ -578,6 +578,7 @@ async fn walk_columns_v3<O: Opener, R: Send>(
     let mut rows = Vec::new();
     let mut columns = Vec::with_capacity(column_oids.len());
     let mut stopped: Option<Truncation> = None;
+    let mut retries = RetryAllowance::new();
     for (asked, base_str) in column_oids.iter().enumerate() {
         if let Some(reason) = budget.spent() {
             note_truncation(reason, target, column_oids.len() - asked);
@@ -590,6 +591,7 @@ async fn walk_columns_v3<O: Opener, R: Send>(
             base_str,
             timeout,
             budget,
+            &mut retries,
             ROWS_BOUNDED_BY_REQUEST_CEILING,
             |tail, value| map(base_str, tail, value),
             &mut rows,
@@ -628,6 +630,7 @@ pub async fn snmp_walk_instances_v3(
     let mut session = WalkSession::to(target, params, timeout).await?;
     let mut rows = Vec::new();
     let mut budget = WalkBudget::within(limits);
+    let mut retries = RetryAllowance::new();
     // Why the walk stopped, kept rather than dropped so the caller can be told the
     // device said nothing at all (ADR-110 Increment 4).
     let mut stopped: Option<Truncation> = None;
@@ -649,6 +652,7 @@ pub async fn snmp_walk_instances_v3(
             base_str,
             timeout,
             &budget,
+            &mut retries,
             row_budget,
             |tail, value| {
                 raw_value(value).map(|v| SnmpInstanceRow {
@@ -705,11 +709,17 @@ pub async fn snmp_walk_instances_v3(
 ///
 /// `budget` is consulted before every page after the first, and stops the column there only when
 /// it names the caller's deadline ([`WalkBudget::cuts_mid_column`], ADR-110 Increment 10).
+///
+/// A page is not sent again: the session could not tell the late reply from the next one
+/// ([`WalkSession`]). Once the device has answered in this walk, the one wait is as long as the v2c
+/// walk's two together ([`RetryAllowance::single_wait`], ADR-110 Increment 13).
+#[allow(clippy::too_many_arguments)]
 async fn walk_column_v3<O: Opener, R: Send>(
     session: &mut WalkSession<O>,
     base_str: &str,
     timeout: Duration,
     budget: &WalkBudget,
+    retries: &mut RetryAllowance,
     row_budget: usize,
     map: impl Fn(&[u32], &Value) -> Option<R> + Send + Sync,
     out: &mut Vec<R>,
@@ -763,13 +773,15 @@ async fn walk_column_v3<O: Opener, R: Send>(
             last_in_subtree = Some(oid_str);
             true
         };
-        match session.page(&cursor, timeout, &mut visit).await {
-            PageReply::Answered => {}
+        let wait = retries.single_wait(timeout, budget);
+        match session.page(&cursor, wait, &mut visit).await {
+            PageReply::Answered => retries.heard(),
             PageReply::Complained => {
                 tracing::debug!(%base_str, "snmp v3 column walk broken off by an error");
                 return ColumnStop::Broken;
             }
             PageReply::Silent => {
+                retries.waited_in_vain();
                 tracing::debug!(%base_str, "snmp v3 table walk timed out");
                 return ColumnStop::Ended(AGENT_SAID_NOTHING);
             }
@@ -1118,6 +1130,8 @@ mod tests {
         /// Set by a page that timed out: its reply is still in flight, so anything asked of this
         /// session afterwards fails its request-id check.
         behind: bool,
+        /// How long each page was waited for.
+        waits: std::sync::Arc<Mutex<Vec<Duration>>>,
     }
 
     #[async_trait::async_trait]
@@ -1125,9 +1139,10 @@ mod tests {
         async fn page(
             &mut self,
             cursor: &Oid<'_>,
-            _timeout: Duration,
+            timeout: Duration,
             visit: &mut Visit<'_>,
         ) -> PageReply {
+            self.waits.lock().expect("waits").push(timeout);
             if self.behind {
                 return PageReply::Complained;
             }
@@ -1149,6 +1164,7 @@ mod tests {
     struct ScriptedOpener {
         sessions: Mutex<Vec<Vec<Page>>>,
         opened: std::sync::atomic::AtomicUsize,
+        waits: std::sync::Arc<Mutex<Vec<Duration>>>,
     }
 
     #[async_trait::async_trait]
@@ -1167,6 +1183,7 @@ mod tests {
             Ok(ScriptedBulk {
                 pages: left.remove(0),
                 behind: false,
+                waits: self.waits.clone(),
             })
         }
     }
@@ -1174,15 +1191,27 @@ mod tests {
     /// Walk four columns starting on a session that plays `first`, reopening onto `then`. Returns
     /// the walk and how many times a session was reopened.
     async fn walk_four(first: Vec<Page>, then: Vec<Vec<Page>>) -> (TableWalk<f64>, usize) {
+        let (walk, opened, _) = walk_four_waiting(first, then).await;
+        (walk, opened)
+    }
+
+    /// As [`walk_four`], with how long each page was waited for.
+    async fn walk_four_waiting(
+        first: Vec<Page>,
+        then: Vec<Vec<Page>>,
+    ) -> (TableWalk<f64>, usize, Vec<Duration>) {
+        let waits = std::sync::Arc::new(Mutex::new(Vec::new()));
         let columns: Vec<String> = (1..=4).map(|c| format!("1.3.6.1.2.1.2.2.1.{c}")).collect();
         let mut session = WalkSession {
             session: Some(ScriptedBulk {
                 pages: first,
                 behind: false,
+                waits: waits.clone(),
             }),
             opener: ScriptedOpener {
                 sessions: Mutex::new(then),
                 opened: std::sync::atomic::AtomicUsize::new(0),
+                waits: waits.clone(),
             },
         };
         let timeout = Duration::from_secs(2);
@@ -1200,7 +1229,22 @@ mod tests {
             .opener
             .opened
             .load(std::sync::atomic::Ordering::Relaxed);
-        (walk, opened)
+        let waits = waits.lock().expect("waits").clone();
+        (walk, opened, waits)
+    }
+
+    /// ADR-110 Inc.13: a device that has answered in this walk is waited for far longer than one
+    /// that has not. Against the old rule every wait here was two seconds.
+    #[tokio::test]
+    async fn a_device_that_answered_is_given_a_long_wait_for_its_next_page() {
+        let (_, _, waits) = walk_four_waiting(vec![Page::Row; 4], vec![]).await;
+        assert_eq!(waits[0], Duration::from_secs(2), "nothing heard yet");
+        assert!(
+            waits[1..].iter().all(|w| *w > Duration::from_secs(14)),
+            "{waits:?}"
+        );
+        let (_, _, waits) = walk_four_waiting(vec![Page::Silent], vec![vec![Page::Silent]]).await;
+        assert_eq!(waits, vec![Duration::from_secs(2); 2], "a silent device");
     }
 
     /// 🚨 ADR-161 Inc.1: one lost reply costs its own column and no other. On the same session the
@@ -1226,7 +1270,7 @@ mod tests {
         assert_eq!(opened, 0);
     }
 
-    /// A device that dies mid-walk still ends it after two timeouts: the page and one reopen.
+    /// A device that dies mid-walk still ends it after two waits: the page and one reopen.
     #[tokio::test]
     async fn a_device_that_dies_mid_walk_costs_one_reopen() {
         let (walk, opened) = walk_four(vec![Page::Row, Page::Silent], vec![]).await;

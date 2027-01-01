@@ -251,11 +251,8 @@ impl WalkBudget {
         self.answered == 0 && self.consecutive_failures > 0
     }
 
-    /// Wall-clock left before the deadline, saturating at zero.
-    ///
-    /// Test-only: the walkers ask [`Self::spent`], never how much is left. It exists so
-    /// `the_budget_is_a_multiple_of_the_callers_timeout` can see the one knob this design has.
-    #[cfg(test)]
+    /// Wall-clock left before the deadline, saturating at zero. What a longer wait for one page is
+    /// clipped to ([`patience`]).
     pub(crate) fn remaining(&self) -> Duration {
         self.deadline.saturating_duration_since(Instant::now())
     }
@@ -285,12 +282,34 @@ pub(crate) fn note_truncation(reason: Truncation, target: IpAddr, skipped: usize
 /// **One.** A second silence on the same page is the device, not the packet.
 pub(crate) const PAGE_RETRIES: u32 = 1;
 
-/// How many re-sends one whole multi-column call may spend, across every page of every column.
+/// How long one page may take in all, counted from its first request, once the device has answered
+/// something in this walk (ADR-110 Increment 13).
 ///
-/// Bounds the one case a retry makes more expensive: a device that answered the first columns and
-/// then went quiet for good. Without a cap that device would pay two timeouts per page until the
-/// deadline; with it, the extra cost is at most four timeouts, and the silence rule still ends the
-/// walk two columns later.
+/// **Fifteen seconds, from a measurement.** On six stacked Huawei switches the page that crosses
+/// into the second stack member came back complete 2.9 to 9.0 s after it was asked for, and the next
+/// one in 0.02 s. Two waits of two seconds lost the receive counters of every port after the first
+/// member on every poll, and when the column after it lost its page too, the whole walk.
+///
+/// Never applied to a device that has not answered in this walk: see [`RetryAllowance`].
+pub(crate) const PAGE_PATIENCE: Duration = Duration::from_secs(15);
+
+/// How long to keep waiting for a page that has already been waited for `waited`, with `left` of the
+/// walk's budget remaining: the rest of [`PAGE_PATIENCE`], clipped to the budget.
+///
+/// Never shorter than one `timeout`, which is what a re-sent page was given before Increment 13. So
+/// a walk still overruns its deadline by no more than it did, and whoever waits behind one
+/// ([`WalkLimits`]) needs no more slack.
+pub(crate) fn patience(timeout: Duration, waited: Duration, left: Duration) -> Duration {
+    PAGE_PATIENCE.saturating_sub(waited).min(left).max(timeout)
+}
+
+/// How many pages one whole multi-column call may wait for a second time **in vain**, across every
+/// page of every column.
+///
+/// Bounds the one case the second wait makes more expensive: a device that answered the first
+/// columns and then went quiet. A page that did arrive gives its place back
+/// ([`RetryAllowance::recovered`]): a slow device can have more than four slow pages in one walk —
+/// five were measured — and every one it answers is evidence that waiting is right.
 pub(crate) const MAX_RETRIES_PER_WALK: u32 = 4;
 
 /// Whether an unanswered request is worth asking again (ADR-110 Increment 9).
@@ -349,6 +368,29 @@ impl RetryAllowance {
             self.spent += 1;
         }
         worth_it
+    }
+
+    /// The request [`Self::claim`] allowed again was answered, so it costs the allowance nothing.
+    pub(crate) fn recovered(&mut self) {
+        self.spent = self.spent.saturating_sub(1);
+    }
+
+    /// How long a walker that cannot send a page again should wait for it: the v3 walk, whose
+    /// session reads one reply per request and so has to do all its waiting on the first
+    /// (ADR-161). The same conditions as [`Self::claim`]; one `timeout` when they do not hold.
+    pub(crate) fn single_wait(&self, timeout: Duration, budget: &WalkBudget) -> Duration {
+        if self.heard && self.spent < MAX_RETRIES_PER_WALK {
+            patience(timeout, Duration::ZERO, budget.remaining())
+        } else {
+            timeout
+        }
+    }
+
+    /// A page given [`Self::single_wait`] never came.
+    pub(crate) fn waited_in_vain(&mut self) {
+        if self.heard {
+            self.spent += 1;
+        }
     }
 }
 
@@ -973,6 +1015,44 @@ mod tests {
     fn only_a_silent_truncation_with_no_rows_is_silence() {
         assert!(is_silence(0, Some(Truncation::Silent)));
         assert!(!is_silence(0, Some(Truncation::Deadline)));
+    }
+
+    /// Increment 13's second wait: the rest of the page's patience, never past the budget, and never
+    /// less than the one timeout it was before.
+    #[test]
+    fn patience_is_the_rest_of_a_page_clipped_to_the_budget() {
+        let s = Duration::from_secs;
+        assert_eq!(patience(s(2), s(2), s(150)), s(13));
+        assert_eq!(patience(s(2), s(2), s(6)), s(6), "clipped to the walk");
+        assert_eq!(
+            patience(s(2), s(2), s(0)),
+            s(2),
+            "the overrun it always had"
+        );
+        assert_eq!(
+            patience(s(20), s(20), s(150)),
+            s(20),
+            "a longer timeout wins"
+        );
+    }
+
+    /// The long wait belongs to a device that has answered, and only four may be in vain.
+    #[test]
+    fn the_long_wait_needs_an_answer_first_and_runs_out() {
+        let budget = WalkBudget::with_remaining(Duration::from_secs(150));
+        let timeout = Duration::from_secs(2);
+        let mut retries = RetryAllowance::new();
+        retries.waited_in_vain();
+        assert_eq!(retries.single_wait(timeout, &budget), timeout);
+        retries.heard();
+        for _ in 0..MAX_RETRIES_PER_WALK {
+            assert_eq!(retries.single_wait(timeout, &budget), PAGE_PATIENCE);
+            retries.waited_in_vain();
+        }
+        assert_eq!(retries.single_wait(timeout, &budget), timeout);
+        assert!(!retries.claim(ColumnOutcome::Failed, 0, &budget));
+        retries.recovered();
+        assert!(retries.claim(ColumnOutcome::Failed, 0, &budget));
     }
 
     // ── RetryAllowance (ADR-110 Increment 9) ──────────────────────────────────

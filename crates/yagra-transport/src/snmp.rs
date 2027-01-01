@@ -11,7 +11,9 @@
 //! base GET on an empty column — run against a scripted agent in the tests below; the three
 //! multi-column loops around it still need a device and are covered only by reading their source.
 
-use crate::snmp_v2c::{BindingValue, ObjectIdentifier, ObjectValue, Snmp2cClient, SnmpClientError};
+use crate::snmp_v2c::{
+    Attempt, BindingValue, ObjectIdentifier, ObjectValue, Snmp2cClient, SnmpClientError,
+};
 use crate::walk_budget::{
     conclude, is_silence, not_asked, note_retry, note_truncation, ColumnEnd, ColumnOutcome,
     ColumnReport, ColumnStop, RetryAllowance, TableWalk, Truncation, WalkBudget, WalkLimits,
@@ -377,16 +379,30 @@ pub(crate) enum BaseAnswer {
 /// without a device — so the rule "a column that fails keeps its rows" could not have been tested.
 #[async_trait]
 pub(crate) trait BulkPager: Sync {
-    /// One GETBULK after `cursor`.
-    async fn bulk(&self, cursor: ObjectIdentifier) -> Result<Page, SnmpClientError>;
+    /// One GETBULK after `cursor`. `Attempt::Again` only right after the same one timed out.
+    async fn bulk(
+        &self,
+        cursor: ObjectIdentifier,
+        attempt: Attempt,
+    ) -> Result<Page, SnmpClientError>;
     /// One GET on a column's base — asked only when paging found nothing under it.
-    async fn get_base(&self, base: ObjectIdentifier) -> Result<BaseAnswer, SnmpClientError>;
+    async fn get_base(
+        &self,
+        base: ObjectIdentifier,
+        attempt: Attempt,
+    ) -> Result<BaseAnswer, SnmpClientError>;
 }
 
 #[async_trait]
 impl BulkPager for Snmp2cClient {
-    async fn bulk(&self, cursor: ObjectIdentifier) -> Result<Page, SnmpClientError> {
-        let result = self.get_bulk(&cursor, WALK_MAX_REPETITIONS).await?;
+    async fn bulk(
+        &self,
+        cursor: ObjectIdentifier,
+        attempt: Attempt,
+    ) -> Result<Page, SnmpClientError> {
+        let result = self
+            .get_bulk(&cursor, WALK_MAX_REPETITIONS, attempt)
+            .await?;
         // `BulkResult::values` is a `BTreeMap`, so it already arrives in OID order — which is
         // what "leading entries" in `page_slice` means.
         Ok(Page {
@@ -395,8 +411,12 @@ impl BulkPager for Snmp2cClient {
         })
     }
 
-    async fn get_base(&self, base: ObjectIdentifier) -> Result<BaseAnswer, SnmpClientError> {
-        match self.get(&base).await {
+    async fn get_base(
+        &self,
+        base: ObjectIdentifier,
+        attempt: Attempt,
+    ) -> Result<BaseAnswer, SnmpClientError> {
+        match self.get_attempt(&base, attempt).await {
             Ok(_) => Ok(BaseAnswer::Value),
             // Exactly the two `csnmp::walk_bulk` swallowed on an empty column. Anything else is an
             // error, and `outcome_of` decides whether it was an answer.
@@ -440,7 +460,8 @@ struct Column<'a> {
 ///   away.
 /// - **An unanswered request is sent again** when [`RetryAllowance::claim`] allows it — never for a
 ///   device that has not answered anything in this walk, so a silent device still costs one
-///   timeout per column.
+///   timeout per column. The second wait is long, and the late reply to the first sending ends it
+///   (ADR-110 Increment 13).
 /// - **A request ceiling**: an agent whose pages do not advance, or a column longer than
 ///   `MAX_REQUESTS × WALK_MAX_REPETITIONS` rows, ends as answered rather than spinning.
 /// - **A cut at the caller's deadline** before any page after the first, when the budget names one
@@ -483,10 +504,11 @@ async fn walk_column_v2c<P: BulkPager>(
             return ColumnStop::Cut(resume_after);
         }
         requests += 1;
-        let page = match pager.bulk(cursor.clone()).await {
+        let page = match pager.bulk(cursor.clone(), attempt(retried, budget)).await {
             Ok(page) => {
                 retries.heard();
                 if retried > 0 {
+                    retries.recovered();
                     note_retry(true);
                 }
                 retried = 0;
@@ -496,6 +518,9 @@ async fn walk_column_v2c<P: BulkPager>(
                 let outcome = outcome_of(&e);
                 if outcome != ColumnOutcome::Failed {
                     retries.heard();
+                    if retried > 0 {
+                        retries.recovered();
+                    }
                 }
                 if retries.claim(outcome, retried, budget) {
                     retried += 1;
@@ -536,10 +561,11 @@ async fn walk_column_v2c<P: BulkPager>(
     // walkers that used it keep doing so: a device is then asked exactly what it was asked before.
     let mut retried = 0u32;
     loop {
-        match pager.get_base(base.clone()).await {
+        match pager.get_base(base.clone(), attempt(retried, budget)).await {
             Ok(_) => {
                 retries.heard();
                 if retried > 0 {
+                    retries.recovered();
                     note_retry(true);
                 }
                 // The value is dropped either way: the base carries no instance, so no walker can
@@ -550,6 +576,9 @@ async fn walk_column_v2c<P: BulkPager>(
                 let outcome = outcome_of(&e);
                 if outcome != ColumnOutcome::Failed {
                     retries.heard();
+                    if retried > 0 {
+                        retries.recovered();
+                    }
                 }
                 if retries.claim(outcome, retried, budget) {
                     retried += 1;
@@ -561,6 +590,17 @@ async fn walk_column_v2c<P: BulkPager>(
                 tracing::debug!(base = %column.base_str, error = %e, "snmp column base get failed");
                 return ColumnStop::Ended(outcome);
             }
+        }
+    }
+}
+
+/// How the next request goes out: for the first time, or again with what is left of the walk.
+fn attempt(retried: u32, budget: &WalkBudget) -> Attempt {
+    if retried == 0 {
+        Attempt::First
+    } else {
+        Attempt::Again {
+            left: budget.remaining(),
         }
     }
 }
@@ -812,6 +852,8 @@ mod tests {
     struct ScriptedAgent {
         replies: Mutex<VecDeque<Reply>>,
         asked: Mutex<Vec<Asked>>,
+        /// For each request, whether the walk said it was sending it again.
+        again: Mutex<Vec<bool>>,
     }
 
     impl ScriptedAgent {
@@ -819,6 +861,7 @@ mod tests {
             Self {
                 replies: Mutex::new(replies.into()),
                 asked: Mutex::new(Vec::new()),
+                again: Mutex::new(Vec::new()),
             }
         }
 
@@ -844,7 +887,15 @@ mod tests {
 
     #[async_trait]
     impl BulkPager for ScriptedAgent {
-        async fn bulk(&self, cursor: ObjectIdentifier) -> Result<Page, SnmpClientError> {
+        async fn bulk(
+            &self,
+            cursor: ObjectIdentifier,
+            attempt: Attempt,
+        ) -> Result<Page, SnmpClientError> {
+            self.again
+                .lock()
+                .unwrap()
+                .push(matches!(attempt, Attempt::Again { .. }));
             self.asked
                 .lock()
                 .unwrap()
@@ -868,7 +919,15 @@ mod tests {
             }
         }
 
-        async fn get_base(&self, base: ObjectIdentifier) -> Result<BaseAnswer, SnmpClientError> {
+        async fn get_base(
+            &self,
+            base: ObjectIdentifier,
+            attempt: Attempt,
+        ) -> Result<BaseAnswer, SnmpClientError> {
+            self.again
+                .lock()
+                .unwrap()
+                .push(matches!(attempt, Attempt::Again { .. }));
             self.asked
                 .lock()
                 .unwrap()
@@ -992,6 +1051,33 @@ mod tests {
                 bulk("1.3.6.1.2.1.2.2.1.8.2"),
             ]
         );
+    }
+
+    /// ADR-110 Increment 13: a walk may have more slow pages than the allowance, as long as each one
+    /// arrives in the end. Measured: five in one walk of a stacked switch.
+    #[tokio::test]
+    async fn slow_pages_that_arrive_do_not_use_up_the_allowance() {
+        const ROWS: [&[&str]; 7] = [
+            &["1.3.6.1.2.1.2.2.1.8.1"],
+            &["1.3.6.1.2.1.2.2.1.8.2"],
+            &["1.3.6.1.2.1.2.2.1.8.3"],
+            &["1.3.6.1.2.1.2.2.1.8.4"],
+            &["1.3.6.1.2.1.2.2.1.8.5"],
+            &["1.3.6.1.2.1.2.2.1.8.6"],
+            &[NEXT_COL],
+        ];
+        let mut script = vec![Reply::Page(ROWS[0])];
+        for page in &ROWS[1..] {
+            script.extend([Reply::Timeout, Reply::Page(page)]);
+        }
+        let agent = ScriptedAgent::new(script);
+        let (outcome, kept) = walk_one(&agent).await;
+        assert_eq!(outcome, ColumnOutcome::Answered);
+        assert_eq!(kept.len(), 6);
+        let again = agent.again.lock().unwrap().clone();
+        let mut expected = vec![false];
+        expected.extend([false, true].repeat(6));
+        assert_eq!(again, expected, "only the second sending says it is one");
     }
 
     /// 🚨 **A device that has not answered anything is never asked twice.** This is what keeps a

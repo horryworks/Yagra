@@ -26,6 +26,14 @@
   and others that answered only "you cannot see this". The same goes for an Operator. A screen you can read in
   part stays in the menu, and Collection setup opens on the tab you can read.
 
+### Bug Fixes
+- **Ports whose receive counters were always missing on a slow switch stack now have them.** Some stacked
+  switches take 3 to 9 seconds to answer for the ports of their second member. Yagra waited 2 seconds, asked
+  once more, and threw away the answer when it came, so those ports had transmit but no receive traffic, and
+  sometimes the whole port table was cut short. A device that has answered during the poll is now waited for
+  up to 15 seconds, and a late answer is used. A device that answers nothing is given up on as quickly as before.
+  Applies to SNMP v2c and v3.
+
 ## v0.3.118 — No limit on Meraki and Juniper Mist devices, the unencrypted API port closed from the WebUI, and fewer false SNMPv3 alerts
 
 ### Breaking changes
