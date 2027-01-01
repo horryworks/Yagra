@@ -10,6 +10,8 @@
 
 ## Unreleased
 
+## v0.3.119 — SNMP devices that answer slowly are read to the end, deleting a Meraki or Juniper Mist organization keeps other devices, and the menu shows only the screens your role can open
+
 ### Breaking changes
 - **Deleting a Meraki or Juniper Mist organization no longer deletes devices that are not its own.** It used
   to delete its whole folder tree with everything in it, so a device of another organization, or one you had

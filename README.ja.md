@@ -26,7 +26,7 @@ Yagra は、ネットワークデバイスやサーバを **ICMP / SNMP / API �
 > アラートも上がりません。規模が小さいほど症状は重く、初めて導入した環境ほど強く踏みます。v0.2.6 で
 > 修正済みです。詳細は [RELEASE_NOTES.ja.md](RELEASE_NOTES.ja.md) を参照してください。
 
-> ステータス: **v0.3.118 — Meraki と Juniper Mist の台数の上限をなくし、暗号化なしの API ポートを画面から閉じられ、SNMPv3 の誤報を減らしました**
+> ステータス: **v0.3.119 — 返事の遅い SNMP 機器を最後まで読み取り、Meraki と Juniper Mist の組織を消してもほかの機器を残し、メニューには開ける画面だけを表示**
 > ICMP / SNMP v2c+v3 / URL 監視 / DNS 監視 / Cisco Meraki（読み取り専用 Dashboard
 > API）、Juniper Mist（読み取り専用 API。Beta：本物の Mist の組織ではまだ確認していません）、NetBox か Yagra Census からのフォルダーツリー同期（読み取り専用）、受動イベント監視、探索・分類、
 > アラート、ダッシュボード、レポートを備えたスタックが、
