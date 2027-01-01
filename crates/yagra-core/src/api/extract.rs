@@ -585,6 +585,22 @@ impl FromRequestParts<ApiState> for ReadsRouting {
     }
 }
 
+/// Whether the caller may read the audit log (`ViewAudit`), for an answer that quotes it beside what
+/// the caller may see: an AI explanation names who made a change only to them (ADR-172 increment 3).
+/// Never refuses.
+pub struct ReadsAudit(pub bool);
+
+#[async_trait]
+impl FromRequestParts<ApiState> for ReadsAudit {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, _: &ApiState) -> Result<Self, Self::Rejection> {
+        Ok(Self(parts.extensions.get::<Authenticated>().is_some_and(
+            |auth| auth.principal().can(Permission::ViewAudit),
+        )))
+    }
+}
+
 #[async_trait]
 impl FromRequestParts<ApiState> for Scoped {
     type Rejection = ApiError;

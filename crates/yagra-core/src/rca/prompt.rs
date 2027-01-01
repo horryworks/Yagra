@@ -272,10 +272,11 @@ fn render_node(n: &NodeFacts) -> String {
 }
 
 fn render_change(c: &ChangeFacts) -> String {
-    format!(
-        "- {} by {} — {} (HTTP {})\n",
-        c.at, c.username, c.action, c.status
-    )
+    let by = c
+        .username
+        .as_deref()
+        .map_or_else(String::new, |u| format!(" by {u}"));
+    format!("- {}{by} — {} (HTTP {})\n", c.at, c.action, c.status)
 }
 
 /// Wrap device-supplied text in the untrusted fence and cap its length.

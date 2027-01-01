@@ -35888,7 +35888,6 @@
         "description": "One audited configuration change.",
         "required": [
           "at",
-          "username",
           "action",
           "status"
         ],
@@ -35905,7 +35904,11 @@
             "format": "int32"
           },
           "username": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Who made it; `null` when the caller may not read the audit log."
           }
         }
       },

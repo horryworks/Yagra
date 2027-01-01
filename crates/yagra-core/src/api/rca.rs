@@ -18,7 +18,7 @@
 //! something an unauthenticated prober should be able to read off a 503-vs-403.
 
 use super::error::{ApiError, ApiResult};
-use super::extract::{Actor, Admin, RequireAckAlerts, RequireManageSystem, Scoped};
+use super::extract::{Actor, Admin, ReadsAudit, RequireAckAlerts, RequireManageSystem, Scoped};
 use super::ApiState;
 use axum::{
     extract::State,
@@ -133,13 +133,14 @@ fn rca_error(e: &crate::rca::orchestrator::RcaError) -> ApiError {
 async fn create_rca(
     _guard: RequireAckAlerts,
     Scoped(scope): Scoped,
+    ReadsAudit(reads_audit): ReadsAudit,
     State(st): State<ApiState>,
     actor: Actor,
     Json(body): Json<RcaBody>,
 ) -> ApiResult<Json<crate::rca::store::RcaReport>> {
     let username = actor.0.unwrap_or_else(|| "(unknown)".to_owned());
     Ok(Json(
-        explain_incident(&st, &scope, body.into_request(&username)).await?,
+        explain_incident(&st, &scope, body.into_request(&username, reads_audit)).await?,
     ))
 }
 
@@ -148,7 +149,11 @@ impl RcaBody {
     ///
     /// `username` is not on the wire and must not be: it is who the server resolved the caller to
     /// be, and it lands on the stored report as `created_by`.
-    pub(crate) fn into_request(self, username: &str) -> crate::rca::orchestrator::RcaRequest {
+    pub(crate) fn into_request(
+        self,
+        username: &str,
+        reads_audit: bool,
+    ) -> crate::rca::orchestrator::RcaRequest {
         crate::rca::orchestrator::RcaRequest {
             node: yagra_common::NodeId::from(self.node),
             check: yagra_common::CheckId::from(self.check),
@@ -158,6 +163,7 @@ impl RcaBody {
             ),
             force: self.force,
             username: username.to_owned(),
+            reads_audit,
             // Overwritten by `explain_incident`, which is the only place that has both the checked
             // scope and the request. Empty rather than `All` so a path that somehow skipped that
             // step sees nothing instead of the fleet.
@@ -663,5 +669,56 @@ mod tests {
         assert_eq!(evidence["node"]["name"], "core-sw-99");
         assert_eq!(evidence["dependents"]["total"], 2);
         assert!(seen.lock().unwrap()[1].body.contains("other-sw-77"));
+    }
+
+    /// 🚨 Who changed a node is audit-log content. An Operator may ask for an explanation but not
+    /// read that log, so the change is there without its author — in the evidence, in the prompt,
+    /// and when an Admin's explanation of the same alert is already stored.
+    #[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn who_made_a_change_is_shown_only_to_someone_who_may_read_the_audit_log(
+        pool: sqlx::PgPool,
+    ) {
+        use crate::api::tests_support::{live_state, send, token};
+
+        let node = yagra_base::pgtest::node(&pool, "sw-1", 1, None).await;
+        let action = format!("PUT /api/v1/nodes/{node}");
+        yagra_auth::audit::AuditRepo::new(pool.clone())
+            .record("the-author", &action, 200)
+            .await
+            .unwrap();
+        let reply = serde_json::json!({
+            "choices": [{
+                "message": {"content": r#"{"summary":"s","root_cause":"r","confidence":"low"}"#},
+                "finish_reason": "stop"
+            }]
+        })
+        .to_string();
+        let (addr, seen) =
+            yagra_base::httpfake::serve(vec![(200, reply.clone()), (200, reply)]).await;
+        let st = live_state(pool).await;
+        let admin = token(&st, Role::Admin);
+        let config = serde_json::json!({
+            "provider": "local", "model": "fake", "base_url": format!("http://{addr}/v1"),
+            "enabled": true,
+        });
+        let (status, body) = send(&st, "PUT", "/api/v1/llm/config", &admin, Some(config)).await;
+        assert!(status.is_success(), "{status} {body}");
+
+        let ask = serde_json::json!({"node": node, "check": Uuid::new_v4()});
+        let operator = token(&st, Role::Operator);
+        for (who, shown) in [(&admin, true), (&operator, false)] {
+            let (status, body) = send(&st, "POST", "/api/v1/rca", who, Some(ask.clone())).await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            assert_eq!(
+                body["body"]["evidence"]["recent_changes"][0]["action"],
+                action
+            );
+            let prompt = seen.lock().unwrap().last().expect("a call").body.clone();
+            assert!(prompt.contains(&action), "{prompt}");
+            assert_eq!(body.to_string().contains("the-author"), shown, "{body}");
+            assert_eq!(prompt.contains("the-author"), shown, "{prompt}");
+        }
+        assert_eq!(seen.lock().unwrap().len(), 2, "not served the Admin's");
     }
 }

@@ -8222,7 +8222,8 @@ export interface components {
             at: string;
             /** Format: int32 */
             status: number;
-            username: string;
+            /** @description Who made it; `null` when the caller may not read the audit log. */
+            username?: string | null;
         };
         /** @description Change-your-own-password request body. Neither field is logged, echoed, or audited. */
         ChangeOwnPassword: {

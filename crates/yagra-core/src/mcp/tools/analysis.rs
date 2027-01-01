@@ -593,6 +593,7 @@ impl YagraMcp {
             // The stored report's `created_by`, and the audit actor below — one value for both, as
             // `Actor` is over REST.
             username: identity.actor.clone(),
+            reads_audit: identity.principal.can(Permission::ViewAudit),
             // Set by `explain_incident` from the scope it checks; empty here so a path that skipped
             // that step would see nothing rather than the fleet.
             scope: NodeScope::sees_nothing(),

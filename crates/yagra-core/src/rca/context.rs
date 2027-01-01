@@ -19,9 +19,10 @@
 //! 3. **Everything is bounded.** A cascade can touch thousands of nodes and a chatty device can log
 //!    hundreds of lines a minute; every list below has a cap, and the counts survive truncation so
 //!    the model is told "20 of 380" rather than being quietly handed 20.
-//! 4. **Nothing outside the caller's folders.** The prompt and the evidence shown to the reader are
+//! 4. **Nothing the caller may not see.** The prompt and the evidence shown to the reader are
 //!    the same object, so both are bounded here (ADR-172 increment 2): a cause they may not see is
-//!    stated without naming it, and dependents they may not see are only counted.
+//!    stated without naming it, and dependents they may not see are only counted. Who made a change
+//!    is left out for a caller who may not read the audit log (increment 3).
 //!
 //! What is deliberately *not* here: interface lists, full metric series, and configuration bodies.
 //! They are large, and the timeline already carries the part that moved.
@@ -134,7 +135,8 @@ impl IncidentContext {
             let _ = writeln!(s, "sig {} {} {}", sig.at_s, sig.kind, sig.label);
         }
         for c in &self.recent_changes {
-            let _ = writeln!(s, "chg {} {} {} {}", c.at, c.username, c.action, c.status);
+            let who = c.username.as_deref().unwrap_or("-");
+            let _ = writeln!(s, "chg {} {who} {} {}", c.at, c.action, c.status);
         }
         s
     }
@@ -247,7 +249,8 @@ pub struct Dependents {
 #[derive(Debug, Clone, PartialEq, Serialize, utoipa::ToSchema)]
 pub struct ChangeFacts {
     pub at: String,
-    pub username: String,
+    /// Who made it; `null` when the caller may not read the audit log.
+    pub username: Option<String>,
     /// `"{METHOD} {path}"`, as recorded by the audit middleware.
     pub action: String,
     pub status: i32,
@@ -269,11 +272,19 @@ pub struct Sources<'a> {
     pub groups: &'a yagra_base::groups::GroupRepo,
 }
 
+/// What the caller the context is gathered for may be told.
+pub struct Viewer<'a> {
+    /// Whether they may see a node.
+    pub visible: &'a (dyn Fn(NodeId) -> bool + Send + Sync),
+    /// Whether they may read the audit log, and so who made a change.
+    pub reads_audit: bool,
+}
+
 /// Assemble the context for the incident containing `node`/`check`.
 ///
 /// Resolves the root cause first (rule 1 in the module docs), then gathers around *that* node.
 ///
-/// **Only what the caller may see is read**, and `visible` answers that for one node. A cause they
+/// **Only what the caller may see is read**, and `viewer` answers that. A cause they
 /// may not see is not hopped to: the node that was asked about is described instead, and
 /// [`IncidentContext::cause_outside_scope`] says why. This bounds the prompt and the evidence shown
 /// to the reader alike (ADR-172 increment 2).
@@ -286,13 +297,14 @@ pub struct Sources<'a> {
 /// Returns operator-facing text when the node cannot be read or does not exist.
 pub async fn gather(
     src: &Sources<'_>,
-    visible: &(dyn Fn(NodeId) -> bool + Send + Sync),
+    viewer: &Viewer<'_>,
     node: NodeId,
     check: yagra_common::CheckId,
     window_secs: i64,
     sensitivity: f64,
     now_s: i64,
 ) -> Result<IncidentContext, String> {
+    let visible = viewer.visible;
     let active = src.alerts.active_alerts();
     let asked = active
         .iter()
@@ -366,7 +378,7 @@ pub async fn gather(
             sensitivity.max(2.0),
         )
         .await;
-    let recent_changes = recent_changes(src.audit, uuid_of(root_id)).await;
+    let recent_changes = recent_changes(src.audit, uuid_of(root_id), viewer.reads_audit).await;
 
     Ok(IncidentContext {
         generated_at_s: now_s,
@@ -475,23 +487,27 @@ fn roll_up_dependents(
 /// is a substring test on the node's uuid. That is done over a bounded, `at DESC`-ordered window
 /// (the existing indexed listing) instead of a `LIKE` scan of the whole table — a config change
 /// older than [`AUDIT_SCAN_ROWS`] entries is not "recent" in any useful sense anyway.
-async fn recent_changes(audit: &AuditRepo, node: Uuid) -> Vec<ChangeFacts> {
+async fn recent_changes(audit: &AuditRepo, node: Uuid, reads_audit: bool) -> Vec<ChangeFacts> {
     let rows = audit
         .list(&yagra_auth::audit::AuditFilter::newest(AUDIT_SCAN_ROWS))
         .await
         .unwrap_or_default();
-    filter_changes(&rows, node)
+    filter_changes(&rows, node, reads_audit)
 }
 
 /// The pure half of [`recent_changes`], split out so the matching is testable without a database.
-fn filter_changes(rows: &[yagra_auth::audit::AuditRow], node: Uuid) -> Vec<ChangeFacts> {
+fn filter_changes(
+    rows: &[yagra_auth::audit::AuditRow],
+    node: Uuid,
+    reads_audit: bool,
+) -> Vec<ChangeFacts> {
     let needle = node.to_string();
     rows.iter()
         .filter(|r| r.action.contains(&needle))
         .take(MAX_RECENT_CHANGES)
         .map(|r| ChangeFacts {
             at: r.at.clone(),
-            username: r.username.clone(),
+            username: reads_audit.then(|| r.username.clone()),
             action: r.action.clone(),
             status: r.status,
         })
@@ -725,7 +741,7 @@ mod tests {
         for _ in 0..10 {
             rows.push(audit_row(&format!("PUT /api/v1/nodes/{node}/thresholds")));
         }
-        let out = filter_changes(&rows, node);
+        let out = filter_changes(&rows, node, true);
         assert_eq!(out.len(), MAX_RECENT_CHANGES);
         assert!(out.iter().all(|c| c.action.contains(&node.to_string())));
         // Another node's edit is not this node's context.
@@ -737,7 +753,7 @@ mod tests {
     #[test]
     fn no_matching_change_is_an_empty_list_not_an_error() {
         let rows = vec![audit_row("POST /api/v1/auth/logout")];
-        assert!(filter_changes(&rows, Uuid::from_u128(1)).is_empty());
+        assert!(filter_changes(&rows, Uuid::from_u128(1), true).is_empty());
     }
 
     // ── Alert shaping ────────────────────────────────────────────────────────────────────────

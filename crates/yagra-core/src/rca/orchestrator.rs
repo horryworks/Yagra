@@ -136,6 +136,9 @@ pub struct RcaRequest {
     pub force: bool,
     /// Who asked, for the stored report's `created_by`.
     pub username: String,
+    /// Whether the caller may read the audit log (`ViewAudit`). When not, the changes in the context
+    /// do not say who made them.
+    pub reads_audit: bool,
     /// What the caller may see (ADR-028 WS-G).
     ///
     /// Carried rather than resolved here, because it is the *caller's* scope and the only place it
@@ -385,7 +388,10 @@ impl RcaOrchestrator {
         };
         let ctx = context::gather(
             &sources,
-            &|n| req.scope.allows_node_in(&self.alerts, n),
+            &context::Viewer {
+                visible: &|n| req.scope.allows_node_in(&self.alerts, n),
+                reads_audit: req.reads_audit,
+            },
             req.node,
             req.check,
             window,
@@ -405,7 +411,7 @@ impl RcaOrchestrator {
             ctx.root_node_id,
             req.check.0,
             req.language,
-            scope_key(&req.scope),
+            scope_key(&req.scope, req.reads_audit),
         );
 
         // The cache check comes before admission on purpose: a served-from-store report costs
@@ -543,7 +549,7 @@ impl RcaOrchestrator {
                 node_id: ctx.root_node_id,
                 check_id: req.check.0,
                 context_digest: digest,
-                scope_key: &scope_key(&req.scope),
+                scope_key: &scope_key(&req.scope, req.reads_audit),
                 provider: config.kind.as_str(),
                 model: &config.provider.model,
                 summary: &answer.summary,
@@ -749,11 +755,14 @@ fn config_fingerprint(config: &ActiveConfig) -> String {
 
 /// Who may be handed a report: the callers who see exactly what the one it was written for sees.
 ///
+/// That is the folders, and whether changes name their author (`reads_audit`).
+///
 /// Equality, not containment. A report written under a narrower scope would be safe to show a wider
 /// one, but it was written without evidence the wider caller could have had.
-fn scope_key(scope: &crate::api::scope::NodeScope) -> String {
+fn scope_key(scope: &crate::api::scope::NodeScope, reads_audit: bool) -> String {
+    let authors = if reads_audit { "" } else { ":no-authors" };
     let Some(groups) = scope.group_filter() else {
-        return "all".to_owned();
+        return format!("all{authors}");
     };
     // Sorted and deduplicated: the order follows how the account's roots were listed.
     let groups: std::collections::BTreeSet<_> = groups.iter().collect();
@@ -761,7 +770,7 @@ fn scope_key(scope: &crate::api::scope::NodeScope) -> String {
     for g in groups {
         h.update(g.as_bytes());
     }
-    format!("groups:{}", hex(&h.finalize()))
+    format!("groups:{}{authors}", hex(&h.finalize()))
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -1191,13 +1200,18 @@ mod tests {
                 breadcrumb: Vec::new(),
             }))
         };
-        assert_eq!(scope_key(&groups(&[a, b])), scope_key(&groups(&[b, a, a])));
+        assert_eq!(
+            scope_key(&groups(&[a, b]), true),
+            scope_key(&groups(&[b, a, a]), true)
+        );
         let keys = [
-            scope_key(&NodeScope::All),
-            scope_key(&NodeScope::sees_nothing()),
-            scope_key(&groups(&[a])),
-            scope_key(&groups(&[b])),
-            scope_key(&groups(&[a, b])),
+            scope_key(&NodeScope::All, true),
+            scope_key(&NodeScope::All, false),
+            scope_key(&NodeScope::sees_nothing(), true),
+            scope_key(&groups(&[a]), true),
+            scope_key(&groups(&[a]), false),
+            scope_key(&groups(&[b]), true),
+            scope_key(&groups(&[a, b]), true),
         ];
         let distinct: std::collections::HashSet<_> = keys.iter().collect();
         assert_eq!(distinct.len(), keys.len(), "{keys:?}");

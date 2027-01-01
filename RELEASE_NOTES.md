@@ -44,6 +44,9 @@
   explains the node you asked about and says only that the cause is outside your folders. Affected nodes you
   cannot see are counted, not named. Nothing changes for people who see the whole fleet.
   - API: the evidence of `POST /api/v1/rca` and the MCP tool `run_rca` has a new field, `cause_outside_scope`.
+- **An AI explanation says who changed a node only to people who can read the audit log.** Only an Admin can read
+  that log, but an Operator saw the user names in an explanation. They now see when and what was changed.
+  - API: `username` in the evidence's `recent_changes` is `null` for a caller without the View audit log permission.
 
 ## v0.3.119 — SNMP devices that answer slowly are read to the end, deleting a Meraki or Juniper Mist organization keeps other devices, and the menu shows only the screens your role can open
 
