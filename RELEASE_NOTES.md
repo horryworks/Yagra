@@ -33,6 +33,11 @@
   sometimes the whole port table was cut short. A device that has answered during the poll is now waited for
   up to 15 seconds, and a late answer is used. A device found to be slow is no longer asked twice. A device that answers nothing is given up on as quickly as before.
   Applies to SNMP v2c and v3.
+- **Neighbors no longer disappear when a device answers only part of the read.** A CDP/LLDP read that ran out of
+  time used to be stored as the whole list. Now the last complete list is kept until a read finishes.
+- **Reading neighbors from a device without LLDP or CDP takes far fewer requests.** Such a device was asked for
+  every column of tables it does not have, which could run out of time. Columns its first answer shows to be
+  empty are no longer asked for. Other table reads that work the same way, such as addresses and VLANs, benefit too.
 
 ## v0.3.118 — No limit on Meraki and Juniper Mist devices, the unencrypted API port closed from the WebUI, and fewer false SNMPv3 alerts
 

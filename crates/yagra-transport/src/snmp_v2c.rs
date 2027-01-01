@@ -45,6 +45,11 @@ impl ObjectIdentifier {
         other.0.starts_with(&self.0)
     }
 
+    /// The arcs, borrowed.
+    pub(crate) fn arcs(&self) -> &[u32] {
+        &self.0
+    }
+
     /// The arcs themselves.
     pub(crate) fn into_arcs(self) -> Vec<u32> {
         self.0

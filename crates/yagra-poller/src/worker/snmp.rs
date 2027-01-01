@@ -740,10 +740,11 @@ impl SnmpWalker {
             .map(|walk| walk.rows)
     }
 
-    /// As [`Self::walk_instances`], keeping whether every column answered. Only a caller that pairs
-    /// rows across columns needs that — the identity probe's patch table (ADR-138 Increment 3), and
-    /// the ENTITY-MIB index when it concludes a sensor reaches no port (ADR-158) — so the neighbour,
-    /// address, ARP, routing and media walks keep taking the rows alone.
+    /// As [`Self::walk_instances`], keeping whether every column answered. A caller that pairs rows
+    /// across columns needs that — the identity probe's patch table (ADR-138 Increment 3), the
+    /// ENTITY-MIB index when it concludes a sensor reaches no port (ADR-158) — and so does one whose
+    /// result replaces what is stored, as the neighbour walk's does (ADR-110 Increment 13). The
+    /// address, routing and media walks still take the rows alone.
     pub(super) async fn walk_instance_columns(
         &self,
         transport: &dyn Transport,

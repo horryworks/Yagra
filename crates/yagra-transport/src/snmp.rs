@@ -16,8 +16,8 @@ use crate::snmp_v2c::{
 };
 use crate::walk_budget::{
     conclude, is_silence, not_asked, note_retry, note_truncation, ColumnEnd, ColumnOutcome,
-    ColumnReport, ColumnStop, RetryAllowance, TableWalk, Truncation, WalkBudget, WalkLimits,
-    NO_SUCH_NAME, SNMP_PORT, V2C_MAX_REQUESTS_PER_COLUMN, WALK_MAX_REPETITIONS,
+    ColumnReport, ColumnStop, KnownEmpty, RetryAllowance, TableWalk, Truncation, WalkBudget,
+    WalkLimits, NO_SUCH_NAME, SNMP_PORT, V2C_MAX_REQUESTS_PER_COLUMN, WALK_MAX_REPETITIONS,
 };
 use crate::{
     SnmpInstanceRow, SnmpSample, SnmpTableSample, SnmpTableString, SnmpValue, TransportError,
@@ -238,11 +238,21 @@ where
             row_budget: usize::MAX,
             empty: EmptyColumn::AskBase,
         };
-        let stop = walk_column_v2c(pager, &column, budget, &mut retries, |oid, value| {
-            if let Some(row) = map(base_str, &base, oid, value) {
-                rows.push(row);
-            }
-        })
+        // What the page showed about other columns is not used here: these walkers also ask an empty
+        // column's base, and keep the request sequence they had.
+        let mut unused = KnownEmpty::default();
+        let stop = walk_column_v2c(
+            pager,
+            &column,
+            budget,
+            &mut retries,
+            &mut unused,
+            |oid, value| {
+                if let Some(row) = map(base_str, &base, oid, value) {
+                    rows.push(row);
+                }
+            },
+        )
         .await;
         budget.record(stop.outcome());
         columns.push(ColumnReport {
@@ -278,8 +288,20 @@ pub async fn snmp_walk_instances_v2c(
     max_rows: usize,
 ) -> Result<crate::InstanceWalk, TransportError> {
     let client = connect(target, community, limits.timeout).await?;
-    let mut rows = Vec::new();
     let mut budget = WalkBudget::within(limits);
+    walk_instances(&client, target, column_oids, &mut budget, max_rows).await
+}
+
+/// The column loop of [`snmp_walk_instances_v2c`], over the [`BulkPager`] seam.
+async fn walk_instances<P: BulkPager>(
+    pager: &P,
+    target: IpAddr,
+    column_oids: &[String],
+    budget: &mut WalkBudget,
+    max_rows: usize,
+) -> Result<crate::InstanceWalk, TransportError> {
+    let mut rows = Vec::new();
+    let mut empty = KnownEmpty::default();
     let mut retries = RetryAllowance::new();
     // Why the walk stopped, kept rather than dropped so the caller can be told the
     // device said nothing at all (ADR-110 Increment 4).
@@ -287,6 +309,10 @@ pub async fn snmp_walk_instances_v2c(
     let mut cut_at_deadline = false;
     let mut broke_off = false;
     for (asked, base_str) in column_oids.iter().enumerate() {
+        if parse_oid(base_str).is_some_and(|base| empty.covers(base.arcs())) {
+            budget.known_empty();
+            continue;
+        }
         if let Some(reason) = budget.spent() {
             note_truncation(reason, target, column_oids.len() - asked);
             stopped = Some(reason);
@@ -309,20 +335,27 @@ pub async fn snmp_walk_instances_v2c(
             // there is nothing a GET could add to it.
             empty: EmptyColumn::Stop,
         };
-        let stop = walk_column_v2c(&client, &column, &budget, &mut retries, |oid, value| {
-            let Some(tail) = oid.relative_to(&base) else {
-                return;
-            };
-            let instance = tail.to_vec();
-            if instance.is_empty() {
-                return; // the column base itself: no instance
-            }
-            rows.push(SnmpInstanceRow {
-                oid_base: base_str.clone(),
-                instance,
-                value: raw_value(value),
-            });
-        })
+        let stop = walk_column_v2c(
+            pager,
+            &column,
+            budget,
+            &mut retries,
+            &mut empty,
+            |oid, value| {
+                let Some(tail) = oid.relative_to(&base) else {
+                    return;
+                };
+                let instance = tail.to_vec();
+                if instance.is_empty() {
+                    return; // the column base itself: no instance
+                }
+                rows.push(SnmpInstanceRow {
+                    oid_base: base_str.clone(),
+                    instance,
+                    value: raw_value(value),
+                });
+            },
+        )
         .await;
         // A cut column answered every page it was sent, so it counts as heard from — but the walk is
         // not whole, and nothing after the deadline is asked.
@@ -481,6 +514,7 @@ async fn walk_column_v2c<P: BulkPager>(
     column: &Column<'_>,
     budget: &WalkBudget,
     retries: &mut RetryAllowance,
+    empty: &mut KnownEmpty,
     mut keep: impl FnMut(&ObjectIdentifier, &ObjectValue) + Send,
 ) -> ColumnStop {
     const MAX_REQUESTS: usize = V2C_MAX_REQUESTS_PER_COLUMN;
@@ -559,6 +593,12 @@ async fn walk_column_v2c<P: BulkPager>(
             keep(oid, value);
         }
         taken += take;
+        if let Some((outside, _)) = page.entries.get(take) {
+            if !base.is_prefix_of_or_equal(outside) {
+                let after = take.checked_sub(1).map_or(&cursor, |i| &page.entries[i].0);
+                empty.note(after.arcs(), outside.arcs());
+            }
+        }
         match next {
             // `next != cursor` guards the non-advancing agent; GETBULK is specified to return
             // strictly greater OIDs, but a buggy one that repeats itself must not loop us.
@@ -849,6 +889,8 @@ mod tests {
     enum Reply {
         /// A GETBULK page carrying these OIDs (each valued `1`).
         Page(&'static [&'static str]),
+        /// An empty page with end-of-MIB.
+        End,
         /// Nothing inside the per-request timeout.
         Timeout,
         /// An error PDU: bytes came back, so the agent is there.
@@ -933,6 +975,11 @@ mod tests {
                     end_of_mib: false,
                     late: false,
                 }),
+                Reply::End => Ok(Page {
+                    entries: Vec::new(),
+                    end_of_mib: true,
+                    late: false,
+                }),
                 Reply::ToTheFirst(oids) => Ok(Page {
                     entries: page(oids),
                     end_of_mib: false,
@@ -968,7 +1015,7 @@ mod tests {
                 Reply::Timeout => Err(SnmpClientError::TimedOut),
                 Reply::ErrorPdu => Err(error_pdu(base)),
                 Reply::Status(s) => Err(SnmpClientError::ErrorStatus(s)),
-                Reply::Page(_) | Reply::ToTheFirst(_) | Reply::Late(..) => {
+                Reply::Page(_) | Reply::End | Reply::ToTheFirst(_) | Reply::Late(..) => {
                     panic!("a base GET was answered with a page")
                 }
             }
@@ -1008,9 +1055,16 @@ mod tests {
             empty: EmptyColumn::AskBase,
         };
         let mut kept = Vec::new();
-        let stop = walk_column_v2c(agent, &column, budget, retries, |o, _| {
-            kept.push(o.to_string());
-        })
+        let stop = walk_column_v2c(
+            agent,
+            &column,
+            budget,
+            retries,
+            &mut KnownEmpty::default(),
+            |o, _| {
+                kept.push(o.to_string());
+            },
+        )
         .await;
         (stop, kept)
     }
@@ -1112,6 +1166,75 @@ mod tests {
             format!("F{}", "FA".repeat(6)),
             "each page was answered on its second sending, so the first was lost, not late"
         );
+    }
+
+    const LLDP: &str = "1.0.8802.1.1.2.1.4.1.1";
+
+    async fn instances(agent: &ScriptedAgent, columns: &[String]) -> crate::InstanceWalk {
+        let mut budget = WalkBudget::new(Duration::from_secs(2));
+        let here = IpAddr::from([192, 0, 2, 1]);
+        walk_instances(agent, here, columns, &mut budget, 100)
+            .await
+            .unwrap()
+    }
+
+    /// A device without the table is asked once, and the walk is still whole. The third column lies
+    /// past the OID that came back, so it is asked.
+    #[tokio::test]
+    async fn columns_the_agent_has_already_skipped_are_not_asked() {
+        let after = "1.3.6.1.4.1.9.9.23.1.2.1.1.6";
+        let agent = ScriptedAgent::new(vec![
+            Reply::Page(&["1.3.6.1.2.1.1.1.0"]),
+            Reply::Page(&["1.3.6.1.4.1.9.9.23.1.2.1.1.6.1.1"]),
+            Reply::Page(&["1.3.6.1.4.1.2011.5.1"]),
+        ]);
+        let columns = [format!("{LLDP}.4"), format!("{LLDP}.5"), after.to_owned()];
+        let walk = instances(&agent, &columns).await;
+        assert_eq!(
+            agent.asked(),
+            vec![
+                bulk(&columns[0]),
+                bulk(after),
+                bulk(&format!("{after}.1.1"))
+            ]
+        );
+        assert_eq!(walk.rows.len(), 1);
+        assert!(walk.every_column_answered);
+    }
+
+    /// A table the device has: each column ends on the next one's first row, and every one is read.
+    #[tokio::test]
+    async fn the_columns_of_a_table_the_agent_has_are_all_asked() {
+        let agent = ScriptedAgent::new(vec![
+            Reply::Page(&[
+                "1.0.8802.1.1.2.1.4.1.1.4.0.1.1",
+                "1.0.8802.1.1.2.1.4.1.1.5.0.1.1",
+            ]),
+            Reply::Page(&[
+                "1.0.8802.1.1.2.1.4.1.1.5.0.1.1",
+                "1.0.8802.1.1.2.1.4.1.1.7.0.1.1",
+            ]),
+            Reply::Page(&["1.0.8802.1.1.2.1.4.1.1.7.0.1.1", "1.3.6.1.2.1.1.1.0"]),
+        ]);
+        let columns: Vec<String> = [4, 5, 6, 7].map(|c| format!("{LLDP}.{c}")).into();
+        let walk = instances(&agent, &columns).await;
+        assert_eq!(walk.rows.len(), 3);
+        assert!(walk.every_column_answered);
+        assert_eq!(
+            agent.asked().len(),
+            3,
+            "only column 6, which was passed over, is not asked"
+        );
+    }
+
+    /// End-of-MIB alone does not hide the columns after it.
+    #[tokio::test]
+    async fn an_end_of_mib_does_not_stand_for_the_columns_after_it() {
+        let agent = ScriptedAgent::new(vec![Reply::End, Reply::End]);
+        let columns = [format!("{LLDP}.4"), format!("{LLDP}.5")];
+        let walk = instances(&agent, &columns).await;
+        assert_eq!(agent.asked().len(), 2);
+        assert!(walk.every_column_answered);
     }
 
     /// Once a late reply has shown the device to be slow, each page is asked for once. A page that

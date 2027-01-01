@@ -47,7 +47,7 @@ pub(super) async fn execute_neighbors(
     let mut r = result(job, at_unix_ms, CheckOutcome::Reachable, Vec::new());
     r.observational = true;
     match walker
-        .walk_instances(
+        .walk_instance_columns(
             transport,
             job.target,
             &bases,
@@ -56,7 +56,23 @@ pub(super) async fn execute_neighbors(
         )
         .await
     {
-        Ok(rows) => {
+        // Core replaces the stored set with this one, so a part of the answer would drop the
+        // neighbours it is missing (ADR-110 Increment 13, decision 8). Two things still count as an
+        // answer: the row cap, which is the same on every read, and a column the device refuses with
+        // an error (`broke_off`) — one that always does would otherwise keep the node without
+        // neighbours for good.
+        Ok(walk)
+            if !walk.every_column_answered
+                && walk.rows.len() < yagra_common::MAX_NEIGHBOR_WALK_ROWS =>
+        {
+            tracing::warn!(
+                job_id = %job.job_id,
+                rows = walk.rows.len(),
+                "neighbour walk did not finish; the stored neighbours are kept"
+            );
+        }
+        Ok(walk) => {
+            let rows = walk.rows;
             let set = crate::neighbors::assemble(columns, &rows);
             if set.truncated {
                 metrics::counter!("yagra_neighbor_rows_truncated_total").increment(1);
@@ -1012,6 +1028,20 @@ mod tests {
             r.samples.is_empty(),
             "no count sample either — the poll observed nothing to count"
         );
+    }
+
+    /// ADR-110 Inc.13 decision 8: a walk that stopped part-way sends no set, so the stored one
+    /// stays. A column the device refuses with an error still sends what the others said.
+    #[tokio::test]
+    async fn a_neighbor_walk_that_did_not_finish_sends_no_set() {
+        let cut = FakeTransport::reachable(1.0).with_unanswered_instance_columns();
+        let r = execute(&neighbor_job(), &cut, 0).await;
+        assert!(r.neighbors.is_none() && r.samples.is_empty());
+
+        let mut refused = FakeTransport::reachable(1.0);
+        refused.broken_instance_columns = vec![neighbor_columns()[0].oid.clone()];
+        let r = execute(&neighbor_job(), &refused, 0).await;
+        assert!(r.neighbors.is_some());
     }
 
     #[tokio::test]

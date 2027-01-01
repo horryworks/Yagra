@@ -10,8 +10,8 @@
 
 use crate::walk_budget::{
     conclude, is_silence, not_asked, note_truncation, ColumnOutcome, ColumnReport, ColumnStop,
-    RetryAllowance, TableWalk, Truncation, WalkBudget, WalkLimits, NO_SUCH_NAME, SNMP_PORT,
-    V3_MAX_REQUESTS_PER_COLUMN, WALK_MAX_REPETITIONS,
+    KnownEmpty, RetryAllowance, TableWalk, Truncation, WalkBudget, WalkLimits, NO_SUCH_NAME,
+    SNMP_PORT, V3_MAX_REQUESTS_PER_COLUMN, WALK_MAX_REPETITIONS,
 };
 use crate::{
     SnmpInstanceRow, SnmpSample, SnmpStringSample, SnmpTableSample, SnmpTableString, SnmpV3Params,
@@ -592,6 +592,7 @@ async fn walk_columns_v3<O: Opener, R: Send>(
             timeout,
             budget,
             &mut retries,
+            &mut KnownEmpty::default(), // not used, as in the v2c twin
             ROWS_BOUNDED_BY_REQUEST_CEILING,
             |tail, value| map(base_str, tail, value),
             &mut rows,
@@ -628,8 +629,29 @@ pub async fn snmp_walk_instances_v3(
 ) -> Result<crate::InstanceWalk, TransportError> {
     let timeout = limits.timeout;
     let mut session = WalkSession::to(target, params, timeout).await?;
-    let mut rows = Vec::new();
     let mut budget = WalkBudget::within(limits);
+    walk_instances_v3(
+        &mut session,
+        target,
+        column_oids,
+        timeout,
+        &mut budget,
+        max_rows,
+    )
+    .await
+}
+
+/// The column loop of [`snmp_walk_instances_v3`], over the [`BulkSession`] seam.
+async fn walk_instances_v3<O: Opener>(
+    session: &mut WalkSession<O>,
+    target: IpAddr,
+    column_oids: &[String],
+    timeout: Duration,
+    budget: &mut WalkBudget,
+    max_rows: usize,
+) -> Result<crate::InstanceWalk, TransportError> {
+    let mut rows = Vec::new();
+    let mut empty = KnownEmpty::default();
     let mut retries = RetryAllowance::new();
     // Why the walk stopped, kept rather than dropped so the caller can be told the
     // device said nothing at all (ADR-110 Increment 4).
@@ -637,6 +659,10 @@ pub async fn snmp_walk_instances_v3(
     let mut cut_at_deadline = false;
     let mut broke_off = false;
     for (asked, base_str) in column_oids.iter().enumerate() {
+        if arcs(base_str).is_some_and(|base| empty.covers(&base)) {
+            budget.known_empty();
+            continue;
+        }
         if let Some(reason) = budget.spent() {
             note_truncation(reason, target, column_oids.len() - asked);
             stopped = Some(reason);
@@ -648,11 +674,12 @@ pub async fn snmp_walk_instances_v3(
         }
         let row_budget = max_rows - rows.len();
         let stop = walk_column_v3(
-            &mut session,
+            session,
             base_str,
             timeout,
-            &budget,
+            budget,
             &mut retries,
+            &mut empty,
             row_budget,
             |tail, value| {
                 raw_value(value).map(|v| SnmpInstanceRow {
@@ -720,6 +747,7 @@ async fn walk_column_v3<O: Opener, R: Send>(
     timeout: Duration,
     budget: &WalkBudget,
     retries: &mut RetryAllowance,
+    empty: &mut KnownEmpty,
     row_budget: usize,
     map: impl Fn(&[u32], &Value) -> Option<R> + Send + Sync,
     out: &mut Vec<R>,
@@ -762,6 +790,10 @@ async fn walk_column_v3<O: Opener, R: Send>(
             let oid_str = oid.to_id_string();
             let Some(tail) = tail_subids(&oid_str, base_str) else {
                 stop = true; // walked past this column's subtree — done
+                let after = last_in_subtree.as_deref().unwrap_or(&cursor_str);
+                if let (Some(after), Some(next)) = (arcs(after), arcs(&oid_str)) {
+                    empty.note(&after, &next);
+                }
                 return false;
             };
             // Counted whether or not `map` produced a row: the budget bounds what the *device* is
@@ -853,6 +885,11 @@ fn parse_cipher(token: Option<&str>) -> Result<v3::Cipher, String> {
         "aes256" => Ok(v3::Cipher::Aes256),
         other => Err(format!("unknown snmp v3 privacy protocol: {other}")),
     }
+}
+
+/// The arcs of a dotted OID string.
+fn arcs(s: &str) -> Option<Vec<u32>> {
+    s.split('.').map(|p| p.parse().ok()).collect()
 }
 
 /// Parse a dotted OID string into an `snmp2` [`Oid`].
@@ -1122,6 +1159,8 @@ mod tests {
     enum Page {
         /// One row, `<cursor>.1`, then the end of the column.
         Row,
+        /// Nothing under the column: the first OID that follows is this one.
+        Jump(&'static str),
         Silent,
     }
 
@@ -1150,6 +1189,10 @@ mod tests {
                 Page::Silent => {
                     self.behind = true;
                     PageReply::Silent
+                }
+                Page::Jump(to) => {
+                    let _ = visit(&parse_oid(to).expect("oid"), &Value::Integer(7));
+                    PageReply::Answered
                 }
                 Page::Row => {
                     let row = parse_oid(&format!("{}.1", cursor.to_id_string())).expect("oid");
@@ -1260,6 +1303,38 @@ mod tests {
         assert_eq!(opened, 1);
         assert_eq!(walk.stopped, None);
         assert_eq!(walk.columns.len(), 4);
+    }
+
+    /// The v3 twin of `snmp.rs`'s `columns_the_agent_has_already_skipped_are_not_asked`.
+    #[tokio::test]
+    async fn columns_the_agent_has_already_skipped_are_not_asked() {
+        let waits = std::sync::Arc::new(Mutex::new(Vec::new()));
+        let mut session = WalkSession {
+            session: Some(ScriptedBulk {
+                pages: vec![Page::Jump("1.3.6.1.2.1.1.1.0"), Page::Row],
+                behind: false,
+                waits: waits.clone(),
+            }),
+            opener: ScriptedOpener {
+                sessions: Mutex::new(vec![]),
+                opened: std::sync::atomic::AtomicUsize::new(0),
+                waits: waits.clone(),
+            },
+        };
+        let columns = [
+            "1.0.8802.1.1.2.1.4.1.1.4",
+            "1.0.8802.1.1.2.1.4.1.1.5",
+            "1.3.6.1.4.1.9.9.23.1.2.1.1.6",
+        ]
+        .map(str::to_owned);
+        let timeout = Duration::from_secs(2);
+        let mut budget = WalkBudget::new(timeout);
+        let walk = walk_instances_v3(&mut session, here(), &columns, timeout, &mut budget, 100)
+            .await
+            .expect("walk");
+        assert_eq!(waits.lock().expect("waits").len(), 2, "two of three asked");
+        assert_eq!(walk.rows.len(), 1);
+        assert!(walk.every_column_answered);
     }
 
     /// The healthy path opens nothing, so the reopen is not a cost every walk pays.

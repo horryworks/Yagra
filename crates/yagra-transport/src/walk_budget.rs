@@ -225,6 +225,13 @@ impl WalkBudget {
         }
     }
 
+    /// A column counted as answered without being asked, because an earlier reply already showed
+    /// that it is empty ([`KnownEmpty`]). Unlike [`Self::record`] it does not reset the run of
+    /// failures: no packet came back for it.
+    pub(crate) fn known_empty(&mut self) {
+        self.answered += 1;
+    }
+
     /// Whether every one of the `asked` columns was recorded as answered — none failed, none was
     /// skipped, and the walk did not stop before reaching one (ADR-138 Increment 3).
     ///
@@ -255,6 +262,38 @@ impl WalkBudget {
     /// clipped to ([`patience`]).
     pub(crate) fn remaining(&self) -> Duration {
         self.deadline.saturating_duration_since(Instant::now())
+    }
+}
+
+/// The stretches of the OID tree an agent has already shown to hold nothing (ADR-110 Increment 13,
+/// decision 7).
+///
+/// An agent answers GETBULK with the OIDs that **follow** the cursor, in order. So a page that
+/// leaves the column it was asked for says two things: this column is over, and so is everything
+/// between its last row and the first OID outside it. Asking for a column in that stretch can only
+/// bring the same page back. Measured on a lab deployment: a Huawei switch with neither LLDP nor
+/// CDP was asked for twenty columns, and read twenty rows of an unrelated table for each CDP one —
+/// 12 to 16 seconds, past the budget, for what the first column of each table had already said.
+///
+/// ⚠️ **End-of-MIB is not taken as such a stretch.** An OID the agent returned is evidence; "nothing
+/// follows" from an agent that answers it per subtree would hide every column after it.
+#[derive(Debug, Default)]
+pub(crate) struct KnownEmpty(Vec<(Vec<u32>, Vec<u32>)>);
+
+impl KnownEmpty {
+    /// The agent was asked for what follows `after` and the first thing it had was `next`. Ignored
+    /// unless `next` really is later: an agent that answers out of order proves nothing.
+    pub(crate) fn note(&mut self, after: &[u32], next: &[u32]) {
+        if after < next {
+            self.0.push((after.to_vec(), next.to_vec()));
+        }
+    }
+
+    /// Whether everything under `base` lies in one of those stretches.
+    pub(crate) fn covers(&self, base: &[u32]) -> bool {
+        self.0.iter().any(|(after, next)| {
+            after.as_slice() <= base && base < next.as_slice() && !next.starts_with(base)
+        })
     }
 }
 
@@ -1101,6 +1140,23 @@ mod tests {
             !retries.claim(ColumnOutcome::Failed, 0, &budget),
             "the lost page took one place of the allowance"
         );
+    }
+
+    /// What a page that left its column proves about the columns after it, and what it does not.
+    #[test]
+    fn a_page_that_jumps_past_a_column_shows_it_to_be_empty() {
+        let mut empty = KnownEmpty::default();
+        assert!(!empty.covers(&[1, 3, 5]), "nothing heard, nothing known");
+        empty.note(&[1, 3, 4], &[1, 3, 7, 1]);
+        assert!(empty.covers(&[1, 3, 5]));
+        assert!(empty.covers(&[1, 3, 6, 9]));
+        assert!(!empty.covers(&[1, 3, 7]), "the OID that came back is in it");
+        assert!(!empty.covers(&[1, 3, 8]), "after what came back");
+        assert!(!empty.covers(&[1, 3, 3]), "before what was asked");
+        assert!(!empty.covers(&[1, 3]), "only part of it was passed");
+        let mut backwards = KnownEmpty::default();
+        backwards.note(&[1, 3, 7], &[1, 3, 4]);
+        assert!(!backwards.covers(&[1, 3, 5]) && !backwards.covers(&[1, 3, 7]));
     }
 
     // ── RetryAllowance (ADR-110 Increment 9) ──────────────────────────────────
