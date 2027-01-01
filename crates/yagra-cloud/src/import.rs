@@ -27,9 +27,9 @@ use crate::CloudOrg;
 /// device out for good.
 const ADDRESS_WAIT: TimeDelta = TimeDelta::hours(1);
 
-/// The advisory lock imports of cloud devices are serialised on, held for one transaction. Its own
-/// key, for the reason Meraki's is. (The bytes spell `YAGRCLUD`.)
-const IMPORT_LOCK_KEY: i64 = 0x5941_4752_434c_5544;
+/// The advisory lock imports of cloud devices are serialised on, held for one transaction. Deleting an
+/// organization takes it too. Its own key, for the reason Meraki's is. (The bytes spell `YAGRCLUD`.)
+pub(crate) const IMPORT_LOCK_KEY: i64 = 0x5941_4752_434c_5544;
 
 /// Namespace of the node ids an import makes.
 const NODE_NS: Uuid = Uuid::from_u128(0x636c_6f75_642d_6e6f_6465_0000_0000_0001);

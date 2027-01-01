@@ -995,6 +995,12 @@ impl MerakiOrgRepo {
     /// TSDB is left (rebuildable / harmless); config is gone.
     pub async fn purge(&self, id: Uuid) -> anyhow::Result<bool> {
         let mut tx = self.pool.begin().await?;
+        // The importer's turn before any row: an import takes folders in the order its devices come,
+        // so a deletion beside it could hold one folder while waiting for another.
+        sqlx::query("SELECT pg_advisory_xact_lock($1)")
+            .bind(Self::IMPORT_LOCK_KEY)
+            .execute(&mut *tx)
+            .await?;
         let Some((_, folders)) = Self::own_rows(&mut tx, id).await? else {
             return Ok(false);
         };
@@ -1245,7 +1251,7 @@ impl MerakiOrgRepo {
 
     // ── Import ───────────────────────────────────────────────────────────────────────────
 
-    /// The advisory lock [`Self::import_devices`] serialises on.
+    /// The advisory lock [`Self::import_devices`] serialises on, and [`Self::purge`] with it.
     ///
     /// 🚨 Its own key. Not core's `leader`'s, which the leader holds as a *session* lock for its
     /// whole life, and not `NodeRepo`'s import key either — a Meraki device is identified by its
@@ -2397,6 +2403,18 @@ mod tests {
     // Two of this file's twenty-four statements had ever reached a server, both through the API.
     // The org lifecycle below is the half the scheduler reads on every sweep.
     use yagra_base::pgtest;
+
+    /// An organization removed while an import runs waits for it, rather than deadlocking with it.
+    #[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn removing_an_organization_waits_for_a_running_import(pool: sqlx::PgPool) {
+        let (_, org) = acme(&pool).await;
+        let repo = MerakiOrgRepo::new(pool.clone());
+        pgtest::removal_waits_for_imports(&pool, MerakiOrgRepo::IMPORT_LOCK_KEY, async move {
+            repo.purge(org.id).await
+        })
+        .await;
+    }
 
     /// Creating an org also creates its HostTree root group, in one transaction, and the row reads
     /// back with the cadence defaults the migration declares.

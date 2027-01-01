@@ -3,8 +3,8 @@
 #   https://standards-oui.ieee.org/oui/oui.csv
 #   https://standards-oui.ieee.org/oui28/mam.csv
 #   https://standards-oui.ieee.org/oui36/oui36.csv
-# fetched: 2026-12-31
-# counts: MA-L=40699 MA-L-repeats-dropped=3 MA-M=6691 MA-S=7343 withheld=3
+# fetched: 2027-01-01
+# counts: MA-L=40706 MA-L-repeats-dropped=3 MA-M=6693 MA-S=7344 withheld=3
 000000	XEROX CORPORATION
 000001	XEROX CORPORATION
 000002	XEROX CORPORATION
@@ -23370,6 +23370,7 @@
 4C24CE	Sichuan AI-Link Technology Co., Ltd.
 4C2578	Nokia Corporation
 4C26E7	Welgate Co., Ltd.
+4C284C	Wistron Infocomm(Vietnam) CO,LTD
 4C2B3B	Huawei Device Co., Ltd.
 4C2C80	Beijing Skyway Technologies Co.,Ltd
 4C2C83	Zhejiang KaNong Network Technology Co.,Ltd.
@@ -28469,6 +28470,7 @@
 709C45	HUAWEI TECHNOLOGIES CO.,LTD
 709C8F	Nero AG
 709CD1	Intel Corporate
+709CE6	Exolambda
 709E29	Sony Interactive Entertainment Inc.
 709E86	X6D Limited
 709F2D	zte corporation
@@ -32939,9 +32941,11 @@
 74546A1	Shenzhen Jumping-Spider Technology Co., Ltd.
 74546A2	Pontual.com LTDA
 74546A3	Meigao Innovation Technology (Shenzhen) Co., Ltd
+74546A4	Inspinia Technology s.r.o.
 74546A5	Logic S.r.l.
 74546A6	LLP "QR Systems"
 74546A7	Shanghai Hengnan Intelligent Technology Co., Ltd.
+74546A8	Dongguan Yunjie Intelliegnt Technology Co.,Ltd.
 74546A9	Xi'an Pinying Wujie Software Technology CO., Ltd
 74546AA	Flextroincs International (Taiwain Ltd
 74546AB	RDM Industrial Electronics Inc.
@@ -35844,6 +35848,7 @@
 886EDD	Micronet union Technology(Chengdu)Co., Ltd.
 886EE1	Erbe Elektromedizin GmbH
 886EEB	HUAWEI TECHNOLOGIES CO.,LTD
+886EF4	AplusRF Co.,Ltd
 886F29	Pocketbook International SA
 886FD4	Dell Inc.
 887015	Apple, Inc.
@@ -39159,6 +39164,7 @@
 8C1F64F3B	Beijing REMANG Technology Co., Ltd.
 8C1F64F3C	Microlynx Systems Ltd
 8C1F64F3D	Byte Lab Grupa d.o.o.
+8C1F64F3E	PALIT MICROSYSTEMS LTD. TAIWAN BRANCH(BELIZE)
 8C1F64F3F	Industrial Laser Machines, LLC
 8C1F64F40	DORLET SAU
 8C1F64F41	AUTOMATIZACION Y CONECTIVIDAD SA DE CV
@@ -40442,6 +40448,7 @@
 941865	NETGEAR
 941882	Hewlett Packard Enterprise
 94193A	Elvaco AB
+941B62	Qingdao Haier Technology Co.Ltd
 941C56	Actiontec Electronics, Inc
 941D1C	TLab West Systems AB
 941DD4	Google, Inc.
@@ -42406,6 +42413,7 @@ A0BB3EE	Messtechnik Sachs GmbH
 A0BC6F	Cisco Systems, Inc
 A0BD1D	Zhejiang Dahua Technology Co., Ltd.
 A0BD71	QUALCOMM Incorporated
+A0BDAC	Bubbl-Tek LLC
 A0BDCD	SKY UK LIMITED
 A0BF50	S.C. ADD-PRODUCTION S.R.L.
 A0BFA5	CORESYS
@@ -49038,6 +49046,7 @@ D41090	iNFORM Systems AG
 D410CF	Huanshun Network Science and Technology Co., Ltd.
 D411A3	Samsung Electronics Co.,Ltd
 D411D6	ShotSpotter, Inc.
+D41202	EKINOPS SAS
 D41243	AMPAK Technology, Inc.
 D4126E	Apple, Inc.
 D41296	Anobit Technologies Ltd.
@@ -49337,6 +49346,7 @@ D4910F	Amazon Technologies Inc.
 D491AF	Electroacustica General Iberica, S.A.
 D49234	NEC Corporation
 D4925E	Vantiva Technologies Belgium
+D492B3	Lumi United Technology Co., Ltd
 D492B9	ORION NOVA, S.L.
 D49390	CLEVO CO.
 D49398	Nokia Corporation

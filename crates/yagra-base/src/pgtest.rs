@@ -198,6 +198,47 @@ pub async fn rows(pool: &PgPool, table: &str) -> i64 {
         .unwrap_or_else(|e| panic!("count {table}: {e}"))
 }
 
+/// Assert that `removal`, which deletes an organization, waits its turn behind an import: while
+/// another transaction holds the advisory lock `key` it must be waiting for that lock, and must hold
+/// no folder. Then the lock is let go, and the removal must succeed.
+///
+/// An import takes folders in the order its devices come, so a removal holding one beside it is half
+/// of a deadlock.
+pub async fn removal_waits_for_imports(
+    pool: &PgPool,
+    key: i64,
+    removal: impl std::future::Future<Output = anyhow::Result<bool>> + Send + 'static,
+) {
+    let mut import = pool.begin().await.expect("begin");
+    sqlx::query("SELECT pg_advisory_xact_lock($1)")
+        .bind(key)
+        .execute(&mut *import)
+        .await
+        .expect("the import's lock");
+    let removal = tokio::spawn(removal);
+    let mut waiting = false;
+    for _ in 0..200 {
+        waiting = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted \
+             AND database = (SELECT oid FROM pg_database WHERE datname = current_database()))",
+        )
+        .fetch_one(pool)
+        .await
+        .expect("pg_locks");
+        if waiting || removal.is_finished() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert!(waiting, "the removal did not wait for the import");
+    sqlx::query("SELECT id FROM node_groups FOR UPDATE NOWAIT")
+        .execute(&mut *import)
+        .await
+        .expect("the waiting removal holds no folder");
+    import.commit().await.expect("commit");
+    assert!(removal.await.expect("join").expect("removal"));
+}
+
 /// The stand-in key-encryption key every sealing store in these tests shares.
 ///
 /// A fixed in-memory key, the same one `api::tests_support` uses and for the same reason: the

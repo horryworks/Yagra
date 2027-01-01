@@ -305,6 +305,12 @@ impl CloudOrgRepo {
     /// (ADR-174 Inc.1).
     pub async fn delete(&self, id: Uuid) -> anyhow::Result<bool> {
         let mut tx = self.pool.begin().await?;
+        // The importer's turn before any row: an import takes folders in the order its devices come,
+        // so a deletion beside it could hold one folder while waiting for another.
+        sqlx::query("SELECT pg_advisory_xact_lock($1)")
+            .bind(import::IMPORT_LOCK_KEY)
+            .execute(&mut *tx)
+            .await?;
         let Some((_, folders)) = Self::own_rows(&mut tx, id).await? else {
             return Ok(false);
         };

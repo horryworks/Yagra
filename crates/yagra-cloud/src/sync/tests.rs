@@ -474,3 +474,17 @@ async fn every_device_of_a_large_organization_is_imported(pool: PgPool) {
     assert_eq!(usize::try_from(done.imported).unwrap(), n);
     assert_eq!(sync.sync_org(&row).await.expect("again").imported, 0);
 }
+
+/// An organization removed while an import runs waits for it, rather than deadlocking with it.
+#[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
+#[ignore = "needs a real PostgreSQL (ADR-114)"]
+async fn removing_an_organization_waits_for_a_running_import(pool: PgPool) {
+    let (sync, _, org) = rig(&pool).await;
+    let orgs = sync.orgs.clone();
+    yagra_base::pgtest::removal_waits_for_imports(
+        &pool,
+        crate::import::IMPORT_LOCK_KEY,
+        async move { orgs.delete(org).await },
+    )
+    .await;
+}

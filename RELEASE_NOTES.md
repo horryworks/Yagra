@@ -27,12 +27,15 @@
   part stays in the menu, and Collection setup opens on the tab you can read.
 
 ### Bug Fixes
+- **Deleting a Meraki or Juniper Mist organization while its devices are being imported no longer fails.** The
+  deletion now waits for the import to finish its current batch.
 - **Ports whose receive counters were always missing on a slow switch stack now have them.** Some stacked
   switches take 3 to 9 seconds to answer for the ports of their second member. Yagra waited 2 seconds, asked
   once more, and threw away the answer when it came, so those ports had transmit but no receive traffic, and
   sometimes the whole port table was cut short. A device that has answered during the poll is now waited for
   up to 15 seconds, and a late answer is used. A device found to be slow is no longer asked twice. A device that answers nothing is given up on as quickly as before.
-  Applies to SNMP v2c and v3.
+  Applies to SNMP v2c and v3. A traffic rule on such a port had nothing to read, so it can now raise an alert
+  for the first time after the upgrade.
 - **Neighbors no longer disappear when a device answers only part of the read.** A CDP/LLDP read that ran out of
   time used to be stored as the whole list. Now the last complete list is kept until a read finishes. The same
   holds for interface addresses, routing neighbors and the default route.
