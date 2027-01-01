@@ -34,7 +34,8 @@
   up to 15 seconds, and a late answer is used. A device found to be slow is no longer asked twice. A device that answers nothing is given up on as quickly as before.
   Applies to SNMP v2c and v3.
 - **Neighbors no longer disappear when a device answers only part of the read.** A CDP/LLDP read that ran out of
-  time used to be stored as the whole list. Now the last complete list is kept until a read finishes.
+  time used to be stored as the whole list. Now the last complete list is kept until a read finishes. The same
+  holds for interface addresses, routing neighbors and the default route.
 - **Reading neighbors from a device without LLDP or CDP takes far fewer requests.** Such a device was asked for
   every column of tables it does not have, which could run out of time. Columns its first answer shows to be
   empty are no longer asked for. Other table reads that work the same way, such as addresses and VLANs, benefit too.

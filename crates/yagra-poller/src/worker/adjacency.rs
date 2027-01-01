@@ -20,6 +20,16 @@ use super::*;
 use crate::{fdb, vlans};
 use yagra_common::{FdbDialect, FdbSnapshot};
 
+/// Whether a walk heard everything it asked for, so that its rows may replace what core has stored
+/// (ADR-110 Increment 13, decisions 8 and 9). A part of the answer would drop what it is missing.
+///
+/// Two things still count as an answer: the row cap, which is the same on every read, and a column
+/// the device refuses with an error (`broke_off`) — one that always does would otherwise keep the
+/// node without a result for good.
+fn finished(walk: &yagra_transport::InstanceWalk, max_rows: usize) -> bool {
+    walk.every_column_answered || walk.rows.len() >= max_rows
+}
+
 /// Execute a CDP/LLDP neighbour walk (v2c or v3, selected by `walker`) — ADR-038.
 ///
 /// Three properties distinguish this from every other arm:
@@ -56,15 +66,7 @@ pub(super) async fn execute_neighbors(
         )
         .await
     {
-        // Core replaces the stored set with this one, so a part of the answer would drop the
-        // neighbours it is missing (ADR-110 Increment 13, decision 8). Two things still count as an
-        // answer: the row cap, which is the same on every read, and a column the device refuses with
-        // an error (`broke_off`) — one that always does would otherwise keep the node without
-        // neighbours for good.
-        Ok(walk)
-            if !walk.every_column_answered
-                && walk.rows.len() < yagra_common::MAX_NEIGHBOR_WALK_ROWS =>
-        {
+        Ok(walk) if !finished(&walk, yagra_common::MAX_NEIGHBOR_WALK_ROWS) => {
             tracing::warn!(
                 job_id = %job.job_id,
                 rows = walk.rows.len(),
@@ -121,7 +123,7 @@ pub(super) async fn execute_l3(
     let mut r = result(job, at_unix_ms, CheckOutcome::Reachable, Vec::new());
     r.observational = true;
     match walker
-        .walk_instances(
+        .walk_instance_columns(
             transport,
             job.target,
             &bases,
@@ -130,7 +132,15 @@ pub(super) async fn execute_l3(
         )
         .await
     {
-        Ok(rows) => {
+        Ok(walk) if !finished(&walk, yagra_common::MAX_L3_WALK_ROWS) => {
+            tracing::warn!(
+                job_id = %job.job_id,
+                rows = walk.rows.len(),
+                "interface-address walk did not finish; the stored addresses are kept"
+            );
+        }
+        Ok(walk) => {
+            let rows = walk.rows;
             let snapshot = crate::l3::assemble(columns, &rows);
             if snapshot.truncated {
                 metrics::counter!("yagra_l3_rows_truncated_total").increment(1);
@@ -631,7 +641,8 @@ pub(super) struct RoutingAsk<'a> {
 /// the first gives no IPv4 next hop (ADR-191 Inc.10). `Some(empty)` is an answer — the device has no
 /// default route — and it is given only when the table that decides it answered: the RFC 2096 one,
 /// since on some IOS releases it is the only table holding the route at all. When that read fails
-/// the answer is `None` (not known), whatever the RFC 4292 table said.
+/// the answer is `None` (not known), whatever the RFC 4292 table said. A read that stopped part-way
+/// is a failed one, and an empty RFC 2096 table does not speak for an RFC 4292 one that was not read.
 async fn read_default_route(
     job: &PollJob,
     transport: &dyn Transport,
@@ -640,7 +651,7 @@ async fn read_default_route(
 ) -> Option<Vec<std::net::IpAddr>> {
     let read = |root: &'static str| async move {
         match walker
-            .walk_instances(
+            .walk_instance_columns(
                 transport,
                 job.target,
                 &[root.to_owned()],
@@ -649,19 +660,26 @@ async fn read_default_route(
             )
             .await
         {
-            Ok(rows) => Some(crate::routing::default_next_hops(&rows)),
+            Ok(walk) if finished(&walk, yagra_common::MAX_DEFAULT_ROUTE_ROWS) => {
+                Some(crate::routing::default_next_hops(&walk.rows))
+            }
+            Ok(_) => {
+                tracing::debug!(job_id = %job.job_id, root, "default route read did not finish");
+                None
+            }
             Err(err) => {
                 tracing::debug!(job_id = %job.job_id, error = %err, root, "default route read failed");
                 None
             }
         }
     };
-    if let Some(hops) = read(yagra_common::OID_DEFAULT_ROUTE_INET).await {
-        if !hops.is_empty() {
-            return Some(hops);
-        }
+    let inet = read(yagra_common::OID_DEFAULT_ROUTE_INET).await;
+    if let Some(hops) = inet.as_ref().filter(|hops| !hops.is_empty()) {
+        return Some(hops.clone());
     }
-    read(yagra_common::OID_DEFAULT_ROUTE_IPCIDR).await
+    read(yagra_common::OID_DEFAULT_ROUTE_IPCIDR)
+        .await
+        .filter(|hops| inet.is_some() || !hops.is_empty())
 }
 
 /// Execute a routing-adjacency collection (v2c or v3, selected by `walker`) — ADR-043 Increment 4.
@@ -675,13 +693,15 @@ async fn read_default_route(
 ///   hundreds of iBGP peers consume it before the probes ran, and which half lost would depend on
 ///   the order the bases happened to be listed in — a silent, configuration-dependent gap.
 ///
-/// A failure of *either* call leaves that half's rows out and lets the other half through: a device
-/// that answers `bgpPeerState` but has no `inetCidrRouteTable` is ordinary, and refusing the whole
-/// observation because one table is absent would collect nothing from most of the fleet.
+/// A device that answers `bgpPeerState` but has no `inetCidrRouteTable` is ordinary, and it *answers*
+/// that it has none: that half is finished and empty, and the other half goes through. A half that
+/// failed or stopped part-way is different — core replaces the whole stored snapshot, so sending the
+/// other half alone would erase this one's rows. Then nothing is sent (ADR-110 Increment 13,
+/// decision 9).
 ///
 /// Since ADR-191 Inc.10 a job may also ask where the IPv4 default route points. That read rides on
 /// an observation the two halves above already made — it never makes one on its own, because a
-/// snapshot sent when neither half answered would erase the node's stored adjacency.
+/// snapshot sent when a half did not answer would erase the node's stored adjacency.
 pub(super) async fn execute_routing(
     job: &PollJob,
     transport: &dyn Transport,
@@ -699,13 +719,15 @@ pub(super) async fn execute_routing(
     r.observational = true;
 
     let mut rows = Vec::new();
-    let mut answered = false;
     let mut truncated = false;
+    if columns.is_empty() && probes.is_empty() {
+        return r; // nothing was asked, so nothing was observed
+    }
 
     if !columns.is_empty() {
         let bases: Vec<String> = columns.iter().map(|c| c.oid.clone()).collect();
         match walker
-            .walk_instances(
+            .walk_instance_columns(
                 transport,
                 job.target,
                 &bases,
@@ -714,13 +736,21 @@ pub(super) async fn execute_routing(
             )
             .await
         {
-            Ok(found) => {
-                truncated |= found.len() >= yagra_common::MAX_ROUTING_WALK_ROWS;
-                rows.extend(found);
-                answered = true;
+            Ok(walk) if !finished(&walk, yagra_common::MAX_ROUTING_WALK_ROWS) => {
+                tracing::warn!(
+                    job_id = %job.job_id,
+                    rows = walk.rows.len(),
+                    "routing adjacency walk did not finish; the stored adjacency is kept"
+                );
+                return r;
+            }
+            Ok(walk) => {
+                truncated |= walk.rows.len() >= yagra_common::MAX_ROUTING_WALK_ROWS;
+                rows.extend(walk.rows);
             }
             Err(err) => {
                 tracing::debug!(job_id = %job.job_id, error = %err, "routing adjacency walk failed");
+                return r;
             }
         }
     }
@@ -730,7 +760,7 @@ pub(super) async fn execute_routing(
         // turn and the shared budget is the *probe* budget, sized for exactly this many roots.
         let bases: Vec<String> = probes.iter().map(|p| p.oid.clone()).collect();
         match walker
-            .walk_instances(
+            .walk_instance_columns(
                 transport,
                 job.target,
                 &bases,
@@ -739,22 +769,23 @@ pub(super) async fn execute_routing(
             )
             .await
         {
-            Ok(found) => {
-                truncated |= found.len() >= yagra_common::MAX_ROUTE_PROBE_ROWS;
-                rows.extend(found);
-                answered = true;
+            Ok(walk) if !finished(&walk, yagra_common::MAX_ROUTE_PROBE_ROWS) => {
+                tracing::warn!(
+                    job_id = %job.job_id,
+                    rows = walk.rows.len(),
+                    "route probes did not finish; the stored adjacency is kept"
+                );
+                return r;
+            }
+            Ok(walk) => {
+                truncated |= walk.rows.len() >= yagra_common::MAX_ROUTE_PROBE_ROWS;
+                rows.extend(walk.rows);
             }
             Err(err) => {
                 tracing::debug!(job_id = %job.job_id, error = %err, "route probes failed");
+                return r;
             }
         }
-    }
-
-    if !answered {
-        // Neither half produced anything, so nothing was observed. Sending `Some(empty)` here would
-        // erase the node's stored adjacency on a transport failure — and, one derivation later,
-        // every link that node was in.
-        return r;
     }
 
     let mut snapshot = crate::routing::assemble(columns, probes, &rows, truncated);
@@ -1042,6 +1073,69 @@ mod tests {
         refused.broken_instance_columns = vec![neighbor_columns()[0].oid.clone()];
         let r = execute(&neighbor_job(), &refused, 0).await;
         assert!(r.neighbors.is_some());
+    }
+
+    /// Decision 9, for the addresses.
+    #[tokio::test]
+    async fn an_l3_walk_that_did_not_finish_sends_no_snapshot() {
+        let cut = FakeTransport::reachable(1.0).with_unanswered_instance_columns();
+        let r = execute(&l3_job(), &cut, 0).await;
+        assert!(r.l3.is_none() && r.samples.is_empty());
+        let r = execute(&l3_job(), &FakeTransport::reachable(1.0), 0).await;
+        assert!(r.l3.is_some());
+    }
+
+    const PEERS: &str = "1.3.6.1.2.1.15.3.1.2";
+    const PROBE: &str = "1.3.6.1.2.1.4.24.7.1.7.1.4.192.0.2.1";
+
+    async fn routing(transport: &FakeTransport) -> PollResult {
+        let columns = [yagra_bus::SnmpRoutingColumn {
+            field: yagra_common::RoutingColumn::BgpPeerState,
+            oid: PEERS.into(),
+        }];
+        let probes = [yagra_bus::SnmpRouteProbe {
+            field: yagra_common::RoutingColumn::InetCidrRouteIfIndex,
+            oid: PROBE.into(),
+            target: IpAddr::V4(Ipv4Addr::new(192, 0, 2, 1)),
+        }];
+        let ask = RoutingAsk {
+            columns: &columns,
+            probes: &probes,
+            default_route: true,
+        };
+        let walker = SnmpWalker::V2c("public".into());
+        let timeout = Duration::from_secs(2);
+        execute_routing(&neighbor_job(), transport, 0, ask, timeout, &walker).await
+    }
+
+    /// Decision 9, for the routing snapshot: it is read in two halves and stored as one, so one
+    /// unfinished half holds both back. Empty tables are an answer.
+    #[tokio::test]
+    async fn a_routing_snapshot_needs_both_halves_to_finish() {
+        let whole = routing(&FakeTransport::reachable(1.0)).await;
+        let snapshot = whole.routing.expect("both halves answered");
+        assert_eq!(snapshot.default_next_hops, Some(Vec::new()));
+        for cut in [PEERS, PROBE] {
+            let mut transport = FakeTransport::reachable(1.0);
+            transport.unanswered_instance_columns = vec![cut.to_owned()];
+            let r = routing(&transport).await;
+            assert!(r.routing.is_none() && r.samples.is_empty(), "{cut}");
+        }
+    }
+
+    /// A default-route table that was not read through is not a device without a default route: the
+    /// snapshot goes out without the field, and core keeps the one it has.
+    #[tokio::test]
+    async fn an_unread_default_route_is_not_known_rather_than_absent() {
+        for cut in [
+            yagra_common::OID_DEFAULT_ROUTE_INET,
+            yagra_common::OID_DEFAULT_ROUTE_IPCIDR,
+        ] {
+            let mut transport = FakeTransport::reachable(1.0);
+            transport.unanswered_instance_columns = vec![cut.to_owned()];
+            let snapshot = routing(&transport).await.routing.expect("halves answered");
+            assert_eq!(snapshot.default_next_hops, None, "{cut}");
+        }
     }
 
     #[tokio::test]

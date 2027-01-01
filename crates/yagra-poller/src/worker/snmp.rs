@@ -721,7 +721,7 @@ impl SnmpWalker {
         }
     }
 
-    /// Walk table columns keeping raw instance indices and raw octets (the neighbour walk).
+    /// Walk table columns keeping raw instance indices and raw octets, taking the rows alone.
     ///
     /// `max_rows` is the caller's budget for the whole walk — see `Transport::snmp_walk_instances`.
     /// Every caller states one; there is deliberately no default, because the tables this walker is
@@ -743,8 +743,7 @@ impl SnmpWalker {
     /// As [`Self::walk_instances`], keeping whether every column answered. A caller that pairs rows
     /// across columns needs that — the identity probe's patch table (ADR-138 Increment 3), the
     /// ENTITY-MIB index when it concludes a sensor reaches no port (ADR-158) — and so does one whose
-    /// result replaces what is stored, as the neighbour walk's does (ADR-110 Increment 13). The
-    /// address, routing and media walks still take the rows alone.
+    /// result replaces what is stored, as the neighbour, address and routing walks' do (ADR-110 Increment 13).
     pub(super) async fn walk_instance_columns(
         &self,
         transport: &dyn Transport,
