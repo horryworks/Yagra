@@ -42,7 +42,7 @@ pub enum TrapError {
 }
 
 /// A normalized trap or inform.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct TrapEvent {
     /// SNMP version: 1 or 2.
     pub version: u8,

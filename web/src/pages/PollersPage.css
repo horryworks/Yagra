@@ -325,11 +325,11 @@
 /* The drag grip. Sized for a pointer target rather than for the glyph, and `touch-action: none`
    because without it a touch drag scrolls the page instead of picking the row up. */
 .pool-grip {
+  display: inline-flex;
+  align-items: center;
   flex: none;
   padding: 0 var(--space-0-5);
   color: var(--text-tertiary);
-  font-size: var(--font-sm);
-  line-height: 1;
   cursor: grab;
   touch-action: none;
   user-select: none;

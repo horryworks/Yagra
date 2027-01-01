@@ -340,6 +340,10 @@
 }
 
 .geopage-ctl {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
   min-width: 32px;
   height: 32px;
   padding: 0 var(--space-2);
@@ -353,15 +357,7 @@
   transition: color var(--transition), border-color var(--transition);
 }
 
-.geopage-ctl-daynight,
-.geopage-ctl-relief {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-}
-
-.geopage-ctl-daynight svg,
-.geopage-ctl-relief svg {
+.geopage-ctl svg {
   width: 14px;
   height: 14px;
 }

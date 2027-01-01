@@ -18,6 +18,7 @@
 
 .ui-page > .ui-tabs,
 .ui-inline > .ui-tabs,
+.table-toolbar > .ui-tabs,
 .ui-page > p {
   margin: 0;
 }

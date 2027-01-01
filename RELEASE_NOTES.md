@@ -14,6 +14,16 @@
 - **A maintenance window opened by an AI client shows on open screens at once.** Screens people already had
   open did not learn of a window opened with the MCP tool `open_maintenance`. Now they update within a few
   seconds, as they do for one opened in the WebUI. When the window starts to silence alerts has not changed.
+- **Unreachable has its plug on the maps and the dashboard too.** The Network map, the Geo map, and the status
+  summary and site widgets drew an unreachable node with the same red dot as a critical one.
+- **The audit log can be filtered to what Yagra did by itself.** The Action filter has a new choice,
+  "Automatic (Yagra)".
+  - API: the `action` filter of `GET /api/v1/audit` accepts `system`.
+- **The poller log says when a device's optical, port-type or duplex reads fail or come back empty.** These were
+  written only at the `debug` level. A line is written when the result changes, not on every poll. A device that
+  does not answer at all is not listed there; it has its own alert.
+- **Text, icons and buttons line up better.** Most table toolbars, tabs, settings rows and check boxes were off
+  by 1 to 5 pixels.
 
 ### Security
 - **An AI explanation of an alert is shared only between people who can see the same folders.** An explanation

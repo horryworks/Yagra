@@ -60,6 +60,7 @@ mod stream;
 mod table_plan;
 #[cfg(test)]
 mod testkit;
+mod walk_log;
 mod wlan;
 
 // Re-exported so a sibling's `use super::*` sees them: a private `use` here is visible to every

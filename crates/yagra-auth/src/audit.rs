@@ -57,6 +57,8 @@ pub enum AuditAction {
     Login,
     /// An action taken through the MCP tool surface rather than the WebUI.
     Mcp,
+    /// A change Yagra made by itself, with nobody asking for it.
+    System,
 }
 
 // This enum **used** to have no `from_token`/`as_str` pair: the query field was typed, so serde
@@ -98,6 +100,7 @@ yagra_base::stored_enum::token_enum!(AuditAction, [
     Delete => "delete",
     Login => "login",
     Mcp => "mcp",
+    System => "system",
 ]);
 
 impl AuditAction {
@@ -124,6 +127,7 @@ impl AuditAction {
             Self::Delete => "DELETE ",
             Self::Login => "auth.login",
             Self::Mcp => "mcp.",
+            Self::System => "system.",
         }
     }
 }
@@ -548,6 +552,10 @@ mod tests {
             ("auth.login.ldap_conflict", Some(AuditAction::Login)),
             ("mcp.ack_alert node=abc", Some(AuditAction::Mcp)),
             ("mcp.run_analysis tool=flap", Some(AuditAction::Mcp)),
+            (
+                "system.node.rename_from_sysname node=abc from=\"10.0.0.1\" to=\"sw-01\"",
+                Some(AuditAction::System),
+            ),
             // Nothing else claims these.
             ("auth.logout", None),
             ("GET /api/v1/nodes", None),

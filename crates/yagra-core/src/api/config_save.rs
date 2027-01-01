@@ -662,7 +662,7 @@ pub(super) struct SaveJobQuery {
 }
 
 /// What the save script does for one node, with what it needs to do it.
-#[derive(Debug, Serialize, utoipa::ToSchema)]
+#[derive(Serialize, utoipa::ToSchema)]
 pub(crate) struct SaveJob {
     /// `save`, `auto` (compare, and save when unsaved) or `check`.
     action: &'static str,

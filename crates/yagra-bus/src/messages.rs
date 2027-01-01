@@ -1945,7 +1945,7 @@ const fn default_body_max_bytes() -> u32 {
 
 /// SNMP v2c check parameters. The community is the resolved credential, inlined by core
 /// over the (TLS) bus at send time (ADR-018/020); the poller never reads the secret store.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct SnmpCheck {
     /// SNMP v2c community string (resolved/decrypted by core).
     pub community: String,
@@ -1961,6 +1961,11 @@ pub struct SnmpCheck {
     #[serde(default = "default_snmp_timeout_ms")]
     pub timeout_ms: u32,
 }
+
+yagra_common::redacted_debug!(SnmpCheck {
+    hide: [community],
+    show: [oids, columns, timeout_ms],
+});
 
 const fn default_snmp_timeout_ms() -> u32 {
     2000
@@ -1992,7 +1997,7 @@ pub struct SnmpV3Check {
 /// yield one sample per interface (keyed by ifIndex); the metadata columns populate the
 /// interface inventory and never become TSDB series (ADR-011). The community is the
 /// resolved credential, inlined by core (ADR-018/020) — the poller never reads the store.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct SnmpTableCheck {
     /// SNMP v2c community string (resolved/decrypted by core).
     pub community: String,
@@ -2005,6 +2010,11 @@ pub struct SnmpTableCheck {
     #[serde(default = "default_snmp_timeout_ms")]
     pub timeout_ms: u32,
 }
+
+yagra_common::redacted_debug!(SnmpTableCheck {
+    hide: [community],
+    show: [columns, meta_columns, timeout_ms],
+});
 
 /// SNMP v3 (USM) table-walk parameters — the v3 analogue of [`SnmpTableCheck`]. Carries the same
 /// USM fields as [`SnmpV3Check`] plus the numeric/metadata table columns. Auth/priv keys are
@@ -2037,7 +2047,7 @@ pub struct SnmpV3TableCheck {
 /// core stays the one place the OID set is decided (the same reason `meta_columns` is on the wire
 /// in [`SnmpTableCheck`]). A poller that receives a column it has no handling for simply ignores
 /// that column's rows.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct SnmpNeighborCheck {
     /// SNMP v2c community string (resolved/decrypted by core).
     pub community: String,
@@ -2048,6 +2058,11 @@ pub struct SnmpNeighborCheck {
     #[serde(default = "default_snmp_timeout_ms")]
     pub timeout_ms: u32,
 }
+
+yagra_common::redacted_debug!(SnmpNeighborCheck {
+    hide: [community],
+    show: [columns, timeout_ms],
+});
 
 /// One optical dialect to probe, and the metric names its two readings publish under.
 ///
@@ -2079,7 +2094,7 @@ pub struct OpticalProbe {
 }
 
 /// SNMP v2c optical-transceiver probe parameters (ADR-062).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct SnmpOpticalCheck {
     /// SNMP v2c community string (resolved/decrypted by core).
     pub community: String,
@@ -2091,6 +2106,11 @@ pub struct SnmpOpticalCheck {
     #[serde(default = "default_snmp_timeout_ms")]
     pub timeout_ms: u32,
 }
+
+yagra_common::redacted_debug!(SnmpOpticalCheck {
+    hide: [community],
+    show: [probes, timeout_ms],
+});
 
 /// SNMP v3 (USM) optical-transceiver probe parameters — the v3 analogue of [`SnmpOpticalCheck`].
 /// Auth/priv keys are resolved/decrypted by core and inlined here (ADR-018/020); the poller never
@@ -2124,7 +2144,7 @@ pub struct SnmpV3OpticalCheck {
 /// of this variant drops exactly this one spec and keeps collecting everything else. Widening an
 /// existing spec would instead have taken the whole `SnmpTable` down with it — the trap ADR-063
 /// Inc.1 documents on `InterfaceField`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct SnmpMauCheck {
     /// SNMP v2c community string (resolved/decrypted by core).
     pub community: String,
@@ -2143,6 +2163,11 @@ pub struct SnmpMauCheck {
     #[serde(default = "default_snmp_timeout_ms")]
     pub timeout_ms: u32,
 }
+
+yagra_common::redacted_debug!(SnmpMauCheck {
+    hide: [community],
+    show: [entity_fallback, timeout_ms],
+});
 
 /// SNMP v3 (USM) media-type walk parameters — the v3 analogue of [`SnmpMauCheck`]. Auth/priv keys
 /// are resolved/decrypted by core and inlined here (ADR-018/020); the poller never reads the secret
@@ -2189,7 +2214,7 @@ pub struct SnmpV3NeighborCheck {
 /// `columns` is the fixed RFC 1213 / RFC 4293 list from [`yagra_common::builtin_l3_columns`], sent
 /// explicitly for the same reason [`SnmpNeighborCheck`]'s is: core stays the one place the OID set
 /// is decided. A poller that receives a column it has no handling for ignores that column's rows.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct SnmpL3Check {
     /// SNMP v2c community string (resolved/decrypted by core).
     pub community: String,
@@ -2201,6 +2226,11 @@ pub struct SnmpL3Check {
     #[serde(default = "default_snmp_timeout_ms")]
     pub timeout_ms: u32,
 }
+
+yagra_common::redacted_debug!(SnmpL3Check {
+    hide: [community],
+    show: [columns, timeout_ms],
+});
 
 /// SNMP v3 (USM) interface-address walk parameters — the v3 analogue of [`SnmpL3Check`]. Auth/priv
 /// keys are resolved/decrypted by core and inlined here (ADR-018/020); the poller never reads the
@@ -2227,7 +2257,7 @@ pub struct SnmpV3L3Check {
 /// Carries a dialect, not a column list (see [`CheckSpec::SnmpVlans`]). A dialect this poller does
 /// not know decodes as `VlanDialect::Unknown`, and the poller then sends nothing — the spec is not
 /// lost, the walk is simply not made.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct SnmpVlanCheck {
     /// SNMP v2c community string (resolved/decrypted by core).
     pub community: String,
@@ -2237,6 +2267,11 @@ pub struct SnmpVlanCheck {
     #[serde(default = "default_snmp_timeout_ms")]
     pub timeout_ms: u32,
 }
+
+yagra_common::redacted_debug!(SnmpVlanCheck {
+    hide: [community],
+    show: [dialect, timeout_ms],
+});
 
 /// SNMP v3 (USM) port VLAN walk parameters — the v3 analogue of [`SnmpVlanCheck`]. Auth/priv keys
 /// are resolved/decrypted by core and inlined here (ADR-018/020); the poller never reads the secret
@@ -2256,7 +2291,7 @@ pub struct SnmpV3VlanCheck {
 
 /// SNMP v2c MAC address table walk parameters (ADR-303). Carries a dialect, not a column list (see
 /// [`CheckSpec::SnmpFdb`]); a dialect this poller does not know is read as `Unknown` and not walked.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct SnmpFdbCheck {
     /// SNMP v2c community string (resolved/decrypted by core).
     pub community: String,
@@ -2266,6 +2301,11 @@ pub struct SnmpFdbCheck {
     #[serde(default = "default_snmp_timeout_ms")]
     pub timeout_ms: u32,
 }
+
+yagra_common::redacted_debug!(SnmpFdbCheck {
+    hide: [community],
+    show: [dialect, timeout_ms],
+});
 
 /// SNMP v3 (USM) MAC address table walk parameters - the v3 analogue of [`SnmpFdbCheck`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -2287,7 +2327,7 @@ pub struct SnmpV3FdbCheck {
 /// one per LLDP peer), while this one reads a table whose size is a property of the *network* — and
 /// core is where a fleet-wide bound belongs. A poller that receives a value it considers
 /// unreasonable still applies it; the transport's own request ceiling is the backstop.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct SnmpArpCheck {
     /// SNMP v2c community string (resolved/decrypted by core).
     pub community: String,
@@ -2302,6 +2342,11 @@ pub struct SnmpArpCheck {
     #[serde(default = "default_snmp_timeout_ms")]
     pub timeout_ms: u32,
 }
+
+yagra_common::redacted_debug!(SnmpArpCheck {
+    hide: [community],
+    show: [columns, max_rows, timeout_ms],
+});
 
 /// SNMP v3 (USM) ARP walk parameters — the v3 analogue of [`SnmpArpCheck`]. Auth/priv keys are
 /// resolved/decrypted by core and inlined here (ADR-018/020); the poller never reads the secret
@@ -2336,7 +2381,7 @@ pub struct SnmpV3ArpCheck {
 /// **Its own `CheckSpec` variant rather than a field on the table check**, for ADR-063's reason: an
 /// N-1 poller that has never heard of it drops exactly this spec (`de_lenient_specs`) and keeps
 /// collecting everything else.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct SnmpWlanApCheck {
     /// SNMP v2c community string (resolved/decrypted by core).
     pub community: String,
@@ -2363,6 +2408,11 @@ pub struct SnmpWlanApCheck {
     #[serde(default = "default_snmp_timeout_ms")]
     pub timeout_ms: u32,
 }
+
+yagra_common::redacted_debug!(SnmpWlanApCheck {
+    hide: [community],
+    show: [flavor, max_aps, walk_ssids, walk_radios, timeout_ms],
+});
 
 /// SNMP v3 (USM) wireless-controller AP walk parameters — the v3 analogue of [`SnmpWlanApCheck`].
 /// Auth/priv keys are resolved/decrypted by core and inlined here (ADR-018/020).
@@ -2400,7 +2450,7 @@ const fn default_wlan_max_aps() -> u32 {
 /// `inetCidrRouteTable`'s index stays a fact core owns — the same reason every other check here is
 /// sent its column OIDs instead of deriving them poller-side. It also means a poller needs no
 /// knowledge of `InetAddress` index encoding to run the probe.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct SnmpRoutingCheck {
     /// SNMP v2c community string (resolved/decrypted by core).
     pub community: String,
@@ -2421,6 +2471,11 @@ pub struct SnmpRoutingCheck {
     #[serde(default = "default_snmp_timeout_ms")]
     pub timeout_ms: u32,
 }
+
+yagra_common::redacted_debug!(SnmpRoutingCheck {
+    hide: [community],
+    show: [columns, route_probes, default_route, timeout_ms],
+});
 
 /// SNMP v3 (USM) routing-adjacency parameters — the v3 analogue of [`SnmpRoutingCheck`]. Auth/priv
 /// keys are resolved/decrypted by core and inlined here (ADR-018/020); the poller never reads the
@@ -2629,46 +2684,25 @@ pub struct MerakiCollectCheck {
     pub budget_secs: u32,
 }
 
-/// By hand so the key cannot reach a log through `{:?}`. Destructured whole, so a new field has to
-/// be placed here.
-impl std::fmt::Debug for MerakiCollectCheck {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let Self {
-            org_id,
-            meraki_org_uuid,
-            tier,
-            base_url,
-            api_key: _,
-            devices,
-            network_ids,
-            per_page,
-            target_rps,
-            timeout_ms,
-            port_names,
-            ssid_statuses,
-            ssid_only,
-            neighbors,
-            budget_secs,
-        } = self;
-        f.debug_struct("MerakiCollectCheck")
-            .field("org_id", org_id)
-            .field("meraki_org_uuid", meraki_org_uuid)
-            .field("tier", tier)
-            .field("base_url", base_url)
-            .field("api_key", &"<redacted>")
-            .field("devices", devices)
-            .field("network_ids", network_ids)
-            .field("per_page", per_page)
-            .field("target_rps", target_rps)
-            .field("timeout_ms", timeout_ms)
-            .field("port_names", port_names)
-            .field("ssid_statuses", ssid_statuses)
-            .field("ssid_only", ssid_only)
-            .field("neighbors", neighbors)
-            .field("budget_secs", budget_secs)
-            .finish()
-    }
-}
+yagra_common::redacted_debug!(MerakiCollectCheck {
+    hide: [api_key],
+    show: [
+        org_id,
+        meraki_org_uuid,
+        tier,
+        base_url,
+        devices,
+        network_ids,
+        per_page,
+        target_rps,
+        timeout_ms,
+        port_names,
+        ssid_statuses,
+        ssid_only,
+        neighbors,
+        budget_secs
+    ],
+});
 
 const fn default_meraki_per_page() -> u32 {
     1000
@@ -2754,7 +2788,7 @@ impl CloudCollectCheck {
 ///
 /// `token` is inlined by core at send time and never logged; the reader sends it only to a host on
 /// `provider`'s own list.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct CloudCollectCheck {
     /// The `cloud_orgs` row, echoed in the report.
     pub org: Uuid,
@@ -2772,6 +2806,19 @@ pub struct CloudCollectCheck {
     #[serde(default)]
     pub budget_secs: u32,
 }
+
+yagra_common::redacted_debug!(CloudCollectCheck {
+    hide: [token],
+    show: [
+        org,
+        provider,
+        api_host,
+        org_id,
+        devices,
+        timeout_ms,
+        budget_secs
+    ],
+});
 
 /// A device and the node it is. Kept to two short fields: one message then holds about thirteen
 /// thousand of them, and only a larger organization needs [`CollectPart`]s.
@@ -3329,7 +3376,7 @@ impl Sample {
 /// A discovery sweep request: probe each target for ICMP liveness + SNMP identity (sysDescr /
 /// sysName), trying the candidate credentials and communities. Runs on the poller (it has
 /// raw-socket ICMP).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct DiscoveryJob {
     /// Correlates the result back to the originating scan.
     pub scan_id: Uuid,
@@ -3359,10 +3406,21 @@ pub struct DiscoveryJob {
     pub snmp_when_unreachable: bool,
 }
 
+yagra_common::redacted_debug!(DiscoveryJob {
+    hide: [communities],
+    show: [
+        scan_id,
+        targets,
+        credentials,
+        timeout_ms,
+        snmp_when_unreachable
+    ],
+});
+
 /// One candidate credential for a discovery sweep. Exactly one of `community` / `v3` is
 /// set (kind-dependent); the secret is resolved/decrypted by core and inlined over the
 /// bus (ADR-018/020) — the poller never reads the secret store.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct DiscoveryCredential {
     /// Credential-store id, echoed back on a match (the matched credential is bound to
     /// the imported node **by reference**, never by value — security.md).
@@ -3374,6 +3432,11 @@ pub struct DiscoveryCredential {
     #[serde(default)]
     pub v3: Option<DiscoveryV3>,
 }
+
+yagra_common::redacted_debug!(DiscoveryCredential {
+    hide: [community],
+    show: [cred_ref, v3],
+});
 
 /// SNMP v3 USM parameters for a discovery probe.
 ///
@@ -6178,6 +6241,31 @@ mod tests {
             60,
         );
         assert!(!format!("{job:?}").contains("hunter2"));
+    }
+
+    #[test]
+    fn a_check_debug_never_prints_a_community_a_v3_key_or_an_api_token() {
+        let checks: Vec<CheckSpec> = [
+            serde_json::json!({"kind": "snmp", "community": "hunter2", "oids": ["1.3.6.1"]}),
+            serde_json::json!({"kind": "snmp_v3", 
+                "user": "probe", "security_level": "authpriv",
+                         "auth_key": "hunter2", "priv_key": "hunter2",
+                "oids": ["1.3.6.1"]}),
+            serde_json::json!({"kind": "cloud_collect", 
+                "org": Uuid::nil(), "provider": "mist", "api_host": "api.example.com",
+                "org_id": "1.3.6.1", "token": "hunter2", "devices": [], "timeout_ms": 1}),
+        ]
+        .into_iter()
+        .map(|v| serde_json::from_value(v).expect("a check"))
+        .collect();
+        for check in checks {
+            let printed = format!("{check:?}");
+            assert!(!printed.contains("hunter2"), "{printed}");
+            assert!(
+                printed.contains("1.3.6.1"),
+                "the rest still prints: {printed}"
+            );
+        }
     }
 
     #[test]

@@ -8,6 +8,12 @@
   min-width: 0;
 }
 
+/* In running text the box sits on its icon's lower edge, 8px under the middle: bring the middle to that
+   of the capitals. A flex row centres it and ignores this. */
+.infotip:has(> .infotip-btn) {
+  vertical-align: calc(round(0.36em, 1px) - 8px);
+}
+
 /* The ⓘ: the icon alone, muted until hovered, focused or open. */
 .infotip-btn {
   display: inline-flex;

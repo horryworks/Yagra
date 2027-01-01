@@ -108,7 +108,7 @@
 
 .nodes-pane-add {
   height: 28px;
-  padding: 0 var(--space-2);
+  padding: 0 var(--space-1-5);
 }
 
 /* The chip row under the pane head (ADR-177 — it held the filter controls themselves before). */
@@ -202,34 +202,10 @@
   outline: none;
 }
 
-.nodes-pane-collapse,
-.nodes-rail-btn {
-  height: 28px;
-  min-width: 24px;
-  padding: 0 var(--space-1-5);
-  background: none;
-  border: var(--border-width) solid var(--border-color);
-  border-radius: var(--radius-sm);
-  color: var(--text-secondary);
-  font-family: var(--ui-font-family);
-  font-size: var(--font-md);
-  cursor: pointer;
-}
-
-.nodes-pane-collapse:hover,
-.nodes-rail-btn:hover {
-  color: var(--text-primary);
-}
-
 /* The collapsed rail: just a centered expand button at the top. */
 .nodes-rail {
   align-items: center;
   padding-top: var(--space-2);
-}
-
-.nodes-rail-btn {
-  width: 28px;
-  height: 32px;
 }
 
 /* Right-pane empty / loading state. */

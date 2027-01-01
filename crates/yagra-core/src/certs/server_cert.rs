@@ -57,7 +57,7 @@ pub const SELF_SIGNED_DAYS: i64 = 397;
 pub const RENEW_WITHIN_DAYS: i64 = 30;
 
 /// A validated certificate and its private key, with everything the UI and the expiry check need.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct ServerCert {
     /// The chain, leaf first, re-emitted from the DER this module parsed.
     ///
@@ -69,6 +69,11 @@ pub struct ServerCert {
     pub key_pem: String,
     pub meta: CertMeta,
 }
+
+yagra_common::redacted_debug!(ServerCert {
+    hide: [key_pem],
+    show: [chain_pem, meta],
+});
 
 /// What the settings page shows and the expiry check reads, parsed once at import.
 #[derive(Debug, Clone, PartialEq, Eq)]

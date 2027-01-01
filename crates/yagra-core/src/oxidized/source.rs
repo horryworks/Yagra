@@ -86,7 +86,7 @@ pub(crate) fn readiness(
 
 /// One node as oxidized's HTTP source reads it. The field names are the keys the generated
 /// configuration's `map` names (`config::render`).
-#[derive(Debug, Serialize, utoipa::ToSchema)]
+#[derive(Serialize, utoipa::ToSchema)]
 pub(crate) struct SourceNode {
     /// The node id: oxidized's name for it, and the file it is stored under.
     pub name: String,

@@ -145,6 +145,7 @@ import {
 } from '../components/NodeTree/nodeTreeReveal';
 import { sameSelection } from '../components/NodeTree/nodeTreeKeys';
 import { nodeHref, topologyMapHref } from '../lib/entityHref';
+import { ChevronsLeftIcon, ChevronsRightIcon, MoreIcon, PlusIcon } from '../components/ui/icons';
 
 /** Stable empty per-group counts (avoids a fresh `{}` each render churning the tree memo). */
 const EMPTY_GROUP_COUNTS: Record<string, StateCounts> = {};
@@ -1301,15 +1302,16 @@ export function NodesPage() {
       >
         {railed ? (
           <div className="nodes-pane nodes-rail">
-            <button
+            <Button
               type="button"
-              className="nodes-rail-btn"
+              variant="outline"
+              className="nodes-pane-add"
               onClick={toggleNodesPane}
               title={t('inventory.showTree')}
               aria-label={t('inventory.showTree')}
             >
-              »
-            </button>
+              <ChevronsRightIcon />
+            </Button>
           </div>
         ) : (
           <div className="nodes-pane">
@@ -1317,15 +1319,16 @@ export function NodesPage() {
             <SectionHead title={t('nav:groups.inventory')} />
             <div className="nodes-pane-tools">
               {!isMobileView && (
-                <button
+                <Button
                   type="button"
-                  className="nodes-pane-collapse"
+                  variant="outline"
+                  className="nodes-pane-add nodes-pane-collapse"
                   onClick={toggleNodesPane}
                   title={t('inventory.hideTree')}
                   aria-label={t('inventory.hideTree')}
                 >
-                  «
-                </button>
+                  <ChevronsLeftIcon />
+                </Button>
               )}
               {canConfig && (
                 // Both entries target the same folder — the tree selection, or top level. Adding a
@@ -1353,7 +1356,7 @@ export function NodesPage() {
                       title={t('addMenu.trigger')}
                       aria-label={t('addMenu.trigger')}
                     >
-                      ＋
+                      <PlusIcon />
                     </Button>
                   )}
                 />
@@ -1380,7 +1383,7 @@ export function NodesPage() {
                       title={t('moreMenu.trigger')}
                       aria-label={t('moreMenu.trigger')}
                     >
-                      ⋯
+                      <MoreIcon />
                     </Button>
                   )}
                 />

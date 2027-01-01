@@ -20,6 +20,7 @@ import { getDefinition } from './registry';
 import { useResizeHandle } from './useResizeHandle';
 import type { WidgetDefinition, WidgetInstance, WidgetSettings } from './types';
 import { isImeComposing } from '../lib/ime';
+import { GripIcon } from '../components/ui/icons';
 import '../components/ui/Sortable.css';
 import './WidgetFrame.css';
 
@@ -148,7 +149,7 @@ export function WidgetFrame({ instance, editing }: { instance: WidgetInstance; e
                 {...listeners}
                 aria-label={t('widgetFrame.drag', { name })}
               >
-                <span aria-hidden="true">⠿</span>
+                <GripIcon width={14} height={14} />
               </button>
             )}
             {/* Outside Customize the type's name opens the list the card summarizes (ADR-250). In

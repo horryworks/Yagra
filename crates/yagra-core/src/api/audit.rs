@@ -70,7 +70,7 @@ pub(super) struct AuditQuery {
     until: Option<String>,
     /// Free text matched against the username and the action (case-insensitive substring).
     q: Option<String>,
-    /// Comma-separated action kinds (`post`, `put`, `patch`, `delete`, `login`, `mcp`); empty or
+    /// Comma-separated action kinds (`post`, `put`, `patch`, `delete`, `login`, `mcp`, `system`); empty or
     /// absent means every kind. An unknown token is rejected rather than ignored.
     action: Option<String>,
     /// Comma-separated status classes (`ok`, `client`, `server`); empty or absent means every
@@ -231,7 +231,7 @@ pub(super) struct AuditExportQuery {
     until: Option<String>,
     /// Free text matched against the username and the action (case-insensitive substring).
     q: Option<String>,
-    /// Comma-separated action kinds (`post`, `put`, `patch`, `delete`, `login`, `mcp`); empty or
+    /// Comma-separated action kinds (`post`, `put`, `patch`, `delete`, `login`, `mcp`, `system`); empty or
     /// absent means every kind. An unknown token is rejected rather than ignored.
     action: Option<String>,
     /// Comma-separated status classes (`ok`, `client`, `server`); empty or absent means every

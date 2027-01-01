@@ -32,7 +32,7 @@ use serde::{Deserialize, Serialize};
 /// The four optional fields carry `#[serde(default)]` for N-1 tolerance (ADR-017): a producer
 /// that omits them must not make the consumer fail. `user` and `security_level` are required and
 /// deliberately have no default — a v3 job with neither is not a job.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SnmpV3Auth {
     /// USM user name.
     pub user: String,
@@ -51,6 +51,11 @@ pub struct SnmpV3Auth {
     #[serde(default)]
     pub priv_key: Option<String>,
 }
+
+crate::redacted_debug!(SnmpV3Auth {
+    hide: [auth_key, priv_key],
+    show: [user, security_level, auth_protocol, priv_protocol],
+});
 
 /// What it takes to ask one agent, of either version. **Plaintext**, like [`SnmpV3Auth`], and
 /// without `Debug` so that it cannot be logged by accident.

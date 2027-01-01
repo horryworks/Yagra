@@ -26,6 +26,8 @@ import {
   worstStateFromCounts,
 } from './util';
 import { DrillLink } from '../../components/ui/DrillLink';
+import { SvgPlug, UnreachableChip } from '../../components/ui/StatusDot';
+import { stateMark } from '../../components/ui/statusMark';
 import { useLinksEnabled } from '../../components/ui/linksEnabled';
 import { folderDrill } from './drill';
 import { geoWidgetBox, pinRadius } from './geoWidgetBox';
@@ -66,6 +68,10 @@ export function SiteHealthMatrixWidget() {
                 {up}/{total}
               </span>
             </span>
+            <UnreachableChip
+              count={c.unreachable ?? 0}
+              label={t('nodes:tree.unreachableCount', { count: c.unreachable ?? 0 })}
+            />
           </DrillLink>
         );
       })}
@@ -150,16 +156,10 @@ export function GeoMapWidget() {
         const count = c ? countsTotal(c) : 0;
         const p = project(g.latitude, g.longitude);
         return (
-          <circle
+          <g
             key={g.id}
-            className={[look === 'empty' ? 'geo-pin geo-pin-empty' : 'geo-pin', links ? 'drill' : '']
-              .filter(Boolean)
-              .join(' ')}
+            className={links ? 'drill' : undefined}
             onClick={links ? () => navigate(folderDrill(g.id)) : undefined}
-            cx={p.x}
-            cy={p.y}
-            r={r}
-            style={look === 'empty' ? undefined : { fill: stateColorVar(look) }}
           >
             <title>
               {look === 'empty'
@@ -170,7 +170,17 @@ export function GeoMapWidget() {
                     count,
                   })}
             </title>
-          </circle>
+            {look === 'empty' ? (
+              <circle className="geo-pin geo-pin-empty" cx={p.x} cy={p.y} r={r} />
+            ) : stateMark(look) === 'plug' ? (
+              <>
+                <circle className="geo-pin plug-disc" cx={p.x} cy={p.y} r={r * 1.7} />
+                <SvgPlug cx={p.x} cy={p.y} size={r * 2.6} />
+              </>
+            ) : (
+              <circle className="geo-pin" cx={p.x} cy={p.y} r={r} style={{ fill: stateColorVar(look) }} />
+            )}
+          </g>
         );
       })}
     </svg>

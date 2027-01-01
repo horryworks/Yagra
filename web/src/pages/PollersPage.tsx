@@ -42,7 +42,7 @@ import { DataTable, type Column } from '../components/ui/DataTable';
 import { useClientFilters } from '../lib/useClientFilters';
 import { useClientSort } from '../lib/useClientSort';
 import { pollerFilters } from './pollerFilters';
-import { FunnelIcon, TrashIcon, WarningIcon } from '../components/ui/icons';
+import { FunnelIcon, GripIcon, TrashIcon, WarningIcon } from '../components/ui/icons';
 import { ActionMenu } from '../components/ui/ActionMenu';
 import {
   dateOnly,
@@ -637,7 +637,7 @@ function PoolDragHandle({ poller }: { poller: PollerInfo }) {
       {...listeners}
       {...attributes}
     >
-      ⠿
+      <GripIcon width={14} height={14} />
     </span>
   );
 }

@@ -76,6 +76,7 @@ html[data-viewport='mobile'] .ui-field-row {
 .ui-check {
   display: inline-flex;
   align-items: center;
+  line-height: 20px;
   gap: var(--space-2);
   cursor: pointer;
 }
@@ -87,7 +88,7 @@ html[data-viewport='mobile'] .ui-field-row {
 /* Beside the first line, not at its top. */
 .ui-check.has-detail > input {
   position: relative;
-  top: 1.5px;
+  top: 3px;
 }
 
 /* A finger needs the row, not the 13px box, to land on (ADR-027). */
@@ -97,7 +98,11 @@ html[data-viewport='mobile'] .ui-check {
 
 .ui-check > input {
   flex: none;
+  width: 14px;
+  height: 14px;
   margin: 0;
+  position: relative;
+  top: -0.5px;
 }
 
 .ui-check.is-disabled,
@@ -176,6 +181,7 @@ html[data-viewport='mobile'] .ui-check {
 }
 
 .ui-setting-name {
+  line-height: 20px;
   font-weight: var(--weight-medium);
 }
 
@@ -203,6 +209,7 @@ html[data-viewport='mobile'] .ui-check {
    one. Marked `.muted` by the screen, which already gives the colour. */
 .ui-setting-control > .muted {
   font-size: var(--font-sm);
+  line-height: 20px;
 }
 
 .ui-setting-group {

@@ -56,7 +56,7 @@ pub(crate) struct WebTlsResponse {
 }
 
 /// A certificate chain and its private key, in PEM.
-#[derive(Debug, Deserialize, utoipa::ToSchema)]
+#[derive(Deserialize, utoipa::ToSchema)]
 pub(crate) struct WebTlsImport {
     /// The full certificate chain in PEM, leaf first. A private key in this field is rejected —
     /// send it in `private_key`.

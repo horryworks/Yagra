@@ -1989,7 +1989,7 @@
           {
             "name": "action",
             "in": "query",
-            "description": "Comma-separated action kinds (`post`, `put`, `patch`, `delete`, `login`, `mcp`); empty or\nabsent means every kind. An unknown token is rejected rather than ignored.",
+            "description": "Comma-separated action kinds (`post`, `put`, `patch`, `delete`, `login`, `mcp`, `system`); empty or\nabsent means every kind. An unknown token is rejected rather than ignored.",
             "required": false,
             "schema": {
               "type": "string"
@@ -2101,7 +2101,7 @@
           {
             "name": "action",
             "in": "query",
-            "description": "Comma-separated action kinds (`post`, `put`, `patch`, `delete`, `login`, `mcp`); empty or\nabsent means every kind. An unknown token is rejected rather than ignored.",
+            "description": "Comma-separated action kinds (`post`, `put`, `patch`, `delete`, `login`, `mcp`, `system`); empty or\nabsent means every kind. An unknown token is rejected rather than ignored.",
             "required": false,
             "schema": {
               "type": "string"
@@ -34636,7 +34636,8 @@
           "patch",
           "delete",
           "login",
-          "mcp"
+          "mcp",
+          "system"
         ]
       },
       "AuditRow": {

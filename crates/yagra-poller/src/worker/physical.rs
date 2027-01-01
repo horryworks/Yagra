@@ -248,9 +248,12 @@ async fn walk_simple_optical(
     // Its budget is still Increment 3's — Increment 11 is where the optical job gets its own.
     let limits = WalkLimits::per_round_trip(timeout);
     let rows = match walker.walk(transport, job.target, &columns, limits).await {
-        Ok(walk) => walk.rows,
+        Ok(walk) => {
+            walk_log::answered(job, dialect.rx_oid, !walk.rows.is_empty());
+            walk.rows
+        }
         Err(err) => {
-            tracing::debug!(job_id = %job.job_id, error = %err, "optical walk failed");
+            walk_log::failed(job, dialect.rx_oid, &err);
             return (Vec::new(), HashMap::new());
         }
     };
@@ -345,9 +348,12 @@ async fn walk_entity_sensor_optical(
     // configured collection set; a short optical or sensor walk costs a gap in an optional reading).
     let limits = WalkLimits::per_round_trip(timeout);
     let rows = match walker.walk(transport, job.target, &columns, limits).await {
-        Ok(walk) => walk.rows,
+        Ok(walk) => {
+            walk_log::answered(job, dialect.value_oid, !walk.rows.is_empty());
+            walk.rows
+        }
         Err(err) => {
-            tracing::debug!(job_id = %job.job_id, error = %err, "entity-sensor walk failed");
+            walk_log::failed(job, dialect.value_oid, &err);
             return (Vec::new(), Vec::new());
         }
     };
@@ -458,6 +464,7 @@ async fn walk_entity_text(
         .await
     {
         Ok(walk) => {
+            walk_log::answered(job, "entity_text", !walk.rows.is_empty());
             for row in walk.rows {
                 // Device-supplied text: kept only to classify, never rendered or used as a label.
                 if optical::reading_from_text(&row.value).is_some() {
@@ -468,7 +475,7 @@ async fn walk_entity_text(
             }
         }
         Err(err) => {
-            tracing::debug!(job_id = %job.job_id, error = %err, "entity text walk failed");
+            walk_log::failed(job, "entity_text", &err);
         }
     }
     out
@@ -542,11 +549,14 @@ pub(super) async fn execute_mau(
         .walk_instances(transport, job.target, &columns, timeout, MAU_MAX_ROWS)
         .await
     {
-        Ok(rows) => rows,
+        Ok(rows) => {
+            walk_log::answered(job, "media", !rows.is_empty());
+            rows
+        }
         Err(err) => {
             // `TransportError::Silent` lands here, and returning on it is the point: the two ENTITY
             // walks below would each buy another four seconds of the same answer.
-            tracing::debug!(job_id = %job.job_id, error = %err, "media walk failed");
+            walk_log::failed(job, "media", &err);
             return mau_result(job, at_unix_ms, Vec::new());
         }
     };
@@ -601,7 +611,7 @@ pub(super) async fn execute_mau(
         }
     }
 
-    let interfaces = media
+    let interfaces: Vec<_> = media
         .into_iter()
         .map(|(ifindex, row)| DiscoveredInterface {
             ifindex: IfIndex(ifindex),
@@ -622,6 +632,8 @@ pub(super) async fn execute_mau(
         })
         .collect();
 
+    // Apart from the walks above: each can answer with rows and still say nothing about a medium.
+    walk_log::answered(job, "port_media", !interfaces.is_empty());
     mau_result(job, at_unix_ms, interfaces)
 }
 
@@ -683,27 +695,30 @@ async fn walk_entity_media_text(
         )
         .await
     {
-        Ok(rows) => EntityMedia {
-            text: crate::mau::entity_text(
-                &rows,
-                optical::ENT_PHYSICAL_NAME,
-                ENT_PHYSICAL_IS_FRU,
-                ENT_PHYSICAL_CLASS,
-            ),
-            copper_ports: crate::mau::copper_port_entities(
-                &rows,
-                yagra_common::OID_ENT_PHYSICAL_VENDOR_TYPE,
-                ENT_PHYSICAL_CLASS,
-            ),
-            models: crate::mau::module_models(
-                &rows,
-                ENT_PHYSICAL_MODEL_NAME,
-                ENT_PHYSICAL_IS_FRU,
-                ENT_PHYSICAL_CLASS,
-            ),
-        },
+        Ok(rows) => {
+            walk_log::answered(job, "entity_media_text", !rows.is_empty());
+            EntityMedia {
+                text: crate::mau::entity_text(
+                    &rows,
+                    optical::ENT_PHYSICAL_NAME,
+                    ENT_PHYSICAL_IS_FRU,
+                    ENT_PHYSICAL_CLASS,
+                ),
+                copper_ports: crate::mau::copper_port_entities(
+                    &rows,
+                    yagra_common::OID_ENT_PHYSICAL_VENDOR_TYPE,
+                    ENT_PHYSICAL_CLASS,
+                ),
+                models: crate::mau::module_models(
+                    &rows,
+                    ENT_PHYSICAL_MODEL_NAME,
+                    ENT_PHYSICAL_IS_FRU,
+                    ENT_PHYSICAL_CLASS,
+                ),
+            }
+        }
         Err(err) => {
-            tracing::debug!(job_id = %job.job_id, error = %err, "entity media text walk failed");
+            walk_log::failed(job, "entity_media_text", &err);
             EntityMedia {
                 text: BTreeMap::new(),
                 copper_ports: std::collections::BTreeSet::new(),
@@ -770,6 +785,7 @@ async fn walk_entity_index(
         .await
     {
         Ok(walk) => {
+            walk_log::answered(job, "entity_index", !walk.rows.is_empty());
             // A column the row budget cut still ends as answered — the walker stops asking, it
             // does not fail — so a table that reached the cap is judged by its size.
             let complete = walk.every_column_answered && walk.rows.len() < OPTICAL_ENTITY_MAX_ROWS;
@@ -782,7 +798,7 @@ async fn walk_entity_index(
             complete
         }
         Err(err) => {
-            tracing::debug!(job_id = %job.job_id, error = %err, "entity index walk failed");
+            walk_log::failed(job, "entity_index", &err);
             false
         }
     };

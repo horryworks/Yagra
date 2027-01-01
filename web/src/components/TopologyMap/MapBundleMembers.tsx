@@ -9,9 +9,10 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import type { MapLevel } from '../../types/api';
 import { nodeHref } from '../../lib/entityHref';
-import { stateColorVar, stateLabel } from '../../lib/format';
+import { stateLabel } from '../../lib/format';
 import { compileCondition, type TextCondition } from '../../lib/filterCondition';
 import { Marked } from '../ui/Marked';
+import { StateMark } from '../ui/StatusDot';
 import { membersByPort, stateCounts } from './apBundle';
 import type { PlacedNode } from './graphLayout';
 import './TopologyMapSidePanel.css';
@@ -46,7 +47,7 @@ export function MapBundleMembers({ level, bundle, cond }: Props) {
       <ul className="topomap-panel-chips">
         {stateCounts(members).map(([st, n]) => (
           <li key={st} className="topomap-panel-chip">
-            <span className="topomap-legend-dot" style={{ background: stateColorVar(st) }} />
+            <StateMark state={st} className="topomap-legend-dot" />
             {t('map.panel.bundle.stateCount', { state: stateLabel(st), count: n })}
           </li>
         ))}
@@ -66,7 +67,7 @@ export function MapBundleMembers({ level, bundle, cond }: Props) {
             {g.members.map((m) => (
               <li key={m.id}>
                 <Link className="topomap-panel-row topomap-panel-ap" to={nodeHref(m.id)} title={t('map.panel.node.open')}>
-                  <span className="topomap-legend-dot" style={{ background: stateColorVar(m.state) }} />
+                  <StateMark state={m.state} className="topomap-legend-dot" />
                   <span className="topomap-panel-row-name">
                     <Marked text={m.name} highlight={hit(m.name) ? highlight : undefined} />
                   </span>

@@ -290,7 +290,8 @@
       "patch": "Update (PATCH)",
       "delete": "Delete (DELETE)",
       "login": "Sign in",
-      "mcp": "MCP tool"
+      "mcp": "MCP tool",
+      "system": "Automatic (Yagra)"
     },
     "statusClass": {
       "ok": "Success (2xx)",

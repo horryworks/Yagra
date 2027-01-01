@@ -258,7 +258,7 @@ pub(super) struct CreateEventSource {
 ///
 /// **The plaintext token appears here and nowhere else** — only its hash is stored, so this response
 /// and `rotate-token` are the only two places it can ever be read.
-#[derive(Debug, Serialize, utoipa::ToSchema)]
+#[derive(Serialize, utoipa::ToSchema)]
 pub(crate) struct CreatedSource {
     id: Uuid,
     token: String,
@@ -344,7 +344,7 @@ async fn update_event_source(
 }
 
 /// A freshly rotated ingest token — the second and last place the plaintext appears.
-#[derive(Debug, Serialize, utoipa::ToSchema)]
+#[derive(Serialize, utoipa::ToSchema)]
 pub(crate) struct RotatedToken {
     token: String,
 }

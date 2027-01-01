@@ -100,7 +100,7 @@ pub const KIND_SNMP_V3: &str = "snmp_v3";
 /// N-1 core sent; a stored credential does not.
 ///
 /// So the copy stays, and [`Self::auth`] is the single crossing point between the two.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Clone, Deserialize)]
 pub struct SnmpV3Secret {
     pub user: String,
     pub security_level: String,
@@ -113,6 +113,11 @@ pub struct SnmpV3Secret {
     #[serde(default)]
     pub priv_key: Option<String>,
 }
+
+yagra_common::redacted_debug!(SnmpV3Secret {
+    hide: [auth_key, priv_key],
+    show: [user, security_level, auth_protocol, priv_protocol],
+});
 
 impl SnmpV3Secret {
     /// The USM credentials this document carries, in the shape the bus and the transport speak.
@@ -213,7 +218,7 @@ pub const fn cloud_token_kind(provider: yagra_common::cloud::CloudProvider) -> &
 /// The sealed JSON shape of a `netbox_token` credential: just the token. Validated at the API edge
 /// on create and parsed again at sync time; `Err` carries a static description only — never the
 /// token bytes.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Clone, Deserialize)]
 pub struct NetboxTokenSecret {
     pub token: String,
 }
@@ -242,7 +247,7 @@ impl NetboxTokenSecret {
 /// The sealed JSON shape of a `meraki_api` credential: just the API key. Validated at the API edge
 /// on create and parsed again at schedule time; `Err` carries a static description only — never the
 /// key bytes.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Clone, Deserialize)]
 pub struct MerakiApiSecret {
     pub api_key: String,
 }
@@ -292,7 +297,7 @@ pub const KIND_CLI_LOGIN: &str = "cli_login";
 /// `password` on the vty) asks for no user name over telnet and ignores the one SSH must send.
 /// It is handed to oxidized as `""`, never left out — a missing key would fall back to the
 /// `username` in oxidized's own config.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Clone, Deserialize)]
 pub struct CliLoginSecret {
     #[serde(default)]
     pub username: String,

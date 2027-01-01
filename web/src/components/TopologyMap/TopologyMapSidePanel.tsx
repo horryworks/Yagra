@@ -10,13 +10,13 @@ import { Link } from 'react-router-dom';
 import type { MapLevel } from '../../types/api';
 import { LINK_SOURCES, MAP_ENDPOINT_KINDS } from '../../types/api';
 import { nodeHref } from '../../lib/entityHref';
-import { stateColorVar, stateLabel } from '../../lib/format';
+import { stateLabel } from '../../lib/format';
 import { SEVERITY_ORDER } from '../../lib/nodeState';
 import { Button } from '../ui/Button';
 import { Facts, type Fact } from '../ui/Facts';
 import { Inline, Stack } from '../ui/Page';
 import { SectionHead } from '../ui/Section';
-import { StatusDot } from '../ui/StatusDot';
+import { StateMark, StatusDot } from '../ui/StatusDot';
 import { WifiIcon } from '../ui/icons';
 import { useEntityNames } from '../ui/entityNames';
 import {
@@ -202,7 +202,7 @@ export function TopologyMapSidePanel({
           )}
           {presentStates.map((s) => (
             <li key={s}>
-              <span className="topomap-legend-dot" style={{ background: stateColorVar(s) }} />
+              <StateMark state={s} className="topomap-legend-dot" />
               {stateLabel(s)}
             </li>
           ))}

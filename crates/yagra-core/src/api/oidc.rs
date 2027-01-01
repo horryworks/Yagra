@@ -63,7 +63,7 @@ pub(crate) struct AuthorizeUrl {
 
 /// A session minted by a completed SSO login — the same shape local login returns, deliberately, so
 /// the WebUI stores a token the same way whichever path produced it.
-#[derive(Debug, Serialize, utoipa::ToSchema)]
+#[derive(Serialize, utoipa::ToSchema)]
 pub(crate) struct OidcSession {
     token: String,
     role: Role,

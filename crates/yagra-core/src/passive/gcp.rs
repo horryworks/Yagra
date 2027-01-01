@@ -54,7 +54,7 @@ pub const SCOPE_BIGQUERY: &str = "https://www.googleapis.com/auth/bigquery";
 
 /// The service-account fields used for the `jwt-bearer` grant. Everything else in the key file
 /// (project id, key id, cert URLs) is ignored.
-#[derive(Debug, Deserialize)]
+#[derive(Deserialize)]
 struct ServiceAccountKey {
     // Defaulted rather than required so a near-miss (an OAuth *client* JSON, say) gets an error
     // naming the missing field instead of serde's generic "this is not a key".

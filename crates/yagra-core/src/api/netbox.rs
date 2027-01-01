@@ -293,7 +293,7 @@ pub(crate) async fn server_views(repo: &NetboxRepo) -> Result<Vec<NetboxServerVi
     Ok(out)
 }
 
-#[derive(Debug, Deserialize, utoipa::ToSchema)]
+#[derive(Deserialize, utoipa::ToSchema)]
 pub(crate) struct CreateNetboxServerReq {
     name: String,
     /// The NetBox base URL, e.g. `https://netbox.example.com`. Validated against the SSRF policy
@@ -388,7 +388,7 @@ async fn create_netbox_server(
     Ok((StatusCode::CREATED, Json(CreatedNetboxServer { id })))
 }
 
-#[derive(Debug, Deserialize, utoipa::ToSchema)]
+#[derive(Deserialize, utoipa::ToSchema)]
 pub(crate) struct UpdateNetboxServerReq {
     name: String,
     base_url: String,
@@ -644,7 +644,7 @@ fn site_id_choices(defs: Option<Vec<netbox::CustomFieldDef>>) -> SiteIdFieldChoi
     }
 }
 
-#[derive(Debug, Deserialize, utoipa::ToSchema)]
+#[derive(Deserialize, utoipa::ToSchema)]
 pub(crate) struct TestNetboxReq {
     base_url: String,
     token: String,

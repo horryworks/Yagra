@@ -160,7 +160,7 @@ pub fn provider_choices() -> Vec<ProviderChoice> {
 }
 
 /// Everything needed to build a client, as the operator entered it.
-#[derive(Debug, Clone, Default)]
+#[derive(Clone, Default)]
 pub struct ProviderConfig {
     pub model: String,
     /// Vertex only: the GCP project that will be billed and whose boundary the data stays in.

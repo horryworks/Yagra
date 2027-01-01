@@ -181,7 +181,7 @@ pub struct LdapConfigView {
 }
 
 /// The save payload from the Settings page.
-#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
+#[derive(Clone, Deserialize, utoipa::ToSchema)]
 pub struct LdapConfigInput {
     pub host: String,
     #[serde(default = "default_port")]

@@ -58,7 +58,7 @@ pub struct LlmConfigView {
 }
 
 /// The `PUT /api/v1/llm/config` body.
-#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
+#[derive(Clone, Deserialize, utoipa::ToSchema)]
 pub struct LlmConfigInput {
     pub provider: String,
     pub model: String,

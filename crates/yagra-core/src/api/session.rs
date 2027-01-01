@@ -63,7 +63,7 @@ pub(super) struct LoginBody {
 }
 
 /// A freshly issued session.
-#[derive(Debug, Serialize, utoipa::ToSchema)]
+#[derive(Serialize, utoipa::ToSchema)]
 pub(crate) struct LoginOk {
     /// The bearer token for subsequent requests.
     token: String,

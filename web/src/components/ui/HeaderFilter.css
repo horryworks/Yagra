@@ -61,6 +61,7 @@
 }
 
 .hcell > .hcell-label {
+  line-height: 16px;
   flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;

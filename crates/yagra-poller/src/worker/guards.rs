@@ -86,6 +86,7 @@ const SPEC_OWNERSHIP: &[(&str, &[&str])] = &[
     ("row_names.rs", &["SnmpTable", "SnmpV3Table"]),
     // Arithmetic from an interval (ADR-110 Increment 10). It is handed a number, not a job.
     ("table_plan.rs", &[]),
+    ("walk_log.rs", &[]),
     // Destructures the job it was handed; one job, many results.
     ("meraki.rs", &["MerakiCollect"]),
     ("cloud.rs", &["CloudCollect"]),

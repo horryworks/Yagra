@@ -282,7 +282,8 @@
       "patch": "更新 (PATCH)",
       "delete": "削除 (DELETE)",
       "login": "サインイン",
-      "mcp": "MCP ツール"
+      "mcp": "MCP ツール",
+      "system": "自動（Yagra）"
     },
     "statusClass": {
       "ok": "成功 (2xx)",

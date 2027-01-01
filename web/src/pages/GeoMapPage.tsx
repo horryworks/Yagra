@@ -36,6 +36,8 @@ import {
 } from '../lib/format';
 import { DISPLAY_ORDER } from '../lib/nodeState';
 import { formatCount } from '../lib/format';
+import { SeverityDot, StateMark, SvgPlug } from '../components/ui/StatusDot';
+import { stateMark } from '../components/ui/statusMark';
 import { api } from '../services/api';
 import { sortedAlerts, useAlertStore, useMapPaneStore } from '../store';
 import { usePrefsStore } from '../prefs';
@@ -84,7 +86,6 @@ import { RELIEF_LEGEND, reliefLayers, useGeoRelief, type ReliefLayer } from './g
 import { nodeHref, nodesPageHref, topologyMapHref } from '../lib/entityHref';
 import { AnchoredPopover } from '../components/ui/AnchoredPopover';
 import { AlertWhatText } from '../widgets/AlertWhatText';
-import { SeverityDot } from '../components/ui/StatusDot';
 import type { NodeGroup } from '../types/api';
 import type { StateCounts } from '../dashboard/widgets/util';
 import {
@@ -97,6 +98,7 @@ import {
   type NodePlace,
 } from './geoPinAlerts';
 import { clusterPins, splitsAt, type PinCluster } from './geoCluster';
+import { MinusIcon, PlusIcon } from '../components/ui/icons';
 import './GeoMapPage.css';
 
 /** The legend's day/night swatches: how many of the four shades lie over a place with that sky. */
@@ -863,7 +865,7 @@ export function GeoMapPage() {
                   title={t('map.control.zoomIn')}
                   aria-label={t('map.control.zoomIn')}
                 >
-                  +
+                  <PlusIcon />
                 </button>
                 <button
                   className="geopage-ctl"
@@ -871,7 +873,7 @@ export function GeoMapPage() {
                   title={t('map.control.zoomOut')}
                   aria-label={t('map.control.zoomOut')}
                 >
-                  −
+                  <MinusIcon />
                 </button>
               </div>
               {busy && (
@@ -966,6 +968,13 @@ export function GeoMapPage() {
                               style={{ fill: stateColorVar(look) }}
                             />
                           )}
+                          {/* On the rim: the disc holds the number of sites. */}
+                          {look !== 'empty' && stateMark(look) === 'plug' && (
+                            <>
+                              <circle className="geopage-pin-dot plug-disc" cx={r * 1.7} cy={-r * 1.7} r={r * 1.3} />
+                              <SvgPlug cx={r * 1.7} cy={-r * 1.7} size={r * 2} />
+                            </>
+                          )}
                           <text
                             className="geopage-cluster-count"
                             textAnchor="middle"
@@ -1029,6 +1038,11 @@ export function GeoMapPage() {
                             it gets no state colour — not green, and not the grey of `unknown`. */}
                         {look === 'empty' ? (
                           <circle className="geopage-pin-dot geopage-pin-empty" r={r} />
+                        ) : stateMark(look) === 'plug' ? (
+                          <>
+                            <circle className="geopage-pin-dot plug-disc" r={r * 1.7} />
+                            <SvgPlug cx={0} cy={0} size={r * 2.6} />
+                          </>
                         ) : (
                           <circle
                             className="geopage-pin-dot"
@@ -1075,7 +1089,7 @@ export function GeoMapPage() {
             <ul className="geopage-legend">
               {DISPLAY_ORDER.map((s) => (
                 <li key={s}>
-                  <span className="geopage-swatch" style={{ background: stateColorVar(s) }} />
+                  <StateMark state={s} className="geopage-swatch" />
                   {stateLabel(s)}
                 </li>
               ))}
@@ -1263,7 +1277,7 @@ function PinBubble({
       <div className="geopage-bubble-sum">
         {stateBreakdown(counts).map(({ state, count }) => (
           <span key={state} className="geopage-bubble-state">
-            <span className="geopage-swatch" style={{ background: stateColorVar(state) }} />
+            <StateMark state={state} className="geopage-swatch" />
             {count} {stateLabel(state)}
           </span>
         ))}
@@ -1380,10 +1394,11 @@ function ClusterBubble({
               className="geopage-bubble-go geopage-bubble-row"
               onClick={() => onPick(m.id)}
             >
-              <span
-                className={`geopage-bubble-dot${look === 'empty' ? ' geopage-bubble-dot-empty' : ''}`}
-                style={look === 'empty' ? undefined : { background: stateColorVar(look) }}
-              />
+              {look === 'empty' ? (
+                <span className="geopage-bubble-dot geopage-bubble-dot-empty" />
+              ) : (
+                <StateMark state={look} className="geopage-bubble-dot" />
+              )}
               <span className="geopage-bubble-what" title={m.name}>
                 {m.name}
               </span>

@@ -42,6 +42,24 @@ export function GridDotsIcon(props: IconProps) {
   );
 }
 
+/** A loose thread — the nodes that are in no folder. */
+export function LooseIcon(props: IconProps) {
+  return (
+    <svg {...base(props)} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M3 14l6-5 6 6 6-5" />
+    </svg>
+  );
+}
+
+/** Two columns of dots — the grip a row is dragged by (ADR-255). */
+export function GripIcon(props: IconProps) {
+  return (
+    <svg {...base(props)} stroke="none" fill="currentColor">
+      {[5, 12, 19].flatMap((y) => [8, 16].map((x) => <circle key={`${x}-${y}`} cx={x} cy={y} r="2" />))}
+    </svg>
+  );
+}
+
 /** A pushpin — a node or folder pinned on the inventory tree (ADR-146). */
 export function PinIcon(props: IconProps) {
   return (

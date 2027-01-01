@@ -114,7 +114,7 @@ pub(crate) struct BusRemoteRequest {
 }
 
 /// What the switch returns. The poller secret appears **once**.
-#[derive(Debug, Serialize, utoipa::ToSchema)]
+#[derive(Serialize, utoipa::ToSchema)]
 pub(crate) struct BusRemoteAccepted {
     /// Identifier for this change, matching the run reported by the upgrade status endpoint.
     id: String,

@@ -60,7 +60,7 @@ pub(crate) fn bus_url_from_env() -> Option<String> {
 pub(crate) const DEFAULT_PAT_OIDC_IDLE_DAYS: i64 = 30;
 
 /// Live-mode configuration. Absent ⇒ skeleton mode.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Config {
     /// PostgreSQL connection URL (metadata store).
     pub database_url: String,

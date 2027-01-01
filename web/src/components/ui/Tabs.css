@@ -60,10 +60,10 @@
   padding: var(--space-2) var(--space-3);
   background: none;
   border: none;
-  border-bottom: 2px solid transparent;
   margin-bottom: -1px; /* ui-allow: the active tab's underline sits on the bar's bottom border */
   color: var(--text-secondary);
   font-size: var(--font-md);
+  line-height: 18px;
   cursor: pointer;
   transition: color var(--transition);
 }
@@ -83,7 +83,8 @@
 }
 .ui-tab.active {
   color: var(--accent-color);
-  border-bottom-color: var(--accent-color);
+  /* A shadow, not a border: a border would lift the label off the centre of the row. */
+  box-shadow: inset 0 -2px 0 var(--accent-color);
   font-weight: var(--weight-medium);
 }
 .ui-tab-count {

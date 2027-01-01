@@ -202,6 +202,11 @@ async fn execute_table_walk(
     // release notes.
     let (interfaces, names_complete) = if answered {
         let limits = WalkLimits::until(timeout, deadlines.names);
+        // A walk that was cut short says nothing about the column it did not reach.
+        if truncated.is_none() {
+            let any = !raw.duplex.is_empty() || !raw.hw_duplex.is_empty();
+            walk_log::answered(job, "port_duplex", any);
+        }
         walk_interface_metadata(job, transport, walker, meta_columns, &raw, limits).await
     } else {
         // Not asked, so nothing was cut: whether this poll is complete is the numeric walk's to say.

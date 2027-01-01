@@ -56,6 +56,32 @@ export function SeverityDot({ severity, className }: { severity: Severity; class
   return <span className={className} style={{ background: severityColorVar(severity) }} />;
 }
 
+/** A node state as a mark where the caller writes its words: the caller's dot, or the plug. The plug
+ *  keeps the dot's box and is drawn over its edges, so names beside a column of marks stay in line. */
+export function StateMark({ state, className }: { state: NodeState; className: string }) {
+  if (stateMark(state) === 'plug') {
+    return (
+      <span className={`${className} statusdot-over`} style={{ color: stateColorVar(state) }} aria-hidden="true">
+        <UnplugIcon />
+      </span>
+    );
+  }
+  return <span className={className} style={{ background: stateColorVar(state) }} />;
+}
+
+/** The plug inside an `<svg>` (the maps), centred on a point. `size` is in the drawing's own units. */
+export function SvgPlug({ cx, cy, size }: { cx: number; cy: number; size: number }) {
+  return (
+    <UnplugIcon
+      x={cx - size / 2}
+      y={cy - size / 2}
+      width={size}
+      height={size}
+      style={{ color: stateColorVar('unreachable') }}
+    />
+  );
+}
+
 /** The plug and a count: how many nodes of a set do not answer. Draws nothing at zero. `label` is
  *  the caller's sentence for the count, since only the caller knows what the set is. */
 export function UnreachableChip({ count, label }: { count: number; label: string }) {

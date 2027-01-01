@@ -45,6 +45,7 @@ pub mod poll_interval;
 pub mod profile;
 pub mod ratelimit;
 mod rbac;
+mod redacted;
 pub mod retry;
 pub mod routing;
 pub mod row_names;

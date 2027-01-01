@@ -767,3 +767,62 @@ fn every_variable_core_reads_is_bundled_or_excluded_with_a_reason() {
         "a name is both carried and excluded"
     );
 }
+
+// ---- plaintext secrets and `Debug` ----
+
+/// Names of the derived-`Debug` structs and enum variants' types in `text` that hold a secret as
+/// plain text, so `{:?}` would print it.
+fn printable_secrets(text: &str) -> (usize, Vec<String>) {
+    let item = regex::Regex::new(
+        r"(?s)#\[derive\(([^)]*)\)\](?:\s*#\[[^\n]*)*\s*(?:pub(?:\([^)]*\))? )?(?:struct|enum) (\w+)[^{;]*\{(.*?)\n\}",
+    )
+    .expect("valid");
+    let secret = regex::Regex::new(
+        r"(?m)^\s*(?:pub(?:\([a-z]+\))? )?(?:\w+_)?(?:community|communities|password|secret|token|api_key|routing_key|auth_key|priv_key|private_key|key_pem)\s*:[^\n]*\b(?:String|str)\b",
+    )
+    .expect("valid");
+    let (mut holders, mut printed) = (0, Vec::new());
+    for m in item.captures_iter(text) {
+        if !secret.is_match(&m[3]) {
+            continue;
+        }
+        holders += 1;
+        if m[1].split(',').any(|d| d.trim() == "Debug") {
+            printed.push(m[2].to_owned());
+        }
+    }
+    (holders, printed)
+}
+
+/// **A type that holds a secret never derives `Debug`** (`security.md`: never logged in plaintext).
+///
+/// One `debug!(?job)` is all it takes to print what the type holds. Leave `Debug` off, or write it
+/// with `yagra_common::redacted_debug!`. Reads every crate in the workspace, because the bus
+/// messages that carry the credentials are in none of core's split-out crates.
+#[test]
+fn no_type_holding_a_secret_derives_debug() {
+    assert_eq!(
+        printable_secrets("#[derive(Clone, Debug)]\npub struct A {\n    pub token: String,\n}\n").1,
+        ["A"],
+        "the detector no longer sees a plain case"
+    );
+    let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("the workspace's crates/");
+    let (mut holders, mut printed) = (0, Vec::new());
+    for entry in std::fs::read_dir(crates).expect("crates/ is readable") {
+        let src = entry.expect("an entry").path().join("src");
+        if !src.is_dir() {
+            continue;
+        }
+        for (name, text) in yagra_common::srcread::crate_files_no_comments(&src) {
+            let (n, found) = printable_secrets(&text);
+            holders += n;
+            // The fake transport is compiled for tests only and holds the communities they made up.
+            let found = found.into_iter().filter(|t| t != "FakeTransport");
+            printed.extend(found.map(|t| format!("{name}: {t}")));
+        }
+    }
+    assert!(holders >= 40, "only {holders} secret-bearing types found");
+    assert!(printed.is_empty(), "{printed:#?}");
+}

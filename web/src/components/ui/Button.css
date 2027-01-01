@@ -7,6 +7,7 @@
   padding: 0 var(--space-3);
   font-family: var(--ui-font-family);
   font-size: var(--font-md);
+  line-height: 20px;
   font-weight: var(--weight-medium);
   border-radius: var(--radius);
   border: var(--border-width) solid var(--border-color);

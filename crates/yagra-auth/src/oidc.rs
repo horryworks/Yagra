@@ -241,7 +241,7 @@ pub struct OidcProviderSummary {
 
 /// Create/update payload from the admin UI. `client_secret` is write-only: `None` on update keeps
 /// the stored value (so editing other fields doesn't require re-entering the secret).
-#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
+#[derive(Clone, Deserialize, utoipa::ToSchema)]
 pub struct OidcProviderInput {
     pub name: String,
     /// Which IdP product this is. Omitted ⇒ `generic`.

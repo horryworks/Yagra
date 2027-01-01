@@ -280,7 +280,7 @@ const fn default_depth() -> CensusFolderDepth {
     CensusFolderDepth::Site
 }
 
-#[derive(Debug, Deserialize, utoipa::ToSchema)]
+#[derive(Deserialize, utoipa::ToSchema)]
 pub(crate) struct CreateCensusServerReq {
     name: String,
     /// The Census WebUI or API address, e.g. `https://census.example.com`. A pasted `/api/...`
@@ -349,7 +349,7 @@ async fn create_census_server(
     Ok((StatusCode::CREATED, Json(CreatedCensusServer { id })))
 }
 
-#[derive(Debug, Deserialize, utoipa::ToSchema)]
+#[derive(Deserialize, utoipa::ToSchema)]
 pub(crate) struct UpdateCensusServerReq {
     name: String,
     base_url: String,
@@ -530,7 +530,7 @@ async fn delete_census_server(
     }
 }
 
-#[derive(Debug, Deserialize, utoipa::ToSchema)]
+#[derive(Deserialize, utoipa::ToSchema)]
 pub(crate) struct TestCensusReq {
     base_url: String,
     #[serde(default)]

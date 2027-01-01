@@ -7603,7 +7603,7 @@ export interface components {
          * @description What an audit entry was, as the log's filterable vocabulary.
          * @enum {string}
          */
-        AuditAction: "post" | "put" | "patch" | "delete" | "login" | "mcp";
+        AuditAction: "post" | "put" | "patch" | "delete" | "login" | "mcp" | "system";
         /** @description One audit row (API shape; `at` is RFC 3339 text at the edge). */
         AuditRow: {
             action: string;
@@ -21352,7 +21352,7 @@ export interface operations {
                 /** @description Free text matched against the username and the action (case-insensitive substring). */
                 q?: string;
                 /**
-                 * @description Comma-separated action kinds (`post`, `put`, `patch`, `delete`, `login`, `mcp`); empty or
+                 * @description Comma-separated action kinds (`post`, `put`, `patch`, `delete`, `login`, `mcp`, `system`); empty or
                  *     absent means every kind. An unknown token is rejected rather than ignored.
                  */
                 action?: string;
@@ -21425,7 +21425,7 @@ export interface operations {
                 /** @description Free text matched against the username and the action (case-insensitive substring). */
                 q?: string;
                 /**
-                 * @description Comma-separated action kinds (`post`, `put`, `patch`, `delete`, `login`, `mcp`); empty or
+                 * @description Comma-separated action kinds (`post`, `put`, `patch`, `delete`, `login`, `mcp`, `system`); empty or
                  *     absent means every kind. An unknown token is rejected rather than ignored.
                  */
                 action?: string;

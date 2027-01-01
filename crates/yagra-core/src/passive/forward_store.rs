@@ -22,7 +22,7 @@ use yagra_base::secrets::Kek;
 pub const MAX_DESTINATIONS: i64 = 64;
 
 /// The (secret) part of a destination's config — sealed at rest, never returned by the API.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum DestSecret {
     /// Community placed on a re-encoded SNMPv2c trap. Only used when the original PDU is
@@ -38,6 +38,16 @@ pub enum DestSecret {
         /// The verbatim key JSON. A private key: never logged, never returned, never in a metric.
         json: String,
     },
+}
+
+/// The kind alone, never the community or the key.
+impl std::fmt::Debug for DestSecret {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::SnmpCommunity { .. } => "SnmpCommunity(<redacted>)",
+            Self::GcpServiceAccount { .. } => "GcpServiceAccount(<redacted>)",
+        })
+    }
 }
 
 /// A destination as the API exposes it — no secrets, ever.

@@ -79,7 +79,7 @@ import { AnchoredPopover } from '../ui/AnchoredPopover';
 import { useMenuGesture } from '../ui/menuGesture';
 import { menuPointBelow } from '../../lib/longPress';
 import { useNoHover } from '../../lib/viewport';
-import { WrenchIcon, PinIcon, ConfigFileIcon } from '../ui/icons';
+import { WrenchIcon, PinIcon, ConfigFileIcon, LooseIcon, PlusIcon } from '../ui/icons';
 import { unreachableCount } from '../ui/statusMark';
 import { focusEmptyReason, nothingPinned, type PinnedView } from '../../lib/pins';
 import type { BackupMark } from '../../lib/configBackupMarks';
@@ -1397,7 +1397,7 @@ export function NodeTree({
                   title={t('addMenu.trigger')}
                   aria-label={t('addMenu.trigger')}
                 >
-                  ＋
+                  <PlusIcon width={14} height={14} />
                 </button>
               )}
             />
@@ -1602,7 +1602,7 @@ export function NodeTree({
         {...gesture.bind(rootMenuHasItems(caps) ? (at) => setMenu({ ...at, kind: 'root' }) : null)}
       >
         <span className="ntree-twisty ntree-twisty-spacer" aria-hidden="true" />
-        <span className="ntree-icon ntree-ungrouped-icon">⌁</span>
+        <span className="ntree-icon ntree-ungrouped-icon"><LooseIcon width={15} height={15} /></span>
         <span className="ntree-grp-name ntree-ungrouped-label">{t('ungrouped')}</span>
         <span className="ntree-count">{count}</span>
       </div>
@@ -1770,7 +1770,7 @@ export function NodeTree({
           </>
         ) : (
           <>
-            <span className="ntree-icon ntree-ungrouped-icon">⌁</span>
+            <span className="ntree-icon ntree-ungrouped-icon"><LooseIcon width={15} height={15} /></span>
             <span className="ntree-sticky-name">{t('ungrouped')}</span>
             <span className="ntree-count">{row.count}</span>
           </>

@@ -269,7 +269,7 @@ async fn get_remote(_perm: RequireManageSystem, admin: Admin) -> ApiResult<Json<
 }
 
 /// The destination a person sets.
-#[derive(Debug, Deserialize, utoipa::ToSchema)]
+#[derive(Deserialize, utoipa::ToSchema)]
 pub(super) struct RemoteBody {
     /// `https://host/owner/repo.git` for a token, `ssh://git@host/owner/repo.git` or
     /// `git@host:owner/repo.git` for a key.
@@ -657,7 +657,7 @@ pub(super) struct PushQuery {
 }
 
 /// One push, for the push script: where, as what, and the patterns its output is read by.
-#[derive(Debug, Serialize, utoipa::ToSchema)]
+#[derive(Serialize, utoipa::ToSchema)]
 pub(crate) struct PushJob {
     /// Echoed in the report, so a push made for a destination that has since changed is ignored.
     generation: i64,

@@ -17,6 +17,8 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { stateColorVar, stateLabel } from '../../lib/format';
+import { SvgPlug } from '../ui/StatusDot';
+import { stateMark } from '../ui/statusMark';
 import { useStoredMapView } from '../../lib/storedMapView';
 import { useMapViewStore, type MapViewKey } from '../../store';
 import { AP_PITCH, type GraphLayout, type PlacedEdge, type PlacedNode } from './graphLayout';
@@ -119,7 +121,11 @@ function Box({
             rx={2}
             style={{ fill: stateColorVar(node.state) }}
           />
-          <circle cx={20} cy={node.h / 2} r={5} style={{ fill: stateColorVar(node.state) }} />
+          {stateMark(node.state) === 'plug' ? (
+            <SvgPlug cx={20} cy={node.h / 2} size={14} />
+          ) : (
+            <circle cx={20} cy={node.h / 2} r={5} style={{ fill: stateColorVar(node.state) }} />
+          )}
         </>
       )}
       <text className="topomap-label" x={external ? 12 : LABEL_X} y={nameY}>
@@ -169,6 +175,13 @@ function AccessPoint(props: BoxProps & { cls: string }) {
       <circle className="topomap-ap-ring" r={r + 4} />
       <circle className="topomap-ap-disc" r={r} style={{ stroke: color }} />
       <WifiIcon x={-12} y={-13} width={24} height={24} style={{ color }} />
+      {/* On the rim, because the Wi-Fi mark is what says this is an access point (ADR-276). */}
+      {stateMark(node.state) === 'plug' && (
+        <>
+          <circle className="plug-disc" cx={r * 0.8} cy={-r * 0.8} r={10} />
+          <SvgPlug cx={r * 0.8} cy={-r * 0.8} size={14} />
+        </>
+      )}
       {pinned && <PinIcon className="topomap-pin" x={-r - 18} y={-r} width={13} height={13} />}
       <text className="topomap-label" textAnchor="middle" y={nameY}>
         {fitLabel(node.name, AP_PITCH, 0)}

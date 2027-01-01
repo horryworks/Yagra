@@ -41,7 +41,7 @@ yagra_base::stored_enum::token_enum!(ChannelKind, [
 ]);
 
 /// The (secret) connection config for a channel — sealed at rest, never returned by the API.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ChannelConfig {
     Webhook {
@@ -74,6 +74,13 @@ pub enum ChannelConfig {
         api_url: String,
         api_key: String,
     },
+}
+
+/// The kind alone: every variant holds a secret, the webhook's inside its URL.
+impl std::fmt::Debug for ChannelConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "ChannelConfig::{:?}(<redacted>)", self.kind())
+    }
 }
 
 impl ChannelConfig {

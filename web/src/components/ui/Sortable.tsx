@@ -37,6 +37,7 @@ import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-
 import { moveOnto } from '../../lib/reorder';
 import { announce, verticalOnly, type Announcement } from './sortableOrder';
 import { useSortableSensors } from './useSortableSensors';
+import { GripIcon } from './icons';
 import './Sortable.css';
 
 interface SortableListProps {
@@ -192,7 +193,7 @@ export function DragGrip({ name }: { name: string }) {
       {...wiring.listeners}
       aria-label={t('sortable.grip', { name })}
     >
-      <span aria-hidden="true">⠿</span>
+      <GripIcon width={14} height={14} />
     </button>
   );
 }

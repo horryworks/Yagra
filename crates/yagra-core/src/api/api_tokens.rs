@@ -89,7 +89,7 @@ pub(super) struct CreateApiTokenBody {
 /// A named type rather than an inline `json!` because of what the `token` field is: the client has
 /// to store it now, since only its hash is kept and no later call can produce it again. Giving it a
 /// type makes that field visible in one place if this response ever grows a second consumer.
-#[derive(Debug, Serialize, utoipa::ToSchema)]
+#[derive(Serialize, utoipa::ToSchema)]
 pub(crate) struct CreatedApiToken {
     id: Uuid,
     name: String,

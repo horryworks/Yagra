@@ -5,10 +5,11 @@
 // alert/threshold engine feeds back.
 
 import { useTranslation } from 'react-i18next';
-import { stateColorVar, stateLabel } from '../lib/format';
+import { stateLabel } from '../lib/format';
 import { SEVERITY_ORDER } from '../lib/nodeState';
 import type { NodeState } from '../types/api';
 import { DrillLink } from '../components/ui/DrillLink';
+import { StateMark } from '../components/ui/StatusDot';
 import './StatusSummary.css';
 
 /** Roll-up of node counts by state. `counts` + `total` are computed server-side over the whole
@@ -42,7 +43,7 @@ export function StatusSummary({
         )}
         {present.map((s) => (
           <DrillLink block to={hrefFor?.(s)} className="statussummary-item" key={s}>
-            <span className="statussummary-dot" style={{ background: stateColorVar(s) }} />
+            <StateMark state={s} className="statussummary-dot" />
             <span className="statussummary-count">{counts[s]}</span>
             <span className="statussummary-label">{stateLabel(s)}</span>
           </DrillLink>

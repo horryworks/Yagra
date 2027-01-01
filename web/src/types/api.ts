@@ -1577,9 +1577,9 @@ export type AuditRow = components['schemas']['AuditRow'];
  *  so it must exist at runtime; pinned to the generated union by `schemaEnumPins`.
  *
  *  ⚠️ These are **prefix** classes, not exact action strings — `login` covers `auth.login.ldap` and
- *  its siblings, `mcp` covers every tool. The backend owns the prefixes
+ *  its siblings, `mcp` covers every tool, `system` what Yagra changed by itself. The backend owns the prefixes
  *  (`yagra_core::audit::AuditAction::sql_prefix`); nothing here re-derives them from `action`. */
-export const AUDIT_ACTIONS = ['post', 'put', 'patch', 'delete', 'login', 'mcp'] as const;
+export const AUDIT_ACTIONS = ['post', 'put', 'patch', 'delete', 'login', 'mcp', 'system'] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
 /** How an audit entry's response turned out. Boundaries are decided server-side

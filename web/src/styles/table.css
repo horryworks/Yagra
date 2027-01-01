@@ -598,6 +598,7 @@ html[data-viewport='mobile'] .ytable {
   gap: var(--space-2);
   margin-bottom: var(--space-4);
   flex-wrap: wrap;
+  line-height: 20px;
 }
 
 /* The search box moved out to `components/ui/SearchField.css` (ADR-132) — it was never the

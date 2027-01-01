@@ -14,6 +14,7 @@ import { Segmented } from '../../components/ui/Segmented';
 import { useScopeData } from './useScopeData';
 import { allScope, groupScopeLabel, nodeScopeLabel, type ScopeValue } from './scope';
 import { isImeComposing } from '../../lib/ime';
+import { ChevronDownIcon } from '../ui/icons';
 import './ScopePicker.css';
 
 type Mode = 'all' | 'group' | 'node';
@@ -139,9 +140,7 @@ export function ScopePicker({ value, onChange, id, className, disabled }: Props)
         onClick={() => (open ? setOpen(false) : openPopover())}
       >
         <span className="scope-picker-label">{value.label}</span>
-        <span className="scope-picker-caret" aria-hidden="true">
-          ▾
-        </span>
+        <ChevronDownIcon className="scope-picker-caret" width={12} height={12} />
       </button>
 
       {open && (

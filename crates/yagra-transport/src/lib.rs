@@ -333,42 +333,23 @@ pub struct MerakiCollectSpec {
     pub budget: Duration,
 }
 
-/// By hand so the key cannot reach a log through `{:?}`. Destructured whole, so a new field has to
-/// be placed here.
-impl std::fmt::Debug for MerakiCollectSpec {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let Self {
-            org_id,
-            base_url,
-            api_key: _,
-            tier,
-            network_ids,
-            per_page,
-            target_rps,
-            interval_secs,
-            port_names,
-            ssid_statuses,
-            ssid_only,
-            neighbors,
-            budget,
-        } = self;
-        f.debug_struct("MerakiCollectSpec")
-            .field("org_id", org_id)
-            .field("base_url", base_url)
-            .field("api_key", &"<redacted>")
-            .field("tier", tier)
-            .field("network_ids", network_ids)
-            .field("per_page", per_page)
-            .field("target_rps", target_rps)
-            .field("interval_secs", interval_secs)
-            .field("port_names", port_names)
-            .field("ssid_statuses", ssid_statuses)
-            .field("ssid_only", ssid_only)
-            .field("neighbors", neighbors)
-            .field("budget", budget)
-            .finish()
-    }
-}
+yagra_common::redacted_debug!(MerakiCollectSpec {
+    hide: [api_key],
+    show: [
+        org_id,
+        base_url,
+        tier,
+        network_ids,
+        per_page,
+        target_rps,
+        interval_secs,
+        port_names,
+        ssid_statuses,
+        ssid_only,
+        neighbors,
+        budget
+    ],
+});
 
 /// Raw per-device observations from a Meraki collect. The poller maps these to per-node
 /// [`yagra_bus::PollResult`]s (thin-label gauge samples + uplink interface inventory). All Meraki
