@@ -508,8 +508,9 @@ impl YagraMcp {
             .await
         {
             Ok(id) => {
-                // `/mcp` is outside `audit_mw`, which does this for the REST edge: without it the
-                // alert engine and every open screen learn of the window only on their next refresh.
+                // `/mcp` is outside `audit_mw`, which does this for the REST edge: without it an open
+                // screen never hears of the window. The alert engine re-reads windows every cycle
+                // either way.
                 yagra_base::config_gen::bump();
                 record_audit(
                     &self.state,
@@ -636,8 +637,7 @@ mod tests {
         assert_eq!(body["reason"], "suppression state requires live mode");
     }
 
-    /// A window opened here tells the alert engine and the open screens at once, as the REST edge
-    /// does. ⚠️ The generation is process-wide, so another test's write can hide a missing bump in a
+    /// A window opened here is announced to the open screens, as the REST edge does. ⚠️ The generation is process-wide, so another test's write can hide a missing bump in a
     /// full run; on its own this test fails without it.
     #[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
     #[ignore = "needs DATABASE_URL"]

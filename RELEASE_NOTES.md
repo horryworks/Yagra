@@ -11,9 +11,9 @@
 ## Unreleased
 
 ### Improvements
-- **A maintenance window opened by an AI client takes effect at once.** A window opened with the MCP tool
-  `open_maintenance` used to reach the alert engine and the screens people had open only on their next
-  refresh. Now it does so immediately, as one opened in the WebUI does.
+- **A maintenance window opened by an AI client shows on open screens at once.** Screens people already had
+  open did not learn of a window opened with the MCP tool `open_maintenance`. Now they update within a few
+  seconds, as they do for one opened in the WebUI. When the window starts to silence alerts has not changed.
 
 ### Security
 - **An AI explanation of an alert is shared only between people who can see the same folders.** An explanation
