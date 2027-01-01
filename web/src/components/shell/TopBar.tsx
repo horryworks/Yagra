@@ -6,7 +6,7 @@
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { NAV, sectionForPath, sectionLandingPath } from '../../nav';
-import { useAlertStore, useCan, useSectionRouteStore } from '../../store';
+import { useAlertStore, useCan, useLacking, useSectionRouteStore } from '../../store';
 import { Logo } from './Logo';
 import { UserMenu } from './UserMenu';
 import { GlobalSearch } from './GlobalSearch';
@@ -26,6 +26,7 @@ export function TopBar() {
   const bySection = useSectionRouteStore((s) => s.bySection);
   // The permission composing the public board takes — the same one its handler checks (ADR-056).
   const canSystem = useCan('manage_system');
+  const lacking = useLacking();
 
   return (
     <header className="topbar">
@@ -42,15 +43,19 @@ export function TopBar() {
       </button>
 
       <nav className="topbar-tabs">
-        {NAV.map((s) => (
-          <NavLink
-            key={s.key}
-            to={sectionLandingPath(s, bySection)}
-            className={s.key === active.key ? 'topbar-tab active' : 'topbar-tab'}
-          >
-            {t(s.labelKey)}
-          </NavLink>
-        ))}
+        {NAV.map((s) => {
+          const to = sectionLandingPath(s, bySection, lacking);
+          if (to === null) return null;
+          return (
+            <NavLink
+              key={s.key}
+              to={to}
+              className={s.key === active.key ? 'topbar-tab active' : 'topbar-tab'}
+            >
+              {t(s.labelKey)}
+            </NavLink>
+          );
+        })}
       </nav>
 
       <div className="topbar-right">

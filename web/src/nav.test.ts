@@ -3,7 +3,9 @@ import { describe, expect, it } from 'vitest';
 import {
   MAX_REMEMBERED_ROUTE,
   NAV,
+  NAV_ACCESS,
   labelKeysForPath,
+  mayOpen,
   navItemForPath,
   rememberableRoute,
   sectionForPath,
@@ -14,6 +16,9 @@ import {
 } from './nav';
 import enNav from './locales/en/nav.json';
 import jaNav from './locales/ja/nav.json';
+import { COLLECTION_TABS, collectionTabPath } from './pages/collectionSetup';
+import { ALERT_RULE_TABS, alertRuleTabPath } from './pages/alertRules';
+import type { Permission } from './types/api';
 import { codeOnly, readSources } from './testSupport/sources';
 
 /** Resolve a dotted key (e.g. 'nodes.metricSets') against a nav bundle, English by default. */
@@ -23,6 +28,79 @@ function resolveKey(key: string, bundle: unknown = enNav): unknown {
     return undefined;
   }, bundle);
 }
+
+/** An account that lacks nothing. */
+const nothing = () => false;
+/** An account holding View and `held`. */
+const holding = (held: Permission[]) => (p: Permission) => p !== 'view' && !held.includes(p);
+
+describe('the menu offers only what the account can open (ADR-304)', () => {
+  const offered = (lacking: (p: Permission) => boolean) =>
+    NAV.flatMap((s) => sidebarGroups(s, lacking)).flatMap((g) => g.items.map((i) => i.path));
+  const hidden = (lacking: (p: Permission) => boolean) => {
+    const on = offered(lacking);
+    return NAV.flatMap(sectionItems)
+      .map((i) => i.path)
+      .filter((p) => !on.includes(p))
+      .sort();
+  };
+  const section = (key: string) => NAV.find((s) => s.key === key)!;
+
+  it('says for every screen and every path tab what it takes', () => {
+    const want = [
+      ...NAV.flatMap(sectionItems).map((i) => i.path),
+      ...COLLECTION_TABS.map(collectionTabPath),
+      ...ALERT_RULE_TABS.map(alertRuleTabPath),
+    ];
+    expect(Object.keys(NAV_ACCESS).sort()).toEqual([...new Set(want)].sort());
+  });
+
+  it('leaves a Viewer no screen that only refuses', () => {
+    expect(hidden(holding([]))).toEqual([
+      '/alerts/routing',
+      '/alerts/rules',
+      '/events/forwarding',
+      '/events/webhooks',
+      '/nodes/credentials',
+      '/nodes/duplicates',
+      '/nodes/tags',
+      '/settings/ai',
+      '/settings/api-tokens',
+      '/settings/audit',
+      '/settings/auth',
+      '/settings/config-bundle',
+      '/settings/relocation',
+      '/settings/support-bundle',
+      '/settings/tls',
+      '/settings/upgrade',
+      '/settings/users',
+    ]);
+  });
+
+  it('needs every permission a screen names, not one of them', () => {
+    const almost = holding(['manage_system', 'manage_credentials']);
+    expect(mayOpen('/settings/support-bundle', almost)).toBe(false);
+    expect(hidden(nothing)).toEqual([]);
+  });
+
+  it('opens a page of tabs on the first tab the account can read', () => {
+    const item = sectionItems(section('nodes')).find((i) => i.path === '/nodes/collection')!;
+    const viewer = holding([]);
+    expect(itemLandingPath(item, {}, viewer)).toBe('/nodes/collection/mib');
+    expect(itemLandingPath(item, {}, nothing)).toBe('/nodes/collection');
+    // A tab remembered by an account that could read it is not reopened by one that cannot.
+    const byItem = { '/nodes/collection': '/nodes/collection/rules?q=x' };
+    expect(itemLandingPath(item, byItem, viewer)).toBe('/nodes/collection/mib');
+  });
+
+  it('sends a tab to the first screen left, and draws none when nothing is', () => {
+    const needsAll = { ...section('events'), groups: [{ items: sectionItems(section('events')).slice(1) }] };
+    expect(sectionLandingPath(needsAll, {}, holding(['manage_config']))).toBe('/events/webhooks');
+    expect(sectionLandingPath(needsAll, {}, holding([]))).toBeNull();
+    const remembered = { events: '/events/forwarding' };
+    expect(sectionLandingPath(section('events'), remembered, holding([]))).toBe('/events');
+  });
+});
 
 describe('nav IA', () => {
   it('maps each top-level path to its own section', () => {
@@ -235,7 +313,7 @@ describe('nav descriptions are page notes (ADR-200 G7)', () => {
 describe('sidebarGroups', () => {
   it('routes every unimplemented item into a single trailing coming-soon group, losing none', () => {
     for (const s of NAV) {
-      const groups = sidebarGroups(s);
+      const groups = sidebarGroups(s, nothing);
       const soonGroups = groups.filter((g) => g.comingSoon);
       expect(soonGroups.length).toBeLessThanOrEqual(1);
 
@@ -263,7 +341,7 @@ describe('sidebarGroups', () => {
     // Lifting one has two halves — `implemented: true` in `nav.ts` and the real element in
     // `routes.tsx` — and they have to happen together: doing only the second leaves a working page
     // rendered inside a greyed-out "Coming soon" group, with nothing failing.
-    const soonPaths = NAV.flatMap((s) => sidebarGroups(s))
+    const soonPaths = NAV.flatMap((s) => sidebarGroups(s, nothing))
       .filter((g) => g.comingSoon)
       .flatMap((g) => g.items.map((i) => i.path));
     expect(soonPaths).toEqual([]);
@@ -337,38 +415,38 @@ describe('sectionLandingPath (where a top-bar tab goes back to)', () => {
   const section = (key: string) => NAV.find((s) => s.key === key)!;
 
   it('lands on the section’s own child when it has never been visited', () => {
-    expect(sectionLandingPath(section('dashboard'), {})).toBe('/dashboard');
-    expect(sectionLandingPath(section('settings'), {})).toBe('/settings/system-health');
+    expect(sectionLandingPath(section('dashboard'), {}, nothing)).toBe('/dashboard');
+    expect(sectionLandingPath(section('settings'), {}, nothing)).toBe('/settings/system-health');
   });
 
   it('returns the remembered screen — the reported symptom, in one line', () => {
     // "open the second board of My dashboard, go to Node, come back to Dashboard, and it shows Shared dashboard".
-    expect(sectionLandingPath(section('dashboard'), { dashboard: '/dashboard/my' })).toBe(
+    expect(sectionLandingPath(section('dashboard'), { dashboard: '/dashboard/my' }, nothing)).toBe(
       '/dashboard/my',
     );
   });
 
   it('returns the query string with it', () => {
-    expect(sectionLandingPath(section('events'), { events: '/events?message=router' })).toBe(
+    expect(sectionLandingPath(section('events'), { events: '/events?message=router' }, nothing)).toBe(
       '/events?message=router',
     );
   });
 
   it('refuses a path the nav no longer declares', () => {
     // A session that began on a build where this item had a different address.
-    expect(sectionLandingPath(section('nodes'), { nodes: '/nodes/collection-profiles' })).toBe(
+    expect(sectionLandingPath(section('nodes'), { nodes: '/nodes/collection-profiles' }, nothing)).toBe(
       '/nodes',
     );
   });
 
   it('refuses a path belonging to another section', () => {
-    expect(sectionLandingPath(section('nodes'), { nodes: '/dashboard/my' })).toBe('/nodes');
+    expect(sectionLandingPath(section('nodes'), { nodes: '/dashboard/my' }, nothing)).toBe('/nodes');
   });
 
   it('drops an over-long query but keeps the screen', () => {
     const long = '/events?message=' + 'x'.repeat(MAX_REMEMBERED_ROUTE);
     expect(long.length).toBeGreaterThan(MAX_REMEMBERED_ROUTE);
-    expect(sectionLandingPath(section('events'), { events: long })).toBe('/events');
+    expect(sectionLandingPath(section('events'), { events: long }, nothing)).toBe('/events');
   });
 
   it('round-trips every screen in the menu, and says how many it inspected', () => {
@@ -382,7 +460,7 @@ describe('sectionLandingPath (where a top-bar tab goes back to)', () => {
           wrong.push(item.path);
           continue;
         }
-        if (sectionLandingPath(s, { [s.key]: hit.route }) !== item.path) wrong.push(item.path);
+        if (sectionLandingPath(s, { [s.key]: hit.route }, nothing) !== item.path) wrong.push(item.path);
       }
     }
     expect(wrong).toEqual([]);
@@ -401,31 +479,31 @@ describe('itemLandingPath (where a sidebar item goes back to, ADR-134 増分 3)'
   };
 
   it('lands on the item’s bare path when it has never been visited', () => {
-    expect(itemLandingPath(item('/nodes'), {})).toBe('/nodes');
+    expect(itemLandingPath(item('/nodes'), {}, nothing)).toBe('/nodes');
   });
 
   it('brings All nodes’ search term back after a visit to Discovery — the reported symptom', () => {
     // "go from All nodes to Discovery, come back, and it was not kept". Both items are in the Nodes
     // section, so the section memory now names Discovery; the item memory is what still holds `q`.
     const byItem = { '/nodes': '/nodes?q=sw&sel=node%3Aabc', '/nodes/discovery': '/nodes/discovery' };
-    expect(itemLandingPath(item('/nodes'), byItem)).toBe('/nodes?q=sw&sel=node%3Aabc');
-    expect(itemLandingPath(item('/nodes/discovery'), byItem)).toBe('/nodes/discovery');
+    expect(itemLandingPath(item('/nodes'), byItem, nothing)).toBe('/nodes?q=sw&sel=node%3Aabc');
+    expect(itemLandingPath(item('/nodes/discovery'), byItem, nothing)).toBe('/nodes/discovery');
   });
 
   it('refuses a route that belongs to a different item, even in the same section', () => {
     // Nothing writes that, but a value that got there must not turn one menu item into another.
-    expect(itemLandingPath(item('/nodes'), { '/nodes': '/nodes/discovery' })).toBe('/nodes');
+    expect(itemLandingPath(item('/nodes'), { '/nodes': '/nodes/discovery' }, nothing)).toBe('/nodes');
   });
 
   it('refuses a path the nav no longer declares', () => {
-    expect(itemLandingPath(item('/nodes'), { '/nodes': '/nodes/collection-profiles' })).toBe(
+    expect(itemLandingPath(item('/nodes'), { '/nodes': '/nodes/collection-profiles' }, nothing)).toBe(
       '/nodes',
     );
   });
 
   it('drops an over-long query but keeps the screen', () => {
     const long = '/events?message=' + 'x'.repeat(MAX_REMEMBERED_ROUTE);
-    expect(itemLandingPath(item('/events'), { '/events': long })).toBe('/events');
+    expect(itemLandingPath(item('/events'), { '/events': long }, nothing)).toBe('/events');
   });
 
   it('round-trips every screen in the menu, and says how many it inspected', () => {
@@ -439,7 +517,7 @@ describe('itemLandingPath (where a sidebar item goes back to, ADR-134 増分 3)'
           wrong.push(it.path);
           continue;
         }
-        if (itemLandingPath(it, { [hit.itemPath]: hit.route }) !== it.path + '?q=x') wrong.push(it.path);
+        if (itemLandingPath(it, { [hit.itemPath]: hit.route }, nothing) !== it.path + '?q=x') wrong.push(it.path);
       }
     }
     expect(wrong).toEqual([]);

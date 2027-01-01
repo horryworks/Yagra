@@ -34,6 +34,7 @@ use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
 pub use yagra_base::groups::{network_group_id, org_group_id};
+use yagra_base::groups::{OrgRemoval, OrgRemovalCounts};
 use yagra_bus::{MerakiCollectCheck, MerakiDeviceRef};
 use yagra_common::{MerakiDeviceConfig, MerakiTier};
 
@@ -949,29 +950,73 @@ impl MerakiOrgRepo {
         Ok(res.rows_affected() > 0)
     }
 
-    /// Fully remove an org: delete its device **nodes** (which cascades their `meraki_devices`
-    /// rows), the org row (cascades its network scope), and its folder with everything beneath it
-    /// (`groups::delete_subtree`, ADR-174), all in one transaction. Returns whether the org existed. Metrics history in the TSDB is left
-    /// (rebuildable / harmless); config is gone.
-    pub async fn purge(&self, id: Uuid) -> anyhow::Result<bool> {
-        let group = org_group_id(id);
-        let mut tx = self.pool.begin().await?;
-        sqlx::query(
-            "DELETE FROM nodes WHERE id IN (SELECT node_id FROM meraki_devices WHERE org_id = $1)",
+    /// What [`MerakiOrgRepo::purge`] would take and leave, for the confirmation dialog. `None` when
+    /// there is no such org.
+    pub async fn removal(&self, id: Uuid) -> anyhow::Result<Option<OrgRemovalCounts>> {
+        let mut conn = self.pool.acquire().await?;
+        let Some((nodes, folders)) = Self::own_rows(&mut conn, id).await? else {
+            return Ok(None);
+        };
+        Ok(Some(
+            OrgRemoval::plan(&mut conn, nodes, &folders).await?.counts,
+        ))
+    }
+
+    /// An org's device nodes, and the id of every folder its import can have made: the
+    /// organization's and one per network. `None` when there is no such org.
+    ///
+    /// A network comes from the inventory as well as the scope, so a folder whose network has left
+    /// one of the two is still known for the import's.
+    async fn own_rows(
+        conn: &mut sqlx::PgConnection,
+        id: Uuid,
+    ) -> anyhow::Result<Option<(Vec<Uuid>, Vec<Uuid>)>> {
+        let row: Option<(Vec<Uuid>, Vec<String>)> = sqlx::query_as(
+            "SELECT ARRAY(SELECT node_id FROM meraki_devices WHERE org_id = $1), \
+                    ARRAY(SELECT network_id FROM meraki_org_networks WHERE org_id = $1 \
+                          UNION \
+                          SELECT network_id FROM meraki_inventory WHERE org_id = $1) \
+             FROM meraki_orgs WHERE id = $1",
         )
         .bind(id)
-        .execute(&mut *tx)
+        .fetch_optional(conn)
         .await?;
-        let res = sqlx::query("DELETE FROM meraki_orgs WHERE id = $1")
+        Ok(row.map(|(nodes, networks)| {
+            let mut folders = vec![org_group_id(id)];
+            folders.extend(networks.iter().map(|n| network_group_id(id, n)));
+            (nodes, folders)
+        }))
+    }
+
+    /// Fully remove an org in one transaction: its device **nodes** wherever they are filed (which
+    /// cascades their `meraki_devices` rows), the org row (which cascades its network scope), and
+    /// the folders its import made that are left empty. Another device, and a folder a person made,
+    /// stay where they are (ADR-174 Inc.1). Returns whether the org existed. Metrics history in the
+    /// TSDB is left (rebuildable / harmless); config is gone.
+    pub async fn purge(&self, id: Uuid) -> anyhow::Result<bool> {
+        let mut tx = self.pool.begin().await?;
+        let Some((_, folders)) = Self::own_rows(&mut tx, id).await? else {
+            return Ok(false);
+        };
+        OrgRemoval::lock_folders(&mut tx, &folders).await?;
+        // The org row next: an import holds a reference to it for every device it adds, so from
+        // here the list of nodes cannot grow.
+        sqlx::query("SELECT id FROM meraki_orgs WHERE id = $1 FOR UPDATE")
             .bind(id)
             .execute(&mut *tx)
             .await?;
-        // The organization's folder and everything beneath it — network folders, any folder an
-        // operator made inside one, and any node filed there (ADR-174 decision 5). This used to delete
-        // the root and its direct children only, so a folder two levels down fell to the top.
-        yagra_base::groups::delete_subtree(&mut tx, group).await?;
+        let Some((nodes, folders)) = Self::own_rows(&mut tx, id).await? else {
+            return Ok(false);
+        };
+        let plan = OrgRemoval::plan(&mut tx, nodes, &folders).await?;
+        plan.apply(&mut tx).await?;
+        sqlx::query("DELETE FROM meraki_orgs WHERE id = $1")
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
         tx.commit().await?;
-        Ok(res.rows_affected() > 0)
+        tracing::info!(org = %id, counts = ?plan.counts, "meraki organization removed");
+        Ok(true)
     }
 
     // ── Network scope ────────────────────────────────────────────────────────────────────
@@ -3624,19 +3669,37 @@ mod tests {
 
         assert_eq!(pgtest::rows(&pool, "nodes").await, 2);
         assert_eq!(pgtest::rows(&pool, "node_groups").await, 4);
-        // A folder an operator made inside the organization's network folder: two levels below
-        // the root. Before ADR-174 the purge removed the root and its direct children only, and
-        // this one fell to the top of the tree through `ON DELETE SET NULL`.
-        yagra_base::groups::GroupRepo::new(pool.clone())
+        // What is not the organization's stays, and so does every folder above it (ADR-174 Inc.1):
+        // a person's empty folder and another device, both inside network N_1's folder.
+        let n1 = network_group_id(acme, "N_1");
+        let spares = yagra_base::groups::GroupRepo::new(pool.clone())
             .create(
                 "spares",
                 yagra_base::groups::GroupType::Generic,
-                Some(network_group_id(acme, "N_1")),
+                Some(n1),
                 None,
             )
             .await
             .expect("operator's folder");
-        assert_eq!(pgtest::rows(&pool, "node_groups").await, 5);
+        let printer = pgtest::node(&pool, "printer", 200, Some(n1)).await;
+        // And N_2's folder, which holds nothing.
+        let n2 = network_group_id(acme, "N_2");
+        sqlx::query(
+            "INSERT INTO node_groups (id, name, group_type, parent_id, sort_order) \
+             VALUES ($1, 'Two', 'site', $2, 1)",
+        )
+        .bind(n2)
+        .bind(org_group_id(acme))
+        .execute(&pool)
+        .await
+        .expect("N_2's folder");
+        let told = repo.removal(acme).await.expect("plan").expect("org");
+        assert_eq!(
+            (told.nodes, told.nodes_kept, told.folders_kept),
+            (1, 1, 3),
+            "the org's device goes; the printer stays with spares, N_1 and the org's folder"
+        );
+        assert_eq!(pgtest::rows(&pool, "node_groups").await, 6);
 
         assert!(
             repo.purge(acme).await.expect("purge"),
@@ -3649,7 +3712,7 @@ mod tests {
         );
         assert_eq!(
             pgtest::rows(&pool, "nodes").await,
-            1,
+            2,
             "the purged org's device nodes survived, or another org's did not"
         );
         assert_eq!(
@@ -3664,10 +3727,22 @@ mod tests {
         );
         assert_eq!(
             pgtest::rows(&pool, "node_groups").await,
-            2,
-            "the purged org's folder tree (root, network, the operator's folder under it) was not \
-             removed whole, or the other org's was touched"
+            5,
+            "only N_2's folder was empty; the other org's two and three of this one's stay"
         );
+        let filed: Option<Uuid> = sqlx::query_scalar("SELECT group_id FROM nodes WHERE id = $1")
+            .bind(printer)
+            .fetch_one(&pool)
+            .await
+            .expect("the printer survived");
+        assert_eq!(filed, Some(n1), "a device that stays keeps its folder");
+        let under: Option<Uuid> =
+            sqlx::query_scalar("SELECT parent_id FROM node_groups WHERE id = $1")
+                .bind(spares)
+                .fetch_one(&pool)
+                .await
+                .expect("the operator's folder survived");
+        assert_eq!(under, Some(n1), "a person's folder stays where it was");
         assert!(
             repo.get(other).await.expect("get").is_some(),
             "purging one org removed another"
@@ -3677,6 +3752,7 @@ mod tests {
             !repo.purge(acme).await.expect("purge"),
             "purging an org that is already gone reported success"
         );
+        assert_eq!(repo.removal(acme).await.expect("plan"), None);
     }
 
     // Moved out of `groups.rs` and `repo/migrate.rs` (ADR-202 Inc.5): they drive `MerakiOrgRepo`,

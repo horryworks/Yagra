@@ -12,6 +12,7 @@
 
 use super::error::{ApiError, ApiResult};
 use super::extract::{Admin, RequireManageConfig, RequireView, Scoped};
+use super::meraki::OrgRemovalPreview;
 use super::ApiState;
 use axum::{
     extract::Path,
@@ -38,6 +39,7 @@ use yagra_transport::{CloudFetchError, CloudOrgInfo};
     list_cloud_orgs,
     create_cloud_orgs,
     update_cloud_org,
+    get_cloud_org_removal,
     delete_cloud_org,
     sync_cloud_org,
     list_cloud_devices
@@ -56,6 +58,7 @@ pub(super) fn routes() -> Router<ApiState> {
             "/api/v1/cloud/orgs/:id",
             put(update_cloud_org).delete(delete_cloud_org),
         )
+        .route("/api/v1/cloud/orgs/:id/removal", get(get_cloud_org_removal))
         .route("/api/v1/cloud/orgs/:id/sync", post(sync_cloud_org))
         .route("/api/v1/cloud/orgs/:id/devices", get(list_cloud_devices))
 }
@@ -626,13 +629,44 @@ async fn update_cloud_org(
     }
 }
 
-/// Delete an organization with its nodes, and its folder tree with everything filed in it (ADR-174):
-/// a node or a sub-folder an operator put there goes too.
+/// What deleting this organization would take and leave. Changes nothing.
+#[utoipa::path(
+    get, path = "/api/v1/cloud/orgs/{id}/removal", tag = "cloud",
+    params(("id" = Uuid, Path, description = "Organization row id")),
+    responses(
+        (status = 200, description = "Counts as of now", body = OrgRemovalPreview),
+        (status = 401, description = "No valid bearer token", body = super::error::ErrorBody),
+        (status = 403, description = "Role lacks ManageConfig, or the account is restricted to folders (`scope_unsupported`)", body = super::error::ErrorBody),
+        (status = 404, description = "No such organization", body = super::error::ErrorBody),
+        (status = 503, description = "Inventory storage is unavailable (skeleton mode)", body = super::error::ErrorBody),
+    ),
+)]
+async fn get_cloud_org_removal(
+    _guard: RequireManageConfig,
+    Scoped(scope): Scoped,
+    admin: Admin,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<OrgRemovalPreview>> {
+    cloud_is_deployment_wide(&scope)?;
+    let counts = admin
+        .cloud_orgs
+        .removal(id)
+        .await
+        .map_err(internal("plan cloud org removal"))?
+        .ok_or_else(|| no_org(id))?;
+    Ok(Json(counts.into()))
+}
+
+/// Delete an organization and its nodes, wherever they are filed (ADR-174).
+///
+/// Its folders go when they are left empty. A node the service did not import, and a folder a
+/// person made, stay where they are, with the folders above them. `GET …/removal` gives the counts
+/// first.
 #[utoipa::path(
     delete, path = "/api/v1/cloud/orgs/{id}", tag = "cloud",
     params(("id" = Uuid, Path, description = "Organization row id")),
     responses(
-        (status = 204, description = "Removed, with its nodes and with everything in its folder tree, including nodes and sub-folders an operator put there. Its credential is kept"),
+        (status = 204, description = "Removed, with its nodes and the folders they leave empty. Other nodes, and folders a person made, stay. Its credential is kept"),
         (status = 401, description = "No valid bearer token", body = super::error::ErrorBody),
         (status = 403, description = "Role lacks ManageConfig, or the account is restricted to folders (`scope_unsupported`)", body = super::error::ErrorBody),
         (status = 404, description = "No such organization", body = super::error::ErrorBody),

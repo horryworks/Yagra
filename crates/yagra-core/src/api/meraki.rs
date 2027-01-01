@@ -45,6 +45,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use yagra_base::device_import::filing::{Filed as MerakiFiled, Filing, FilingReason};
+use yagra_base::groups::OrgRemovalCounts;
 use yagra_meraki::import::ImportCandidate;
 use yagra_meraki::inventory::{DeviceRecord, MerakiDeviceCounts, MerakiDeviceState};
 use yagra_meraki::sync::MerakiSyncFailure;
@@ -58,6 +59,7 @@ const DEFAULT_MERAKI_BASE_URL: &str = "https://api.meraki.com";
     list_meraki_orgs,
     create_meraki_orgs,
     meraki_discover,
+    get_meraki_org_removal,
     delete_meraki_org,
     set_meraki_org_enabled,
     set_meraki_org_cadence,
@@ -83,6 +85,10 @@ pub(super) fn routes() -> Router<ApiState> {
         .route(
             "/api/v1/meraki/orgs/:id",
             axum::routing::delete(delete_meraki_org),
+        )
+        .route(
+            "/api/v1/meraki/orgs/:id/removal",
+            get(get_meraki_org_removal),
         )
         .route(
             "/api/v1/meraki/orgs/:id/enabled",
@@ -712,15 +718,66 @@ fn no_org(id: Uuid) -> ApiError {
     ApiError::not_found("meraki_org_not_found", format!("no meraki org {id}"))
 }
 
-/// Delete an organization, its folder tree, and every node filed beneath that tree (ADR-174).
+/// What deleting an organization takes, and what it leaves in that organization's folders.
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+pub(super) struct OrgRemovalPreview {
+    /// Nodes of the organization, wherever they are filed. They are deleted.
+    nodes: u64,
+    /// Other nodes filed beneath the organization's folders. They stay where they are.
+    nodes_kept: u64,
+    /// Folders that stay: each one a person made, and each one that still holds something.
+    folders_kept: u64,
+}
+
+impl From<OrgRemovalCounts> for OrgRemovalPreview {
+    fn from(c: OrgRemovalCounts) -> Self {
+        Self {
+            nodes: c.nodes,
+            nodes_kept: c.nodes_kept,
+            folders_kept: c.folders_kept,
+        }
+    }
+}
+
+/// What deleting this organization would take and leave. Changes nothing.
+#[utoipa::path(
+    get, path = "/api/v1/meraki/orgs/{id}/removal", tag = "meraki",
+    params(("id" = Uuid, Path, description = "Organization row id")),
+    responses(
+        (status = 200, description = "Counts as of now", body = OrgRemovalPreview),
+        (status = 401, description = "No valid bearer token", body = super::error::ErrorBody),
+        (status = 403, description = "Role lacks ManageConfig, or the account is restricted to folders (`scope_unsupported`)", body = super::error::ErrorBody),
+        (status = 404, description = "No such organization", body = super::error::ErrorBody),
+        (status = 503, description = "Inventory storage is unavailable (skeleton mode)", body = super::error::ErrorBody),
+    ),
+)]
+async fn get_meraki_org_removal(
+    _guard: RequireManageConfig,
+    Scoped(scope): Scoped,
+    admin: Admin,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<OrgRemovalPreview>> {
+    meraki_is_deployment_wide(&scope)?;
+    match admin.meraki_orgs.removal(id).await {
+        Ok(Some(counts)) => Ok(Json(counts.into())),
+        Ok(None) => Err(no_org(id)),
+        Err(e) => Err(ApiError::from_internal(
+            e.as_ref(),
+            "plan meraki org removal",
+            "failed to read what the organization holds",
+        )),
+    }
+}
+
+/// Delete an organization and its nodes, wherever they are filed (ADR-174).
 ///
-/// "Every node" includes nodes Meraki did not import: the tree goes the way any folder deletion
-/// does, so a device an operator filed under the organization's folders goes with it.
+/// Its folders go when they are left empty. A node Meraki did not import, and a folder a person
+/// made, stay where they are, with the folders above them. `GET …/removal` gives the counts first.
 #[utoipa::path(
     delete, path = "/api/v1/meraki/orgs/{id}", tag = "meraki",
     params(("id" = Uuid, Path, description = "Organization row id")),
     responses(
-        (status = 204, description = "Organization and its folder tree removed, with every node filed beneath that tree — including nodes Meraki did not import and sub-folders an operator added"),
+        (status = 204, description = "Removed, with its nodes and the folders they leave empty. Other nodes, and folders a person made, stay"),
         (status = 401, description = "No valid bearer token", body = super::error::ErrorBody),
         (status = 403, description = "Role lacks ManageConfig, or the account is restricted to folders (`scope_unsupported`)", body = super::error::ErrorBody),
         (status = 404, description = "No such organization", body = super::error::ErrorBody),

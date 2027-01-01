@@ -7,7 +7,7 @@
 // page (`CloudOrgPage`).
 
 import { useCallback, useMemo, useState } from 'react';
-import { Trans, useTranslation } from 'react-i18next';
+import { useTranslation } from 'react-i18next';
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { api, errMsg } from '../../services/api';
 import { useCan } from '../../store';
@@ -22,7 +22,6 @@ import { PageHeader } from '../../components/ui/PageHeader';
 import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { Modal } from '../../components/ui/Modal';
-import { ConfirmDeleteModal } from '../../components/ui/ConfirmDeleteModal';
 import { Field, Select, TextInput } from '../../components/ui/Field';
 import { CheckList } from '../../components/ui/CheckList';
 import { ChoiceGroup, Fields } from '../../components/ui/FormLayout';
@@ -35,6 +34,7 @@ import { LoadGate } from '../../components/ui/LoadGate';
 import { useLoad } from '../../lib/useLoad';
 import { useSubmit } from '../../lib/useSubmit';
 import { done, step } from '../../lib/submitState';
+import { DeleteOrgModal } from './DeleteOrgModal';
 import { useSyncWatch } from './useSyncWatch';
 import { allAlreadyAdded, keyNameFor, selectableOrgIds } from './merakiAddOrg';
 import {
@@ -440,23 +440,16 @@ function ProviderPage({ provider }: { provider: CloudProvider }) {
       )}
       {timing && <IntervalModal org={timing} onClose={() => setTiming(null)} onSaved={load} />}
       {deleting && (
-        <ConfirmDeleteModal
-          title={t('meraki.delete.title')}
+        <DeleteOrgModal
+          name={deleting.name}
+          preview={() => api.getCloudOrgRemoval(deleting.id)}
           onConfirm={() => api.deleteCloudOrg(deleting.id)}
-          errorFallback={t('meraki.err.delete')}
           onClose={() => setDeleting(null)}
           onDone={() => {
             setDeleting(null);
             load();
           }}
-        >
-          <Trans
-            t={t}
-            i18nKey="cloud.delete.body"
-            values={{ name: deleting.name }}
-            components={{ b: <strong /> }}
-          />
-        </ConfirmDeleteModal>
+        />
       )}
     </Page>
   );

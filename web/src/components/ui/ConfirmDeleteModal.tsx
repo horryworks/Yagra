@@ -33,6 +33,8 @@ interface Props {
    *  For a deletion whose reach is larger than the row it was started from — a folder that takes
    *  every folder and node beneath it. Leave it unset for an ordinary one-row delete. */
   confirmPhrase?: string;
+  /** False while the dialog is still reading what the deletion reaches: the button waits for it. */
+  ready?: boolean;
 }
 
 export function ConfirmDeleteModal({
@@ -44,11 +46,13 @@ export function ConfirmDeleteModal({
   onDone,
   confirmLabel,
   confirmPhrase,
+  ready = true,
 }: Props) {
   const { t } = useTranslation('common');
   const form = useSubmit({ errorFallback, onDone });
   const [typed, setTyped] = useState('');
-  const confirmed = confirmPhrase === undefined || confirmPhraseMatches(typed, confirmPhrase);
+  const confirmed =
+    ready && (confirmPhrase === undefined || confirmPhraseMatches(typed, confirmPhrase));
 
   const submit = () => {
     if (!confirmed) return;

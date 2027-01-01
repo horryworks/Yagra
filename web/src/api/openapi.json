@@ -3633,7 +3633,8 @@
         "tags": [
           "cloud"
         ],
-        "summary": "Delete an organization with its nodes, and its folder tree with everything filed in it (ADR-174):\na node or a sub-folder an operator put there goes too.",
+        "summary": "Delete an organization and its nodes, wherever they are filed (ADR-174).",
+        "description": "Its folders go when they are left empty. A node the service did not import, and a folder a\nperson made, stay where they are, with the folders above them. `GET …/removal` gives the counts\nfirst.",
         "operationId": "delete_cloud_org",
         "parameters": [
           {
@@ -3649,7 +3650,7 @@
         ],
         "responses": {
           "204": {
-            "description": "Removed, with its nodes and with everything in its folder tree, including nodes and sub-folders an operator put there. Its credential is kept"
+            "description": "Removed, with its nodes and the folders they leave empty. Other nodes, and folders a person made, stay. Its credential is kept"
           },
           "401": {
             "description": "No valid bearer token",
@@ -3739,6 +3740,79 @@
           },
           "403": {
             "description": "Role lacks View, or the account is restricted to folders (`scope_unsupported`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such organization",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Inventory storage is unavailable (skeleton mode)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/cloud/orgs/{id}/removal": {
+      "get": {
+        "tags": [
+          "cloud"
+        ],
+        "summary": "What deleting this organization would take and leave. Changes nothing.",
+        "operationId": "get_cloud_org_removal",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Organization row id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Counts as of now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrgRemovalPreview"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role lacks ManageConfig, or the account is restricted to folders (`scope_unsupported`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -11536,8 +11610,8 @@
         "tags": [
           "meraki"
         ],
-        "summary": "Delete an organization, its folder tree, and every node filed beneath that tree (ADR-174).",
-        "description": "\"Every node\" includes nodes Meraki did not import: the tree goes the way any folder deletion\ndoes, so a device an operator filed under the organization's folders goes with it.",
+        "summary": "Delete an organization and its nodes, wherever they are filed (ADR-174).",
+        "description": "Its folders go when they are left empty. A node Meraki did not import, and a folder a person\nmade, stay where they are, with the folders above them. `GET …/removal` gives the counts first.",
         "operationId": "delete_meraki_org",
         "parameters": [
           {
@@ -11553,7 +11627,7 @@
         ],
         "responses": {
           "204": {
-            "description": "Organization and its folder tree removed, with every node filed beneath that tree — including nodes Meraki did not import and sub-folders an operator added"
+            "description": "Removed, with its nodes and the folders they leave empty. Other nodes, and folders a person made, stay"
           },
           "401": {
             "description": "No valid bearer token",
@@ -12028,6 +12102,79 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role lacks ManageConfig, or the account is restricted to folders (`scope_unsupported`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such organization",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Inventory storage is unavailable (skeleton mode)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/meraki/orgs/{id}/removal": {
+      "get": {
+        "tags": [
+          "meraki"
+        ],
+        "summary": "What deleting this organization would take and leave. Changes nothing.",
+        "operationId": "get_meraki_org_removal",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Organization row id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Counts as of now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrgRemovalPreview"
                 }
               }
             }
@@ -50070,6 +50217,35 @@
           "move_nodes",
           "leave"
         ]
+      },
+      "OrgRemovalPreview": {
+        "type": "object",
+        "description": "What deleting an organization takes, and what it leaves in that organization's folders.",
+        "required": [
+          "nodes",
+          "nodes_kept",
+          "folders_kept"
+        ],
+        "properties": {
+          "folders_kept": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Folders that stay: each one a person made, and each one that still holds something.",
+            "minimum": 0
+          },
+          "nodes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Nodes of the organization, wherever they are filed. They are deleted.",
+            "minimum": 0
+          },
+          "nodes_kept": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Other nodes filed beneath the organization's folders. They stay where they are.",
+            "minimum": 0
+          }
+        }
       },
       "Overlap": {
         "type": "object",

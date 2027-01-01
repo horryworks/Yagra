@@ -9,6 +9,8 @@ import { useTranslation } from 'react-i18next';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { Page } from '../components/ui/Page';
 import { PageHeader } from '../components/ui/PageHeader';
+import { mayOpen } from '../nav';
+import { useLacking } from '../store';
 import { Tabs } from '../components/ui/Tabs';
 import {
   COLLECTION_TAB_LABEL_KEYS,
@@ -22,6 +24,9 @@ export function CollectionSetupPage() {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const active = collectionTabOf(pathname);
+  // A tab the account cannot read is not offered, as the menu does not offer a screen (ADR-304).
+  const lacking = useLacking();
+  const tabs = COLLECTION_TABS.filter((k) => mayOpen(collectionTabPath(k), lacking));
   const title = t('nodes.collectionSetup');
   return (
     <Page layout="list">
@@ -34,7 +39,7 @@ export function CollectionSetupPage() {
         ]}
       />
       <Tabs
-        tabs={COLLECTION_TABS.map((key) => ({ key, label: t(COLLECTION_TAB_LABEL_KEYS[key]) }))}
+        tabs={tabs.map((key) => ({ key, label: t(COLLECTION_TAB_LABEL_KEYS[key]) }))}
         active={active}
         onChange={(key) => navigate(collectionTabPath(key))}
       />

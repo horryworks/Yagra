@@ -774,6 +774,13 @@
       "desc": "config のバックアップを Git に送る"
     }
   },
+  "orgDelete": {
+    "title": "組織を削除",
+    "body": "<b>{{name}}</b> を削除しますか？この組織の機器と、空になるフォルダを消します。",
+    "counted": "<b>{{name}}</b> を削除しますか？この組織の {{nodes}} 台と、空になるフォルダを消します。",
+    "kept": "ほかの {{nodes}} 台と {{folders}} フォルダは残ります。",
+    "final": "メトリクスの履歴は残ります。この操作は取り消せません。"
+  },
   "meraki": {
     "name": "Cisco Meraki",
     "note": "読み取り専用の Dashboard API 監視。",
@@ -894,10 +901,6 @@
       "inventoryInterval": "デバイス一覧の同期間隔（秒）",
       "rateBudget": "レート予算（req/s）",
       "outOfRange": "{{range}} の数を入れてください。"
-    },
-    "delete": {
-      "title": "組織を削除",
-      "confirmText": "<b>{{name}}</b> を削除しますか？ノード・ネットワーク範囲・フォルダを中身ごと消します。メトリクスの履歴は残ります。この操作は取り消せません。"
     },
     "orgPage": {
       "note": "この組織のデバイスと、新しいデバイスのインポート方法",
@@ -1321,9 +1324,6 @@
         "missing": "{{service}} 側に見つからない"
       },
       "allStates": "すべての状態"
-    },
-    "delete": {
-      "body": "<b>{{name}}</b> を削除しますか？ノードとフォルダを中身ごと消します。この操作は取り消せません。"
     },
     "err": {
       "discover": "{{service}} API への接続に失敗しました",

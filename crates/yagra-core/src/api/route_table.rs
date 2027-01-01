@@ -207,7 +207,7 @@ const GAP_MARK_WRITE: Scoping = Refused(
 /// data.
 const MERAKI_WRITE: Scoping = Refused(
     "a Meraki organization is monitored as a whole, across every folder — importing files nodes \
-     wherever they belong and deleting purges all of them — so a scoped caller is refused",
+     wherever they belong and deleting removes them from there — so a scoped caller is refused",
 );
 
 /// A **cloud-managed organization write** (ADR-299). Refused to a group-scoped caller — see
@@ -1023,6 +1023,15 @@ pub(crate) const ROUTES: &[(&str, &str, Scoping, Mcp)] = &[
         Tool("get_config"),
     ),
     (
+        "GET",
+        "/api/v1/meraki/orgs/:id/removal",
+        MERAKI_WRITE,
+        Exempt(
+            "the counts a delete confirmation shows, and MCP has no tool that deletes an \
+             organization; the nodes and folders themselves are in list_nodes and list_node_groups",
+        ),
+    ),
+    (
         "PUT",
         "/api/v1/meraki/orgs/:id/cadence",
         MERAKI_WRITE,
@@ -1217,6 +1226,15 @@ pub(crate) const ROUTES: &[(&str, &str, Scoping, Mcp)] = &[
     ),
     ("PUT", "/api/v1/cloud/orgs/:id", CLOUD_WRITE, NO_MCP_WRITE),
     ("DELETE", "/api/v1/cloud/orgs/:id", CLOUD_WRITE, NO_MCP_WRITE),
+    (
+        "GET",
+        "/api/v1/cloud/orgs/:id/removal",
+        CLOUD_WRITE,
+        Exempt(
+            "the counts a delete confirmation shows, and MCP has no tool that deletes an \
+             organization; the nodes and folders themselves are in list_nodes and list_node_groups",
+        ),
+    ),
     (
         "POST",
         "/api/v1/cloud/orgs/:id/sync",
@@ -3629,6 +3647,80 @@ mod tests {
         assert!(!is_called_from(&fake, "/api/v1/nodes"));
         assert!(!is_called_from(&fake, "/api/v1/nodes/{node_id}"));
         assert!(!is_called_from(&fake, "/api/v1/zzz"));
+    }
+
+    /// **The menu hides a screen exactly when the server would refuse the read that fills it**
+    /// (ADR-304).
+    ///
+    /// `web/src/navAccess.json` says per screen which permissions it takes, and that is a second
+    /// copy of something decided in a handler's signature. This reads the signature: the path the
+    /// screen names, its `operationId`, `async fn <that>(`, and the guards in its arguments.
+    #[test]
+    fn every_menu_screen_needs_what_its_read_demands() {
+        use crate::api::tests_support::{api_sources, guard_of, handler_args};
+        use yagra_common::Permission;
+        let menu: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("../../web/src/navAccess.json"),
+            )
+            .expect("the menu's permissions"),
+        )
+        .expect("JSON");
+        let doc = serde_json::to_value(super::super::openapi::document()).expect("document");
+        let sources = api_sources();
+        let mut compared = 0usize;
+        for (screen, entry) in menu.as_object().expect("an object") {
+            let mut needs: Vec<&str> = entry["needs"]
+                .as_array()
+                .expect("needs")
+                .iter()
+                .map(|p| p.as_str().expect("a permission key"))
+                .collect();
+            let Some(read) = entry["reads"].as_str() else {
+                assert!(
+                    needs.is_empty(),
+                    "{screen} names no read to take {needs:?} from"
+                );
+                continue;
+            };
+            let handler = doc["paths"][read]["get"]["operationId"]
+                .as_str()
+                .unwrap_or_else(|| panic!("{screen} reads {read}, which no GET answers"));
+            // A fleet-wide flow handler is written by a macro, so its name is not in front of its
+            // arguments; the macro's own signature is what it takes.
+            let args = handler_args(&sources, handler)
+                .or_else(|| {
+                    handler
+                        .starts_with("get_flow_")
+                        .then(|| handler_args(&sources, "$fleet_fn"))?
+                })
+                .unwrap_or_else(|| panic!("no `async fn {handler}(` under api/"));
+            let mut demanded: Vec<&str> = Permission::ALL
+                .iter()
+                .filter(|p| **p != Permission::View)
+                // `SupportAccess` is the one guard that stands for several.
+                .filter(|p| {
+                    args.contains(guard_of(**p))
+                        || (args.contains("SupportAccess")
+                            && matches!(
+                                p,
+                                Permission::ManageSystem
+                                    | Permission::ManageCredentials
+                                    | Permission::ViewAudit
+                            ))
+                })
+                .map(|p| p.key())
+                .collect();
+            needs.sort_unstable();
+            demanded.sort_unstable();
+            assert_eq!(
+                needs, demanded,
+                "{screen}: navAccess.json on the left, the guard of `{handler}` on the right"
+            );
+            compared += 1;
+        }
+        assert!(compared >= 45, "compared only {compared} screens");
     }
 
     #[test]

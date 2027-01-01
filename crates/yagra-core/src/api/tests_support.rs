@@ -864,3 +864,40 @@ pub(crate) async fn account_token(
     );
     (tok, id)
 }
+
+/// Every `.rs` file directly under `api/`, as text. For the tests that read which guard a handler
+/// takes, because that is in its signature and nowhere else.
+pub(crate) fn api_sources() -> Vec<String> {
+    std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/src/api"))
+        .expect("api module directory")
+        .filter_map(Result::ok)
+        .filter(|e| e.path().extension().is_some_and(|x| x == "rs"))
+        .filter_map(|e| std::fs::read_to_string(e.path()).ok())
+        .collect()
+}
+
+/// The start of `handler`'s argument list, as far as its first closing bracket: the guards come
+/// first, so they are in it.
+pub(crate) fn handler_args<'a>(sources: &'a [String], handler: &str) -> Option<&'a str> {
+    let needle = format!("async fn {handler}(");
+    sources
+        .iter()
+        .find_map(|src| src.split(&needle).nth(1)?.split(')').next())
+}
+
+/// The guard extractor that demands `p`.
+pub(crate) fn guard_of(p: yagra_common::Permission) -> &'static str {
+    use yagra_common::Permission;
+    match p {
+        Permission::View => "RequireView",
+        Permission::AckAlerts => "RequireAckAlerts",
+        Permission::ManageMaintenance => "RequireManageMaintenance",
+        Permission::ManageConfig => "RequireManageConfig",
+        Permission::ManageCredentials => "RequireManageCredentials",
+        Permission::RevealCredentials => "RequireRevealCredentials",
+        Permission::SaveDeviceConfig => "RequireSaveDeviceConfig",
+        Permission::ManageSystem => "RequireManageSystem",
+        Permission::ManageUsers => "RequireManageUsers",
+        Permission::ViewAudit => "RequireViewAudit",
+    }
+}

@@ -3,6 +3,7 @@
 // (coding-conventions). Alerts are keyed by their dedup identity (node|check|severity) so
 // an SSE re-delivery upserts rather than duplicates.
 
+import { useCallback } from 'react';
 import { create } from 'zustand';
 import { createJSONStorage, persist, type StateStorage } from 'zustand/middleware';
 import { severityRank } from './lib/format';
@@ -136,14 +137,33 @@ export function usePermissionLabel(perm: Permission): string {
   return useAuthStore((s) => permissionLabel(s.roleMatrix, perm));
 }
 
+function lacks(s: Pick<AuthStore, 'authed' | 'roleMatrix' | 'role'>, perm: Permission): boolean {
+  return s.authed && s.roleMatrix != null && s.role != null && !grants(s.roleMatrix, s.role, perm);
+}
+
 /**
  * Whether the caller is signed in, the role matrix has arrived, and it does NOT grant `perm` — the
  * one state in which a screen's write controls are hidden from someone who can read it (ADR-235).
  * False while resolving, so "View only" never flashes up before the matrix lands.
  */
 export function useLacks(perm: Permission): boolean {
-  return useAuthStore(
-    (s) => s.authed && s.roleMatrix != null && s.role != null && !grants(s.roleMatrix, s.role, perm),
+  return useAuthStore((s) => lacks(s, perm));
+}
+
+/**
+ * [`useLacks`] as a function, for the menu, which asks it once per screen (ADR-304).
+ *
+ * The menu hides what the account is *known* to lack rather than waiting to be told it may: if the
+ * role could not be read, a menu with a few refusals in it is still a way around the app, and an
+ * empty one is not.
+ */
+export function useLacking(): (perm: Permission) => boolean {
+  const authed = useAuthStore((s) => s.authed);
+  const roleMatrix = useAuthStore((s) => s.roleMatrix);
+  const role = useAuthStore((s) => s.role);
+  return useCallback(
+    (perm) => lacks({ authed, roleMatrix, role }, perm),
+    [authed, roleMatrix, role],
   );
 }
 

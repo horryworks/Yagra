@@ -113,6 +113,7 @@ import type {
   CloudProvider,
   CloudProviderInfo,
   MerakiCreated,
+  OrgRemovalPreview,
   MerakiDevice,
   MerakiFullSync,
   MerakiImported,
@@ -1213,6 +1214,10 @@ export const api = {
   ): Promise<void> =>
     apiPut('/api/v1/cloud/orgs/{id}', { path: { id }, body }),
 
+  /** What deleting the organization would take and leave. */
+  getCloudOrgRemoval: (id: string): Promise<OrgRemovalPreview> =>
+    apiGet('/api/v1/cloud/orgs/{id}/removal', { path: { id } }),
+
   deleteCloudOrg: (id: string): Promise<void> =>
     apiDelete('/api/v1/cloud/orgs/{id}', { path: { id } }),
 
@@ -1249,7 +1254,11 @@ export const api = {
     org_ids: string[];
   }): Promise<MerakiCreated> => apiPost('/api/v1/meraki/orgs', { body }),
 
-  /** Delete an org (removes its device nodes, config, and groups). */
+  /** What deleting the org would take and leave. */
+  getMerakiOrgRemoval: (id: string): Promise<OrgRemovalPreview> =>
+    apiGet('/api/v1/meraki/orgs/{id}/removal', { path: { id } }),
+
+  /** Delete an org: its device nodes, its config, and its folders left empty. */
   deleteMerakiOrg: (id: string): Promise<void> =>
     apiDelete('/api/v1/meraki/orgs/{id}', { path: { id } }),
 

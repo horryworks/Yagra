@@ -15,7 +15,7 @@
 // Meraki configuration.
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Trans, useTranslation } from 'react-i18next';
+import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router-dom';
 import { api, errMsg } from '../../services/api';
 import { useCan } from '../../store';
@@ -29,7 +29,6 @@ import { PageHeader } from '../../components/ui/PageHeader';
 import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { Modal } from '../../components/ui/Modal';
-import { ConfirmDeleteModal } from '../../components/ui/ConfirmDeleteModal';
 import { Field, TextInput, Select } from '../../components/ui/Field';
 import { CheckList } from '../../components/ui/CheckList';
 import { CheckField, ChoiceGroup, FieldGroup, Fields } from '../../components/ui/FormLayout';
@@ -70,6 +69,7 @@ import {
 import { canSyncNow, orgFullRead } from './merakiOrgRow';
 import { merakiOrgPath } from '../../lib/entityHref';
 import { MerakiSyncButton, MerakiSyncStatus } from './MerakiSyncStatus';
+import { DeleteOrgModal } from './DeleteOrgModal';
 import { useSyncWatch } from './useSyncWatch';
 import { useMerakiSync } from './useMerakiSync';
 import { done, step } from '../../lib/submitState';
@@ -771,26 +771,16 @@ export function MerakiIntegrationPage() {
         <CadenceModal org={editing} onClose={() => setEditing(null)} onSaved={load} />
       )}
       {deleting && (
-        // The shared dialog, not a hand-built one: this used to close itself *before* the request
-        // and drop the rejection, so a delete the server refused looked like one that worked until
-        // the organization was still there on the next load.
-        <ConfirmDeleteModal
-          title={t('meraki.delete.title')}
+        <DeleteOrgModal
+          name={deleting.name}
+          preview={() => api.getMerakiOrgRemoval(deleting.id)}
           onConfirm={() => api.deleteMerakiOrg(deleting.id)}
-          errorFallback={t('meraki.err.delete')}
           onClose={() => setDeleting(null)}
           onDone={() => {
             setDeleting(null);
             load();
           }}
-        >
-          <Trans
-            t={t}
-            i18nKey="meraki.delete.confirmText"
-            values={{ name: deleting.name }}
-            components={{ b: <strong /> }}
-          />
-        </ConfirmDeleteModal>
+        />
       )}
     </Page>
   );

@@ -10,6 +10,24 @@
 // Labels are i18n keys into the `nav` namespace (see locales/<lng>/nav.json), resolved with `t()`
 // at render time — never store the display string here, or a language switch wouldn't re-render.
 
+import access from './navAccess.json' with { type: 'json' };
+import type { Permission } from './types/api';
+
+/**
+ * What each menu screen takes to open (ADR-304). `needs` is every permission beyond View that the
+ * read filling the screen demands, and `reads` names that read (null when the screen has none of
+ * its own). A page whose tabs are paths has one entry per tab.
+ *
+ * This is a copy of something the server decides, so it is held to it: a test in core
+ * (`route_table.rs::every_menu_screen_needs_what_its_read_demands`) reads this file and compares
+ * `needs` with the guard on that route's handler. A screen that is partly readable names the part
+ * everyone can read, and stays in the menu.
+ */
+export const NAV_ACCESS = access as Record<string, { needs: Permission[]; reads: string | null }>;
+
+/** Whether the signed-in account is known to lack a permission (`useLacking`). */
+export type Lacking = (perm: Permission) => boolean;
+
 export interface NavItem {
   /** i18n key into the `nav` namespace (e.g. 'nodes.all'). Resolved via `t()` at render. */
   labelKey: string;
@@ -499,6 +517,19 @@ export const NAV: NavSection[] = [
 /** All items of a section, flattened across its groups (ComingSoon path lookup, tests). */
 export const sectionItems = (s: NavSection): NavItem[] => s.groups.flatMap((g) => g.items);
 
+/** Whether the account can open the screen at `path`. */
+export const mayOpen = (path: string, lacking: Lacking): boolean =>
+  !(NAV_ACCESS[path]?.needs ?? []).some(lacking);
+
+/** Where an item opens for this account: its own path, else the first of its tabs the account can
+ *  read, else `null` — and then the menu does not draw it. */
+export function openPathOf(item: NavItem, lacking: Lacking): string | null {
+  if (mayOpen(item.path, lacking)) return item.path;
+  if (!item.ownsSubpaths) return null;
+  const tabs = Object.keys(NAV_ACCESS).filter((p) => p.startsWith(item.path + '/'));
+  return tabs.find((p) => mayOpen(p, lacking)) ?? null;
+}
+
 /** A group ready for sidebar rendering. `comingSoon` marks the trailing group that collects every
  *  unimplemented item so placeholders sit together at the bottom, out of the working flow. */
 export interface SidebarGroup {
@@ -508,14 +539,16 @@ export interface SidebarGroup {
 }
 
 /** Render-ready sidebar groups: each semantic group minus its unimplemented items, followed by one
- *  trailing "Coming soon" group gathering all of them (omitted when there are none). Pure — the
+ *  trailing "Coming soon" group gathering all of them (omitted when there are none). An item the
+ *  account cannot open is left out, and a group left with none goes with it (ADR-304). Pure — the
  *  SideBar maps straight over the result and nav.test.ts asserts nothing is lost or duplicated. */
-export function sidebarGroups(s: NavSection): SidebarGroup[] {
+export function sidebarGroups(s: NavSection, lacking: Lacking): SidebarGroup[] {
   const out: SidebarGroup[] = [];
   const soon: NavItem[] = [];
   for (const g of s.groups) {
-    const live = g.items.filter((i) => i.implemented);
-    for (const i of g.items) if (!i.implemented) soon.push(i);
+    const open = g.items.filter((i) => openPathOf(i, lacking) !== null);
+    const live = open.filter((i) => i.implemented);
+    for (const i of open) if (!i.implemented) soon.push(i);
     if (live.length > 0) out.push({ labelKey: g.labelKey, items: live });
   }
   if (soon.length > 0) out.push({ labelKey: 'groups.comingSoon', items: soon, comingSoon: true });
@@ -614,9 +647,10 @@ export function rememberableRoute(
  * A stored route, if it is still one worth navigating to — else `fallback`.
  *
  * The one place a remembered value is refused, shared by both readers below so the two memories
- * cannot disagree about what is valid. It refuses three kinds: a path `NAV` no longer declares (an
+ * cannot disagree about what is valid. It refuses four kinds: a path `NAV` no longer declares (an
  * item renamed since this session began), a path `belongs` rejects (a value nothing in the app
- * would have written under that key), and one longer than [`MAX_REMEMBERED_ROUTE`].
+ * would have written under that key), a screen this account cannot open (ADR-304), and one longer
+ * than [`MAX_REMEMBERED_ROUTE`].
  *
  * ⚠️ The length case keeps the path and drops only the query. The screen is still the right screen,
  * so sending the operator somewhere else would be the larger harm.
@@ -624,6 +658,7 @@ export function rememberableRoute(
 function rememberedOr(
   stored: string | undefined,
   belongs: (hit: { section: NavSection; item: NavItem }) => boolean,
+  lacking: Lacking,
   fallback: string,
 ): string {
   if (!stored) return fallback;
@@ -631,18 +666,28 @@ function rememberedOr(
   const path = q === -1 ? stored : stored.slice(0, q);
   const hit = navItemForPath(path);
   if (!hit || !belongs(hit)) return fallback;
+  if (!mayOpen(path in NAV_ACCESS ? path : hit.item.path, lacking)) return fallback;
   return stored.length > MAX_REMEMBERED_ROUTE ? path : stored;
 }
 
 /**
  * Where a section's top-bar tab navigates: the last route visited inside that section, else the
- * section's own landing child.
+ * section's own landing child, else the first of its screens the account can open. `null` when it
+ * can open none of them, and then the tab is not drawn (ADR-304).
  */
 export function sectionLandingPath(
   section: NavSection,
   bySection: Record<string, string>,
-): string {
-  return rememberedOr(bySection[section.key], (hit) => hit.section.key === section.key, section.path);
+  lacking: Lacking,
+): string | null {
+  const open = sectionItems(section).flatMap((i) => openPathOf(i, lacking) ?? []);
+  if (open.length === 0) return null;
+  return rememberedOr(
+    bySection[section.key],
+    (hit) => hit.section.key === section.key,
+    lacking,
+    open.includes(section.path) ? section.path : open[0],
+  );
 }
 
 /**
@@ -654,6 +699,15 @@ export function sectionLandingPath(
  * searching All nodes and then opening Discovery overwrites the Nodes section's memory, and the
  * sidebar link back to All nodes used to drop the term with it.
  */
-export function itemLandingPath(item: NavItem, byItem: Record<string, string>): string {
-  return rememberedOr(byItem[item.path], (hit) => hit.item.path === item.path, item.path);
+export function itemLandingPath(
+  item: NavItem,
+  byItem: Record<string, string>,
+  lacking: Lacking,
+): string {
+  return rememberedOr(
+    byItem[item.path],
+    (hit) => hit.item.path === item.path,
+    lacking,
+    openPathOf(item, lacking) ?? item.path,
+  );
 }

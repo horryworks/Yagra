@@ -1398,29 +1398,7 @@ mod tests {
     #[test]
     fn every_folded_read_demands_what_its_rest_route_demands() {
         let doc = document();
-        let sources: Vec<(String, String)> =
-            std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/src/api"))
-                .expect("api module directory")
-                .filter_map(Result::ok)
-                .filter(|e| e.path().extension().is_some_and(|x| x == "rs"))
-                .filter_map(|e| {
-                    let name = e.file_name().to_string_lossy().into_owned();
-                    std::fs::read_to_string(e.path()).ok().map(|s| (name, s))
-                })
-                .collect();
-
-        let marker = |p: Permission| match p {
-            Permission::View => "RequireView",
-            Permission::AckAlerts => "RequireAckAlerts",
-            Permission::ManageMaintenance => "RequireManageMaintenance",
-            Permission::ManageConfig => "RequireManageConfig",
-            Permission::ManageCredentials => "RequireManageCredentials",
-            Permission::RevealCredentials => "RequireRevealCredentials",
-            Permission::SaveDeviceConfig => "RequireSaveDeviceConfig",
-            Permission::ManageSystem => "RequireManageSystem",
-            Permission::ManageUsers => "RequireManageUsers",
-            Permission::ViewAudit => "RequireViewAudit",
-        };
+        let sources = crate::api::tests_support::api_sources();
 
         let mut compared = 0usize;
         for f in FOLDED_READS {
@@ -1448,14 +1426,10 @@ mod tests {
                 compared += 1;
                 continue;
             }
-            let needle = format!("async fn {handler}(");
-            let Some(sig) = sources.iter().find_map(|(_, src)| {
-                let after = src.split(&needle).nth(1)?;
-                after.split(')').next()
-            }) else {
+            let Some(sig) = crate::api::tests_support::handler_args(&sources, handler) else {
                 continue;
             };
-            let want = marker(f.perm.expect("checked above"));
+            let want = crate::api::tests_support::guard_of(f.perm.expect("checked above"));
             assert!(
                 sig.contains(want),
                 "folded read `{}`/`{}` demands {:?}, but its REST handler `{handler}` takes no \

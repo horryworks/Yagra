@@ -12,7 +12,7 @@ import { useTranslation } from 'react-i18next';
 import { FOCUSABLE_SELECTOR, trapTarget } from '../../lib/focusTrap';
 import { NAV, itemLandingPath, sectionForPath, sidebarGroups } from '../../nav';
 import { usePrefsStore } from '../../prefs';
-import { useSectionRouteStore } from '../../store';
+import { useLacking, useSectionRouteStore } from '../../store';
 import './MobileNavDrawer.css';
 
 interface Props {
@@ -27,6 +27,7 @@ export function MobileNavDrawer({ open, onClose }: Props) {
   const setUiMode = usePrefsStore((s) => s.setUiMode);
   // Each item returns to its own last route, as the sidebar's do (ADR-134 Inc.3).
   const byItem = useSectionRouteStore((s) => s.byItem);
+  const lacking = useLacking();
   // Which section accordion is expanded (single-open). Defaults to the active route's section.
   const [expanded, setExpanded] = useState(active.key);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -78,6 +79,8 @@ export function MobileNavDrawer({ open, onClose }: Props) {
       >
         <nav className="mdrawer-nav">
           {NAV.map((section) => {
+            const groups = sidebarGroups(section, lacking);
+            if (groups.length === 0) return null;
             const isOpen = expanded === section.key;
             return (
               <div className="mdrawer-section" key={section.key}>
@@ -93,7 +96,7 @@ export function MobileNavDrawer({ open, onClose }: Props) {
                 </button>
                 {isOpen && (
                   <div className="mdrawer-items">
-                    {sidebarGroups(section).map((group, gi) => (
+                    {groups.map((group, gi) => (
                       <div className="mdrawer-group" key={group.labelKey ?? `g-${gi}`}>
                         {group.labelKey && (
                           <div className="mdrawer-group-head">{t(group.labelKey)}</div>
@@ -101,7 +104,7 @@ export function MobileNavDrawer({ open, onClose }: Props) {
                         {group.items.map((item) => (
                           <NavLink
                             key={item.path}
-                            to={itemLandingPath(item, byItem)}
+                            to={itemLandingPath(item, byItem, lacking)}
                             end={item.path === section.path || item.path.split('/').length <= 2}
                             className={({ isActive }) =>
                               isActive ? 'mdrawer-item active' : 'mdrawer-item'

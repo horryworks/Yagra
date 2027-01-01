@@ -787,6 +787,13 @@
       "desc": "Push config backups to a Git repository"
     }
   },
+  "orgDelete": {
+    "title": "Delete organization",
+    "body": "Delete <b>{{name}}</b>? Its nodes go, with the folders they leave empty.",
+    "counted": "Delete <b>{{name}}</b>? Its nodes ({{nodes}}) go, with the folders they leave empty.",
+    "kept": "Other nodes ({{nodes}}) and folders ({{folders}}) stay.",
+    "final": "Metric history is kept. This cannot be undone."
+  },
   "meraki": {
     "name": "Cisco Meraki",
     "note": "Read-only Dashboard API monitoring.",
@@ -911,10 +918,6 @@
       "inventoryInterval": "Device sync interval (s)",
       "rateBudget": "Rate budget (req/s)",
       "outOfRange": "Enter a number in {{range}}."
-    },
-    "delete": {
-      "title": "Delete organization",
-      "confirmText": "Delete <b>{{name}}</b>? Its nodes, network scope and folder go, with all in the folder. Metric history is kept. This cannot be undone."
     },
     "orgPage": {
       "note": "The devices Meraki lists for this organization, and how new ones are imported",
@@ -1352,9 +1355,6 @@
         "missing": "Not found in {{service}}"
       },
       "allStates": "All states"
-    },
-    "delete": {
-      "body": "Delete <b>{{name}}</b>? Its nodes and folder go, with all in the folder. This cannot be undone."
     },
     "err": {
       "discover": "failed to reach the {{service}} API",

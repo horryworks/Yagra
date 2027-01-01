@@ -10,6 +10,22 @@
 
 ## Unreleased
 
+### Breaking changes
+- **Deleting a Meraki or Juniper Mist organization no longer deletes devices that are not its own.** It used
+  to delete its whole folder tree with everything in it, so a device of another organization, or one you had
+  filed there yourself, went too. Now the organization's own devices go, wherever they are filed, and the
+  folders they leave empty. Other devices, and folders a person made, stay where they are. Deleting an
+  ordinary folder still deletes everything in it.
+  - API: `DELETE /api/v1/meraki/orgs/{id}` and `DELETE /api/v1/cloud/orgs/{id}` follow the same rule.
+
+### Improvements
+- **The confirmation for deleting an organization says what goes and what stays**: how many of its nodes are
+  deleted, and how many other nodes and folders are kept. API: `GET /api/v1/meraki/orgs/{id}/removal` and
+  `GET /api/v1/cloud/orgs/{id}/removal`.
+- **The menu shows only the screens your role can open.** A Viewer no longer sees Users, Upgrade, Credentials
+  and others that answered only "you cannot see this". The same goes for an Operator. A screen you can read in
+  part stays in the menu, and Collection setup opens on the tab you can read.
+
 ## v0.3.118 — No limit on Meraki and Juniper Mist devices, the unencrypted API port closed from the WebUI, and fewer false SNMPv3 alerts
 
 ### Breaking changes

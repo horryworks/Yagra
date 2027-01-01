@@ -1471,6 +1471,8 @@ export type MerakiOrgOption = components['schemas']['MerakiOrgOption'];
 /** What adding organizations did (`POST /api/v1/meraki/orgs`): how many were added, and how many
  *  of the ones named were monitored already and left as they are (ADR-164 Inc.6). */
 export type MerakiCreated = components['schemas']['MerakiCreated'];
+/** What deleting a cloud-managed organization takes and leaves, Meraki or another service. */
+export type OrgRemovalPreview = components['schemas']['OrgRemovalPreview'];
 
 /** A cloud service Yagra reads devices from (ADR-299). `as const` for the i18n key test, pinned to
  *  the schema by `schemaEnumPins`. */

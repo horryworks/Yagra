@@ -18,7 +18,7 @@ import { NavLink, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { itemLandingPath, sectionForPath, sidebarGroups } from '../../nav';
 import { usePrefsStore } from '../../prefs';
-import { useSectionRouteStore } from '../../store';
+import { useLacking, useSectionRouteStore } from '../../store';
 import { runningCount, useTroubleshootStore } from '../../troubleshoot/store';
 import { ChevronsLeftIcon, ChevronsRightIcon } from '../ui/icons';
 import './SideBar.css';
@@ -33,7 +33,9 @@ export function SideBar() {
   // Live "Analysis runs" badge — the number of running troubleshoot jobs (like the TopBar bell
   // badge reads the alert store). Resolved from the item's `liveBadge` discriminator below.
   const runningRuns = useTroubleshootStore((s) => runningCount(s.jobs));
-  const groups = sidebarGroups(section);
+  // Only what this account can open (ADR-304).
+  const lacking = useLacking();
+  const groups = sidebarGroups(section, lacking);
 
   return (
     <aside className={collapsed ? 'sidebar collapsed' : 'sidebar'}>
@@ -62,7 +64,7 @@ export function SideBar() {
                 key={item.path}
                 // The item's own last route, search term and filters included (ADR-134 Inc.3).
                 // `NavLink` lights by pathname alone, so the query does not change which is active.
-                to={itemLandingPath(item, byItem)}
+                to={itemLandingPath(item, byItem, lacking)}
                 // `end` so the section-root item (e.g. /nodes) isn't kept active on children.
                 end={item.path === section.path || item.path.split('/').length <= 2}
                 className={({ isActive }) => (isActive ? 'sidebar-item active' : 'sidebar-item')}

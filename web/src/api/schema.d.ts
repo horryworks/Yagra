@@ -744,8 +744,10 @@ export interface paths {
         put: operations["update_cloud_org"];
         post?: never;
         /**
-         * Delete an organization with its nodes, and its folder tree with everything filed in it (ADR-174):
-         *     a node or a sub-folder an operator put there goes too.
+         * Delete an organization and its nodes, wherever they are filed (ADR-174).
+         * @description Its folders go when they are left empty. A node the service did not import, and a folder a
+         *     person made, stay where they are, with the folders above them. `GET …/removal` gives the counts
+         *     first.
          */
         delete: operations["delete_cloud_org"];
         options?: never;
@@ -762,6 +764,23 @@ export interface paths {
         };
         /** An organization's devices, monitored here or not. */
         get: operations["list_cloud_devices"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cloud/orgs/{id}/removal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What deleting this organization would take and leave. Changes nothing. */
+        get: operations["get_cloud_org_removal"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2341,9 +2360,9 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * Delete an organization, its folder tree, and every node filed beneath that tree (ADR-174).
-         * @description "Every node" includes nodes Meraki did not import: the tree goes the way any folder deletion
-         *     does, so a device an operator filed under the organization's folders goes with it.
+         * Delete an organization and its nodes, wherever they are filed (ADR-174).
+         * @description Its folders go when they are left empty. A node Meraki did not import, and a folder a person
+         *     made, stay where they are, with the folders above them. `GET …/removal` gives the counts first.
          */
         delete: operations["delete_meraki_org"];
         options?: never;
@@ -2450,6 +2469,23 @@ export interface paths {
          *     they keep their last state until it is watched again.
          */
         put: operations["set_meraki_networks_monitored"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/meraki/orgs/{id}/removal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What deleting this organization would take and leave. Changes nothing. */
+        get: operations["get_meraki_org_removal"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -15118,6 +15154,24 @@ export interface components {
          * @enum {string}
          */
         OnSourceEmpty: "move_nodes" | "leave";
+        /** @description What deleting an organization takes, and what it leaves in that organization's folders. */
+        OrgRemovalPreview: {
+            /**
+             * Format: int64
+             * @description Folders that stay: each one a person made, and each one that still holds something.
+             */
+            folders_kept: number;
+            /**
+             * Format: int64
+             * @description Nodes of the organization, wherever they are filed. They are deleted.
+             */
+            nodes: number;
+            /**
+             * Format: int64
+             * @description Other nodes filed beneath the organization's folders. They stay where they are.
+             */
+            nodes_kept: number;
+        };
         /** @description One range more than one site carries. */
         Overlap: {
             /** @description What excluded it. Empty unless `status` is `excluded`. */
@@ -22675,7 +22729,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Removed, with its nodes and with everything in its folder tree, including nodes and sub-folders an operator put there. Its credential is kept */
+            /** @description Removed, with its nodes and the folders they leave empty. Other nodes, and folders a person made, stay. Its credential is kept */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -22751,6 +22805,65 @@ export interface operations {
                 };
             };
             /** @description Role lacks View, or the account is restricted to folders (`scope_unsupported`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description No such organization */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Inventory storage is unavailable (skeleton mode) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    get_cloud_org_removal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Organization row id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Counts as of now */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrgRemovalPreview"];
+                };
+            };
+            /** @description No valid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Role lacks ManageConfig, or the account is restricted to folders (`scope_unsupported`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -28967,7 +29080,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Organization and its folder tree removed, with every node filed beneath that tree — including nodes Meraki did not import and sub-folders an operator added */
+            /** @description Removed, with its nodes and the folders they leave empty. Other nodes, and folders a person made, stay */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -29352,6 +29465,65 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description No valid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Role lacks ManageConfig, or the account is restricted to folders (`scope_unsupported`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description No such organization */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Inventory storage is unavailable (skeleton mode) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    get_meraki_org_removal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Organization row id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Counts as of now */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrgRemovalPreview"];
                 };
             };
             /** @description No valid bearer token */

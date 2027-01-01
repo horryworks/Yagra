@@ -1962,9 +1962,9 @@ pub struct GroupDeletion {
 /// Delete `root`, every folder beneath it and every node filed in any of them, inside the
 /// caller's transaction (ADR-174). `None` when `root` does not exist.
 ///
-/// Shared by the folder delete and the Meraki organization purge, so "delete a folder" has one
-/// meaning. Before this, the purge removed the root and its direct children only, and a folder an
-/// operator had made two levels down fell to the top of the tree through `ON DELETE SET NULL`.
+/// Only for a folder somebody asked to delete. Removing a cloud-managed organization does **not**
+/// come here: it takes that organization's own devices and the folders they leave empty
+/// ([`OrgRemoval`], ADR-174 Inc.1).
 ///
 /// Nodes go first, then folders. The root row is locked first so a concurrent create under it
 /// waits and then fails its foreign key, rather than landing under a folder about to vanish.
@@ -2006,6 +2006,116 @@ pub async fn delete_subtree(
         .await?
         .rows_affected();
     Ok(Some(GroupDeletion { groups, nodes }))
+}
+
+/// What removing a cloud-managed organization takes, and what it leaves in that organization's
+/// folders (ADR-174 Inc.1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OrgRemovalCounts {
+    /// Nodes of the organization itself. They go wherever they are filed.
+    pub nodes: u64,
+    /// Nodes of something else filed beneath the organization's folders. They stay.
+    pub nodes_kept: u64,
+    /// Folders that stay: a person's, and every organization folder with something left in it.
+    pub folders_kept: u64,
+}
+
+/// The plan for removing one organization: its nodes, and which of the folders its import made are
+/// left with nothing in them.
+///
+/// The confirmation dialog and the removal both read [`OrgRemoval::plan`], so the numbers an
+/// operator agrees to come from the same rule that deletes.
+#[derive(Debug)]
+pub struct OrgRemoval {
+    nodes: Vec<Uuid>,
+    empty_folders: Vec<Uuid>,
+    pub counts: OrgRemovalCounts,
+}
+
+impl OrgRemoval {
+    /// Work out the removal of an organization whose nodes are `nodes` and whose import made
+    /// `folders`. Ids in `folders` that no longer exist are ignored.
+    ///
+    /// A folder of the import goes only when nothing beneath it stays. Two things make it stay, at
+    /// any depth: a node that is not the organization's, and a folder the import did not make —
+    /// even an empty one, because a person made it.
+    pub async fn plan(
+        conn: &mut sqlx::PgConnection,
+        nodes: Vec<Uuid>,
+        folders: &[Uuid],
+    ) -> anyhow::Result<Self> {
+        // `UNION`, not `UNION ALL`, for the reason `delete_subtree` gives.
+        let row = sqlx::query(
+            "WITH RECURSIVE reach(top, id) AS ( \
+                 SELECT id, id FROM node_groups WHERE id = ANY($1) \
+                 UNION \
+                 SELECT r.top, g.id FROM node_groups g JOIN reach r ON g.parent_id = r.id \
+             ), kept AS ( \
+                 SELECT n.id, n.group_id FROM nodes n \
+                 LEFT JOIN unnest($2::uuid[]) AS own(id) ON own.id = n.id \
+                 WHERE own.id IS NULL AND n.group_id IN (SELECT id FROM reach) \
+             ), stays AS ( \
+                 SELECT top FROM reach WHERE id <> ALL($1) \
+                 UNION \
+                 SELECT r.top FROM reach r JOIN kept k ON k.group_id = r.id \
+             ) \
+             SELECT ARRAY(SELECT DISTINCT top FROM reach \
+                          WHERE top NOT IN (SELECT top FROM stays)) AS empty_folders, \
+                    (SELECT count(*) FROM kept) AS nodes_kept, \
+                    (SELECT count(DISTINCT id) FROM reach) AS reached",
+        )
+        .bind(folders)
+        .bind(&nodes)
+        .fetch_one(conn)
+        .await?;
+        let empty_folders: Vec<Uuid> = row.try_get("empty_folders")?;
+        let nodes_kept: i64 = row.try_get("nodes_kept")?;
+        let reached: i64 = row.try_get("reached")?;
+        let counts = OrgRemovalCounts {
+            nodes: nodes.len() as u64,
+            nodes_kept: nodes_kept.unsigned_abs(),
+            folders_kept: reached
+                .unsigned_abs()
+                .saturating_sub(empty_folders.len() as u64),
+        };
+        Ok(Self {
+            nodes,
+            empty_folders,
+            counts,
+        })
+    }
+
+    /// Lock the import's folders, so a node being filed into one waits for the removal instead of
+    /// losing its folder to it. Call it before [`OrgRemoval::plan`], in the same transaction.
+    pub async fn lock_folders(
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        folders: &[Uuid],
+    ) -> anyhow::Result<()> {
+        sqlx::query("SELECT id FROM node_groups WHERE id = ANY($1) ORDER BY id FOR UPDATE")
+            .bind(folders)
+            .execute(&mut **tx)
+            .await?;
+        Ok(())
+    }
+
+    /// Delete the nodes, then the folders left empty, inside the caller's transaction.
+    ///
+    /// ⚠️ As with [`delete_subtree`], a node elsewhere whose dependency parent is one of the deleted
+    /// nodes keeps its row and loses that parent.
+    pub async fn apply(
+        &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    ) -> anyhow::Result<()> {
+        sqlx::query("DELETE FROM nodes WHERE id = ANY($1)")
+            .bind(&self.nodes)
+            .execute(&mut **tx)
+            .await?;
+        sqlx::query("DELETE FROM node_groups WHERE id = ANY($1)")
+            .bind(&self.empty_folders)
+            .execute(&mut **tx)
+            .await?;
+        Ok(())
+    }
 }
 
 #[cfg(test)]

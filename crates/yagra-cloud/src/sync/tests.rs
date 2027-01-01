@@ -246,6 +246,8 @@ async fn an_organization_is_stored_once_and_goes_with_what_it_held(pool: PgPool)
     assert!(sync.orgs.update(org, too_often).await.is_err(), "the CHECK");
     let folders = yagra_base::pgtest::rows(&pool, "node_groups").await;
     assert_eq!(yagra_base::pgtest::rows(&pool, "nodes").await, 1);
+    let told = sync.orgs.removal(org).await.expect("plan").expect("org");
+    assert_eq!((told.nodes, told.nodes_kept, told.folders_kept), (1, 0, 0));
     assert!(sync.orgs.delete(org).await.expect("delete"));
     for table in [
         "cloud_orgs",
@@ -262,6 +264,59 @@ async fn an_organization_is_stored_once_and_goes_with_what_it_held(pool: PgPool)
         folders - 2,
         "the organization's folder and its site's"
     );
+    assert!(!sync.orgs.delete(org).await.expect("delete again"));
+}
+
+/// Removing an organization takes its own devices and the folders they leave empty. A device
+/// somebody filed in a site's folder stays there, with the folders above it (ADR-174 Inc.1).
+#[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
+#[ignore = "needs a real PostgreSQL (ADR-114)"]
+async fn removing_an_organization_leaves_what_is_not_its_own(pool: PgPool) {
+    use yagra_base::groups::{cloud_org_group_id, cloud_site_group_id};
+    let (sync, fake, org) = rig(&pool).await;
+    *fake.0.lock().unwrap() = Ok(listing(
+        &[device("1", true)],
+        &[("site-a", "Site A"), ("site-b", "Site B")],
+    ));
+    sync.run(org).await.expect("sync");
+    let (root, site_a, site_b) = (
+        cloud_org_group_id(org),
+        cloud_site_group_id(org, "site-a"),
+        cloud_site_group_id(org, "site-b"),
+    );
+    // A site's folder is made with its first device, so make sure both are here.
+    for (id, name) in [(site_a, "Site A"), (site_b, "Site B")] {
+        sqlx::query(
+            "INSERT INTO node_groups (id, name, group_type, parent_id, sort_order) \
+             VALUES ($1, $2, 'site', $3, 1) ON CONFLICT (id) DO NOTHING",
+        )
+        .bind(id)
+        .bind(name)
+        .bind(root)
+        .execute(&pool)
+        .await
+        .expect("site folder");
+    }
+    let printer = yagra_base::pgtest::node(&pool, "printer", 200, Some(site_a)).await;
+    let told = sync.orgs.removal(org).await.expect("plan").expect("org");
+    assert_eq!((told.nodes, told.nodes_kept, told.folders_kept), (1, 1, 2));
+    assert!(sync.orgs.delete(org).await.expect("delete"));
+    let nodes: Vec<(uuid::Uuid, Option<uuid::Uuid>)> =
+        sqlx::query_as("SELECT id, group_id FROM nodes")
+            .fetch_all(&pool)
+            .await
+            .expect("nodes");
+    assert_eq!(nodes, [(printer, Some(site_a))]);
+    let mut left: Vec<uuid::Uuid> =
+        sqlx::query_scalar("SELECT id FROM node_groups WHERE id = ANY($1)")
+            .bind(vec![root, site_a, site_b])
+            .fetch_all(&pool)
+            .await
+            .expect("folders");
+    left.sort();
+    let mut want = vec![root, site_a];
+    want.sort();
+    assert_eq!(left, want, "only the empty site's folder went");
 }
 
 /// The caller sends what comes back to the service, so only that service's token may come back.

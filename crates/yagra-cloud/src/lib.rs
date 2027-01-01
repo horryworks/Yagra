@@ -18,7 +18,7 @@ use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
 use yagra_base::device_import::sync::SyncFailure;
-use yagra_base::groups::cloud_org_group_id;
+use yagra_base::groups::{cloud_org_group_id, cloud_site_group_id, OrgRemoval, OrgRemovalCounts};
 use yagra_base::secrets::{cloud_token_kind, CredentialStore, NetboxTokenSecret};
 use yagra_common::cloud::CloudProvider;
 use yagra_transport::CloudUsage;
@@ -261,23 +261,72 @@ impl CloudOrgRepo {
         .await?)
     }
 
-    /// Remove an organization with its nodes, its folder and everything in that, and what was
-    /// recorded for it.
-    pub async fn delete(&self, id: Uuid) -> anyhow::Result<bool> {
-        let mut tx = self.pool.begin().await?;
-        sqlx::query(
-            "DELETE FROM nodes WHERE id IN (SELECT node_id FROM cloud_devices WHERE org_id = $1)",
+    /// What [`CloudOrgRepo::delete`] would take and leave, for the confirmation dialog. `None` when
+    /// there is no such organization.
+    pub async fn removal(&self, id: Uuid) -> anyhow::Result<Option<OrgRemovalCounts>> {
+        let mut conn = self.pool.acquire().await?;
+        let Some((nodes, folders)) = Self::own_rows(&mut conn, id).await? else {
+            return Ok(None);
+        };
+        Ok(Some(
+            OrgRemoval::plan(&mut conn, nodes, &folders).await?.counts,
+        ))
+    }
+
+    /// An organization's nodes, and the id of every folder its import can have made: the
+    /// organization's and one per site. `None` when there is no such organization.
+    ///
+    /// A site comes from the inventory too: a sync drops a site the service no longer lists, while
+    /// the devices it held stay recorded under it.
+    async fn own_rows(
+        conn: &mut sqlx::PgConnection,
+        id: Uuid,
+    ) -> anyhow::Result<Option<(Vec<Uuid>, Vec<Uuid>)>> {
+        let row: Option<(Vec<Uuid>, Vec<String>)> = sqlx::query_as(
+            "SELECT ARRAY(SELECT node_id FROM cloud_devices WHERE org_id = $1), \
+                    ARRAY(SELECT site_id FROM cloud_sites WHERE org_id = $1 \
+                          UNION \
+                          SELECT site_id FROM cloud_inventory \
+                          WHERE org_id = $1 AND site_id IS NOT NULL) \
+             FROM cloud_orgs WHERE id = $1",
         )
         .bind(id)
-        .execute(&mut *tx)
+        .fetch_optional(conn)
         .await?;
-        let res = sqlx::query("DELETE FROM cloud_orgs WHERE id = $1")
+        Ok(row.map(|(nodes, sites)| {
+            let mut folders = vec![cloud_org_group_id(id)];
+            folders.extend(sites.iter().map(|s| cloud_site_group_id(id, s)));
+            (nodes, folders)
+        }))
+    }
+
+    /// Remove an organization with its nodes, what was recorded for it, and the folders its import
+    /// made that are left empty. Another device, and a folder a person made, stay where they are
+    /// (ADR-174 Inc.1).
+    pub async fn delete(&self, id: Uuid) -> anyhow::Result<bool> {
+        let mut tx = self.pool.begin().await?;
+        let Some((_, folders)) = Self::own_rows(&mut tx, id).await? else {
+            return Ok(false);
+        };
+        OrgRemoval::lock_folders(&mut tx, &folders).await?;
+        // The org row next: an import holds a reference to it for every device it adds, so from
+        // here the list of nodes cannot grow.
+        sqlx::query("SELECT id FROM cloud_orgs WHERE id = $1 FOR UPDATE")
             .bind(id)
             .execute(&mut *tx)
             .await?;
-        yagra_base::groups::delete_subtree(&mut tx, cloud_org_group_id(id)).await?;
+        let Some((nodes, folders)) = Self::own_rows(&mut tx, id).await? else {
+            return Ok(false);
+        };
+        let plan = OrgRemoval::plan(&mut tx, nodes, &folders).await?;
+        plan.apply(&mut tx).await?;
+        sqlx::query("DELETE FROM cloud_orgs WHERE id = $1")
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
         tx.commit().await?;
-        Ok(res.rows_affected() > 0)
+        tracing::info!(org = %id, counts = ?plan.counts, "cloud organization removed");
+        Ok(true)
     }
 }
 
