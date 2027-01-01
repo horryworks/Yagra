@@ -249,9 +249,11 @@
   gap: var(--space-1);
 }
 
+/* Centred like the table's own cells. Not `baseline`: a value that starts with an icon or a grip takes
+   its baseline from that, and its text then sat 2-3px above the label. */
 .dt-card-pair {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: var(--space-2);
   min-width: 0;
 }
@@ -261,6 +263,7 @@
   width: 40%;
   max-width: 130px;
   font-size: var(--font-xs);
+  line-height: 16px;
   color: var(--text-tertiary);
 }
 

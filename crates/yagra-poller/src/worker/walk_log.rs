@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Says, at the default log level, that a walk stopped answering or answered with nothing (ADR-045).
 //!
-//! The physical-layer walks are best effort: one that fails, or succeeds with no rows, leaves a
-//! column blank and raises nothing. At `debug` the reason never reached a poller log anybody could
-//! download, and the level cannot be raised without a restart.
+//! The physical-layer and adjacency walks are best effort: one that fails, or succeeds with no rows,
+//! leaves a column blank or a tab on its last reading and raises nothing. At `debug` the reason never
+//! reached a poller log anybody could download, and the level cannot be raised without a restart.
 //!
 //! **A line per change, never per poll.** Every walk starts out assumed to be answering, so a
 //! device that has nothing to say is written once per poller start, and once more if it begins to.
@@ -56,6 +56,12 @@ pub(super) fn answered(job: &PollJob, walk: &'static str, has_rows: bool) {
     } else {
         tracing::info!(node_id = %job.node_id, walk, "snmp walk succeeded with no rows");
     }
+}
+
+/// The walk was answered, where having no rows is an ordinary answer (ADR-038, ADR-043): a device
+/// with no neighbours or no routing peers is not worth a line, so only a failure is ever reported.
+pub(super) fn completed(job: &PollJob, walk: &'static str) {
+    answered(job, walk, true);
 }
 
 /// The walk failed. A device that said nothing at all stays at `debug`: that is a node being down,

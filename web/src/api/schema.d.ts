@@ -11797,6 +11797,16 @@ export interface components {
             pool?: string | null;
             /** @description `"core"` or `"poller"`. */
             role: string;
+            /**
+             * Format: int64
+             * @description Total swap, bytes; `0` when the host has none, `null` when no sample.
+             */
+            swap_total_bytes?: number | null;
+            /**
+             * Format: int64
+             * @description Swap in use, bytes; `null` when no sample.
+             */
+            swap_used_bytes?: number | null;
         };
         /** @description Where a host is. */
         HostLocation: {
@@ -11819,6 +11829,10 @@ export interface components {
             mem_used_bytes: components["schemas"]["MetricPoint"][];
             /** @description Network traffic over the same window. */
             network: components["schemas"]["HostNetworkRange"];
+            /** @description Total swap, bytes; `0` on a host that has none. */
+            swap_total_bytes: components["schemas"]["MetricPoint"][];
+            /** @description Swap in use, bytes. */
+            swap_used_bytes: components["schemas"]["MetricPoint"][];
         };
         /**
          * @description One host's network traffic over the window: what crossed the network interfaces it counts, and

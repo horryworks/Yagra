@@ -46,6 +46,8 @@ const range = (instance: string, over: Partial<HostMetricRange> = {}): HostMetri
   load15: [],
   mem_used_bytes: [],
   mem_total_bytes: [],
+  swap_used_bytes: [],
+  swap_total_bytes: [],
   disks: [],
   network: net(),
   ...over,
@@ -205,6 +207,25 @@ describe('hostCharts', () => {
     );
     expect(charts.load.series.map((s) => s.label)).toEqual(['1m', '5m', '15m']);
     expect(charts.load.series.map((s) => s.values[0])).toEqual([0.1, 0.2, 0.3]);
+  });
+
+  it('draws swap beside memory, and only on a host that has swap', () => {
+    const swap = (total: number) =>
+      hostCharts(
+        range('p1', {
+          mem_used_bytes: pts([1, 512]),
+          mem_total_bytes: pts([1, 1024]),
+          swap_used_bytes: pts([1, 0]),
+          swap_total_bytes: pts([1, total]),
+        }),
+        ['#a', '#b'],
+      ).mem.series;
+    // Unused swap is a reading of zero, and is drawn.
+    expect(swap(2048).map((s) => [s.label, s.values, s.color])).toEqual([
+      ['mem', [50], '#a'],
+      ['swap', [0], '#b'],
+    ]);
+    expect(swap(0).map((s) => s.label)).toEqual(['mem']);
   });
 
   it('draws a single line for cpu and memory', () => {

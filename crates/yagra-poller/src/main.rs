@@ -436,9 +436,7 @@ async fn drain_inflight(inflight: &AtomicU64, budget: Duration) {
 /// off" — and nothing on this side had ever been told which mode it was in. The knob is the
 /// missing half of that sentence, and it defaults to the configuration that ships.
 fn bus_username<'a>(url: &'a str, poller_id: &'a str) -> &'a str {
-    if yagra_common::env::nonempty("YAGRA_BUS_AUTH_CALLOUT")
-        .is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"))
-    {
+    if yagra_common::env::bool_or("YAGRA_BUS_AUTH_CALLOUT", false) {
         return poller_id;
     }
     // Leaked deliberately: the caller holds `url` for the whole connection attempt, and the

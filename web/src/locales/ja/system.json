@@ -314,6 +314,7 @@
       "networkTotal": "累積通信量"
     },
     "series": {
+      "swap": "スワップ",
       "busIn": "Core ⇄ ポーラー · 受信",
       "busOut": "Core ⇄ ポーラー · 送信",
       "otherIn": "その他 · 受信",

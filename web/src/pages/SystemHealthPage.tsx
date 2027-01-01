@@ -209,12 +209,17 @@ function HostSectionView({ section, range }: { section: HostSection; range: Rang
 
   const charts = useMemo(
     () =>
-      hostCharts(hostRange, PALETTE, {
-        busIn: t('health.series.busIn'),
-        busOut: t('health.series.busOut'),
-        otherIn: t('health.series.otherIn'),
-        otherOut: t('health.series.otherOut'),
-      }),
+      hostCharts(
+        hostRange,
+        PALETTE,
+        {
+          busIn: t('health.series.busIn'),
+          busOut: t('health.series.busOut'),
+          otherIn: t('health.series.otherIn'),
+          otherOut: t('health.series.otherOut'),
+        },
+        { mem: t('health.metric.memory'), swap: t('health.series.swap') },
+      ),
     [hostRange, t],
   );
 

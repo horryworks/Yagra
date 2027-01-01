@@ -37,9 +37,8 @@
 }
 
 /* A folder on a path that opens that folder (ADR-142) — in the node eyebrow and the group title.
-   It inherits everything from where it sits (uppercase + tracking in the eyebrow, the 20px title in
-   the group pane), so the path reads exactly as it did as plain text until it is hovered. Hover and
-   focus are a colour change only (ui-conventions.md "Interactive states"). */
+   It takes its type from where it sits and is underlined at rest, so what opens a folder is told from
+   what does not without hovering, which touch cannot do. Hover and focus change only the colour. */
 .nd-crumb {
   background: none;
   border: none;
@@ -47,8 +46,8 @@
   margin: 0;
   font: inherit;
   color: inherit;
-  letter-spacing: inherit;
-  text-transform: inherit;
+  text-decoration: underline var(--text-tertiary);
+  text-underline-offset: 3px;
   cursor: pointer;
   transition: color var(--transition);
 }

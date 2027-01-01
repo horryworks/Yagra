@@ -716,7 +716,7 @@ fn every_variable_core_reads_is_bundled_or_excluded_with_a_reason() {
     assert!(files.len() >= 150, "only {} files were read", files.len());
     // A read is a name handed to one of the readers, or a `*_ENV` constant that is.
     let read = regex::Regex::new(
-        r#"(?:\bvar|var_os|nonempty|positive|path|list|bool_or|env_cap)\(\s*"(YAGRA_[A-Z0-9_]+)""#,
+        r#"(?:\bvar|var_os|nonempty|positive|number|secret|path|list|bool_or|env_cap)\(\s*"(YAGRA_[A-Z0-9_]+)""#,
     )
     .unwrap();
     let named = regex::Regex::new(r#"const [A-Z_]+_ENV: &str = "(YAGRA_[A-Z0-9_]+)""#).unwrap();

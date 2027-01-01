@@ -22,6 +22,15 @@
 - **The poller log says when a device's optical, port-type or duplex reads fail or come back empty.** These were
   written only at the `debug` level. A line is written when the result changes, not on every poll. A device that
   does not answer at all is not listed there; it has its own alert.
+- **The poller log also says when reading neighbors, addresses, VLANs, ARP, routes or the MAC address table
+  fails.** A device that has none of them is not a failure and is not listed.
+- **Yagra Health shows swap.** The memory chart has a second line for swap, on a host that has any.
+  - API: `GET /api/v1/system/hosts`, its `metrics/range`, and the MCP tool `get_system_health` have
+    `swap_used_bytes` and `swap_total_bytes`.
+- **The folder path above a node looks like links.** It was plain text until the pointer was on it.
+- **`YAGRA_BUS_AUTH_CALLOUT` on a poller also takes `yes` and `on`.** Only `1` and `true` worked, unlike the
+  other switches. `YAGRA_NATS_POLLER_PASSWORD` is now used exactly as written: core removed spaces at its ends
+  and the message bus did not.
 - **Text, icons and buttons line up better.** Most table toolbars, tabs, settings rows and check boxes were off
   by 1 to 5 pixels.
 

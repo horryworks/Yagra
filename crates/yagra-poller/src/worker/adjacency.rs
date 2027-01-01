@@ -74,6 +74,7 @@ pub(super) async fn execute_neighbors(
             );
         }
         Ok(walk) => {
+            walk_log::completed(job, "neighbors");
             let rows = walk.rows;
             let set = crate::neighbors::assemble(columns, &rows);
             if set.truncated {
@@ -93,7 +94,7 @@ pub(super) async fn execute_neighbors(
         Err(err) => {
             // No set, no count sample: the poll observed nothing, and saying "0 neighbours" here
             // would be a claim the walk never made.
-            tracing::debug!(job_id = %job.job_id, error = %err, "neighbour walk failed");
+            walk_log::failed(job, "neighbors", &err);
         }
     }
     r
@@ -140,6 +141,7 @@ pub(super) async fn execute_l3(
             );
         }
         Ok(walk) => {
+            walk_log::completed(job, "addresses");
             let rows = walk.rows;
             let snapshot = crate::l3::assemble(columns, &rows);
             if snapshot.truncated {
@@ -159,7 +161,7 @@ pub(super) async fn execute_l3(
         Err(err) => {
             // No snapshot, no count sample: the poll observed nothing, and saying "0 addresses"
             // here would be a claim the walk never made.
-            tracing::debug!(job_id = %job.job_id, error = %err, "interface-address walk failed");
+            walk_log::failed(job, "addresses", &err);
         }
     }
     r
@@ -200,6 +202,7 @@ pub(super) async fn execute_vlans(
         // the column flag alone cannot tell a full table from one cut at the cap — the same
         // reasoning as the ENTITY index walk in `physical.rs`.
         Ok(walk) if walk.every_column_answered && walk.rows.len() < MAX_VLAN_WALK_ROWS => {
+            walk_log::completed(job, "vlans");
             let ports = crate::vlans::assemble(dialect, &walk.rows);
             let names = match name_walk_timeout(job_timeout, started.elapsed()) {
                 Some(t) => walk_vlan_names(job, transport, dialect, t, walker).await,
@@ -224,7 +227,7 @@ pub(super) async fn execute_vlans(
             );
         }
         Err(err) => {
-            tracing::debug!(job_id = %job.job_id, error = %err, "VLAN walk failed");
+            walk_log::failed(job, "vlans", &err);
         }
     }
     r
@@ -252,6 +255,7 @@ async fn walk_vlan_names(
         .await
     {
         Ok(walk) if walk.every_column_answered && walk.rows.len() < MAX_VLAN_NAME_ROWS => {
+            walk_log::completed(job, "vlan_names");
             crate::vlans::assemble_names(dialect, &walk.rows)
         }
         Ok(walk) => {
@@ -264,7 +268,7 @@ async fn walk_vlan_names(
             None
         }
         Err(err) => {
-            tracing::debug!(job_id = %job.job_id, error = %err, "VLAN name walk failed");
+            walk_log::failed(job, "vlan_names", &err);
             None
         }
     }
@@ -354,6 +358,7 @@ pub(super) async fn execute_arp(
         .await
     {
         Ok(walk) => {
+            walk_log::completed(job, "arp");
             let rows = walk.rows;
             // The walk stops *at* the budget, so hitting it exactly is the signal that there was
             // more table behind it. One row short is a complete answer.
@@ -381,7 +386,7 @@ pub(super) async fn execute_arp(
             // No summary, no count sample: the poll observed nothing, and saying "0 endpoints" here
             // would be a claim the walk never made — one that would then age every discovered
             // endpoint behind this router out of the table.
-            tracing::debug!(job_id = %job.job_id, error = %err, "ARP walk failed");
+            walk_log::failed(job, "arp", &err);
         }
     }
     r
@@ -424,6 +429,7 @@ pub(super) async fn execute_fdb(
     };
     match read {
         Ok(Some(snapshot)) => {
+            walk_log::completed(job, "mac_table");
             if snapshot.truncated {
                 metrics::counter!("yagra_fdb_walk_truncated_total").increment(1);
                 tracing::info!(
@@ -439,7 +445,7 @@ pub(super) async fn execute_fdb(
             tracing::debug!(job_id = %job.job_id, ?dialect, "MAC address table not readable; nothing sent");
         }
         Err(err) => {
-            tracing::debug!(job_id = %job.job_id, error = %err, "MAC address table walk failed");
+            walk_log::failed(job, "mac_table", &err);
         }
     }
     r
@@ -661,6 +667,7 @@ async fn read_default_route(
             .await
         {
             Ok(walk) if finished(&walk, yagra_common::MAX_DEFAULT_ROUTE_ROWS) => {
+                walk_log::completed(job, root);
                 Some(crate::routing::default_next_hops(&walk.rows))
             }
             Ok(_) => {
@@ -668,7 +675,7 @@ async fn read_default_route(
                 None
             }
             Err(err) => {
-                tracing::debug!(job_id = %job.job_id, error = %err, root, "default route read failed");
+                walk_log::failed(job, root, &err);
                 None
             }
         }
@@ -745,11 +752,12 @@ pub(super) async fn execute_routing(
                 return r;
             }
             Ok(walk) => {
+                walk_log::completed(job, "routing");
                 truncated |= walk.rows.len() >= yagra_common::MAX_ROUTING_WALK_ROWS;
                 rows.extend(walk.rows);
             }
             Err(err) => {
-                tracing::debug!(job_id = %job.job_id, error = %err, "routing adjacency walk failed");
+                walk_log::failed(job, "routing", &err);
                 return r;
             }
         }
@@ -778,11 +786,12 @@ pub(super) async fn execute_routing(
                 return r;
             }
             Ok(walk) => {
+                walk_log::completed(job, "route_probes");
                 truncated |= walk.rows.len() >= yagra_common::MAX_ROUTE_PROBE_ROWS;
                 rows.extend(walk.rows);
             }
             Err(err) => {
-                tracing::debug!(job_id = %job.job_id, error = %err, "route probes failed");
+                walk_log::failed(job, "route_probes", &err);
                 return r;
             }
         }

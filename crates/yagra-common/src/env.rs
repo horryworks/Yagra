@@ -9,8 +9,8 @@
 //! Each reader here is a thin wrapper over a pure `parse_*` that takes the raw text, so the rule
 //! is testable without touching the process environment.
 //!
-//! ⚠️ **A secret is not read through here.** [`nonempty`] trims, and a password may legitimately
-//! end in a space. Read one with `std::env::var` and keep it byte-exact.
+//! ⚠️ **A secret is read with [`secret`], never [`nonempty`].** The latter trims, and a password may
+//! legitimately end in a space.
 
 use std::path::PathBuf;
 use std::str::FromStr;
@@ -33,6 +33,19 @@ pub fn parse_positive<T: FromStr + PartialOrd + Default>(raw: Option<&str>, defa
     raw.and_then(|s| s.trim().parse::<T>().ok())
         .filter(|n| *n > T::default())
         .unwrap_or(default)
+}
+
+/// A number where zero means something, or `default` for unset, blank or unparseable.
+#[must_use]
+pub fn parse_number<T: FromStr>(raw: Option<&str>, default: T) -> T {
+    raw.and_then(|s| s.trim().parse().ok()).unwrap_or(default)
+}
+
+/// A secret, byte for byte; `None` when absent, empty or only whitespace. Never trimmed: a password
+/// may end in a space, and the other side compares what it was given.
+#[must_use]
+pub fn parse_secret(raw: Option<String>) -> Option<String> {
+    raw.filter(|s| !s.trim().is_empty())
 }
 
 /// A comma-separated list, each entry trimmed, empty entries dropped.
@@ -80,6 +93,18 @@ pub fn positive<T: FromStr + PartialOrd + Default>(key: &str, default: T) -> T {
     parse_positive(raw(key).as_deref(), default)
 }
 
+/// [`parse_number`] over the variable `key`.
+#[must_use]
+pub fn number<T: FromStr>(key: &str, default: T) -> T {
+    parse_number(raw(key).as_deref(), default)
+}
+
+/// [`parse_secret`] over the variable `key`.
+#[must_use]
+pub fn secret(key: &str) -> Option<String> {
+    parse_secret(raw(key))
+}
+
 /// [`parse_list`] over the variable `key`.
 #[must_use]
 pub fn list(key: &str) -> Vec<String> {
@@ -115,6 +140,22 @@ mod tests {
         assert_eq!(parse_positive(Some("four"), 7u32), 7);
         assert_eq!(parse_positive(None, 7u32), 7);
         assert!((parse_positive(Some("2.5"), 1.0f64) - 2.5).abs() < f64::EPSILON);
+    }
+
+    #[test]
+    fn a_number_may_be_zero() {
+        assert_eq!(parse_number(Some(" 0 "), 7u64), 0);
+        assert_eq!(parse_number(Some("12"), 7u64), 12);
+        assert_eq!(parse_number(Some("-1"), 7u64), 7);
+        assert_eq!(parse_number(Some(""), 7u64), 7);
+        assert_eq!(parse_number(None, 7u64), 7);
+    }
+
+    #[test]
+    fn a_secret_keeps_its_spaces_and_a_blank_one_is_unset() {
+        assert_eq!(parse_secret(Some(" p ".into())).as_deref(), Some(" p "));
+        assert_eq!(parse_secret(Some("  ".into())), None);
+        assert_eq!(parse_secret(None), None);
     }
 
     #[test]

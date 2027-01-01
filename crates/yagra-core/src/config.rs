@@ -220,7 +220,7 @@ impl Config {
                 std::env::var("YAGRA_NATS_CALLOUT_SEED_FILE").ok(),
             ),
             nats_callout_account: callout_account(),
-            nats_poller_password: parse_optional(std::env::var("YAGRA_NATS_POLLER_PASSWORD").ok()),
+            nats_poller_password: yagra_common::env::secret("YAGRA_NATS_POLLER_PASSWORD"),
             // Signed session tokens (ADR-016 Increment 2a): opt-in via a mounted key file. Unset ⇒
             // opaque per-process tokens (byte-identical to today).
             session_key_file: parse_optional(std::env::var("YAGRA_SESSION_KEY_FILE").ok()),

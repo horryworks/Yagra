@@ -1658,10 +1658,7 @@ pub fn open(pool: PgPool) -> std::sync::Arc<UpgradeRepo> {
     std::sync::Arc::new(UpgradeRepo::new(
         pool,
         yagra_common::env::path("YAGRA_UPGRADE_DIR"),
-        std::env::var("YAGRA_UPGRADE_BUNDLE_MAX_BYTES")
-            .ok()
-            .and_then(|s| s.trim().parse().ok())
-            .unwrap_or(DEFAULT_BUNDLE_MAX_BYTES),
+        yagra_common::env::number("YAGRA_UPGRADE_BUNDLE_MAX_BYTES", DEFAULT_BUNDLE_MAX_BYTES),
     ))
 }
 

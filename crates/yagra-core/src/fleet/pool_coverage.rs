@@ -360,10 +360,10 @@ impl CoverageWatch {
     /// Read the debounce from the environment, falling back to [`DEFAULT_RAISE_AFTER`].
     #[must_use]
     pub fn from_env() -> Self {
-        let secs = std::env::var(RAISE_AFTER_ENV)
-            .ok()
-            .and_then(|v| v.trim().parse::<u64>().ok());
-        Self::new(secs.map_or(DEFAULT_RAISE_AFTER, Duration::from_secs))
+        Self::new(Duration::from_secs(yagra_common::env::number(
+            RAISE_AFTER_ENV,
+            DEFAULT_RAISE_AFTER.as_secs(),
+        )))
     }
 
     /// Whether notifications are switched off.

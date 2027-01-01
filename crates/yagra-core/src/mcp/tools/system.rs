@@ -616,7 +616,7 @@ impl YagraMcp {
                        single node stops reporting while its pool is fine), monitoring_gaps (recent core↔poller \
                        outages: data missing from these windows is missing, not flat), \
                        dependencies (per-store reachability), hosts (core/poller CPU, memory, \
-                       disk), host_trends (one host over time — needs `instance`, optional \
+                       swap, disk), host_trends (one host over time — needs `instance`, optional \
                        `from`/`to`/`step`), forwarding (relay delivery status), credentials \
                        (whether stored credentials still decrypt), version, deployment (which \
                        optional tiers are enabled), upgrade (which binary is actually running — \

@@ -11,8 +11,9 @@
  *
  *  > **Colour means a series' role inside its card, never the host.** A section holds one host, so
  *  > nothing competes with the host for a colour. On the load card the role is the window — `1m`,
- *  > `5m`, `15m` take the first three palette entries. On the two network cards it is the path —
- *  > Core ⇄ poller takes the first, everything else the second — and **direction is not a colour at
+ *  > `5m`, `15m` take the first three palette entries. On the memory card it is
+ *  > memory, then swap. On the two network cards it is the path — Core ⇄ poller takes the first,
+ *  > everything else the second — and **direction is not a colour at
  *  > all**: one direction is drawn above zero and the other below, on a `mirrored` chart (ADR-128).
  *  > **Which one is on top is not this module's decision** — it reads the Interface traffic
  *  > widget's `POSITIVE_HALF` (transmit, since ADR-069 decision 7), so the product's two traffic charts
@@ -124,6 +125,13 @@ export function memPctPoints(range: HostMetricRange | null): MetricPoint[] {
   return timestamps.map((t, i) => ({ t, v: values[i] }));
 }
 
+/** Swap used-% as points. Empty on a host with no swap, whose total is zero at every step. */
+export function swapPctPoints(range: HostMetricRange | null): MetricPoint[] {
+  if (!range) return [];
+  const { timestamps, values } = pctSeries(range.swap_used_bytes, range.swap_total_bytes);
+  return timestamps.map((t, i) => ({ t, v: values[i] }));
+}
+
 /** One mount's chart.
  *
  *  `known` says whether this host reports a capacity for the mount: with one, the card is a
@@ -189,6 +197,14 @@ export interface NetLabels {
   otherOut: string;
 }
 
+/** What the memory card's lines are called in the legend. Injected like `palette`. */
+export interface MemLabels {
+  mem: string;
+  swap: string;
+}
+
+const MEM_LABEL_IDS: MemLabels = { mem: 'mem', swap: 'swap' };
+
 const NET_LABEL_IDS: NetLabels = {
   busIn: 'bus-in',
   busOut: 'bus-out',
@@ -247,6 +263,7 @@ export interface HostCharts {
   cpu: { timestamps: number[]; series: OverlaySeries[] };
   /** Always 1m/5m/15m. A section is one host, so the colour is free to mean the window. */
   load: { timestamps: number[]; series: OverlaySeries[] };
+  /** Memory, and swap beside it on a host that has any. */
   mem: { timestamps: number[]; series: OverlaySeries[] };
   /** In the order the host reports its mounts, which is the order the collector writes them. */
   disks: DiskChart[];
@@ -267,7 +284,9 @@ export function hostCharts(
   range: HostMetricRange | null,
   palette: string[],
   netLabels: NetLabels = NET_LABEL_IDS,
+  memLabels: MemLabels = MEM_LABEL_IDS,
 ): HostCharts {
+  const swap = swapPctPoints(range);
   const one = (label: string, points: MetricPoint[]) => overlaySeries([{ label, points }], palette);
   const n = range?.network;
   const step = n?.step_secs ?? 0;
@@ -282,7 +301,13 @@ export function hostCharts(
       ],
       palette,
     ),
-    mem: one('mem', memPctPoints(range)),
+    mem: overlaySeries(
+      [
+        { label: memLabels.mem, points: memPctPoints(range) },
+        ...(swap.length > 0 ? [{ label: memLabels.swap, points: swap }] : []),
+      ],
+      palette,
+    ),
     disks: (range?.disks ?? []).map((d) => {
       const known = d.size_bytes.some((p) => p.v > 0);
       return { mount: d.mount, known, ...one(d.mount, diskPoints(d, known)) };

@@ -60,6 +60,10 @@ pub(crate) struct HostInfo {
     mem_total_bytes: Option<u64>,
     /// Memory-used %, derived; `null` when total is unknown.
     mem_used_pct: Option<f64>,
+    /// Swap in use, bytes; `null` when no sample.
+    swap_used_bytes: Option<u64>,
+    /// Total swap, bytes; `0` when the host has none, `null` when no sample.
+    swap_total_bytes: Option<u64>,
     /// Highest watched-filesystem used %, for at-a-glance columns; `null` when none has a capacity.
     disk_used_pct: Option<f64>,
     /// Current per-watched-filesystem usage.
@@ -93,6 +97,8 @@ fn host_info(
         mem_used_bytes: s.map(|s| s.mem_used_bytes),
         mem_total_bytes: s.map(|s| s.mem_total_bytes),
         mem_used_pct: s.and_then(HostSample::mem_used_pct),
+        swap_used_bytes: s.map(|s| s.swap_used_bytes),
+        swap_total_bytes: s.map(|s| s.swap_total_bytes),
         disk_used_pct: s.and_then(HostSample::primary_disk_used_pct),
         disks: s.map(|s| s.disks.clone()).unwrap_or_default(),
     }
@@ -225,6 +231,10 @@ pub(crate) struct HostMetricRange {
     load15: Vec<MetricPoint>,
     mem_used_bytes: Vec<MetricPoint>,
     mem_total_bytes: Vec<MetricPoint>,
+    /// Swap in use, bytes.
+    swap_used_bytes: Vec<MetricPoint>,
+    /// Total swap, bytes; `0` on a host that has none.
+    swap_total_bytes: Vec<MetricPoint>,
     disks: Vec<HostDiskRange>,
     /// Network traffic over the same window.
     network: HostNetworkRange,
@@ -293,10 +303,19 @@ pub(crate) async fn host_trends(
     let from = from.unwrap_or(to - DEFAULT_RANGE_SECS);
     let step = host_trend_step(from, to, step);
     let store = &st.store;
-    // The six scalar series, the four traffic counters and each mount's two disk series are
+    // The eight scalar series, the four traffic counters and each mount's two disk series are
     // independent queries — fan them out concurrently, since this backs a 15s System Health refresh.
     let (
-        (cpu_pct, load1, load5, load15, mem_used_bytes, mem_total_bytes),
+        (
+            cpu_pct,
+            load1,
+            load5,
+            load15,
+            mem_used_bytes,
+            mem_total_bytes,
+            swap_used_bytes,
+            swap_total_bytes,
+        ),
         (nic_rx_bytes, nic_tx_bytes, bus_rx_bytes, bus_tx_bytes),
     ) = tokio::join!(
         async {
@@ -307,6 +326,8 @@ pub(crate) async fn host_trends(
                 store.host_metric_range(&instance, "load15", from, to, step),
                 store.host_metric_range(&instance, "mem_used_bytes", from, to, step),
                 store.host_metric_range(&instance, "mem_total_bytes", from, to, step),
+                store.host_metric_range(&instance, "swap_used_bytes", from, to, step),
+                store.host_metric_range(&instance, "swap_total_bytes", from, to, step),
             )
         },
         // Counters, read as growth per step — never through the gauge reader (ADR-137).
@@ -343,6 +364,8 @@ pub(crate) async fn host_trends(
         load15,
         mem_used_bytes,
         mem_total_bytes,
+        swap_used_bytes,
+        swap_total_bytes,
         disks,
         network: HostNetworkRange {
             step_secs: step,

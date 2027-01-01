@@ -43544,6 +43544,24 @@
           "role": {
             "type": "string",
             "description": "`\"core\"` or `\"poller\"`."
+          },
+          "swap_total_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Total swap, bytes; `0` when the host has none, `null` when no sample.",
+            "minimum": 0
+          },
+          "swap_used_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Swap in use, bytes; `null` when no sample.",
+            "minimum": 0
           }
         }
       },
@@ -43578,6 +43596,8 @@
           "load15",
           "mem_used_bytes",
           "mem_total_bytes",
+          "swap_used_bytes",
+          "swap_total_bytes",
           "disks",
           "network"
         ],
@@ -43630,6 +43650,20 @@
           "network": {
             "$ref": "#/components/schemas/HostNetworkRange",
             "description": "Network traffic over the same window."
+          },
+          "swap_total_bytes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MetricPoint"
+            },
+            "description": "Total swap, bytes; `0` on a host that has none."
+          },
+          "swap_used_bytes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MetricPoint"
+            },
+            "description": "Swap in use, bytes."
           }
         }
       },

@@ -322,6 +322,7 @@
       "networkTotal": "Cumulative traffic"
     },
     "series": {
+      "swap": "Swap",
       "busIn": "Core ⇄ poller · in",
       "busOut": "Core ⇄ poller · out",
       "otherIn": "Other · in",

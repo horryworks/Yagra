@@ -1343,6 +1343,8 @@ describe('api client', () => {
             mem_used_bytes: 2,
             mem_total_bytes: 8,
             mem_used_pct: 25,
+            swap_used_bytes: 0,
+            swap_total_bytes: 4,
             disk_used_pct: 60,
             disks: [{ mount: 'root', used_bytes: 60, size_bytes: 100 }],
           },
@@ -1368,6 +1370,8 @@ describe('api client', () => {
         load15: [],
         mem_used_bytes: [],
         mem_total_bytes: [],
+        swap_used_bytes: [],
+        swap_total_bytes: [],
         disks: [],
         network: {
           step_secs: 30,
