@@ -1,7 +1,8 @@
 /* "Explain this incident" (ADR-029). The caveat sits above the answer, and the evidence below it,
    so the reader meets the claim and the way to check it in the same scroll. */
 
-.rca-loading {
+.rca-loading,
+.rca-note {
   margin: 0;
   font-size: var(--font-sm);
 }
@@ -56,11 +57,6 @@
   margin: 0;
   color: var(--text-primary);
   white-space: pre-wrap; /* keep the model's paragraphing without interpreting it as markup */
-}
-
-.rca-note {
-  margin: 0;
-  font-size: var(--font-sm);
 }
 
 /* Verbatim model text when the reply was not structured. `pre` preserves it exactly; React escapes
@@ -159,6 +155,10 @@
 .rca-tl-label {
   color: var(--text-primary);
   word-break: break-word;
+}
+/* No author was given: the action takes that cell too. */
+.rca-tl-time + .rca-tl-label {
+  grid-column: span 2;
 }
 
 /* Mobile: the three-column timeline row wraps rather than squeezing the label to nothing. */

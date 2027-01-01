@@ -127,7 +127,8 @@ function Evidence({ ev }: { ev: RcaEvidence }) {
             {ev.recent_changes.map((c, i) => (
               <li key={`${c.at}-${i}`}>
                 <span className="rca-tl-time mono">{formatExactTime(c.at)}</span>
-                <span className="rca-tl-kind">{c.username}</span>
+                {/* Absent for a reader who may not read the audit log. */}
+                {c.username && <span className="rca-tl-kind">{c.username}</span>}
                 <span className="rca-tl-label mono">{c.action}</span>
               </li>
             ))}
