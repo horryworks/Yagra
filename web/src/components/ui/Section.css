@@ -97,14 +97,12 @@
   display: none;
 }
 
-.ui-disclosure > summary::before {
-  content: '▸';
-  flex: none;
+.ui-disclosure > summary > .glyph:first-child {
   color: var(--text-tertiary);
   transition: transform var(--transition);
 }
 
-.ui-disclosure[open] > summary::before {
+.ui-disclosure[open] > summary > .glyph:first-child {
   transform: rotate(90deg);
 }
 

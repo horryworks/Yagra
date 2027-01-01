@@ -4,6 +4,7 @@
 // they sit in (icon-button, chip, type tile). One small shared set keeps every list aligned.
 
 import type { SVGProps } from 'react';
+import './icons.css';
 
 type IconProps = SVGProps<SVGSVGElement>;
 
@@ -197,7 +198,8 @@ export function ConfigFileIcon(props: IconProps) {
   );
 }
 
-/** Up / down chevrons — the ▲▼ on a date or time box (ADR-261 Inc.6). */
+/** Up / down chevrons — stepping a date or time box (ADR-261 Inc.6), and the caret of a button
+ *  that opens something. */
 export function ChevronUpIcon(props: IconProps) {
   return (
     <svg {...base(props)} strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
@@ -338,7 +340,16 @@ export function BellIcon(props: IconProps) {
   );
 }
 
-/** Vertical ellipsis (⋮) — the "more actions" overflow-menu trigger on mobile cards.
+/** A folder — where a node is filed, on the network map. */
+export function FolderIcon(props: IconProps) {
+  return (
+    <svg {...base(props)} strokeWidth="2" strokeLinejoin="round">
+      <path d="M3 6.5h6.5l2 2.5H21v9.5H3z" />
+    </svg>
+  );
+}
+
+/** Three dots in a column — the "more actions" overflow-menu trigger on mobile cards.
  * The shared `base` sets fill:none, so the dots override fill explicitly. */
 export function MoreIcon(props: IconProps) {
   return (
@@ -398,6 +409,142 @@ export function SlashIcon(props: IconProps) {
   return (
     <svg {...base(props)} strokeWidth="2" strokeLinecap="round">
       <path d="M8.5 21l7-18" />
+    </svg>
+  );
+}
+
+/** Close, remove, clear. */
+export function CloseIcon(props: IconProps) {
+  return (
+    <svg {...base(props)} strokeWidth="2.2" strokeLinecap="round">
+      <path d="M6 6l12 12M18 6L6 18" />
+    </svg>
+  );
+}
+
+/** Back to what was before. */
+export function ChevronLeftIcon(props: IconProps) {
+  return (
+    <svg {...base(props)} strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M15 6l-6 6 6 6" />
+    </svg>
+  );
+}
+
+/** From this to that: an old value to a new one, a port to its peer, a link to another screen. */
+export function ArrowRightIcon(props: IconProps) {
+  return (
+    <svg {...base(props)} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M4 12h16M14 6l6 6-6 6" />
+    </svg>
+  );
+}
+
+/** Because of: the alert this one comes from. */
+export function ArrowLeftIcon(props: IconProps) {
+  return (
+    <svg {...base(props)} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M20 12H4M10 6l-6 6 6 6" />
+    </svg>
+  );
+}
+
+/** Move to another folder. */
+export function ArrowUpRightIcon(props: IconProps) {
+  return (
+    <svg {...base(props)} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M6.5 17.5l11-11M8.5 6.5h9v9" />
+    </svg>
+  );
+}
+
+/** Up, down and unchanged — a change, filled so it reads at the size of a caption. */
+export function TriangleUpIcon(props: IconProps) {
+  return (
+    <svg {...base(props)} stroke="none" fill="currentColor">
+      <path d="M12 5l8.5 14h-17z" />
+    </svg>
+  );
+}
+
+export function TriangleDownIcon(props: IconProps) {
+  return (
+    <svg {...base(props)} stroke="none" fill="currentColor">
+      <path d="M12 19l8.5-14h-17z" />
+    </svg>
+  );
+}
+
+export function DiamondIcon(props: IconProps) {
+  return (
+    <svg {...base(props)} stroke="none" fill="currentColor">
+      <path d="M12 4l8 8-8 8-8-8z" />
+    </svg>
+  );
+}
+
+/** A filled dot — something is set here, or a step that has not begun. */
+export function DotIcon(props: IconProps) {
+  return (
+    <svg {...base(props)} stroke="none" fill="currentColor">
+      <circle cx="12" cy="12" r="6" />
+    </svg>
+  );
+}
+
+/** An empty circle — nothing has been collected. */
+export function CircleIcon(props: IconProps) {
+  return (
+    <svg {...base(props)} strokeWidth="2.4">
+      <circle cx="12" cy="12" r="7" />
+    </svg>
+  );
+}
+
+/** An exclamation mark with no frame, for a disc that is already coloured. */
+export function ExclaimIcon(props: IconProps) {
+  return (
+    <svg {...base(props)} strokeWidth="2.8" strokeLinecap="round">
+      <path d="M12 5v9M12 19v.01" />
+    </svg>
+  );
+}
+
+/** A gear — one card's own settings. */
+export function GearIcon(props: IconProps) {
+  return (
+    <svg {...base(props)} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="12" cy="12" r="5.5" />
+      <circle cx="12" cy="12" r="1.8" />
+      <path d="M12 2.5v4M12 17.5v4M2.5 12h4M17.5 12h4M5.3 5.3l2.8 2.8M15.9 15.9l2.8 2.8M18.7 5.3l-2.8 2.8M8.1 15.9l-2.8 2.8" />
+    </svg>
+  );
+}
+
+/** A clock face — how long something takes. */
+export function ClockIcon(props: IconProps) {
+  return (
+    <svg {...base(props)} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 7v5l3.5 2" />
+    </svg>
+  );
+}
+
+/** Two arrows away from each other — give every column its own width back. */
+export function ExpandIcon(props: IconProps) {
+  return (
+    <svg {...base(props)} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M14 4h6v6M10 20H4v-6M20 4L4 20" />
+    </svg>
+  );
+}
+
+/** Lines across a corner — drag to resize. */
+export function ResizeCornerIcon(props: IconProps) {
+  return (
+    <svg {...base(props)} strokeWidth="2.2" strokeLinecap="round">
+      <path d="M20 6L6 20M20 13l-7 7" />
     </svg>
   );
 }

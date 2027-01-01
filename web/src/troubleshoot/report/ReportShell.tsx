@@ -30,6 +30,7 @@ import { sigmaFor, splitNotices, toCsv } from './format';
 import { buildJobInput, initialControlState } from './jobInput';
 import type { ControlState, ReportDescriptor } from './types';
 import type { AnalysisFinding, AnalysisJob } from '../../types/api';
+import { StepMark } from '../../components/ui/StepMark';
 import '../troubleshoot.css';
 import './report.css';
 
@@ -61,7 +62,7 @@ function Processing({
         <div className="ts-processing-steps">
           {phases.map((p, i) => (
             <div key={p} className={`ts-pstep ${i < step ? 'done' : i === step ? 'active' : ''}`}>
-              <span className="ts-pstep-mark">{i < step ? '✓' : i === step ? '▸' : '·'}</span>
+              <span className="ts-pstep-mark"><StepMark is={i < step ? 'done' : i === step ? 'now' : 'waiting'} /></span>
               {p}
             </div>
           ))}

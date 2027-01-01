@@ -3508,7 +3508,8 @@ mod tests {
         (
             "GET",
             "/internal/oxidized/nodes",
-            "the bundled oxidized's HTTP source (ADR-210) - oxidized calls it with the source token,              never a browser",
+            "the bundled oxidized's HTTP source (ADR-210) - oxidized calls it with the source token, \
+             never a browser",
         ),
         (
             "GET",

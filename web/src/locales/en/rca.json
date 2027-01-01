@@ -25,6 +25,7 @@
       "info": "The evidence has not changed since this was generated, so it was served from storage without calling the provider again."
     },
     "generated": "Generated {{at}} by {{by}}",
+    "generatedAt": "Generated {{at}}",
     "model": "{{provider}} · {{model}}"
   },
   "evidence": {

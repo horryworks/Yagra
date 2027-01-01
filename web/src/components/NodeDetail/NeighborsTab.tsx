@@ -82,6 +82,7 @@ import { InfoPress } from '../ui/InfoTip';
 import { Facts } from '../ui/Facts';
 import { SectionHead } from '../ui/Section';
 import { Stack } from '../ui/Page';
+import { ArrowRightIcon, CheckIcon } from '../ui/icons';
 import './NeighborsTab.css';
 
 /** How many history rows to load. Adjacency changes are rare, so one page is almost always all of
@@ -674,7 +675,7 @@ function NeighborCard({
       <PeerCell neighbor={n} lookups={lookups} />
       <span className="nd-nb-peerline">
         <span className="mono nd-nb-card-ports">
-          {n.local_port} → {n.remote_port || '—'}
+          {n.local_port} <ArrowRightIcon className="glyph" /> {n.remote_port || '—'}
         </span>
         <SharedMark neighbor={n} lookups={lookups} />
       </span>
@@ -759,13 +760,13 @@ function SetupPanel({
       <section className="nd-nb-setup" onClick={(e) => e.stopPropagation()}>
         {head}
         <p className="nd-nb-setup-done">
-          ✓{' '}
+          <CheckIcon className="glyph" />{' '}
           {added.name
             ? t('neighbors.setup.done', { name: added.name })
             : t('neighbors.setup.doneBare')}{' '}
           {peerPath && (
             <Link to={peerPath} className="nd-nb-link">
-              {t('neighbors.setup.openNode')}
+              {t('neighbors.setup.openNode')} <ArrowRightIcon className="glyph" />
             </Link>
           )}
         </p>
@@ -798,7 +799,7 @@ function SetupPanel({
         <>
           <p className="nd-muted">{t('neighbors.setup.meraki', { org: mode.orgName })}</p>
           <Link to={merakiOrgPath(mode.orgId)} className="nd-nb-link">
-            {t('neighbors.setup.openOrg', { org: mode.orgName })}
+            {t('neighbors.setup.openOrg', { org: mode.orgName })} <ArrowRightIcon className="glyph" />
           </Link>
         </>
       );
@@ -822,7 +823,7 @@ function SetupPanel({
             >
               <CredentialPicker options={snmpCreds} selected={probeCredIds} onChange={onProbeCredsChange} />
               <Link className="field-link" to="/nodes/credentials">
-                {tm('discovery.manageCreds')}
+                {tm('discovery.manageCreds')} <ArrowRightIcon className="glyph" />
               </Link>
             </FieldGroup>
             <EndpointDestination
@@ -964,7 +965,9 @@ function DiffLine({ row }: { row: NeighborDiffRow }) {
     <li className={`nd-nb-diffline ${row.kind}`}>
       <span className="nd-nb-diffkind">{t(`neighbors.diff.${row.kind}`)}</span>
       <span className="mono">{row.neighbor.local_port}</span>
-      <span className="nd-muted">→</span>
+      <span className="nd-muted">
+        <ArrowRightIcon className="glyph" />
+      </span>
       <span>{peerLabel(row.neighbor)}</span>
       {row.neighbor.remote_port && <span className="mono">{row.neighbor.remote_port}</span>}
     </li>

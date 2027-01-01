@@ -566,7 +566,7 @@ pub(super) struct AuditParams {
     /// Free text matched against the username and the action (case-insensitive substring).
     q: Option<String>,
     /// Action kinds to include, comma-separated: `post` | `put` | `patch` | `delete` | `login` |
-    /// `mcp`. Omit for all. An unknown token is an error rather than being ignored.
+    /// `mcp` | `system`. Omit for all. An unknown token is an error rather than being ignored.
     action: Option<String>,
     /// Status classes to include, comma-separated: `ok` | `client` | `server`. Omit for all.
     status: Option<String>,
@@ -859,8 +859,9 @@ impl YagraMcp {
                        `limit` is 1–500 (default 100); `before` is an RFC 3339 timestamp for the \
                        next page. Narrow with `since`/`until` (the window to search, distinct from \
                        the `before` cursor), `q` (free text over the username and the action), \
-                       `action` (post|put|patch|delete|login|mcp — `login` covers local, LDAP and \
-                       OIDC sign-ins; `mcp` covers actions taken through this tool surface) and \
+                       `action` (post|put|patch|delete|login|mcp|system — `login` covers local, LDAP and \
+                       OIDC sign-ins; `mcp` covers actions taken through this tool surface; \
+                       `system` is what Yagra changed by itself) and \
                        `status` (ok|client|server). `action` and `status` each take several values \
                        comma-separated. Requires the view-audit permission, which is separate from \
                        view."

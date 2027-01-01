@@ -56,6 +56,7 @@ import {
   MAX_APS_HARD,
   MAX_APS_MIN,
 } from './apRows';
+import { ArrowRightIcon, CheckIcon } from '../ui/icons';
 import './ApTab.css';
 
 interface Props {
@@ -164,7 +165,7 @@ export function ApTab({ node, groups, onChanged }: Props) {
         render: (r) =>
           r.ip != null && r.static_ip_moved_from ? (
             <span className="nd-ap-name mono">
-              <span className="nd-muted">{r.static_ip_moved_from} →</span>
+              <span className="nd-muted">{r.static_ip_moved_from} <ArrowRightIcon className="glyph" /></span>
               <span>{r.ip}</span>
             </span>
           ) : (
@@ -241,7 +242,7 @@ export function ApTab({ node, groups, onChanged }: Props) {
       />
 
       {error && <p className="form-error nd-tabpad">{error}</p>}
-      {note && <p className="nd-ap-ok nd-tabpad">✓ {note}</p>}
+      {note && <p className="nd-ap-ok nd-tabpad"><CheckIcon className="glyph" /> {note}</p>}
       {overCap > 0 && (
         <div className="nd-tabpad">
           <Callout tone="warning">{t('ap.overCap', { count: overCap })}</Callout>

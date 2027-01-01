@@ -18,7 +18,8 @@ import { useCallback, useRef, useState, type MouseEvent, type ReactNode } from '
 import { useTranslation } from 'react-i18next';
 import { AnchoredPopover } from './AnchoredPopover';
 import { focusPopoverTrigger } from './focusPopoverTrigger';
-import { InfoIcon } from './icons';
+import { ChevronDownIcon, InfoIcon } from './icons';
+import { WarnText } from './WarnText';
 import './InfoTip.css';
 
 /** Open/close state shared by both triggers. The click is kept from the row or label around it:
@@ -72,7 +73,7 @@ export function InfoTip({ infoKey, label }: { infoKey: string; label: string }) 
 }
 
 /** A label or badge that opens its own explanation. Text is drawn with a dotted underline; pass the
- *  badge's classes (`badge badge-warning`) and it is drawn as that badge with a `▾`.
+ *  badge's classes (`badge badge-warning`) and it is drawn as that badge with a caret.
  *
  *  `text` instead of `infoKey` is for an explanation that is not a `.info` key of this WebUI's: a
  *  metric's meaning, whose key is built from the metric name and whose sentence is generated from
@@ -92,6 +93,8 @@ export function InfoPress({
 }) {
   const { t } = useTranslation();
   const { open, wrapRef, dismiss, toggle } = useInfoPopover();
+  // A badge or a pill has no dotted underline, so a caret says that it opens.
+  const caret = /\b(badge|you-pill)\b/.test(className ?? '');
   return (
     <span className="infotip" ref={wrapRef}>
       <button
@@ -102,6 +105,7 @@ export function InfoPress({
         onClick={toggle}
       >
         {children}
+        {caret && <ChevronDownIcon className="glyph infopress-caret" />}
       </button>
       <AnchoredPopover
         open={open}
@@ -112,7 +116,7 @@ export function InfoPress({
         className="infotip-pop"
         onDismiss={dismiss}
       >
-        {source.infoKey === undefined ? source.text : t(source.infoKey, source.values)}
+        {source.infoKey === undefined ? <WarnText text={source.text} /> : t(source.infoKey, source.values)}
       </AnchoredPopover>
     </span>
   );

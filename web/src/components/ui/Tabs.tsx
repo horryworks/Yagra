@@ -55,11 +55,7 @@ export function Tabs<K extends string>({
         >
           {tb.label}
           {tb.count != null && <span className="ui-tab-count">{tb.count}</span>}
-          {tb.warn && (
-            <span className="ui-tab-warn" aria-label={tb.warn}>
-              ●
-            </span>
-          )}
+          {tb.warn && <span className="ui-tab-warn" role="img" aria-label={tb.warn} />}
         </button>
       ));
   if (end == null || end === false) {

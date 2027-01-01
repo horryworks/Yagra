@@ -48,11 +48,6 @@ button.infopress.you-pill.users-kind {
   cursor: pointer;
 }
 
-button.infopress.you-pill.users-kind::after {
-  content: '▾';
-  margin-left: var(--space-1);
-  opacity: 0.8;
-}
 
 button.infopress.you-pill.users-kind:hover,
 button.infopress.you-pill.users-kind[aria-expanded='true'] {

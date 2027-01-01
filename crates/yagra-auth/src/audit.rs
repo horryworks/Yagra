@@ -35,7 +35,7 @@ pub const MAX_LIMIT: i64 = 500;
 // Declared once here, the generated union reaches the WebUI and `types/api.ts::schemaEnumPins` holds
 // the runtime `as const` array against it in both directions — the mirror is deleted, not tested.
 //
-// It is also what makes the `LIKE` safe. The value bound into the query is always one of the six
+// It is also what makes the `LIKE` safe. The value bound into the query is always one of the
 // compile-time prefixes below, never the caller's text, so a `%` or `_` in the request cannot reach
 // the pattern. Taking a raw prefix would have been an injection path that `bind` does *not* close.
 
@@ -85,10 +85,6 @@ pub enum AuditAction {
 // haystack and the three source-scanning tests below start passing on nothing. That is the same
 // self-matching-needle trap `reports/guards.rs` documents from both directions.
 //
-// The trade-off taken here, stated once: a typed query field means an invalid `action=` is refused
-// by axum's `Query` rejection (plain text, naming the valid variants) rather than by the ADR-019
-// error envelope. `?limit=abc` already behaved that way. The closed union in `schema.d.ts` is worth
-// more than the envelope on a request the WebUI's own `<select>` cannot produce.
 // The wire token is the spelling `#[serde(rename_all = "lowercase")]` produces, and `from_token` is
 // **exact**, not case-insensitive: every `from_token` in this workspace is (`Severity`,
 // `NodeState`, `Direction`), and one that quietly accepted `POST` would make the vocabulary a
@@ -104,7 +100,7 @@ yagra_base::stored_enum::token_enum!(AuditAction, [
 ]);
 
 impl AuditAction {
-    /// The literal prefix of the `action` column this variant selects.
+    /// The literal prefixes of the `action` column this variant selects.
     ///
     /// `audit_mw` writes `"{method} {path}"`, so a method is its name plus a space — the space is
     /// load-bearing, or `POST` would also match a hypothetical `POSTAL`.
@@ -118,16 +114,19 @@ impl AuditAction {
     /// ⚠️ **`mcp` exists because `/mcp` does not pass through `audit_mw`.** A tool that acts records
     /// its own row as `mcp.<tool> key=value` (`mcp/tools/support.rs::record_audit`), so without this variant
     /// "what did the assistant do" is a question the log answers and the filter cannot ask.
+    ///
+    /// ⚠️ **`system` has a second prefix.** Yagra's own configuration save was written as
+    /// `config.auto_save` before `system.` existed, and a log keeps the spelling it was written in.
     #[must_use]
-    pub fn sql_prefix(self) -> &'static str {
+    pub fn sql_prefixes(self) -> &'static [&'static str] {
         match self {
-            Self::Post => "POST ",
-            Self::Put => "PUT ",
-            Self::Patch => "PATCH ",
-            Self::Delete => "DELETE ",
-            Self::Login => "auth.login",
-            Self::Mcp => "mcp.",
-            Self::System => "system.",
+            Self::Post => &["POST "],
+            Self::Put => &["PUT "],
+            Self::Patch => &["PATCH "],
+            Self::Delete => &["DELETE "],
+            Self::Login => &["auth.login"],
+            Self::Mcp => &["mcp."],
+            Self::System => &["system.", "config.auto_save "],
         }
     }
 }
@@ -254,11 +253,12 @@ fn bind_audit_filter<'q>(
 ) -> sqlx::query::Query<'q, sqlx::Postgres, sqlx::postgres::PgArguments> {
     // `LIKE ANY(array)` compares against whole patterns, so the trailing `%` that used to be
     // concatenated in SQL moves into each element here. It is still not interpolated request text:
-    // `sql_prefix` returns one of six literals.
+    // `sql_prefixes` returns literals, escaped because `_` is a wildcard to `LIKE`.
     let actions: Option<Vec<String>> = (!f.action.is_empty()).then(|| {
         f.action
             .iter()
-            .map(|a| format!("{}%", a.sql_prefix()))
+            .flat_map(|a| a.sql_prefixes())
+            .map(|p| format!("{}%", yagra_common::node_search::like_escape(p)))
             .collect()
     });
     // One iterator, unzipped — so the two arrays cannot come out different lengths, which is the
@@ -488,13 +488,14 @@ mod tests {
             "the predicate must contain no format placeholder — it is not a template"
         );
         // Two `format!`s, and neither one builds SQL from request text. The first assembles the
-        // statement out of the constant predicate; the second turns `sql_prefix()` — one of six
+        // statement out of the constant predicate; the second turns `sql_prefixes()` —
         // literals — into a `LIKE` pattern, which is a *bound value*, not part of the statement.
         // The count is asserted rather than left open so a third one has to justify itself here.
         assert_eq!(src.matches("format!(").count(), 2);
         assert!(src.contains("WHERE {AUDIT_FILTER_WHERE} ORDER BY"));
         assert!(
-            src.contains("format!(\"{}%\", a.sql_prefix())"),
+            src.contains(".flat_map(|a| a.sql_prefixes())")
+                && src.contains("format!(\"{}%\", yagra_common::node_search::like_escape(p))"),
             "the LIKE pattern must be built from the literal prefix, never from request text"
         );
         for builder in ["push_str(", "QueryBuilder"] {
@@ -556,6 +557,11 @@ mod tests {
                 "system.node.rename_from_sysname node=abc from=\"10.0.0.1\" to=\"sw-01\"",
                 Some(AuditAction::System),
             ),
+            // `api/config_save.rs::audit_auto_save`.
+            (
+                "config.auto_save node=abc save=def",
+                Some(AuditAction::System),
+            ),
             // Nothing else claims these.
             ("auth.logout", None),
             ("GET /api/v1/nodes", None),
@@ -564,7 +570,7 @@ mod tests {
             let got: Vec<_> = AuditAction::ALL
                 .iter()
                 .copied()
-                .filter(|a| action.starts_with(a.sql_prefix()))
+                .filter(|a| a.sql_prefixes().iter().any(|p| action.starts_with(p)))
                 .collect();
             match want {
                 Some(w) => assert_eq!(got, vec![*w], "{action}"),
@@ -584,7 +590,7 @@ mod tests {
             AuditAction::Delete,
         ] {
             assert!(
-                action.sql_prefix().ends_with(' '),
+                action.sql_prefixes().iter().all(|p| p.ends_with(' ')),
                 "{:?} must end with a space",
                 action
             );

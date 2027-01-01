@@ -248,10 +248,10 @@ test.describe('automatic save in the list', () => {
     await page.goto('/nodes/config-backups');
     const rows = page.locator('.dt-row');
     await expect(rows).toHaveCount(3);
-    await expect(rows.filter({ hasText: 'ymock-e4' })).toContainText('✓ Saved');
+    await expect(rows.filter({ hasText: 'ymock-e4' })).toContainText('Saved');
     await expect(rows.filter({ hasText: 'ymock-e5' })).toContainText('Waiting for test');
     // The longest reason stays on the row's one line, uncut.
-    const reason = rows.filter({ hasText: 'ymock-e1' }).getByText('✕ No confirmation from the device');
+    const reason = rows.filter({ hasText: 'ymock-e1' }).getByText('No confirmation from the device');
     const beside = rows.filter({ hasText: 'ymock-e1' }).getByRole('switch').last();
     const [a, b] = [await reason.boundingBox(), await beside.boundingBox()];
     expect(Math.abs((a?.y ?? 0) + (a?.height ?? 0) / 2 - ((b?.y ?? 99) + (b?.height ?? 0) / 2))).toBeLessThan(6);
@@ -536,7 +536,7 @@ test.describe('the two state columns', () => {
     const rows = page.locator('.dt-row');
     await expect(rows).toHaveCount(3);
     await expect(rows.filter({ hasText: 'ymock-d1' })).toContainText('Backed up');
-    await expect(rows.filter({ hasText: 'ymock-d1' })).toContainText('✕ No confirmation from the device');
+    await expect(rows.filter({ hasText: 'ymock-d1' })).toContainText('No confirmation from the device');
     await expect(rows.filter({ hasText: 'ymock-d2' })).toContainText('No login worked (5 tried)');
     await expect(rows.filter({ hasText: 'ymock-d3' })).toContainText(/at the earliest/);
 

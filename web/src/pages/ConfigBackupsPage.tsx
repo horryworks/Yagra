@@ -70,6 +70,7 @@ import {
 import { AutoSaveWhen } from './AutoSaveWhen';
 import { TryNowModal, type TryNowAsk } from '../components/NodeDetail/TryNowModal';
 import { Callout } from '../components/ui/Section';
+import { CheckIcon, CloseIcon } from '../components/ui/icons';
 import './ConfigBackupsPage.css';
 
 export function ConfigBackupsPage() {
@@ -392,11 +393,11 @@ export function ConfigBackupsPage() {
                 <span className="cfgbl-mark cfgbl-mark-busy">{t('config.saves.state.running')}</span>
               )}
               {result.kind === 'saved' && (
-                <span className="cfgbl-mark cfgbl-mark-ok">✓ {t('config.autoSave.is.saved')}</span>
+                <span className="cfgbl-mark cfgbl-mark-ok"><CheckIcon className="glyph" /> {t('config.autoSave.is.saved')}</span>
               )}
               {result.kind === 'failed' && (
                 <span className="cfgbl-mark cfgbl-mark-trouble">
-                  ✕ {t(`config.saves.failure.${result.failure}`)}
+                  <CloseIcon className="glyph" /> {t(`config.saves.failure.${result.failure}`)}
                 </span>
               )}
             </>

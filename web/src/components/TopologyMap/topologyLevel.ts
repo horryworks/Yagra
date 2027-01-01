@@ -23,7 +23,7 @@ export interface LevelCaptions {
 }
 
 /** How a folder path is joined, on a box and in the side panel alike. */
-const PATH_SEP = ' › ';
+const PATH_SEP = ' / ';
 
 /** The folders between a flat level and a node, outermost first; empty for a node directly on it. */
 function folderTrail(node: MapNode): string[] {
@@ -47,7 +47,7 @@ export function levelToGraph(level: MapLevel, captions: LevelCaptions): GraphInp
       kind: 'node' as const,
       name: n.name,
       state: n.state,
-      sub: n.folder_path.length > 0 ? `▤ ${folderTrail(n).join(PATH_SEP)}` : null,
+      sub: n.folder_path.length > 0 ? folderTrail(n).join(PATH_SEP) : null,
       rootCause: n.root_cause ?? null,
       ap: n.access_point,
       role: n.role,

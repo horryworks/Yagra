@@ -10,6 +10,13 @@
 
 ## Unreleased
 
+### Breaking changes
+- **A URL monitor no longer accepts a user name or password inside the URL** (`https://user:password@host/`).
+  Everyone who can see the node could read it. Choose the sign-in details under the monitor's credential
+  instead. Monitors that already have one go on working. To save
+  a change to one, take it out of the URL.
+  - API: such a `url` is refused with the code `url_has_credentials`.
+
 ### Improvements
 - **A maintenance window opened by an AI client shows on open screens at once.** Screens people already had
   open did not learn of a window opened with the MCP tool `open_maintenance`. Now they update within a few
@@ -17,13 +24,13 @@
 - **Unreachable has its plug on the maps and the dashboard too.** The Network map, the Geo map, and the status
   summary and site widgets drew an unreachable node with the same red dot as a critical one.
 - **The audit log can be filtered to what Yagra did by itself.** The Action filter has a new choice,
-  "Automatic (Yagra)".
+  "Automatic (Yagra)". It also finds the configurations Yagra saved on devices automatically.
   - API: the `action` filter of `GET /api/v1/audit` accepts `system`.
 - **The poller log says when a device's optical, port-type or duplex reads fail or come back empty.** These were
   written only at the `debug` level. A line is written when the result changes, not on every poll. A device that
   does not answer at all is not listed there; it has its own alert.
 - **The poller log also says when reading neighbors, addresses, VLANs, ARP, routes or the MAC address table
-  fails.** A device that has none of them is not a failure and is not listed.
+  fails or stops part-way.** A device that has none of them is not a failure and is not listed.
 - **Yagra Health shows swap.** The memory chart has a second line for swap, on a host that has any.
   - API: `GET /api/v1/system/hosts`, its `metrics/range`, and the MCP tool `get_system_health` have
     `swap_used_bytes` and `swap_total_bytes`.
@@ -33,12 +40,14 @@
   and the message bus did not.
 - **Text, icons and buttons line up better.** Most table toolbars, tabs, settings rows and check boxes were off
   by 1 to 5 pixels.
+- **Crosses, ticks, arrows, carets and gears are drawn as icons.** They were characters, so their shape and
+  height depended on the fonts of your computer.
 
 ### Security
 - **An AI explanation of an alert is shared only between people who can see the same folders.** An explanation
   is shown again for 15 minutes to anyone who asks about the same alert. Someone limited to some folders could
-  be shown one written for a person who sees the whole fleet. Two people who see different folders now each get
-  their own, so the provider may be charged twice for one alert.
+  be shown one written for a person who sees the whole fleet. Two people who see different folders, or only one
+  of whom can read the audit log, now each get their own, so the provider may be charged twice for one alert.
 - **An AI explanation no longer shows nodes outside the folders you can see.** When the cause was in such a
   folder, the explanation gave that node's name, address, log messages and configuration changes. Now it
   explains the node you asked about and says only that the cause is outside your folders. Affected nodes you
@@ -47,6 +56,12 @@
 - **An AI explanation says who changed a node only to people who can read the audit log.** Only an Admin can read
   that log, but an Operator saw the user names in an explanation. They now see when and what was changed.
   - API: `username` in the evidence's `recent_changes` is `null` for a caller without the View audit log permission.
+- **Who asked for an AI explanation is shown only to people who can read the audit log.** An explanation can be
+  shown again to another person, who then saw the name of the first one.
+  - API: `created_by` of `POST /api/v1/rca` and the MCP tool `run_rca` is `null` for a caller without that
+    permission.
+- **The password of a URL monitor is no longer written to the poller log.** A monitor whose URL has one wrote
+  the whole URL when a check failed.
 
 ## v0.3.119 — SNMP devices that answer slowly are read to the end, deleting a Meraki or Juniper Mist organization keeps other devices, and the menu shows only the screens your role can open
 

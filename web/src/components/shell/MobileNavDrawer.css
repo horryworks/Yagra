@@ -58,7 +58,6 @@
 
 .mdrawer-chevron {
   color: var(--text-tertiary);
-  font-size: var(--font-sm);
   flex: none;
 }
 

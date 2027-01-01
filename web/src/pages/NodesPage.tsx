@@ -145,7 +145,13 @@ import {
 } from '../components/NodeTree/nodeTreeReveal';
 import { sameSelection } from '../components/NodeTree/nodeTreeKeys';
 import { nodeHref, topologyMapHref } from '../lib/entityHref';
-import { ChevronsLeftIcon, ChevronsRightIcon, MoreIcon, PlusIcon } from '../components/ui/icons';
+import {
+  ChevronLeftIcon,
+  ChevronsLeftIcon,
+  ChevronsRightIcon,
+  MoreIcon,
+  PlusIcon,
+} from '../components/ui/icons';
 
 /** Stable empty per-group counts (avoids a fresh `{}` each render churning the tree memo). */
 const EMPTY_GROUP_COUNTS: Record<string, StateCounts> = {};
@@ -1644,7 +1650,8 @@ export function NodesPage() {
               className="nodes-detail-back"
               onClick={() => select(null)}
             >
-              ‹ {t('inventory.backToList')}
+              <ChevronLeftIcon className="glyph" />
+              {t('inventory.backToList')}
             </button>
           )}
           {selected?.kind === 'node' ? (

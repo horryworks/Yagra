@@ -378,7 +378,7 @@
       "mix": "Unmatched by source",
       "topSignatures": "Highest-volume signatures",
       "fleet": "fleet-wide",
-      "writeRule": "Write rule →",
+      "writeRule": "Write rule",
       "noun": "signatures",
       "searchPlaceholder": "Search signature…",
       "cols": {

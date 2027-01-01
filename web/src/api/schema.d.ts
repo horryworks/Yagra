@@ -6104,7 +6104,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Host CPU/load/memory/disk/network trends for one instance over `[from,to]` at `step`. */
+        /** Host CPU/load/memory/swap/disk/network trends for one instance over `[from,to]` at `step`. */
         get: operations["host_metric_range"];
         put?: never;
         post?: never;
@@ -16353,7 +16353,8 @@ export interface components {
             cached?: boolean;
             /** Format: uuid */
             check_id: string;
-            created_by: string;
+            /** @description Who asked for it. `null` for a caller who may not read the audit log. */
+            created_by?: string | null;
             generated_at: string;
             /** Format: uuid */
             id: string;

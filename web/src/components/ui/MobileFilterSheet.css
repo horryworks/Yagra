@@ -27,7 +27,6 @@
    "something is set here" border is not on screen — the sheet is the only place it can be said. */
 .mfilt-on {
   color: var(--accent-color);
-  font-size: 0.7em; /* ui-allow: a glyph sized against the column name it sits beside */
 }
 
 .mfilt-clear,
@@ -96,4 +95,10 @@ html[data-viewport='mobile'] .mfilt-clear {
   max-height: 70vh;
   overflow-y: auto;
   padding: var(--space-3);
+}
+
+.mfilt-on > svg {
+  width: 8px;
+  height: 8px;
+  vertical-align: calc(0.36em - 4px);
 }

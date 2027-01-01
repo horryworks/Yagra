@@ -101,15 +101,13 @@
 }
 
 /* Chevron affordance — rotates when the message is expanded. */
-.ev-card-msg > summary::after {
-  content: '⌄';
-  flex: none;
+.ev-card-msg > summary > svg {
   margin-left: auto;
   color: var(--text-tertiary);
   transition: transform 0.15s ease;
 }
 
-.ev-card-msg[open] > summary::after {
+.ev-card-msg[open] > summary > svg {
   transform: rotate(180deg);
 }
 

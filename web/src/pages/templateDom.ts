@@ -47,10 +47,24 @@ export function paintChip(chip: HTMLElement, look: ChipLook): void {
     const mark = chip.ownerDocument.createElement('span');
     mark.className = 'tpl-chip-mark';
     mark.setAttribute('aria-hidden', 'true');
-    mark.textContent = seg.hideLine ? '⊘' : '?';
+    if (seg.hideLine) mark.appendChild(noEntry(chip.ownerDocument));
+    else mark.textContent = '?';
     chip.appendChild(mark);
   }
   chip.title = `{{ ${seg.name} }}${look.isOptional(seg.name) ? ` — ${look.missingNote(seg)}` : ''}`;
+}
+
+/** A circle with a line across: the line goes away when this value is missing. Drawn, not typed. */
+function noEntry(doc: Document): SVGElement {
+  const NS = 'http://www.w3.org/2000/svg';
+  const svg = doc.createElementNS(NS, 'svg');
+  for (const [k, v] of Object.entries({ viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', class: 'glyph' }))
+    svg.setAttribute(k, v);
+  const path = doc.createElementNS(NS, 'path');
+  path.setAttribute('stroke-width', '2.4');
+  path.setAttribute('d', 'M20.5 12a8.5 8.5 0 1 1-17 0 8.5 8.5 0 0 1 17 0zM6 18L18 6');
+  svg.appendChild(path);
+  return svg;
 }
 
 /** A tag element for one variable. */

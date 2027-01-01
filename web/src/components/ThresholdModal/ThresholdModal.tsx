@@ -50,6 +50,7 @@ import { Segmented } from '../ui/Segmented';
 import { MultiSelectList } from '../ui/MultiSelectList';
 import { useEntityNames } from '../ui/entityNames';
 import { groupOptions } from '../../lib/nodeTree';
+import { CloseIcon } from '../ui/icons';
 
 /** The target control for the level the operator has chosen.
  *
@@ -130,7 +131,7 @@ function ScopeIdField({
                     onClick={() => onChange(form.scopeIds.filter((s) => s !== id))}
                     aria-label={t('thresholds.addModal.removeTarget', { name: nodeName(id) })}
                   >
-                    ×
+                    <CloseIcon className="glyph" />
                   </button>
                 </li>
               ))}

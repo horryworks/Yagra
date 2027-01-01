@@ -27,7 +27,7 @@
 //! What is deliberately *not* here: interface lists, full metric series, and configuration bodies.
 //! They are large, and the timeline already carries the part that moved.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::fmt::Write as _;
 use std::net::IpAddr;
 
@@ -58,7 +58,7 @@ const MAX_TAGS: usize = 8;
 /// Exactly what the model was shown about the incident, so an answer can be checked rather than
 /// trusted (ADR-029). Stored beside the answer; also what makes a bad answer reviewable later.
 //  Below the doc line: a schema's doc text is published verbatim to API clients, so keep the
-//  gathering rules (the three in the module docs) out of it.
+//  gathering rules (in the module docs) out of it.
 #[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
 pub struct IncidentContext {
     /// When the context was assembled (Unix seconds), so the prompt can express ages rather than
@@ -86,22 +86,21 @@ pub struct IncidentContext {
 }
 
 impl IncidentContext {
-    /// A canonical rendering of the *evidence*, used as the cache key for a generated report.
+    /// A canonical rendering of the *evidence*, kept with a generated report as `context_digest`: what
+    /// the explanation was asked about. (It was the cache key until ADR-172 decision 3.)
     ///
     /// Two things are deliberately left out, and both matter.
     ///
     /// **When the context was built.** `generated_at_s` and `window_secs` are properties of the
-    /// request, not of the incident. Including them would make every click a cache miss, which is
-    /// the entire failure this key exists to prevent: an operator reopening the same modal would be
-    /// billed again for a differently-worded answer to an identical question.
+    /// request, not of the incident. With them, two requests about the same incident would never
+    /// record the same digest.
     ///
     /// **Anomaly scores.** A signal's `severity` is recomputed over a window that slides with the
     /// clock, so it wobbles slightly between two calls about the same outage. Its `at_s`, `kind` and
-    /// `label` do not. Keying on the wobble would defeat the cache without changing what the model
-    /// is actually told.
+    /// `label` do not.
     ///
     /// Everything that *would* change the answer is in: a new dependent, a new log line, a
-    /// configuration change, a different node. So an incident that grows correctly misses the cache.
+    /// configuration change, a different node. So an incident that grows is recorded as different.
     #[must_use]
     pub fn fingerprint(&self) -> String {
         // Versioned so a future change to what goes in invalidates old keys rather than colliding
@@ -147,8 +146,7 @@ impl IncidentContext {
 ///
 /// ⚠️ **ADR-135 inc. 2 changed every fingerprint once.** The labels used to render as `k=v` pairs;
 /// a stored RCA result from before that no longer matches a new one for the same incident, so an
-/// incident already explained is explained — and paid for — a second time. One-off, and there is
-/// no migration for it: the fingerprint is a cache key, not a record.
+/// old report's digest cannot be compared with a new one's.
 fn fp_node(n: &NodeFacts) -> String {
     let tags = n.tags.join(",");
     format!(
@@ -284,7 +282,7 @@ pub struct Viewer<'a> {
 ///
 /// Resolves the root cause first (rule 1 in the module docs), then gathers around *that* node.
 ///
-/// **Only what the caller may see is read**, and `viewer` answers that. A cause they
+/// **Only what the caller may see is returned**, and `viewer` answers that. A cause they
 /// may not see is not hopped to: the node that was asked about is described instead, and
 /// [`IncidentContext::cause_outside_scope`] says why. This bounds the prompt and the evidence shown
 /// to the reader alike (ADR-172 increment 2).
@@ -367,7 +365,9 @@ pub async fn gather(
             crate::inventory::tagres::TagResolver::empty()
         }
     };
-    let dependents = roll_up_dependents(&active, root_id, &names_of(src, &active).await, visible);
+    let under = rolled_up_under(&active, root_id, visible);
+    let names = names_of(src, &under.to_name).await;
+    let dependents = under.named(&names);
     let timeline = src
         .analysis
         .incident_signals(
@@ -427,58 +427,62 @@ fn alert_facts(a: &Alert, asked_about: Option<String>) -> AlertFacts {
     }
 }
 
-/// Resolve the names of every node carrying an active alert, in one query rather than one per
-/// dependent — a cascade can be thousands of alerts and this runs on an operator's click.
-async fn names_of(src: &Sources<'_>, active: &[Alert]) -> BTreeMap<Uuid, String> {
-    let mut ids: Vec<Uuid> = active
-        .iter()
-        .filter_map(|a| Some(uuid_of(a.node()?)))
-        .collect();
-    ids.sort_unstable();
-    ids.dedup();
-    // Unrestricted: `active` is the whole fleet's. `roll_up_dependents` decides which of these
-    // names the caller may be shown.
+/// The names of `ids`, in one query: this runs on an operator's click.
+async fn names_of(src: &Sources<'_>, ids: &[Uuid]) -> BTreeMap<Uuid, String> {
+    // Unrestricted: `rolled_up_under` already left out what the caller may not see.
     src.nodes
-        .node_names(None, &ids)
+        .node_names(None, ids)
         .await
         .unwrap_or_default()
         .into_iter()
         .collect()
 }
 
-/// Collect the alerts rolled up under `root`, naming the first [`MAX_NAMED_DEPENDENTS`].
+/// The nodes rolled up under one cause: which to name, and how many there are.
+struct RolledUp {
+    to_name: Vec<Uuid>,
+    total: usize,
+}
+
+impl RolledUp {
+    /// An id whose name is not known stands for itself, so no dependent is dropped.
+    fn named(self, names: &BTreeMap<Uuid, String>) -> Dependents {
+        let mut named: Vec<String> = self
+            .to_name
+            .iter()
+            .map(|id| names.get(id).cloned().unwrap_or_else(|| id.to_string()))
+            .collect();
+        named.sort();
+        Dependents {
+            named,
+            total: self.total,
+        }
+    }
+}
+
+/// Collect the nodes rolled up under `root`, choosing the first [`MAX_NAMED_DEPENDENTS`] to name.
 ///
 /// A dependent the caller may not see is counted and never named, so the size of the outage stays
 /// true without saying which nodes are in it.
 ///
 /// Pure so the truncation behaviour is testable: `total` must keep counting past the cap, because
 /// "20 dependents" and "20 of 380 dependents" describe very different outages.
-fn roll_up_dependents(
-    active: &[Alert],
-    root: NodeId,
-    names: &BTreeMap<Uuid, String>,
-    visible: impl Fn(NodeId) -> bool,
-) -> Dependents {
-    let mut named: Vec<String> = Vec::new();
-    let mut seen: Vec<NodeId> = Vec::new();
-    let mut total = 0;
+fn rolled_up_under(active: &[Alert], root: NodeId, visible: impl Fn(NodeId) -> bool) -> RolledUp {
+    // One entry per node, not per check — a node with three failing checks is one dependent.
+    let mut seen: HashSet<NodeId> = HashSet::new();
+    let mut to_name = Vec::new();
     for a in active.iter().filter(|a| a.root_cause == Some(root)) {
         // Node subjects only: a dependent is a node rolled up under `root`, and only nodes are
         // vertices in the link graph that produced `root_cause`.
         let Some(node) = a.node() else { continue };
-        // One entry per node, not per check — a node with three failing checks is one dependent.
-        if seen.contains(&node) {
-            continue;
-        }
-        seen.push(node);
-        total += 1;
-        if named.len() < MAX_NAMED_DEPENDENTS && visible(node) {
-            let id = uuid_of(node);
-            named.push(names.get(&id).cloned().unwrap_or_else(|| id.to_string()));
+        if seen.insert(node) && to_name.len() < MAX_NAMED_DEPENDENTS && visible(node) {
+            to_name.push(uuid_of(node));
         }
     }
-    named.sort();
-    Dependents { named, total }
+    RolledUp {
+        to_name,
+        total: seen.len(),
+    }
 }
 
 /// Recent audited config changes mentioning this node.
@@ -553,6 +557,15 @@ mod tests {
             snmp_failure: None,
             grouped: Vec::new(),
         }
+    }
+
+    fn roll_up_dependents(
+        active: &[Alert],
+        root: NodeId,
+        names: &BTreeMap<Uuid, String>,
+        visible: impl Fn(NodeId) -> bool,
+    ) -> Dependents {
+        rolled_up_under(active, root, visible).named(names)
     }
 
     // ── Rule 2: credentials cannot reach a prompt ────────────────────────────────────────────

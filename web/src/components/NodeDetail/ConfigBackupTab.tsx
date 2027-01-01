@@ -26,7 +26,7 @@ import { LoadGate } from '../ui/LoadGate';
 import { ActionMenu } from '../ui/ActionMenu';
 import { Button } from '../ui/Button';
 import { IconButton } from '../ui/IconButton';
-import { MoreIcon } from '../ui/icons';
+import { CheckIcon, CloseIcon, MoreIcon } from '../ui/icons';
 import { Segmented } from '../ui/Segmented';
 import { Field, Select } from '../ui/Field';
 import { FieldGroup } from '../ui/FormLayout';
@@ -859,12 +859,13 @@ function AutoSaveResultText({ result }: { result: AutoSaveResult }) {
     case 'saved':
       return (
         <span className="cfgb-tone-ok">
-          {t('config.autoSave.saved', { at: formatExactTime(result.at) })}
+          <CheckIcon className="glyph" /> {t('config.autoSave.saved', { at: formatExactTime(result.at) })}
         </span>
       );
     case 'failed':
       return (
         <span className="cfgb-tone-bad">
+          <CloseIcon className="glyph" />{' '}
           {t('config.autoSave.failed', {
             at: formatExactTime(result.at),
             why: t(`config.saves.failure.${result.failure}`),

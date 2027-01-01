@@ -104,11 +104,23 @@ pub struct RcaReport {
     #[schema(value_type = ReportBody)]
     pub body: serde_json::Value,
     pub generated_at: String,
-    pub created_by: String,
+    /// Who asked for it. `null` for a caller who may not read the audit log.
+    pub created_by: Option<String>,
     /// Whether this response came from the cache rather than a fresh call. Not a column — it
     /// describes *this* delivery of the report, not the report.
     #[serde(default)]
     pub cached: bool,
+}
+
+impl RcaReport {
+    /// The report as one caller may read it: only somebody who reads the audit log learns who asked.
+    #[must_use]
+    pub(super) fn for_reader(mut self, reads_audit: bool) -> Self {
+        if !reads_audit {
+            self.created_by = None;
+        }
+        self
+    }
 }
 
 /// A report's contents: the answer, the evidence it was grounded in, and the language it was

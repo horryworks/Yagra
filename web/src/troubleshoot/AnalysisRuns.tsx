@@ -14,6 +14,7 @@ import { useTranslation } from 'react-i18next';
 import { ListToolbar } from '../components/ui/ListToolbar';
 import { DataTable, type Column } from '../components/ui/DataTable';
 import { Button } from '../components/ui/Button';
+import { ArrowRightIcon } from '../components/ui/icons';
 import { columnLabels } from '../lib/listToolbar';
 import { useClientFilters } from '../lib/useClientFilters';
 import { useClientSort } from '../lib/useClientSort';
@@ -116,7 +117,7 @@ function RunAction({ job }: { job: AnalysisJob }) {
   if (job.state === 'done') {
     return (
       <button className="ts-linkbtn ts-run-link" onClick={view}>
-        {t('actions.view')} {'→'}
+        {t('actions.view')} <ArrowRightIcon className="glyph" />
       </button>
     );
   }

@@ -34,6 +34,7 @@ import { FormError, FormFooter } from '../ui/FormFooter';
 import { Field, TextInput, Select } from '../ui/Field';
 import { FieldGroup, FieldRow, Fields } from '../ui/FormLayout';
 import { IconButton } from '../ui/IconButton';
+import { CloseIcon } from '../ui/icons';
 import './GroupModal.css';
 
 /** Add/edit a group: name, type, and parent (parent doubles as 'move'). */
@@ -239,7 +240,7 @@ export function GroupModal({
                       }))
                     }
                   >
-                    ✕
+                    <CloseIcon className="glyph" />
                   </IconButton>
                 </li>
               ))}
@@ -303,7 +304,7 @@ export function GroupModal({
                 onClick={() => setPrefixRows(prefixRows.filter((_, j) => j !== i))}
                 aria-label={t('group.prefixRemove')}
               >
-                ✕
+                <CloseIcon className="glyph" />
               </Button>
             </div>
           ))}

@@ -383,8 +383,7 @@ pub fn secret_hash(secret: &str) -> String {
 }
 
 /// Outcome of handling one callout request. `response_jwt` is always present (an approval or a signed
-/// rejection) so the caller can always reply.
-#[derive(Debug)]
+/// rejection) so the caller can always reply. No `Debug`: the token in it is a credential.
 pub struct Handled {
     pub response_jwt: String,
     pub decision: Decision,

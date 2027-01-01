@@ -10,6 +10,7 @@ import { TextInput } from '../components/ui/Field';
 import { Modal } from '../components/ui/Modal';
 import { useLayoutStoreContext } from './layoutStoreHook';
 import { isImeComposing } from '../lib/ime';
+import { CloseIcon, EditIcon } from '../components/ui/icons';
 import './BoardTabs.css';
 
 export function BoardTabs({ editing }: { editing: boolean }) {
@@ -85,7 +86,7 @@ export function BoardTabs({ editing }: { editing: boolean }) {
                   title={t('boardTabs.renameTitle')}
                   onClick={() => startRename(b.id, b.name)}
                 >
-                  ✎
+                  <EditIcon className="glyph" />
                 </button>
                 <button
                   type="button"
@@ -99,7 +100,7 @@ export function BoardTabs({ editing }: { editing: boolean }) {
                       : setConfirmRemove({ id: b.id, name: b.name })
                   }
                 >
-                  ×
+                  <CloseIcon className="glyph" />
                 </button>
               </>
             )}

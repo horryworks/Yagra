@@ -162,7 +162,7 @@ pub async fn run_auth_callout(
             }),
         };
         let expected = match material.as_ref().map(|m| &m.auth) {
-            Some(crate::fleet::pollers::PollerAuth::Token(hash)) => Expected::TokenHash(hash),
+            Some(crate::fleet::pollers::PollerAuth::TokenHash(hash)) => Expected::TokenHash(hash),
             Some(crate::fleet::pollers::PollerAuth::Bootstrap) => {
                 Expected::Shared(&bootstrap_secret)
             }

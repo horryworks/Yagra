@@ -77,8 +77,6 @@
   border-radius: var(--radius-sm);
   background: none;
   color: var(--text-tertiary);
-  font-size: var(--font-md);
-  line-height: 1;
   cursor: pointer;
   transition: background var(--transition), color var(--transition);
 }
@@ -145,8 +143,6 @@
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text-tertiary);
-  font-size: var(--font-md);
-  line-height: 1;
   cursor: nwse-resize;
   opacity: 0.55;
   touch-action: none; /* pointer-driven resize — suppress scroll/zoom gestures on the grip */

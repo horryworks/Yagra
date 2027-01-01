@@ -22,7 +22,7 @@ import { AnchoredPopover } from '../components/ui/AnchoredPopover';
 import { focusPopoverTrigger } from '../components/ui/focusPopoverTrigger';
 import { Button } from '../components/ui/Button';
 import { ClearFilters } from '../components/ui/ClearFilters';
-import { FunnelIcon, PinIcon } from '../components/ui/icons';
+import { CloseIcon, FunnelIcon, PinIcon } from '../components/ui/icons';
 import {
   decodeSet,
   toggleSetValue,
@@ -314,7 +314,7 @@ export function InventoryFilterChips(p: InventoryFilterProps) {
               title={t('inventory.chips.remove', { name })}
               onClick={() => remove(c)}
             >
-              ✕
+              <CloseIcon className="glyph" />
             </button>
           </span>
         );

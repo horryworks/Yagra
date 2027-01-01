@@ -206,11 +206,6 @@ const INFO_NOT_A_TIP: Record<string, string> = {
   'troubleshoot:findings.severity.info': 'the label of the `info` finding severity',
 };
 
-/** `▸` allowed on purpose, with the reason (G9). Checked both ways. */
-const POINTER_ALLOWED: Record<string, string> = {
-  'system:meraki.devices.underNetwork': 'a breadcrumb format, {{folder}} ▸ {{network}}',
-};
-
 /** Files allowed a static hint, with the reason (G10). Checked both ways. Empty since Inc.24: the
  *  57 hints left then became a suffix or placeholder in the box, a label, an ⓘ, a link, a
  *  `FieldError`, a `form-warning` before a click, or a `form-status` line drawn from state. */
@@ -475,11 +470,9 @@ describe('G9: a pointer to another screen is a link, not a spelled-out menu path
     expect(pointerKeys(fake)).toEqual(['x:a', 'x:b']);
   });
 
-  it('the strings with ▸ are exactly the allowed ones', () => {
-    const found = pointerKeys(locales);
-    // The allowed breadcrumb is itself a hit, so an empty answer means the walk read nothing.
-    expect(found.length).toBeGreaterThan(0);
-    expect(found).toEqual(Object.keys(POINTER_ALLOWED).sort());
+  it('no string has a ▸', () => {
+    expect(Object.keys(locales).length).toBeGreaterThan(5);
+    expect(pointerKeys(locales)).toEqual([]);
   });
 });
 

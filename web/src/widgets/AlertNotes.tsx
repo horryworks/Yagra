@@ -11,6 +11,7 @@ import { EntityName } from '../components/ui/EntityName';
 import { noteKey, type AlertNote } from '../lib/alertNotes';
 import { nodeHref } from '../lib/entityHref';
 import { formatTimestamp } from '../lib/format';
+import { ArrowLeftIcon } from '../components/ui/icons';
 import './AlertNotes.css';
 
 export function AlertNotes({
@@ -33,8 +34,8 @@ export function AlertNotes({
         // Another node's outage is the cause (ADR-236). The name opens that node.
         // The whole note in `title`, for when the stacked column cuts a long name.
         return (
-          <span className="alertrow-cause muted" title={`← ${nodeName(n.nodeId)}`}>
-            ← <EntityName name={nodeName(n.nodeId)} id={n.nodeId} to={nodeHref(n.nodeId)} />
+          <span className="alertrow-cause muted" title={nodeName(n.nodeId)}>
+            <ArrowLeftIcon className="glyph" /> <EntityName name={nodeName(n.nodeId)} id={n.nodeId} to={nodeHref(n.nodeId)} />
           </span>
         );
       case 'self':

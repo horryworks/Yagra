@@ -8,6 +8,7 @@
 
 import type { ReactNode } from 'react';
 import { cx, isShown } from './space';
+import { ChevronRightIcon } from './icons';
 import './Section.css';
 
 /** A heading inside a section (or above a table in one), with actions on the right. */
@@ -92,7 +93,10 @@ export function Disclosure({
       open={open ?? defaultOpen}
       onToggle={(e) => onToggle?.(e.currentTarget.open)}
     >
-      <summary className="ui-disclosure-summary">{summary}</summary>
+      <summary className="ui-disclosure-summary">
+        <ChevronRightIcon className="glyph" />
+        {summary}
+      </summary>
       <div className="ui-disclosure-body">{children}</div>
     </details>
   );

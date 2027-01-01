@@ -58,6 +58,7 @@ import {
   type VpnNodeSeries,
 } from './vpnSessions';
 import { isImeComposing } from '../../lib/ime';
+import { CloseIcon } from '../../components/ui/icons';
 
 /** Trailing window for the chart (last 6 hours).
  *
@@ -429,12 +430,12 @@ export function VpnSessionsSettings({ instance, setSettings }: WidgetProps) {
               <span className="vpnsess-name">{n.nodeName ?? n.nodeId}</span>
               <button
                 type="button"
-                className="vpnsess-rm"
+                className="vpnsess-rm glyph-btn"
                 aria-label={t('widgets.vpnSessions.removeAria')}
                 title={t('widgets.vpnSessions.removeAria')}
                 onClick={() => remove(n)}
               >
-                ✕
+                <CloseIcon className="glyph" />
               </button>
             </li>
           ))}

@@ -15,7 +15,7 @@
       "filterBy": "{{pool}} のポーラーだけを表示",
       "clearFilter": "この絞り込みを解除",
       "menuLabel": "{{pool}} の操作",
-      "createButton": "＋ プールを作成",
+      "createButton": "+ プールを作成",
       "createTitle": "ポーラープールを作成",
       "createConfirm": "作成",
       "nameLabel": "名前",
@@ -949,7 +949,7 @@
       },
       "allStates": "すべての状態",
       "notWatched": "監視対象外",
-      "underNetwork": "{{folder}} ▸ {{network}}",
+      "underNetwork": "{{folder}} / {{network}}",
       "treeRoot": "ツリー直下",
       "noun_other": "デバイス",
       "empty": "デバイスはまだありません。最初の同期が成功すると表示されます。"

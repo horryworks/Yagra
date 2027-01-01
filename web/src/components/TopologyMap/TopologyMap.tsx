@@ -17,7 +17,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { stateColorVar, stateLabel } from '../../lib/format';
-import { SvgPlug } from '../ui/StatusDot';
+import { SvgPlug, SvgPlugDisc } from '../ui/StatusDot';
 import { stateMark } from '../ui/statusMark';
 import { useStoredMapView } from '../../lib/storedMapView';
 import { useMapViewStore, type MapViewKey } from '../../store';
@@ -41,7 +41,7 @@ import {
 } from './placement';
 import { isUndoKey } from './placementHistory';
 import { MOUSE_DRAG_DISTANCE_PX } from '../ui/sortableOrder';
-import { EditIcon, GridDotsIcon, MinusIcon, PinIcon, PlusIcon, WifiIcon } from '../ui/icons';
+import { EditIcon, FolderIcon, GridDotsIcon, MinusIcon, PinIcon, PlusIcon, WifiIcon } from '../ui/icons';
 import { consumeEscape, escapeClearsSelection } from '../../lib/escapeDismiss';
 import './TopologyMap.css';
 
@@ -92,6 +92,9 @@ function Box({
   if (node.ap) return <AccessPoint {...own} cls={cls} />;
   const external = node.kind === 'external';
   const nameY = node.sub ? node.h / 2 - 3 : node.h / 2 + 4;
+  // A node's second line is the folder it is filed in, so a folder is drawn before it.
+  const inFolder = node.kind === 'node' && !!node.sub;
+  const subX = external ? 12 : LABEL_X + (inFolder ? 15 : 0);
   return (
     <g
       className={cls}
@@ -131,9 +134,12 @@ function Box({
       <text className="topomap-label" x={external ? 12 : LABEL_X} y={nameY}>
         {fitLabel(node.name, node.w, external ? 12 : LABEL_X)}
       </text>
+      {inFolder && (
+        <FolderIcon x={LABEL_X} y={nameY + 7} width={12} height={12} style={{ color: 'var(--text-secondary)' }} />
+      )}
       {node.sub && (
-        <text className="topomap-sub" x={external ? 12 : LABEL_X} y={nameY + 17}>
-          {fitLabel(node.sub, node.w, external ? 12 : LABEL_X)}
+        <text className="topomap-sub" x={subX} y={nameY + 17}>
+          {fitLabel(node.sub, node.w, subX)}
         </text>
       )}
     </g>
@@ -177,10 +183,7 @@ function AccessPoint(props: BoxProps & { cls: string }) {
       <WifiIcon x={-12} y={-13} width={24} height={24} style={{ color }} />
       {/* On the rim, because the Wi-Fi mark is what says this is an access point (ADR-276). */}
       {stateMark(node.state) === 'plug' && (
-        <>
-          <circle className="plug-disc" cx={r * 0.8} cy={-r * 0.8} r={10} />
-          <SvgPlug cx={r * 0.8} cy={-r * 0.8} size={14} />
-        </>
+        <SvgPlugDisc cx={r * 0.8} cy={-r * 0.8} r={10} />
       )}
       {pinned && <PinIcon className="topomap-pin" x={-r - 18} y={-r} width={13} height={13} />}
       <text className="topomap-label" textAnchor="middle" y={nameY}>

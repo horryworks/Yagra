@@ -42,7 +42,14 @@ import { DataTable, type Column } from '../components/ui/DataTable';
 import { useClientFilters } from '../lib/useClientFilters';
 import { useClientSort } from '../lib/useClientSort';
 import { pollerFilters } from './pollerFilters';
-import { FunnelIcon, GripIcon, TrashIcon, WarningIcon } from '../components/ui/icons';
+import {
+  CloseIcon,
+  FunnelIcon,
+  GripIcon,
+  MoreIcon,
+  TrashIcon,
+  WarningIcon,
+} from '../components/ui/icons';
 import { ActionMenu } from '../components/ui/ActionMenu';
 import {
   dateOnly,
@@ -154,7 +161,7 @@ function PoolCard({
                 className="pool-menu"
                 trigger={(props) => (
                   <button type="button" className="pool-menu-btn" aria-label={t('pollers.pool.menuLabel', { pool: pool.pool })} {...props}>
-                    ⋮
+                    <MoreIcon className="glyph" />
                   </button>
                 )}
               />
@@ -1740,7 +1747,7 @@ export function PollersPage() {
                       className="pool-filter-chip-x"
                       onClick={() => togglePool(name)}
                     >
-                      ×
+                      <CloseIcon className="glyph" />
                     </IconButton>
                   </span>
                 ))}

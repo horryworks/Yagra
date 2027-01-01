@@ -1285,12 +1285,12 @@
       "controllerImported": "この AP は {{controller}} が管理していて、別のアドレスですでにノードになっています。",
       "addFromController": "{{controller}} の AP として追加",
       "meraki": "このノードは Meraki 組織 {{org}} にあります。",
-      "openOrg": "{{org}} を開く →",
+      "openOrg": "{{org}} を開く",
       "apHint": "スタンドアロン AP は、SNMP が答えればここで追加できます。",
       "apNoAnswer": "どの認証情報にも応答しませんでした。<ctl>無線コントローラーをノードとして追加</ctl>するか、<mer>Meraki 組織を登録</mer>してください。",
       "done": "{{name}} として監視を開始しました。",
       "doneBare": "監視を開始しました。",
-      "openNode": "ノードを開く →",
+      "openNode": "ノードを開く",
       "errAp": "AP を追加できませんでした。",
       "credsOrder": {
         "info": "自動検出はこの順に試します。チェックは次のスキャンにも残り、順は残りません。"
@@ -1659,8 +1659,8 @@
       "devices_other": "{{count}} 台",
       "confirmLabel": "オンにする",
       "none": "まだ保存していません",
-      "saved": "✓ {{at}} に保存",
-      "failed": "✕ {{at}} に失敗 · {{why}}",
+      "saved": "{{at}} に保存",
+      "failed": "{{at}} に失敗 · {{why}}",
       "factOn": "自動保存オン",
       "err": "自動保存を切り替えられませんでした"
     },

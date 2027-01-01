@@ -665,7 +665,7 @@
     "none": "（なし）",
     "noSnmp": "SNMP なし",
     "sysObjectIdTitle": "sysObjectID",
-    "matchedSuffix": " ✓ 一致",
+    "matchedSuffix": "（一致）",
     "importSelectedCount": "{{count}} 件の監視を開始",
     "importSelectedNone": "選択項目の監視を開始",
     "importInProgress": "監視を開始中…",
@@ -758,6 +758,6 @@
       "scan": "範囲をスキャン",
       "unregistered": "未登録のノード"
     },
-    "manageCreds": "認証情報を管理 →"
+    "manageCreds": "認証情報を管理"
   }
 }

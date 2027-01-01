@@ -15,6 +15,7 @@ import { eventFilters, type SearchSemantics } from './eventFilterSpec';
 import { MessageCell, type MessageHighlight } from './MessageCell';
 import { Marked } from '../ui/Marked';
 import { ACTION_TONE } from './eventTone';
+import { ChevronDownIcon } from '../ui/icons';
 import './eventColumns.css';
 
 /** Build the event-log columns. `nodeName` resolves a node_id → human name (from useEntityNames);
@@ -120,6 +121,7 @@ export function eventCard(
       <details className="ev-card-msg">
         <summary>
           <span className="ev-card-msg-preview mono">{r.message || '—'}</span>
+          <ChevronDownIcon className="glyph" />
         </summary>
         <div className="ev-card-msg-full mono">
           <Marked text={r.message} highlight={opts?.highlight} />

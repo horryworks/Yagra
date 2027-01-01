@@ -24,6 +24,7 @@ import {
 } from '../../lib/modalSize';
 import { useViewportMode } from '../../lib/viewport';
 import { usePrefsStore } from '../../prefs';
+import { CloseIcon } from './icons';
 import './Modal.css';
 
 interface Props {
@@ -243,8 +244,8 @@ export function Modal({ title, onClose, footer, size = 'default', resizeId, chil
           <h2 className="modal-title" id={titleId}>
             {title}
           </h2>
-          <button className="modal-close" onClick={onClose} aria-label={t('actions.close')}>
-            ×
+          <button className="modal-close glyph-btn" onClick={onClose} aria-label={t('actions.close')}>
+            <CloseIcon className="glyph glyph-lg" />
           </button>
         </div>
         <div className="modal-body">{children}</div>

@@ -136,7 +136,7 @@
     },
     "revokeWarning": "Saving this signs out every directory account and stops directory sign-in."
   },
-  "redirectUriMismatch": "⚠️ A saved SSO redirect URI does not match this address, so sign-in fails at the callback.",
+  "redirectUriMismatch": "A saved SSO redirect URI does not match this address, so sign-in fails at the callback.",
   "redirectFix": {
     "title": "How to fix it",
     "s1": "Edit the provider below and set its redirect URI to <c>{{uri}}</c>.",

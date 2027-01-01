@@ -47,6 +47,7 @@ import {
   groupMapHeightFromDrag,
   groupMapHeightFromKey,
 } from './groupMapHeight';
+import { ChevronDownIcon, ChevronRightIcon, CloseIcon } from '../ui/icons';
 
 interface Props {
   groupId: string;
@@ -85,7 +86,7 @@ export function GroupMapSection({ groupId, onOpenNode, onOpenGroup }: Props) {
             aria-controls={bodyId}
             onClick={toggle}
           >
-            <span aria-hidden="true">{collapsed ? '▸' : '▾'}</span>
+            {collapsed ? <ChevronRightIcon className="glyph" /> : <ChevronDownIcon className="glyph" />}
             <span>{t('groupDetail.map.title')}</span>
           </button>
         }
@@ -138,12 +139,12 @@ function ActiveSearchChip({ mq, writeMq }: { mq: string; writeMq: (value: string
       <span className="nd-grpmap-chip-t">{label}</span>
       <button
         type="button"
-        className="nd-grpmap-chip-x"
+        className="nd-grpmap-chip-x glyph-btn"
         aria-label={t('groupDetail.map.searchClear')}
         title={t('groupDetail.map.searchClear')}
         onClick={() => writeMq('')}
       >
-        ✕
+        <CloseIcon className="glyph" />
       </button>
     </span>
   );

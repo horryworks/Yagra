@@ -240,7 +240,7 @@ pub(crate) struct HostMetricRange {
     network: HostNetworkRange,
 }
 
-/// Host CPU/load/memory/disk/network trends for one instance over `[from,to]` at `step`.
+/// Host CPU/load/memory/swap/disk/network trends for one instance over `[from,to]` at `step`.
 #[utoipa::path(
     get, path = "/api/v1/system/hosts/{instance}/metrics/range", tag = "system",
     params(
@@ -472,6 +472,23 @@ mod tests {
     }
 
     #[test]
+    fn a_host_reports_its_swap() {
+        let sample = HostSample {
+            swap_used_bytes: 3,
+            swap_total_bytes: 8,
+            ..HostSample::default()
+        };
+        let v = serde_json::to_value(host_info("core", "core", None, true, Some(&sample)))
+            .expect("serializes");
+        assert_eq!(
+            (&v["swap_used_bytes"], &v["swap_total_bytes"]),
+            (&3.into(), &8.into())
+        );
+        let v = serde_json::to_value(host_info("core", "core", None, true, None)).expect("ok");
+        assert!(v["swap_used_bytes"].is_null() && v["swap_total_bytes"].is_null());
+    }
+
+    #[test]
     fn a_host_with_no_sample_yet_still_lists() {
         // Otherwise a poller that has just come up is invisible in the selector until its first
         // sample, which reads as "that host is gone".
@@ -510,6 +527,9 @@ mod tests {
                 network[series].is_array(),
                 "{series} missing from {network}"
             );
+        }
+        for series in ["swap_used_bytes", "swap_total_bytes"] {
+            assert!(json[series].is_array(), "{series} missing from {json}");
         }
     }
 }

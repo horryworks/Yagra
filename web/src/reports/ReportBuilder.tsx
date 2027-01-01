@@ -29,6 +29,7 @@ import {
   newSection,
   sanitizeSpec,
 } from './types';
+import { CloseIcon } from '../components/ui/icons';
 
 interface Props {
   catalog: ReportSectionDef[];
@@ -211,11 +212,11 @@ export function ReportBuilder({ catalog, definition, onClose, onSaved }: Props) 
                   </Inline>
                   <div className="rp-actions">
                     <button
-                      className="rb-icon"
+                      className="rb-icon glyph-btn"
                       aria-label={t('builder.removeSection')}
                       onClick={() => removeSection(i)}
                     >
-                      ×
+                      <CloseIcon className="glyph" />
                     </button>
                   </div>
                 </div>

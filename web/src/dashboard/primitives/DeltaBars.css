@@ -48,6 +48,5 @@
 }
 
 .deltabar-arrow {
-  font-size: var(--font-xs);
   color: var(--text-secondary);
 }

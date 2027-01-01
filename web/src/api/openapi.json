@@ -29422,7 +29422,7 @@
         "tags": [
           "system"
         ],
-        "summary": "Host CPU/load/memory/disk/network trends for one instance over `[from,to]` at `step`.",
+        "summary": "Host CPU/load/memory/swap/disk/network trends for one instance over `[from,to]` at `step`.",
         "operationId": "host_metric_range",
         "parameters": [
           {
@@ -52630,8 +52630,7 @@
           "model",
           "summary",
           "body",
-          "generated_at",
-          "created_by"
+          "generated_at"
         ],
         "properties": {
           "body": {
@@ -52647,7 +52646,11 @@
             "format": "uuid"
           },
           "created_by": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Who asked for it. `null` for a caller who may not read the audit log."
           },
           "generated_at": {
             "type": "string"

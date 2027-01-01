@@ -47,6 +47,7 @@ import { SectionHead } from '../ui/Section';
 import { Stack } from '../ui/Page';
 import { membersTrailer, type MemberFetch } from './groupMembers';
 import { LocalTimeParts } from './LocalTimeParts';
+import { ChevronDownIcon } from '../ui/icons';
 import './NodeDetail.css';
 import './GroupDetail.css';
 
@@ -236,7 +237,8 @@ export function GroupDetail({
                       ]}
                       trigger={(p) => (
                         <Button {...p} variant="outline">
-                          {t('group.sort')} ▾
+                          {t('group.sort')}
+                          <ChevronDownIcon />
                         </Button>
                       )}
                     />

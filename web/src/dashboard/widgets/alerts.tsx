@@ -27,6 +27,7 @@ import { usePolled } from '../usePolled';
 import { alertHistoryHourDrill, alertsDrill, nodeDrill } from './drill';
 import { bucketAlertsByHour, calendarMatrix, severityCounts } from './util';
 import { SEVERITIES } from '../../types/api';
+import { ArrowRightIcon } from '../../components/ui/icons';
 
 const HOUR_LABELS = Array.from({ length: 24 }, (_, h) => (h % 6 === 0 ? String(h) : ''));
 
@@ -175,9 +176,8 @@ export function RecentStateChangesWidget() {
             {row.name}
           </DrillLink>
           <span className="dwl-sub muted">
-            {row.resolved
-              ? `→ ${t('widgets.recentChanges.recovered')}`
-              : `→ ${stateLabel(row.state)}`}{' '}
+            <ArrowRightIcon className="glyph" />{' '}
+            {row.resolved ? t('widgets.recentChanges.recovered') : stateLabel(row.state)}{' '}
             ·{' '}
             {relativeTime(new Date(row.at_unix_ms).toISOString(), Date.now())}
           </span>

@@ -718,6 +718,7 @@ mod tests {
             assert!(prompt.contains(&action), "{prompt}");
             assert_eq!(body.to_string().contains("the-author"), shown, "{body}");
             assert_eq!(prompt.contains("the-author"), shown, "{prompt}");
+            assert_eq!(body["created_by"].is_string(), shown, "{body}");
         }
         assert_eq!(seen.lock().unwrap().len(), 2, "not served the Admin's");
     }

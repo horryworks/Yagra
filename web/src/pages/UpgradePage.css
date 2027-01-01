@@ -115,11 +115,6 @@
   font-weight: var(--weight-semibold);
 }
 
-.upgrade-step-mark {
-  width: 1em;
-  text-align: center;
-}
-
 /* Why a row cannot move, or what it will do. Beside the row rather than in a `title` — a control
    whose explanation is hover-only is one a touch device never explains (ADR-055 R4). */
 .upgrade-why {
@@ -160,12 +155,6 @@
   border-radius: var(--radius-sm);
   background: var(--bg-primary);
   font-size: var(--font-sm);
-}
-
-.upgrade-site-mark {
-  width: 1em;
-  text-align: center;
-  flex-shrink: 0;
 }
 
 .upgrade-site-pool {
@@ -270,10 +259,14 @@
 }
 
 .upgrade-pick-child .mono::before {
-  content: '└';
+  content: '';
   position: absolute;
-  left: 0;
-  color: var(--text-tertiary);
+  left: 2px;
+  top: 0;
+  width: 6px;
+  height: 50%;
+  border-left: var(--border-width) solid var(--text-tertiary);
+  border-bottom: var(--border-width) solid var(--text-tertiary);
 }
 
 .upgrade-pick-arrow {

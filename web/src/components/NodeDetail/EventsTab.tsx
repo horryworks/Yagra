@@ -40,6 +40,7 @@ import {
   useWidenedEventLog,
 } from '../EventLog/useEventFilters';
 import { isAnyFiltered } from '../../lib/columnFilter';
+import { ArrowRightIcon } from '../ui/icons';
 
 export function EventsTab({ node }: { node: NodeDetail }) {
   const { t } = useTranslation('alerts');
@@ -102,7 +103,7 @@ export function EventsTab({ node }: { node: NodeDetail }) {
     <div className="nd-ev">
       <Inline>
         <Link className="nd-ev-open" to={`/events?node_id=${encodeURIComponent(node.id)}`}>
-          {t('eventLog.openInEvents')} →
+          {t('eventLog.openInEvents')} <ArrowRightIcon className="glyph" />
         </Link>
       </Inline>
       <ListToolbar

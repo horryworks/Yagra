@@ -29,7 +29,7 @@ import { FormError, FormFooter } from '../components/ui/FormFooter';
 import { OverflowMenu } from '../components/ui/OverflowMenu';
 import { TableToolbar, TableSpacer } from '../components/ui/TableToolbar';
 import { Button } from '../components/ui/Button';
-import { EditIcon, TrashIcon } from '../components/ui/icons';
+import { CheckIcon, EditIcon, TrashIcon } from '../components/ui/icons';
 import { useLoad } from '../lib/useLoad';
 import { useClientSort } from '../lib/useClientSort';
 import { useSubmit } from '../lib/useSubmit';
@@ -78,7 +78,7 @@ export function TagsPage() {
         width: '110px',
         align: 'right',
         sortValue: (r) => (r.registered ? 1 : 0),
-        render: (r) => (r.registered ? '✓' : <span className="muted">—</span>),
+        render: (r) => (r.registered ? <CheckIcon className="glyph" /> : <span className="muted">—</span>),
       },
       {
         key: 'actions',

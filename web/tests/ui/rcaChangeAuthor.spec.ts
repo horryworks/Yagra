@@ -32,3 +32,31 @@ test('a change with no author leaves no blank column', async ({ page, errors }) 
   expect(Math.abs(named.x + named.width - unnamed.x - unnamed.width)).toBeLessThan(1);
   expect(errors.uncaught).toEqual([]);
 });
+
+test.describe('an explanation read by someone with fewer rights', () => {
+  /** What core sends a scoped caller without the audit permission: no names, a count and a flag. */
+  function narrowed(): Json {
+    const out = report() as unknown as Record<string, unknown> & {
+      body: { evidence: Record<string, unknown> };
+    };
+    out.created_by = null;
+    out.generated_at = '2026-01-01T00:00:00Z';
+    out.body.evidence.cause_outside_scope = true;
+    out.body.evidence.dependents = { named: [], total: 3 };
+    return out as unknown as Json;
+  }
+  test.use({ mockConfig: { overrides: { ...BOOTSTRAP_OVERRIDES, '/api/v1/rca': narrowed() } } });
+
+  test('says the cause is elsewhere, how many nodes hang on it, and nobody by name', async ({ page, errors }) => {
+    await page.goto('/alerts');
+    await page.locator('.active-alerts-explain').first().click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByText('The cause is on a node outside your folders.')).toBeVisible();
+    await expect(dialog.locator('.rca-ev-label', { hasText: '(3)' })).toBeVisible();
+    const meta = dialog.locator('.rca-meta');
+    await expect(meta).toContainText('Generated ');
+    await expect(meta).not.toContainText(' by ');
+    await expect(dialog).not.toContainText('null');
+    expect(errors.uncaught).toEqual([]);
+  });
+});

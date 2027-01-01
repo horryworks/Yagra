@@ -11,6 +11,7 @@ import { Modal } from '../ui/Modal';
 import { FormError, FormFooter } from '../ui/FormFooter';
 import { Stack } from '../ui/Page';
 import { applyBody, shownRows, unchangedCounts } from './nameFromDevice';
+import { ArrowRightIcon } from '../ui/icons';
 import './NameFromDeviceModal.css';
 
 export function NameFromDeviceModal({
@@ -86,7 +87,7 @@ export function NameFromDeviceModal({
                   {r.name}
                 </span>
                 <span role="cell" aria-hidden="true">
-                  →
+                  <ArrowRightIcon className="glyph" />
                 </span>
                 <span role="cell" className="mono" title={r.sys_name}>
                   {r.sys_name}

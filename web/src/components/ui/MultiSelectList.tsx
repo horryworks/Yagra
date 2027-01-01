@@ -21,6 +21,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { SearchField } from './SearchField';
 import type { FilterOption } from '../../lib/columnFilter';
+import { CheckIcon } from './icons';
 import './MultiSelectList.css';
 
 interface Props {
@@ -131,7 +132,7 @@ export function MultiSelectList({
               onClick={() => onToggle(o.value)}
             >
               <span className="msel-box" aria-hidden="true">
-                {on ? '✓' : ''}
+                {on && <CheckIcon />}
               </span>
               <span className="msel-label">{o.label}</span>
               {counts && <span className="msel-count">{counts[o.value] ?? 0}</span>}

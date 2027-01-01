@@ -33,7 +33,6 @@
 .grouppick-caret {
   flex: none;
   color: var(--text-tertiary);
-  font-size: var(--font-xs);
 }
 
 .grouppick-pop {

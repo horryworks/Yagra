@@ -231,7 +231,6 @@
   border-radius: 50%;
   background: none;
   color: var(--text-secondary);
-  font-size: var(--font-xs);
   cursor: pointer;
   padding: 0;
 }

@@ -678,7 +678,7 @@
     "none": "(none)",
     "noSnmp": "no SNMP",
     "sysObjectIdTitle": "sysObjectID",
-    "matchedSuffix": " ✓ matched",
+    "matchedSuffix": " (matched)",
     "importSelectedCount": "Import {{count}} selected",
     "importSelectedNone": "Import selected",
     "importInProgress": "Importing…",
@@ -783,6 +783,6 @@
       "scan": "Scan a range",
       "unregistered": "Unregistered devices"
     },
-    "manageCreds": "Manage credentials →"
+    "manageCreds": "Manage credentials"
   }
 }

@@ -162,7 +162,7 @@ describe('levelToGraph', () => {
       ],
     };
     const g = levelToGraph(flat, captions);
-    expect(g.nodes.find((n) => n.id === graphId('node', SW2))!.sub).toBe('▤ floor-1 › room-1');
+    expect(g.nodes.find((n) => n.id === graphId('node', SW2))!.sub).toBe('floor-1 / room-1');
     expect(g.nodes.find((n) => n.id === graphId('node', SW1))!.sub).toBeNull();
   });
 
@@ -193,7 +193,7 @@ describe('levelToGraph', () => {
 describe('nodePlace', () => {
   it('is the breadcrumbs and the level for a node directly on it', () => {
     const l = { ...level(), breadcrumbs: [{ id: WEST, name: 'east' }] };
-    expect(nodePlace(l, l.nodes[0], 'site-a')).toBe('east › site-a');
+    expect(nodePlace(l, l.nodes[0], 'site-a')).toBe('east / site-a');
   });
 
   it('goes on down to the node’s own folder on a level drawn flat', () => {
@@ -205,7 +205,7 @@ describe('nodePlace', () => {
         { id: FAR, name: 'room-1' },
       ],
     };
-    expect(nodePlace(l, n, 'site-a')).toBe('east › site-a › floor-1 › room-1');
+    expect(nodePlace(l, n, 'site-a')).toBe('east / site-a / floor-1 / room-1');
   });
 
   it('starts at the level for the whole network', () => {

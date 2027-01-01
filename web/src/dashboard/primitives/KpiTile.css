@@ -29,10 +29,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-.kpitile-delta-arrow {
-  font-size: var(--font-xs);
-}
-
 .kpitile-delta-label {
   color: var(--text-tertiary);
 }

@@ -29,6 +29,7 @@ import { chainSummary, chainToRows, failureLabel } from './dnsChain';
 import type { DnsChainChange, DnsChainCurrent, DnsCheckConfig } from '../../types/api';
 import { availabilityColorVar } from './healthTone';
 import { DNS_CARD } from './overviewClaims';
+import { ArrowRightIcon } from '../ui/icons';
 import './DnsHealth.css';
 
 /** How many history rows to show. Append-on-change keeps this list short in practice. */
@@ -189,7 +190,7 @@ export function DnsHealth({
                         <span className="dns-edge">
                           <span>{row.edge}</span>
                           <span className="dns-edge-arrow" aria-hidden="true">
-                            →
+                            <ArrowRightIcon className="glyph" />
                           </span>
                         </span>
                         <div
@@ -212,7 +213,7 @@ export function DnsHealth({
                     {rows.length > 0 && (
                       <span className="dns-edge">
                         <span className="dns-edge-arrow" aria-hidden="true">
-                          →
+                          <ArrowRightIcon className="glyph" />
                         </span>
                       </span>
                     )}

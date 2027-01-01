@@ -368,7 +368,7 @@
       "mix": "ソース別の未一致",
       "topSignatures": "件数が多いシグネチャ",
       "fleet": "フリート全体",
-      "writeRule": "ルールを作成 →",
+      "writeRule": "ルールを作成",
       "noun": "シグネチャ",
       "searchPlaceholder": "シグネチャを検索…",
       "cols": {

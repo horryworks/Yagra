@@ -5,6 +5,7 @@
 
 import { useTranslation } from 'react-i18next';
 import { DrillLink } from '../../components/ui/DrillLink';
+import { DiamondIcon, TriangleDownIcon, TriangleUpIcon } from '../../components/ui/icons';
 import './DeltaBars.css';
 
 export interface DeltaRow {
@@ -36,7 +37,7 @@ export function DeltaBars({ rows, color = 'var(--series-4)', empty, partial }: P
       <ul className="deltabars">
         {rows.map((r) => {
         const pct = peak > 0 ? Math.max(0, Math.min(100, (Math.abs(r.value) / peak) * 100)) : 0;
-        const arrow = r.value > 0 ? '▲' : r.value < 0 ? '▼' : '◆';
+        const Arrow = r.value > 0 ? TriangleUpIcon : r.value < 0 ? TriangleDownIcon : DiamondIcon;
         return (
           <li key={r.label}>
             <DrillLink to={r.href} className="deltabar">
@@ -48,7 +49,7 @@ export function DeltaBars({ rows, color = 'var(--series-4)', empty, partial }: P
             </span>
             <span className="deltabar-value">
               <span className="deltabar-arrow" aria-hidden="true">
-                {arrow}
+                <Arrow className="glyph" />
               </span>
                 {r.valueText ?? String(r.value)}
               </span>

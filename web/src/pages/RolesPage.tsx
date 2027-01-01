@@ -17,6 +17,7 @@ import { Page, Inline } from '../components/ui/Page';
 import { Card } from '../components/ui/Card';
 import { ItemList, ItemRow } from '../components/ui/Section';
 import { useIsMobileViewport } from '../lib/viewport';
+import { CheckIcon } from '../components/ui/icons';
 import './RolesPage.css';
 
 export function RolesPage() {
@@ -135,7 +136,8 @@ function RowFragment({
                 className="roles-granted"
                 title={t('roles.granted.title', { role: r.label, privilege: label.toLowerCase() })}
               >
-                ✓<span className="roles-sr">{' '}{t('roles.sr.granted')}</span>
+                <CheckIcon className="glyph" />
+                <span className="roles-sr">{' '}{t('roles.sr.granted')}</span>
               </span>
             ) : (
               <span

@@ -58,6 +58,7 @@ import {
   type SubnetRow,
 } from './missingPrefixes';
 import { AckGapModal } from './MissingPrefixModals';
+import { ChevronDownIcon, ChevronRightIcon } from '../components/ui/icons';
 import './MissingPrefixesPage.css';
 
 /** The opened site's subnets: one template for the header and every row (table.css). The last
@@ -224,7 +225,7 @@ export function MissingPrefixesPage() {
           <span className="mp-site" title={[...site.path, siteLabel(site)].join(' / ')}>
             <span className="mp-site-name">
               <span className="mp-caret" aria-hidden="true">
-                {openKey === siteKey(site) ? '▾' : '▸'}
+                {openKey === siteKey(site) ? <ChevronDownIcon className="glyph" /> : <ChevronRightIcon className="glyph" />}
               </span>
               <ClippedText text={siteLabel(site)} />
               {!site.is_site && site.site_id && (
@@ -298,7 +299,7 @@ export function MissingPrefixesPage() {
         render: (r) => (
           <span className="mono" title={r.gap.subnet}>
             <span className="mp-caret" aria-hidden="true">
-              {openKey === r.key ? '▾' : '▸'}
+              {openKey === r.key ? <ChevronDownIcon className="glyph" /> : <ChevronRightIcon className="glyph" />}
             </span>{' '}
             {r.gap.subnet}
           </span>

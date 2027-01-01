@@ -52,6 +52,7 @@ import { Badge } from '../ui/Badge';
 import { FormError, FormFooter } from '../ui/FormFooter';
 import { done, WordedFailure } from '../../lib/submitState';
 import { useSubmit } from '../../lib/useSubmit';
+import { CloseIcon } from '../ui/icons';
 
 export function EditNodeModal({
   node,
@@ -282,7 +283,7 @@ export function EditNodeModal({
                     title={t('field.tagExclude', { label })}
                     onClick={() => set('tagsExcluded', [...d.tagsExcluded, label])}
                   >
-                    ✕
+                    <CloseIcon className="glyph" />
                   </IconButton>
                 </li>
               ))}

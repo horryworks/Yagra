@@ -770,25 +770,73 @@ fn every_variable_core_reads_is_bundled_or_excluded_with_a_reason() {
 
 // ---- plaintext secrets and `Debug` ----
 
-/// Names of the derived-`Debug` structs and enum variants' types in `text` that hold a secret as
-/// plain text, so `{:?}` would print it.
+/// The end of the bracketed group `text` starts with, one past its closing bracket.
+fn group_end(text: &str) -> Option<usize> {
+    let mut depth = 0_i32;
+    for (at, c) in text.char_indices() {
+        match c {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(at + c.len_utf8());
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// Names of the derived-`Debug` structs and enums in `text` that hold a secret as plain text, so
+/// `{:?}` would print it. With how many hold one at all, which the caller checks is not zero.
 fn printable_secrets(text: &str) -> (usize, Vec<String>) {
-    let item = regex::Regex::new(
-        r"(?s)#\[derive\(([^)]*)\)\](?:\s*#\[[^\n]*)*\s*(?:pub(?:\([^)]*\))? )?(?:struct|enum) (\w+)[^{;]*\{(.*?)\n\}",
-    )
+    const WORDS: &str =
+        "community|communities|password|passphrase|secret|token|bearer|jwt|api_key|\
+                         routing_key|auth_key|priv_key|private_key|key_pem|seed";
+    let derive = regex::Regex::new(r"#\[derive\(([^)]*)\)\]").expect("valid");
+    let item =
+        regex::Regex::new(r"^(?:pub(?:\([^)]*\))? )?(?:struct|enum) (\w+)[^{;(]*").expect("valid");
+    // A named field wherever it stands on the line: an enum variant often sits on one line whole.
+    let field = regex::Regex::new(&format!(
+        r"\b(?:\w+_)?(?:{WORDS})\s*:\s*[^,\n}}]*\b(?:String|str)\b"
+    ))
     .expect("valid");
-    let secret = regex::Regex::new(
-        r"(?m)^\s*(?:pub(?:\([a-z]+\))? )?(?:\w+_)?(?:community|communities|password|secret|token|api_key|routing_key|auth_key|priv_key|private_key|key_pem)\s*:[^\n]*\b(?:String|str)\b",
-    )
+    // `Token(String)`: nothing but the type's or the variant's own name says what is inside.
+    let tuple = regex::Regex::new(&format!(
+        r"(?i)\w*(?:{})\s*\((?:pub )?(?:String|&[^,)]*str)\b",
+        WORDS.replace('_', "")
+    ))
     .expect("valid");
     let (mut holders, mut printed) = (0, Vec::new());
-    for m in item.captures_iter(text) {
-        if !secret.is_match(&m[3]) {
+    for d in derive.captures_iter(text) {
+        // Past the attributes between the derive and the item, however many lines each takes.
+        let mut rest = text[d.get(0).expect("whole match").end()..].trim_start();
+        while let Some(attr) = rest.strip_prefix('#') {
+            let Some(end) = group_end(attr) else { break };
+            rest = attr[end..].trim_start();
+        }
+        let Some(head) = item.captures(rest) else {
+            continue;
+        };
+        let start = head[0].len();
+        let Some(end) = rest[start..]
+            .starts_with(['{', '('])
+            .then(|| group_end(&rest[start..]))
+            .flatten()
+        else {
+            continue;
+        };
+        let (name, body) = (&head[1], &rest[start..start + end]);
+        if !field.is_match(body)
+            && !tuple.is_match(body)
+            && !tuple.is_match(&format!("{name}{body}"))
+        {
             continue;
         }
         holders += 1;
-        if m[1].split(',').any(|d| d.trim() == "Debug") {
-            printed.push(m[2].to_owned());
+        if d[1].split(',').any(|d| d.trim() == "Debug") {
+            printed.push(name.to_owned());
         }
     }
     (holders, printed)
@@ -801,11 +849,28 @@ fn printable_secrets(text: &str) -> (usize, Vec<String>) {
 /// messages that carry the credentials are in none of core's split-out crates.
 #[test]
 fn no_type_holding_a_secret_derives_debug() {
+    for seen in [
+        "#[derive(Clone, Debug)]\npub struct A {\n    pub token: String,\n}\n",
+        "#[derive(Debug)]\n#[serde(\n    tag = \"k\",\n)]\nenum A { Jwt { response_jwt: Option<String> }, B }",
+        "#[derive(Debug)]\nenum A {\n    Bearer { token: String },\n}\n",
+        "#[derive(Debug)]\npub(crate) struct A { passphrase: String }",
+        "#[derive(Debug)]\nenum A { Password(String) }",
+    ] {
+        assert_eq!(printable_secrets(seen).1, ["A"], "not seen: {seen}");
+    }
     assert_eq!(
-        printable_secrets("#[derive(Clone, Debug)]\npub struct A {\n    pub token: String,\n}\n").1,
-        ["A"],
-        "the detector no longer sees a plain case"
+        printable_secrets("#[derive(Debug)]\nstruct ApiToken(String);").1,
+        ["ApiToken"]
     );
+    for clear in [
+        "#[derive(Clone)]\npub struct A {\n    pub token: String,\n}\n",
+        "#[derive(Debug)]\nstruct A {\n    token_id: String,\n    secret: bool,\n}\n",
+    ] {
+        assert!(
+            printable_secrets(clear).1.is_empty(),
+            "wrongly named: {clear}"
+        );
+    }
     let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .expect("the workspace's crates/");
@@ -819,7 +884,10 @@ fn no_type_holding_a_secret_derives_debug() {
             let (n, found) = printable_secrets(&text);
             holders += n;
             // The fake transport is compiled for tests only and holds the communities they made up.
-            let found = found.into_iter().filter(|t| t != "FakeTransport");
+            // A `CertError` holds the PEM parser's words about a key, never the key.
+            let found = found
+                .into_iter()
+                .filter(|t| t != "FakeTransport" && t != "CertError");
             printed.extend(found.map(|t| format!("{name}: {t}")));
         }
     }

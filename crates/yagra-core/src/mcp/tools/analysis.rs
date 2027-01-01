@@ -584,20 +584,7 @@ impl YagraMcp {
             Ok(s) => s,
             Err(e) => return tool_api_error(TOOL, &e),
         };
-        let req = crate::rca::orchestrator::RcaRequest {
-            node: NodeId::from(p.node_id),
-            check: yagra_common::CheckId::from(p.check_id),
-            window_secs: p.window_secs,
-            language: crate::rca::prompt::Language::from_tag(p.language.as_deref().unwrap_or("en")),
-            force: p.force.unwrap_or(false),
-            // The stored report's `created_by`, and the audit actor below — one value for both, as
-            // `Actor` is over REST.
-            username: identity.actor.clone(),
-            reads_audit: identity.principal.can(Permission::ViewAudit),
-            // Set by `explain_incident` from the scope it checks; empty here so a path that skipped
-            // that step would see nothing rather than the fleet.
-            scope: NodeScope::sees_nothing(),
-        };
+        let req = rca_request(&p, &identity);
         let result = crate::api::rca::explain_incident(&self.state, &scope, req).await;
         // Audited on both outcomes. A refusal is as interesting as a success here — it is the
         // record that someone tried to spend the provider budget.
@@ -619,10 +606,44 @@ impl YagraMcp {
     }
 }
 
+/// The explanation a token asked for, with what that token may be told.
+fn rca_request(p: &RunRcaParams, identity: &McpIdentity) -> crate::rca::orchestrator::RcaRequest {
+    crate::rca::orchestrator::RcaRequest {
+        node: NodeId::from(p.node_id),
+        check: yagra_common::CheckId::from(p.check_id),
+        window_secs: p.window_secs,
+        language: crate::rca::prompt::Language::from_tag(p.language.as_deref().unwrap_or("en")),
+        force: p.force.unwrap_or(false),
+        // The stored report's `created_by`, and the audit actor — one value for both, as `Actor` is
+        // over REST.
+        username: identity.actor.clone(),
+        reads_audit: identity.principal.can(Permission::ViewAudit),
+        // Set by `explain_incident` from the scope it checks; empty here so a path that skipped
+        // that step would see nothing rather than the fleet.
+        scope: NodeScope::sees_nothing(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::mcp::tools::testkit::*;
+
+    /// Who made a change, and who asked, is for somebody who may read the audit log.
+    #[test]
+    fn an_explanation_names_people_only_to_a_token_that_reads_the_audit_log() {
+        use yagra_common::{Principal, Role, Scope};
+        let p: RunRcaParams = serde_json::from_value(serde_json::json!({
+            "node_id": Uuid::from_u128(1), "check_id": Uuid::from_u128(2),
+        }))
+        .expect("params");
+        let asked_by = |role| McpIdentity {
+            principal: Principal::new(role, Scope::All),
+            actor: "ai".to_owned(),
+        };
+        assert!(!rca_request(&p, &asked_by(Role::Operator)).reads_audit);
+        assert!(rca_request(&p, &asked_by(Role::Admin)).reads_audit);
+    }
 
     /// ADR-184: a malformed filter is refused before anything else, on every deployment — the same
     /// order `GET /api/v1/analysis/jobs` keeps.

@@ -56,7 +56,7 @@ import { StepFrame } from '../components/ui/StepFrame';
 import { ScreenLink } from '../components/ui/ScreenLink';
 import { EmptyState } from '../components/ui/EmptyState';
 import { OverflowMenu } from '../components/ui/OverflowMenu';
-import { EditIcon, TrashIcon } from '../components/ui/icons';
+import { CheckIcon, CloseIcon, EditIcon, TrashIcon } from '../components/ui/icons';
 import './AuthSettingsPage.css';
 import { asRole } from './roleMapForm';
 import { done } from '../lib/submitState';
@@ -706,6 +706,7 @@ function DirectoryCard({ canUsers }: { canUsers: boolean }) {
           <ul className="auth-stages">
             {result.stages.map((s) => (
               <li key={s.name} className={s.ok ? 'ok' : 'bad'}>
+                {s.ok ? <CheckIcon className="glyph" /> : <CloseIcon className="glyph" />}
                 {t(`ldap.stage.${s.name}`, s.name)}
                 {s.detail && <span className="mono muted"> — {s.detail}</span>}
               </li>

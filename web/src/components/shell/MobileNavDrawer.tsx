@@ -13,6 +13,7 @@ import { FOCUSABLE_SELECTOR, trapTarget } from '../../lib/focusTrap';
 import { NAV, itemLandingPath, sectionForPath, sidebarGroups } from '../../nav';
 import { usePrefsStore } from '../../prefs';
 import { useLacking, useSectionRouteStore } from '../../store';
+import { ChevronDownIcon, ChevronRightIcon } from '../ui/icons';
 import './MobileNavDrawer.css';
 
 interface Props {
@@ -91,7 +92,7 @@ export function MobileNavDrawer({ open, onClose }: Props) {
                 >
                   <span>{t(section.labelKey)}</span>
                   <span className="mdrawer-chevron" aria-hidden>
-                    {isOpen ? '▾' : '▸'}
+                    {isOpen ? <ChevronDownIcon className="glyph" /> : <ChevronRightIcon className="glyph" />}
                   </span>
                 </button>
                 {isOpen && (

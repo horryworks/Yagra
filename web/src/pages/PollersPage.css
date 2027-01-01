@@ -242,8 +242,6 @@
   width: 22px;
   height: 22px;
   color: inherit;
-  font-size: var(--font-md);
-  line-height: 1;
 }
 
 .pool-card-desc {
@@ -277,8 +275,6 @@
   background: none;
   color: var(--text-tertiary);
   font: inherit;
-  font-size: var(--font-lg);
-  line-height: 1;
   cursor: pointer;
   transition: background var(--transition), color var(--transition);
 }

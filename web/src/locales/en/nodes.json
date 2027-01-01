@@ -1296,12 +1296,12 @@
       "controllerImported": "{{controller}} manages this access point, and it is already a node at another address.",
       "addFromController": "Add as {{controller}}’s AP",
       "meraki": "The Meraki organization {{org}} lists this device.",
-      "openOrg": "Open {{org}} →",
+      "openOrg": "Open {{org}}",
       "apHint": "A standalone access point is added here once it answers SNMP.",
       "apNoAnswer": "No credential got an answer. Add its <ctl>wireless controller as a node</ctl>, or register its <mer>Meraki organization</mer>.",
       "done": "Now monitored as {{name}}.",
       "doneBare": "Now monitored.",
-      "openNode": "Open node →",
+      "openNode": "Open node",
       "errAp": "Could not add the access point.",
       "credsOrder": {
         "info": "Detect tries these in this order. The ticks are kept for the next scan; the order is not."
@@ -1671,8 +1671,8 @@
       "devices_other": "{{count}} devices",
       "confirmLabel": "Turn on",
       "none": "Nothing saved yet",
-      "saved": "✓ Saved {{at}}",
-      "failed": "✕ Failed {{at}} · {{why}}",
+      "saved": "Saved {{at}}",
+      "failed": "Failed {{at}} · {{why}}",
       "factOn": "Auto save on",
       "err": "Could not switch automatic save"
     },

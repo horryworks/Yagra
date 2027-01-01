@@ -12,6 +12,7 @@ import { METHODS, type Tool, reportPathFor } from './data';
 import { useTroubleshootStore } from './store';
 import { useCan } from '../store';
 import { defaultAnalysisInput } from './analysisDefaults';
+import { ChevronDownIcon, ClockIcon } from '../components/ui/icons';
 
 function DepthPips({ depth }: { depth: number }) {
   const { t } = useTranslation('troubleshoot');
@@ -94,9 +95,7 @@ export function ToolCard({ tool }: { tool: Tool }) {
       </div>
       <div className="ts-tool-meta">
         <span className="ts-tool-cost">
-          <span className="ts-tool-cost-glyph" aria-hidden>
-            ◷
-          </span>
+          <ClockIcon className="glyph ts-tool-cost-glyph" />
           {t(tool.est)}
         </span>
         <DepthPips depth={tool.depth} />
@@ -124,7 +123,7 @@ export function ToolCard({ tool }: { tool: Tool }) {
                 setMenuOpen((o) => !o);
               }}
             >
-              ▾
+              <ChevronDownIcon className="glyph" />
             </Button>
             {menuOpen && (
               <div className="ts-run-menu" role="menu">

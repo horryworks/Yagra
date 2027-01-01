@@ -1352,9 +1352,7 @@ async fn enabled_admin_count(
 /// the operator's only chance to read it. That is a deliberate disclosure, not an oversight, and it
 /// happens only when the account did not already exist.
 pub async fn ensure_bootstrap_admin(users: &UserStore) -> anyhow::Result<()> {
-    let provided = std::env::var("YAGRA_ADMIN_PASSWORD")
-        .ok()
-        .filter(|p| !p.trim().is_empty());
+    let provided = yagra_common::env::secret("YAGRA_ADMIN_PASSWORD");
     let admin_password = provided.clone().unwrap_or_else(generate_bootstrap_password);
     if users.ensure_default_admin(&admin_password).await? {
         if provided.is_some() {

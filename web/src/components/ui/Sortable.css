@@ -15,8 +15,6 @@
   border-radius: var(--radius-sm);
   background: none;
   color: var(--text-tertiary);
-  font: inherit;
-  line-height: 1;
   cursor: grab;
   /* The browser must not scroll the page instead of dragging once the press has armed. */
   touch-action: none;

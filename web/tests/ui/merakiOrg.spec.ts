@@ -129,7 +129,7 @@ test('the device table shows both kinds of row, and says where the new one would
   await expect(fresh).toContainText('New');
 
   // Where the import would put it — under the organization, by network — and why.
-  await expect(fresh).toContainText(`${ORG_NAME} ▸ ymock-branch`);
+  await expect(fresh).toContainText(`${ORG_NAME} / ymock-branch`);
   await expect(fresh).toContainText('No matching IP range');
   // …and the mark that automatic import does not reach its network.
   await expect(fresh.locator('.meraki-dev-flag')).toHaveText('not watched');

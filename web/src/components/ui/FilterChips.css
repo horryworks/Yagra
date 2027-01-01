@@ -46,7 +46,6 @@
   border-radius: 50%;
   background: none;
   color: var(--text-tertiary);
-  font-size: 0.85em; /* ui-allow: a glyph sized against the chip text it sits beside */
   cursor: pointer;
 }
 

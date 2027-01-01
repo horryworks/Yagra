@@ -70,3 +70,103 @@ test('the Geo map draws an unreachable site as a plug and a critical one as a do
   expect(errors.uncaught).toEqual([]);
   expect(errors.logged).toEqual([]);
 });
+
+const AP_GONE = id(21);
+
+/** A switch and an access point that do not answer, and a router whose readings are bad. */
+function level(): Json {
+  const body = defaultBodyFor('/api/v1/topology/map') as Record<string, unknown>;
+  const [nodeT] = body.nodes as Record<string, unknown>[];
+  const node = (nid: string, name: string, role: string, state: string, folder: string[]) => ({
+    ...nodeT,
+    id: nid,
+    name: `${MOCK_PREFIX}${name}`,
+    state,
+    role,
+    access_point: role === 'access_point',
+    folder_path: folder.map((n, i) => ({ id: id(90 + i), name: n })),
+    root_cause: null,
+  });
+  return {
+    ...body,
+    group: { id: CRIT, name: `${MOCK_PREFIX}site-a` },
+    overflow: false,
+    nodes: [
+      node(id(10), 'router', 'edge', 'critical', []),
+      node(id(11), 'sw', 'l2_switch', 'unreachable', ['floor-1', 'room-1']),
+      node(AP_GONE, 'ap', 'access_point', 'unreachable', []),
+    ],
+    edges: [],
+    folders: [],
+    stubs: [],
+    placement: [],
+  } as unknown as Json;
+}
+
+test.describe('the network map', () => {
+  test.use({
+    mockConfig: {
+      overrides: { ...BOOTSTRAP_OVERRIDES, '/api/v1/node-groups': folders(), '/api/v1/topology/map': level() },
+    },
+  });
+
+  test('draws the plug on a box, on the rim of an access point and in the legend', async ({ page, errors }) => {
+    await page.goto(`/topology/map?group=${CRIT}`);
+    const box = (nid: string) => page.locator(`.topomap [data-box-id="node:${nid}"]`);
+    const dot = 'circle[r="5"]';
+    await expect(box(id(10)).locator(dot)).toHaveCount(1);
+    await expect(box(id(11)).locator(dot)).toHaveCount(0);
+    // The plug, and the folder that stands before the place the switch is filed in.
+    await expect(box(id(11)).locator('svg')).toHaveCount(2);
+    await expect(box(id(11))).toContainText('floor-1 / room-1');
+    await expect(box(AP_GONE).locator('.plug-disc')).toHaveCount(1);
+
+    const legend = page.locator('.topomap-panel-legend li');
+    await expect(legend.filter({ hasText: 'Unreachable' }).locator('.topomap-legend-dot svg')).toHaveCount(1);
+    await expect(legend.filter({ hasText: 'Critical' }).locator('.topomap-legend-dot svg')).toHaveCount(0);
+    expect(errors.uncaught).toEqual([]);
+  });
+});
+
+test.describe('the dashboard', () => {
+  const widgets = ['status-summary', 'geo-map', 'site-matrix'].map((type, i) => ({
+    instanceId: `w${i}`,
+    type,
+    span: 12,
+  }));
+  test.use({
+    viewport: { width: 1440, height: 900 },
+    mockConfig: {
+      overrides: {
+        ...BOOTSTRAP_OVERRIDES,
+        '/api/v1/dashboard': { version: 3, boards: [{ id: 'b1', name: 'Board', widgets }] } as unknown as Json,
+        '/api/v1/node-groups': folders(),
+        '/api/v1/fleet/summary': {
+          ...(defaultBodyFor('/api/v1/fleet/summary') as Record<string, Json>),
+          total: 3,
+          states: { ...none, critical: 1, unreachable: 2 },
+        } as unknown as Json,
+        '/api/v1/fleet/group-summary': {
+          groups: { [CRIT]: { ...none, critical: 1 }, [GONE]: { ...none, unreachable: 1 } },
+        } as unknown as Json,
+      },
+    },
+  });
+
+  test('draws the plug in the status summary, the site map and the site matrix', async ({ page, errors }) => {
+    await page.goto('/dashboard/my');
+    const states = page.locator('.statussummary-item');
+    await expect(states).toHaveCount(2);
+    await expect(states.filter({ hasText: 'Unreachable' }).locator('.statussummary-dot svg')).toHaveCount(1);
+    await expect(states.filter({ hasText: 'Critical' }).locator('.statussummary-dot svg')).toHaveCount(0);
+
+    await expect(page.locator('.geo-pin')).not.toHaveCount(0);
+    await expect(page.locator('.geo-pin.plug-disc')).toHaveCount(1);
+
+    const tiles = page.locator('.matrix-tile');
+    await expect(tiles).toHaveCount(2);
+    await expect(tiles.filter({ hasText: 'site-b' }).locator('.statusdot-chip')).toHaveCount(1);
+    await expect(tiles.filter({ hasText: 'site-a' }).locator('.statusdot-chip')).toHaveCount(0);
+    expect(errors.uncaught).toEqual([]);
+  });
+});

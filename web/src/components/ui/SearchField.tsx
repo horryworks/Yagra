@@ -31,7 +31,7 @@
 
 import type { InputHTMLAttributes, Ref } from 'react';
 import { useTranslation } from 'react-i18next';
-import { SearchIcon } from './icons';
+import { CloseIcon, SearchIcon } from './icons';
 import './SearchField.css';
 
 type Props = Omit<InputHTMLAttributes<HTMLInputElement>, 'type' | 'value'> & {
@@ -81,7 +81,7 @@ export function SearchField({
           onMouseDown={(e) => e.preventDefault()}
           onClick={onClear}
         >
-          ✕
+          <CloseIcon className="glyph" />
         </button>
       )}
     </div>

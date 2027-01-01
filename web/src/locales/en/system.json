@@ -968,7 +968,7 @@
       },
       "allStates": "All states",
       "notWatched": "not watched",
-      "underNetwork": "{{folder}} ▸ {{network}}",
+      "underNetwork": "{{folder}} / {{network}}",
       "treeRoot": "Tree root",
       "noun_one": "device",
       "noun_other": "devices",

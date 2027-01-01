@@ -417,9 +417,6 @@ async fn drain_inflight(inflight: &AtomicU64, budget: Duration) {
     }
 }
 
-/// Connect to NATS, retrying with a fixed backoff so startup ordering doesn't matter. `ca_file`
-/// pins the server certificate for the remote-poller TLS path (`None` = plaintext single-node).
-/// `poller_id`/`pool` are presented to core's Auth Callout for per-poller credential scoping (ADR-030).
 /// Which username this poller presents to the broker — a **deployment** question, not an identity
 /// one, and the two shipped bus configurations want opposite answers.
 ///
@@ -455,6 +452,9 @@ fn bus_username<'a>(url: &'a str, poller_id: &'a str) -> &'a str {
     }
 }
 
+/// Connect to NATS, retrying with a fixed backoff so startup ordering doesn't matter. `ca_file`
+/// pins the server certificate for the remote-poller TLS path (`None` = plaintext single-node).
+/// `poller_id`/`pool` are presented to core's Auth Callout for per-poller credential scoping (ADR-030).
 async fn connect_bus(
     url: &str,
     ca_file: Option<&Path>,

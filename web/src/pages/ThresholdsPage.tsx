@@ -29,6 +29,7 @@ import { useCan } from '../store';
 import { SCOPE_LEVELS, type StoredThreshold, type ThresholdPage } from '../types/api';
 import { LIVENESS_METRIC } from '../lib/format';
 import { metricMeaningKey } from '../lib/metricMeaning';
+import { WarnText } from '../components/ui/WarnText';
 import { boundSides } from '../lib/thresholdBounds';
 import { ThresholdModal } from '../components/ThresholdModal/ThresholdModal';
 import { RuleBounds } from '../components/ThresholdModal/RuleBounds';
@@ -342,7 +343,7 @@ export function ThresholdsPage() {
           // explanation lives (ADR-055 R4), which is why the column is not hover-only.
           return key ? (
             <span className="thresholds-meaning" title={t(key)}>
-              {t(key)}
+              <WarnText text={t(key)} />
             </span>
           ) : (
             <span className="muted" title={t('thresholds.meaningUnknown')}>

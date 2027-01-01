@@ -60,6 +60,7 @@ import { MerakiSyncButton, MerakiSyncStatus } from './MerakiSyncStatus';
 import { useSyncWatch } from './useSyncWatch';
 import { useMerakiSync } from './useMerakiSync';
 import { nodeHref } from '../../lib/entityHref';
+import { CheckIcon } from '../../components/ui/icons';
 import './MerakiOrgPage.css';
 
 /** Where a device is, or where an import would put it, with the reason underneath. */
@@ -448,7 +449,7 @@ export function MerakiOrgPage() {
           </ListToolbar>
 
           {actionError && <p className="form-error">{actionError}</p>}
-          {note && <p className="meraki-orgpage-ok">✓ {note}</p>}
+          {note && <p className="meraki-orgpage-ok"><CheckIcon className="glyph" /> {note}</p>}
 
           <div className="meraki-orgpage-table">
             <DataTable

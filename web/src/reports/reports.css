@@ -83,7 +83,6 @@
   border-radius: var(--radius-sm);
   color: var(--text-tertiary);
   cursor: pointer;
-  line-height: 1;
   transition: background var(--transition), color var(--transition);
 }
 .rb-icon:hover:not(:disabled) {

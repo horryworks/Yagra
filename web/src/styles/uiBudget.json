@@ -20,7 +20,7 @@
       "why": "before ADR-246"
     },
     "components/EventLog/eventColumns.css": {
-      "lines": 172,
+      "lines": 170,
       "why": "before ADR-246"
     },
     "components/GroupModal/GroupModal.css": {
@@ -72,7 +72,7 @@
       "why": "a small table of logins by protocol, and a history row in five aligned columns (ADR-242 decision 10)"
     },
     "components/NodeDetail/DnsHealth.css": {
-      "lines": 137,
+      "lines": 132,
       "why": "before ADR-246"
     },
     "components/NodeDetail/FlowSankey.css": {
@@ -100,7 +100,7 @@
       "why": "before ADR-246"
     },
     "components/NodeDetail/NodeDetail.css": {
-      "lines": 438,
+      "lines": 436,
       "why": "before ADR-246"
     },
     "components/NodeDetail/OverviewTab.css": {
@@ -116,7 +116,7 @@
       "why": "before ADR-246"
     },
     "components/NodePicker/NodePicker.css": {
-      "lines": 146,
+      "lines": 143,
       "why": "before ADR-246"
     },
     "components/NodeRules/NodeRulesView.css": {
@@ -128,7 +128,7 @@
       "why": "the one-line answer above the inventory tree, which must give way before the tree does (ADR-303)"
     },
     "components/NodeTree/NodeTree.css": {
-      "lines": 886,
+      "lines": 882,
       "why": "before ADR-246"
     },
     "components/NodeTree/RediscoverModal.css": {
@@ -156,7 +156,7 @@
       "why": "before ADR-246"
     },
     "components/shell/MobileNavDrawer.css": {
-      "lines": 164,
+      "lines": 163,
       "why": "before ADR-246"
     },
     "components/shell/MobileTopBar.css": {
@@ -200,7 +200,7 @@
       "why": "before ADR-246"
     },
     "dashboard/BoardTabs.css": {
-      "lines": 85,
+      "lines": 84,
       "why": "before ADR-246"
     },
     "dashboard/CatalogModal.css": {
@@ -212,7 +212,7 @@
       "why": "before ADR-246"
     },
     "dashboard/primitives/DeltaBars.css": {
-      "lines": 53,
+      "lines": 52,
       "why": "before ADR-246"
     },
     "dashboard/primitives/Donut.css": {
@@ -228,7 +228,7 @@
       "why": "before ADR-246"
     },
     "dashboard/primitives/KpiTile.css": {
-      "lines": 38,
+      "lines": 34,
       "why": "before ADR-246"
     },
     "dashboard/primitives/RankedBars.css": {
@@ -240,11 +240,11 @@
       "why": "before ADR-246"
     },
     "dashboard/WidgetFrame.css": {
-      "lines": 319,
+      "lines": 315,
       "why": "before ADR-246"
     },
     "dashboard/widgets/widgets.css": {
-      "lines": 779,
+      "lines": 777,
       "why": "before ADR-246"
     },
     "pages/AboutPage.css": {
@@ -268,7 +268,7 @@
       "why": "before ADR-246"
     },
     "pages/AuthSettingsPage.css": {
-      "lines": 80,
+      "lines": 73,
       "why": "before ADR-246"
     },
     "pages/ChannelTemplateModal.css": {
@@ -320,7 +320,7 @@
       "why": "before ADR-246"
     },
     "pages/GeoMapPage.css": {
-      "lines": 564,
+      "lines": 560,
       "why": "the map's own drawing; ADR-293 stacks it as three layers and adds its scale bar"
     },
     "pages/integrations/GitRemotePage.css": {
@@ -336,7 +336,7 @@
       "why": "before ADR-246"
     },
     "pages/integrations/MerakiOrgPage.css": {
-      "lines": 109,
+      "lines": 100,
       "why": "before ADR-246"
     },
     "pages/integrations/MerakiSyncStatus.css": {
@@ -348,7 +348,7 @@
       "why": "before ADR-246"
     },
     "pages/InventoryFilterMenu.css": {
-      "lines": 260,
+      "lines": 259,
       "why": "before ADR-246"
     },
     "pages/LoginPage.css": {
@@ -368,11 +368,11 @@
       "why": "before ADR-246"
     },
     "pages/NodesPage.css": {
-      "lines": 365,
+      "lines": 341,
       "why": "before ADR-246"
     },
     "pages/PollersPage.css": {
-      "lines": 446,
+      "lines": 442,
       "why": "before ADR-246"
     },
     "pages/ProfilesPage.css": {
@@ -416,7 +416,7 @@
       "why": "before ADR-246"
     },
     "pages/TlsSettingsPage.css": {
-      "lines": 18,
+      "lines": 14,
       "why": "before ADR-246"
     },
     "pages/TopologyMapPage.css": {
@@ -424,15 +424,15 @@
       "why": "before ADR-246"
     },
     "pages/UpgradePage.css": {
-      "lines": 313,
+      "lines": 306,
       "why": "before ADR-246"
     },
     "pages/UsersPage.css": {
-      "lines": 70,
+      "lines": 65,
       "why": "before ADR-246"
     },
     "reports/reports.css": {
-      "lines": 174,
+      "lines": 173,
       "why": "before ADR-246"
     },
     "troubleshoot/report/report.css": {
@@ -440,7 +440,7 @@
       "why": "before ADR-246"
     },
     "troubleshoot/troubleshoot.css": {
-      "lines": 864,
+      "lines": 862,
       "why": "before ADR-246"
     },
     "widgets/AlertNotes.css": {

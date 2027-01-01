@@ -67,14 +67,15 @@ pub(super) async fn execute_neighbors(
         .await
     {
         Ok(walk) if !finished(&walk, yagra_common::MAX_NEIGHBOR_WALK_ROWS) => {
-            tracing::warn!(
-                job_id = %job.job_id,
-                rows = walk.rows.len(),
-                "neighbour walk did not finish; the stored neighbours are kept"
+            walk_log::unfinished(
+                job,
+                "neighbors",
+                walk.rows.len(),
+                bases.len() > 1 || !walk.rows.is_empty(),
             );
         }
         Ok(walk) => {
-            walk_log::completed(job, "neighbors");
+            walk_log::completed(job, "neighbors", walk.broke_off);
             let rows = walk.rows;
             let set = crate::neighbors::assemble(columns, &rows);
             if set.truncated {
@@ -134,14 +135,15 @@ pub(super) async fn execute_l3(
         .await
     {
         Ok(walk) if !finished(&walk, yagra_common::MAX_L3_WALK_ROWS) => {
-            tracing::warn!(
-                job_id = %job.job_id,
-                rows = walk.rows.len(),
-                "interface-address walk did not finish; the stored addresses are kept"
+            walk_log::unfinished(
+                job,
+                "addresses",
+                walk.rows.len(),
+                bases.len() > 1 || !walk.rows.is_empty(),
             );
         }
         Ok(walk) => {
-            walk_log::completed(job, "addresses");
+            walk_log::completed(job, "addresses", walk.broke_off);
             let rows = walk.rows;
             let snapshot = crate::l3::assemble(columns, &rows);
             if snapshot.truncated {
@@ -202,7 +204,7 @@ pub(super) async fn execute_vlans(
         // the column flag alone cannot tell a full table from one cut at the cap — the same
         // reasoning as the ENTITY index walk in `physical.rs`.
         Ok(walk) if walk.every_column_answered && walk.rows.len() < MAX_VLAN_WALK_ROWS => {
-            walk_log::completed(job, "vlans");
+            walk_log::completed(job, "vlans", walk.broke_off);
             let ports = crate::vlans::assemble(dialect, &walk.rows);
             let names = match name_walk_timeout(job_timeout, started.elapsed()) {
                 Some(t) => walk_vlan_names(job, transport, dialect, t, walker).await,
@@ -220,7 +222,7 @@ pub(super) async fn execute_vlans(
             // Info, not debug: this is the line that says how far short a slow device fell, and it
             // comes at most once an hour per node (ADR-201 Increment 2).
             tracing::info!(
-                job_id = %job.job_id,
+                node_id = %job.node_id,
                 rows = walk.rows.len(),
                 elapsed_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
                 "VLAN walk incomplete; nothing sent"
@@ -255,15 +257,16 @@ async fn walk_vlan_names(
         .await
     {
         Ok(walk) if walk.every_column_answered && walk.rows.len() < MAX_VLAN_NAME_ROWS => {
-            walk_log::completed(job, "vlan_names");
+            walk_log::completed(job, "vlan_names", walk.broke_off);
             crate::vlans::assemble_names(dialect, &walk.rows)
         }
         Ok(walk) => {
             metrics::counter!("yagra_vlan_name_walk_incomplete_total").increment(1);
-            tracing::debug!(
-                job_id = %job.job_id,
-                rows = walk.rows.len(),
-                "VLAN name walk incomplete; names not sent"
+            walk_log::unfinished(
+                job,
+                "vlan_names",
+                walk.rows.len(),
+                columns.len() > 1 || !walk.rows.is_empty(),
             );
             None
         }
@@ -358,7 +361,11 @@ pub(super) async fn execute_arp(
         .await
     {
         Ok(walk) => {
-            walk_log::completed(job, "arp");
+            if finished(&walk, budget) {
+                walk_log::completed(job, "arp", walk.broke_off);
+            } else if walk.rows.is_empty() {
+                walk_log::unfinished(job, "arp", 0, bases.len() > 1);
+            }
             let rows = walk.rows;
             // The walk stops *at* the budget, so hitting it exactly is the signal that there was
             // more table behind it. One row short is a complete answer.
@@ -429,7 +436,7 @@ pub(super) async fn execute_fdb(
     };
     match read {
         Ok(Some(snapshot)) => {
-            walk_log::completed(job, "mac_table");
+            walk_log::completed(job, "mac_table", false);
             if snapshot.truncated {
                 metrics::counter!("yagra_fdb_walk_truncated_total").increment(1);
                 tracing::info!(
@@ -441,9 +448,10 @@ pub(super) async fn execute_fdb(
             }
             r.fdb = Some(snapshot);
         }
-        Ok(None) => {
-            tracing::debug!(job_id = %job.job_id, ?dialect, "MAC address table not readable; nothing sent");
-        }
+        // Nobody knows how to ask this device, so nothing was read.
+        Ok(None) if dialect == FdbDialect::Unknown => {}
+        // A table beside the MAC table (bridge ports, VLANs) did not answer to its end.
+        Ok(None) => walk_log::unfinished(job, "mac_table", 0, true),
         Err(err) => {
             walk_log::failed(job, "mac_table", &err);
         }
@@ -485,6 +493,19 @@ impl FdbReader<'_> {
         Ok(walk)
     }
 
+    /// The first table a read needs did not answer to its end: `None`, or the device being silent
+    /// when it said nothing at all. Nothing is sent either way; the two differ in the log.
+    fn unusable(
+        &self,
+        walk: &yagra_transport::InstanceWalk,
+    ) -> Result<Option<FdbSnapshot>, TransportError> {
+        if walk.rows.is_empty() && !walk.broke_off {
+            Err(TransportError::Silent(self.target))
+        } else {
+            Ok(None)
+        }
+    }
+
     fn out_of_time(&self) -> bool {
         self.limits
             .deadline
@@ -516,7 +537,7 @@ impl FdbReader<'_> {
             .walk(walker, vlans::BRIDGE_PORT_IFINDEX, MAX_FDB_SIDE_ROWS)
             .await?;
         if !map.every_column_answered {
-            return Ok(None);
+            return self.unusable(&map);
         }
         if map.rows.is_empty() {
             // Not a bridge: it has no port a MAC address could be behind.
@@ -570,7 +591,7 @@ impl FdbReader<'_> {
             .walk(walker, vlans::CISCO_VTP_VLAN_STATE, MAX_FDB_VLANS)
             .await?;
         if !list.every_column_answered {
-            return Ok(None);
+            return self.unusable(&list);
         }
         let ids = fdb::cisco_vlans(&list.rows);
         let listed = !ids.is_empty();
@@ -667,11 +688,11 @@ async fn read_default_route(
             .await
         {
             Ok(walk) if finished(&walk, yagra_common::MAX_DEFAULT_ROUTE_ROWS) => {
-                walk_log::completed(job, root);
+                walk_log::completed(job, root, walk.broke_off);
                 Some(crate::routing::default_next_hops(&walk.rows))
             }
-            Ok(_) => {
-                tracing::debug!(job_id = %job.job_id, root, "default route read did not finish");
+            Ok(walk) => {
+                walk_log::unfinished(job, root, walk.rows.len(), !walk.rows.is_empty());
                 None
             }
             Err(err) => {
@@ -744,15 +765,16 @@ pub(super) async fn execute_routing(
             .await
         {
             Ok(walk) if !finished(&walk, yagra_common::MAX_ROUTING_WALK_ROWS) => {
-                tracing::warn!(
-                    job_id = %job.job_id,
-                    rows = walk.rows.len(),
-                    "routing adjacency walk did not finish; the stored adjacency is kept"
+                walk_log::unfinished(
+                    job,
+                    "routing",
+                    walk.rows.len(),
+                    bases.len() > 1 || !walk.rows.is_empty(),
                 );
                 return r;
             }
             Ok(walk) => {
-                walk_log::completed(job, "routing");
+                walk_log::completed(job, "routing", walk.broke_off);
                 truncated |= walk.rows.len() >= yagra_common::MAX_ROUTING_WALK_ROWS;
                 rows.extend(walk.rows);
             }
@@ -778,15 +800,16 @@ pub(super) async fn execute_routing(
             .await
         {
             Ok(walk) if !finished(&walk, yagra_common::MAX_ROUTE_PROBE_ROWS) => {
-                tracing::warn!(
-                    job_id = %job.job_id,
-                    rows = walk.rows.len(),
-                    "route probes did not finish; the stored adjacency is kept"
+                walk_log::unfinished(
+                    job,
+                    "route_probes",
+                    walk.rows.len(),
+                    bases.len() > 1 || !walk.rows.is_empty(),
                 );
                 return r;
             }
             Ok(walk) => {
-                walk_log::completed(job, "route_probes");
+                walk_log::completed(job, "route_probes", walk.broke_off);
                 truncated |= walk.rows.len() >= yagra_common::MAX_ROUTE_PROBE_ROWS;
                 rows.extend(walk.rows);
             }
@@ -1082,6 +1105,51 @@ mod tests {
         refused.broken_instance_columns = vec![neighbor_columns()[0].oid.clone()];
         let r = execute(&neighbor_job(), &refused, 0).await;
         assert!(r.neighbors.is_some());
+    }
+
+    /// What the log is told of each way a walk can end. A silent device is not a failure.
+    #[tokio::test]
+    async fn the_log_tells_an_unfinished_walk_from_a_refused_one_and_from_silence() {
+        use walk_log::Ended;
+        let columns = || neighbor_columns().iter().map(|c| c.oid.clone()).collect();
+        let fake = || FakeTransport::reachable(1.0);
+        let mut refused = fake();
+        refused.broken_instance_columns = columns();
+        let mut cut = fake();
+        cut.unanswered_instance_columns = columns();
+        for (transport, want) in [
+            (fake(), None),
+            (refused, Some(Ended::Failed)),
+            (cut, Some(Ended::Partial)),
+            (fake().with_silent_instance_walks(), None),
+        ] {
+            let mut job = neighbor_job();
+            job.node_id = NodeId::from(Uuid::new_v4());
+            execute(&job, &transport, 0).await;
+            assert_eq!(walk_log::recorded(job.node_id, "neighbors"), want);
+        }
+    }
+
+    /// The MAC table read starts with a walk of one column, where silence comes back as an answer
+    /// that did not finish.
+    #[tokio::test]
+    async fn a_silent_mac_table_read_is_not_logged_as_cut_short() {
+        use walk_log::Ended;
+        for (rows, want) in [(false, None), (true, Some(Ended::Partial))] {
+            let mut transport = FakeTransport::reachable(1.0).with_unanswered_instance_columns();
+            if rows {
+                transport.snmp_instances = vec![yagra_transport::SnmpInstanceRow {
+                    oid_base: vlans::BRIDGE_PORT_IFINDEX.to_owned(),
+                    instance: vec![1],
+                    value: yagra_transport::SnmpValue::Int(1),
+                }];
+            }
+            let mut job = fdb_job(FdbDialect::Standard);
+            job.node_id = NodeId::from(Uuid::new_v4());
+            let r = execute(&job, &transport, 0).await;
+            assert!(r.fdb.is_none());
+            assert_eq!(walk_log::recorded(job.node_id, "mac_table"), want);
+        }
     }
 
     /// Decision 9, for the addresses.

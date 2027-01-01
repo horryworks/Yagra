@@ -204,7 +204,6 @@
   background: none;
   color: var(--text-tertiary);
   cursor: pointer;
-  font-size: var(--font-2xs);
   padding: 0;
   transition: transform var(--transition);
 }
@@ -305,11 +304,9 @@
   border: none;
   background: none;
   cursor: pointer;
-  font-size: var(--font-sm);
   color: var(--text-tertiary);
   padding: var(--space-0-5) var(--space-1);
   border-radius: var(--radius);
-  line-height: 1;
 }
 
 .ntree-act:hover {
@@ -396,7 +393,6 @@
 
 .ntree-ungrouped-icon {
   color: var(--text-tertiary);
-  font-size: var(--font-md);
 }
 
 .ntree-ungrouped-label {

@@ -4,6 +4,7 @@
 // tones (never status red/green) — direction is shown by the arrow + sign, not color alone.
 
 import { DrillLink } from '../../components/ui/DrillLink';
+import { DiamondIcon, TriangleDownIcon, TriangleUpIcon } from '../../components/ui/icons';
 import './KpiTile.css';
 
 interface Props {
@@ -28,7 +29,13 @@ export function KpiTile({ value, caption, delta, deltaLabel, to }: Props) {
       {dir && (
         <div className={`kpitile-delta kpitile-delta-${dir}`}>
           <span className="kpitile-delta-arrow" aria-hidden="true">
-            {dir === 'up' ? '▲' : dir === 'down' ? '▼' : '◆'}
+            {dir === 'up' ? (
+              <TriangleUpIcon className="glyph" />
+            ) : dir === 'down' ? (
+              <TriangleDownIcon className="glyph" />
+            ) : (
+              <DiamondIcon className="glyph" />
+            )}
           </span>
           <span className="kpitile-delta-num">
             {delta! > 0 ? '+' : ''}

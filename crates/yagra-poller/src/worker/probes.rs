@@ -138,7 +138,7 @@ pub(super) async fn execute_http(
                 if verdict.is_none() {
                     tracing::warn!(
                         job_id = %job.job_id,
-                        url = %http.url,
+                        url = %yagra_transport::loggable_url(&http.url),
                         max_bytes = http.body_max_bytes,
                         "url monitor body rule could not be decided within its byte budget; \
                          reporting it as unsatisfied"
@@ -184,7 +184,7 @@ pub(super) async fn execute_http(
                     }
                     None => tracing::warn!(
                         job_id = %job.job_id,
-                        url = %http.url,
+                        url = %yagra_transport::loggable_url(&http.url),
                         truncated = probe.body.as_ref().is_some_and(|b| b.truncated),
                         rules = http.json_extract.len(),
                         "url monitor response body is not valid JSON; recording no extracted metrics"

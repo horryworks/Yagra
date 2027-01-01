@@ -15,6 +15,7 @@ import {
   splitPastedLabels,
 } from './labelRules';
 import { isImeComposing } from '../../lib/ime';
+import { CloseIcon } from './icons';
 import './ChipInput.css';
 
 // A list of short free-text values edited as removable chips (ADR-135 inc. 2).
@@ -152,7 +153,7 @@ export function ChipInput({
                   disabled={disabled}
                   onClick={() => onChange(removeLabel(value, label))}
                 >
-                  ✕
+                  <CloseIcon className="glyph" />
                 </IconButton>
               </li>
             );

@@ -47,6 +47,7 @@ import {
   visibleSites,
 } from './subnetOverlaps';
 import { AckOverlapModal, OverlapRuleModal, OverlapRulesModal } from './SubnetOverlapModals';
+import { ChevronDownIcon, ChevronRightIcon } from '../components/ui/icons';
 import './SubnetOverlapsPage.css';
 
 const SITES_SHOWN = 3;
@@ -187,7 +188,7 @@ export function SubnetOverlapsPage() {
         render: (o) => (
           <span className="mono" title={o.subnet}>
             <span className="so-caret" aria-hidden="true">
-              {openKey === o.key ? '▾' : '▸'}
+              {openKey === o.key ? <ChevronDownIcon className="glyph" /> : <ChevronRightIcon className="glyph" />}
             </span>{' '}
             {o.subnet}
           </span>

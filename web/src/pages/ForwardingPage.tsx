@@ -57,7 +57,7 @@ import { OverflowMenu } from '../components/ui/OverflowMenu';
 import { LoadGate } from '../components/ui/LoadGate';
 import { ClippedText } from '../components/ui/ClippedText';
 import { useLoad } from '../lib/useLoad';
-import { EditIcon, PowerIcon, TrashIcon } from '../components/ui/icons';
+import { CloseIcon, EditIcon, PowerIcon, TrashIcon } from '../components/ui/icons';
 import {
   draftFrom,
   emptyDraft,
@@ -262,7 +262,7 @@ function ConditionRow({
         onChange={(e) => onChange({ ...condition, value: e.target.value })}
       />
       <Button variant="outline" onClick={onRemove} aria-label={t('filter.remove')}>
-        ×
+        <CloseIcon className="glyph" />
       </Button>
     </div>
   );

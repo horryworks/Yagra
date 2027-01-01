@@ -2131,6 +2131,8 @@ services:
               for f in "$$RM" "$$RT" "$$RI" "$$RD"; do
                 echo "$$f" | grep -Eq '^[01]$$' || { reject_relocation "$$ID" "malformed option"; return; }
               done
+              # An archive goes nowhere, so a target in its request is unused and unchecked below.
+              if [ "$$RMODE" = archive ]; then RHOST=; RPORT=; RUSER=; RDIR=; RAUTH=; fi
               if [ "$$RMODE" != archive ]; then
                 echo "$$RHOST" | grep -Eq '^[A-Za-z0-9.:-]{1,253}$$' || { reject_relocation "$$ID" "malformed target host"; return; }
                 echo "$$RPORT" | grep -Eq '^[0-9]{1,5}$$' || { reject_relocation "$$ID" "malformed target port"; return; }

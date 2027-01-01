@@ -91,7 +91,6 @@
   border: none;
   border-radius: var(--radius-sm);
   color: var(--text-tertiary);
-  font-size: var(--font-xs);
   cursor: pointer;
 }
 

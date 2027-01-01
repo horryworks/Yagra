@@ -40,6 +40,7 @@ import { diskHeadline } from './diskHeadline';
 import { groupHosts, hostCharts } from './hostSections';
 import type { HostSection } from './hostSections';
 import type { DependencyHealth } from '../types/api';
+import { ChevronDownIcon, ChevronRightIcon } from '../components/ui/icons';
 import './SystemHealthPage.css';
 
 /** A bounded gauge's Y range — CPU/mem/disk read 0–100%, so the baseline is 0. Module-level so
@@ -248,7 +249,7 @@ function HostSectionView({ section, range }: { section: HostSection; range: Rang
             aria-label={t('health.sectionToggleAria', { section: title })}
             onClick={() => setOpen((v) => !v)}
           >
-            <span aria-hidden="true">{open ? '▾' : '▸'}</span>
+            {open ? <ChevronDownIcon className="glyph" /> : <ChevronRightIcon className="glyph" />}
             <span>{title}</span>
           </button>
         }

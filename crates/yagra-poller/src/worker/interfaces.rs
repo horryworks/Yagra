@@ -143,6 +143,8 @@ async fn execute_table_walk(
     // complete" over a device whose whole table is missing. Silence and refusal are both
     // `snmp_up`'s to report.
     let mut spoke = false;
+    // Whether both duplex columns were read to their end, so that having no rows is an answer.
+    let mut duplex_read_whole = false;
     match walker
         .walk(
             transport,
@@ -154,6 +156,13 @@ async fn execute_table_walk(
     {
         Ok(walk) => {
             let stopped = walk.stopped;
+            duplex_read_whole = walk
+                .columns
+                .iter()
+                .filter(|c| {
+                    c.column == OID_DOT3_DUPLEX_STATUS || c.column == OID_HW_ETHERNET_DUPLEX
+                })
+                .all(|c| c.end == yagra_transport::ColumnEnd::Answered);
             answered = !walk.rows.is_empty();
             truncated = stopped;
             spoke = answered || stopped == Some(Truncation::Deadline);
@@ -202,9 +211,8 @@ async fn execute_table_walk(
     // release notes.
     let (interfaces, names_complete) = if answered {
         let limits = WalkLimits::until(timeout, deadlines.names);
-        // A walk that was cut short says nothing about the column it did not reach.
-        if truncated.is_none() {
-            let any = !raw.duplex.is_empty() || !raw.hw_duplex.is_empty();
+        let any = !raw.duplex.is_empty() || !raw.hw_duplex.is_empty();
+        if any || duplex_read_whole {
             walk_log::answered(job, "port_duplex", any);
         }
         walk_interface_metadata(job, transport, walker, meta_columns, &raw, limits).await

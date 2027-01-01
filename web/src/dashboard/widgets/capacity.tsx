@@ -42,6 +42,7 @@ import {
   trailingSecs,
 } from './util';
 import { interfaceDrill } from './drill';
+import { CloseIcon } from '../../components/ui/icons';
 
 export function TrafficSpikesWidget() {
   const { t } = useTranslation('dashboard');
@@ -336,12 +337,12 @@ function LinkEditor({
               </span>
               <button
                 type="button"
-                className="iftraffic-rm"
+                className="iftraffic-rm glyph-btn"
                 aria-label={t('widgets.ifTraffic.removeAria')}
                 title={t('widgets.ifTraffic.removeAria')}
                 onClick={() => onRemove(l)}
               >
-                ✕
+                <CloseIcon className="glyph" />
               </button>
             </li>
           ))}

@@ -29,6 +29,7 @@ import { SearchField } from './SearchField';
 import { SEARCH_THRESHOLD } from './MultiSelectList';
 import { filterGroupOptions, type GroupOption } from '../../lib/nodeTree';
 import { isImeComposing } from '../../lib/ime';
+import { ChevronDownIcon } from './icons';
 import './GroupPicker.css';
 
 interface Props {
@@ -136,7 +137,7 @@ export function GroupPicker({
           {triggerLabel}
         </span>
         <span className="grouppick-caret" aria-hidden="true">
-          ▾
+          <ChevronDownIcon className="glyph" />
         </span>
       </button>
 

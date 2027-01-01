@@ -229,10 +229,13 @@ export function RcaModal({ node, check, onClose }: Props) {
                   {t('meta.model', { provider: report.provider, model: report.model })}
                 </span>
                 <span className="muted">
-                  {t('meta.generated', {
-                    at: formatExactTime(report.generated_at),
-                    by: report.created_by,
-                  })}
+                  {/* Who asked is part of the audit trail: null for a reader who cannot see it. */}
+                  {report.created_by == null
+                    ? t('meta.generatedAt', { at: formatExactTime(report.generated_at) })
+                    : t('meta.generated', {
+                        at: formatExactTime(report.generated_at),
+                        by: report.created_by,
+                      })}
                 </span>
               </div>
             </Stack>

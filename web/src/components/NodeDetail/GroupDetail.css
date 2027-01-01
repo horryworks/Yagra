@@ -215,7 +215,7 @@ html[data-viewport='mobile'] .nd-member-link {
 /* The section title doubles as the fold toggle, so it keeps the title's look. */
 .nd-grpmap-toggle {
   display: inline-flex;
-  align-items: baseline;
+  align-items: center;
   gap: var(--space-1-5);
   padding: 0;
   font: inherit;

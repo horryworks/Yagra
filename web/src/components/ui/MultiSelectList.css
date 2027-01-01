@@ -79,8 +79,6 @@
   border: var(--border-width) solid var(--border-color);
   border-radius: var(--radius-sm);
   background: var(--bg-primary);
-  font-size: var(--font-2xs);
-  line-height: 1;
   color: var(--bg-primary);
 }
 
@@ -144,4 +142,9 @@ html[data-viewport='mobile'] .msel {
 
 html[data-viewport='mobile'] .msel-opt {
   min-height: var(--touch-target);
+}
+
+.msel-box > svg {
+  width: 10px;
+  height: 10px;
 }

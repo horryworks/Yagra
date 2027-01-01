@@ -26,7 +26,7 @@ import {
   worstStateFromCounts,
 } from './util';
 import { DrillLink } from '../../components/ui/DrillLink';
-import { SvgPlug, UnreachableChip } from '../../components/ui/StatusDot';
+import { SvgPlugDisc, UnreachableChip } from '../../components/ui/StatusDot';
 import { stateMark } from '../../components/ui/statusMark';
 import { useLinksEnabled } from '../../components/ui/linksEnabled';
 import { folderDrill } from './drill';
@@ -173,10 +173,7 @@ export function GeoMapWidget() {
             {look === 'empty' ? (
               <circle className="geo-pin geo-pin-empty" cx={p.x} cy={p.y} r={r} />
             ) : stateMark(look) === 'plug' ? (
-              <>
-                <circle className="geo-pin plug-disc" cx={p.x} cy={p.y} r={r * 1.7} />
-                <SvgPlug cx={p.x} cy={p.y} size={r * 2.6} />
-              </>
+              <SvgPlugDisc className="geo-pin" cx={p.x} cy={p.y} r={r * 1.7} />
             ) : (
               <circle className="geo-pin" cx={p.x} cy={p.y} r={r} style={{ fill: stateColorVar(look) }} />
             )}

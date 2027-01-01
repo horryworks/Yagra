@@ -10,7 +10,7 @@
 //! mechanisms because they fail differently:
 //!
 //! * **The cache** removes the call entirely. The same incident within the TTL, asked by a caller who
-//!   sees the same folders ([`scope_key`]) ⇒ the stored report
+//!   sees the same folders and the same authors of changes ([`scope_key`]) ⇒ the stored report
 //!   (ADR-172 decision 3 — it was the same *evidence* until then, which during an outage changes most
 //!   minutes).
 //!   Beyond saving money this is a *correctness* property: model output is non-deterministic, and
@@ -59,8 +59,7 @@ const DEFAULT_RATE_PER_MIN: usize = 10;
 const RATE_WINDOW: Duration = Duration::from_secs(60);
 /// Default cache lifetime (`YAGRA_RCA_CACHE_SECS`). Fifteen minutes is long enough to cover reading,
 /// closing and reopening the modal during one incident, and short enough that a genuinely evolving
-/// outage is re-explained — though evolution usually changes the evidence, which misses the cache on
-/// its own.
+/// outage is re-explained.
 const DEFAULT_CACHE_SECS: i64 = 900;
 /// Timeline window when the caller does not name one, and the bounds it is clamped to.
 const DEFAULT_WINDOW_SECS: i64 = 3_600;
@@ -163,7 +162,7 @@ struct CachedClient {
 type Outcome = Result<RcaReport, Arc<RcaError>>;
 
 /// One incident's explanation: the node it is filed under, the check, the language, and what the
-/// caller may see ([`scope_key`]) — the agent reads under that scope, so its answer belongs to it.
+/// caller may see ([`scope_key`]: the folders, and who made a change) — the agent reads under that scope, so its answer belongs to it.
 type RunKey = (uuid::Uuid, uuid::Uuid, Language, String);
 
 /// A generation any number of callers can wait on. It runs in a task of its own, so dropping every
@@ -359,10 +358,11 @@ impl RcaOrchestrator {
         req: &RcaRequest,
         tools: super::agent::AgentTools,
     ) -> Result<RcaReport, Arc<RcaError>> {
-        match self.admit(req, tools).await? {
-            Admitted::Cached(report) => Ok(report),
-            Admitted::Running(run) => run.await,
-        }
+        let report = match self.admit(req, tools).await? {
+            Admitted::Cached(report) => report,
+            Admitted::Running(run) => run.await?,
+        };
+        Ok(report.for_reader(req.reads_audit))
     }
 
     /// Everything that can refuse, in the caller; then the generation, started or joined.

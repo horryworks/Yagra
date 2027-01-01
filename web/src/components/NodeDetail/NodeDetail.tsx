@@ -29,7 +29,7 @@ import type {
 } from '../../types/api';
 import { Button } from '../ui/Button';
 import { ConfirmDeleteModal } from '../ui/ConfirmDeleteModal';
-import { BoxIcon } from '../ui/icons';
+import { BoxIcon, ChevronDownIcon } from '../ui/icons';
 import { EditNodeModal } from './EditNodeModal';
 import { ChangeAddressModal } from './ChangeAddressModal';
 import { OverviewTab } from './OverviewTab';
@@ -639,7 +639,8 @@ export function NodeDetail({
               items={header.more.map((key) => moreItem(key))}
               trigger={(p) => (
                 <Button {...p} variant="outline">
-                  {t('detail.more')} ▾
+                  {t('detail.more')}
+                  <ChevronDownIcon />
                 </Button>
               )}
             />

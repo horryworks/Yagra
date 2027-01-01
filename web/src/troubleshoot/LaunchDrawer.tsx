@@ -21,6 +21,7 @@ import { useTroubleshootStore } from './store';
 import { useCan } from '../store';
 import type { AnalysisJobInput } from '../types/api';
 import { ANALYSIS_WINDOWS, BASELINE_SECS, DEFAULT_WINDOW_SECS } from './analysisDefaults';
+import { CloseIcon } from '../components/ui/icons';
 
 export function LaunchDrawer() {
   const { t } = useTranslation('troubleshoot');
@@ -154,8 +155,8 @@ export function LaunchDrawer() {
                   {t('launch.sub', { method: t(METHODS[tool.method].label) })}
                 </div>
               </div>
-              <button className="ts-drawer-x" onClick={closeDrawer} aria-label={t('common:actions.close')}>
-                ×
+              <button className="ts-drawer-x glyph-btn" onClick={closeDrawer} aria-label={t('common:actions.close')}>
+                <CloseIcon className="glyph glyph-lg" />
               </button>
             </div>
 

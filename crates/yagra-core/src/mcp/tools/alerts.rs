@@ -637,8 +637,20 @@ mod tests {
         assert_eq!(body["reason"], "suppression state requires live mode");
     }
 
-    /// A window opened here is announced to the open screens, as the REST edge does. ⚠️ The generation is process-wide, so another test's write can hide a missing bump in a
-    /// full run; on its own this test fails without it.
+    #[test]
+    fn the_write_bumps_the_generation_itself() {
+        let src = include_str!("alerts.rs").replace("\r\n", "\n");
+        let body = src
+            .split("async fn open_maintenance_in(")
+            .nth(1)
+            .and_then(|s| s.split("\n    }\n").next())
+            .expect("the tool's body");
+        assert!(body.contains("config_gen::bump()"), "{body}");
+    }
+
+    /// A window opened here is announced to the open screens, as the REST edge does. ⚠️ The
+    /// generation is process-wide, so in a full run another test's write can hide a missing bump
+    /// here; `the_write_bumps_the_generation_itself` cannot be fooled that way.
     #[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
     #[ignore = "needs DATABASE_URL"]
     async fn opening_a_window_advances_the_config_generation(pool: sqlx::PgPool) {

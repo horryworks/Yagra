@@ -40,6 +40,7 @@ import { agoSec } from '../../lib/format';
 import { Stack } from '../ui/Page';
 import { SectionHead } from '../ui/Section';
 import { Facts } from '../ui/Facts';
+import { CheckIcon, CircleIcon, ExclaimIcon } from '../ui/icons';
 import './CollectionTab.css';
 
 
@@ -254,7 +255,7 @@ export function CollectionTab({ node, canEdit }: { node: NodeDetail; canEdit: bo
     <Stack gap={24} className="nd-tabpad">
       <div className={`nd-coll-status ${tone}`}>
         <span className={`nd-coll-icon ${tone}`} aria-hidden>
-          {state === 'ok' ? '✓' : state === 'failing' ? '!' : '○'}
+          {state === 'ok' ? <CheckIcon className="glyph glyph-lg" /> : state === 'failing' ? <ExclaimIcon className="glyph glyph-lg" /> : <CircleIcon className="glyph glyph-lg" />}
         </span>
         <div>
           <div className="nd-coll-status-t">

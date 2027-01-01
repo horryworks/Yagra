@@ -25,6 +25,7 @@ import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { resizeHandleLabel, trackPxAt } from '../../lib/columnWidths';
 import type { ColumnResizeControl } from './useColumnWidths';
+import { ExpandIcon } from './icons';
 import './ColumnResizeHandles.css';
 
 /** Column-shaped enough to label a grip. `Column<T>` from `DataTable` satisfies this. */
@@ -146,7 +147,7 @@ export function ColumnWidthReset({
       aria-label={t('column.resetWidthsAria')}
       onClick={control.resetAll}
     >
-      <span aria-hidden="true">⤢</span>
+      <ExpandIcon className="glyph" />
     </button>
   );
 }

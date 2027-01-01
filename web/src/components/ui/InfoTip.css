@@ -79,7 +79,7 @@ button.infopress:not(.badge)[aria-expanded='true'] {
   text-decoration-color: var(--accent-color);
 }
 
-/* A pressable badge: the badge's own tone, plus a ▾ that says it opens. */
+/* A pressable badge: the badge's own tone, plus a caret that says it opens. */
 button.infopress.badge {
   font-family: inherit;
   line-height: inherit;
@@ -90,10 +90,12 @@ button.infopress.badge:not(.badge-neutral) {
   background: transparent;
 }
 
-button.infopress.badge::after {
-  content: '▾';
+/* The caret of a badge or a pill. Smaller than `.glyph`, as the badge's own letters are. */
+button.infopress > .infopress-caret {
+  width: 10px;
+  height: 10px;
   margin-left: var(--space-1);
-  font-size: var(--font-2xs);
+  vertical-align: calc(0.36em - 5px);
   opacity: 0.8;
 }
 

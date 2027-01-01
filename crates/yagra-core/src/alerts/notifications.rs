@@ -757,6 +757,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn printing_a_channel_shows_its_kind_and_no_secret() {
+        for json in [
+            r#"{"kind":"webhook","url":"https://hook.test/CANARY"}"#,
+            r#"{"kind":"email","host":"h","from":"a","to":"b","user":"u","pass":"CANARY"}"#,
+            r#"{"kind":"pagerduty","routing_key":"CANARY"}"#,
+            r#"{"kind":"jsm","api_url":"https://api.test","api_key":"CANARY"}"#,
+        ] {
+            let cfg: ChannelConfig = serde_json::from_str(json).expect(json);
+            let shown = format!("{cfg:?}");
+            assert!(!shown.contains("CANARY"), "{shown}");
+            assert!(shown.contains(&format!("{:?}", cfg.kind())), "{shown}");
+        }
+    }
+
+    #[test]
     fn channel_config_webhook_round_trips_with_kind_tag() {
         let cfg = ChannelConfig::Webhook {
             url: "http://hook.test".to_owned(),

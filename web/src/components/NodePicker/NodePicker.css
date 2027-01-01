@@ -41,7 +41,6 @@
 
 .nodepick-caret {
   color: var(--text-tertiary);
-  font-size: var(--font-xs);
 }
 
 .nodepick-clear {
@@ -56,8 +55,6 @@
   border: none;
   border-radius: var(--radius-sm);
   color: var(--text-tertiary);
-  font-size: var(--font-md);
-  line-height: 1;
   cursor: pointer;
 }
 

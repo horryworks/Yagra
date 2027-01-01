@@ -638,6 +638,13 @@ fn validate_monitor_url(url: &str) -> Result<reqwest::Url, ApiError> {
             "url scheme must be http or https",
         ));
     }
+    // The URL is stored and shown in the clear; the sealed credential is the place for these.
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err(ApiError::bad_request(
+            "url_has_credentials",
+            "url must not carry a user name or password; set the monitor's credential instead",
+        ));
+    }
     let Some(host) = parsed.host_str() else {
         return Err(ApiError::bad_request("invalid_url", "url must have a host"));
     };
@@ -1210,6 +1217,8 @@ mod tests {
             ("ftp://example.com/x", "invalid_url_scheme"),
             ("file:///etc/passwd", "invalid_url_scheme"),
             ("not a url", "invalid_url"),
+            ("https://ops:hunter2@example.com/", "url_has_credentials"),
+            ("https://ops@example.com/", "url_has_credentials"),
             // The cloud metadata endpoint is the one that turns an NMS into a credential leak.
             ("http://169.254.169.254/latest/meta-data/", "blocked_target"),
             ("http://127.0.0.1:8080/", "blocked_target"),

@@ -1219,6 +1219,7 @@ const MAX_WINDOW_SECS: u64 = 3600;
 /// `metric` is a caller-validated identifier (`is_valid_metric_name` at the API edge), so it is
 /// safe to interpolate into the selector.
 fn topk_query(metric: &str, agg: TopAgg, limit: usize) -> String {
+    debug_assert!(yagra_common::metric::is_valid_metric_name(metric));
     let n = limit.clamp(1, 100);
     match agg {
         TopAgg::Now => {

@@ -25,6 +25,7 @@
       "info": "生成時から根拠が変わっていないため、プロバイダを再度呼ばずに保存済みの結果を返しました。"
     },
     "generated": "{{at}} に {{by}} が生成",
+    "generatedAt": "{{at}} に生成",
     "model": "{{provider}} · {{model}}"
   },
   "evidence": {

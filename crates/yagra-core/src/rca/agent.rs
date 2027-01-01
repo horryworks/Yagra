@@ -27,7 +27,7 @@
 
 use rmcp::model::CallToolResult;
 use serde_json::Value;
-use yagra_common::Permission;
+use yagra_common::{NodeId, Permission};
 
 use crate::api::scope::NodeScope;
 use crate::api::ApiState;
@@ -91,12 +91,14 @@ pub(crate) const AGENT_TOOLS: &[&str] = &[
 /// The MCP tools, callable in-process under one caller's scope.
 pub(crate) struct AgentTools {
     mcp: YagraMcp,
+    alerts: std::sync::Arc<crate::alerts::AlertManager>,
 }
 
 impl AgentTools {
     #[must_use]
     pub(crate) fn new(state: ApiState) -> Self {
         Self {
+            alerts: state.alerts.clone(),
             mcp: YagraMcp::new(state),
         }
     }
@@ -148,7 +150,9 @@ impl AgentTools {
             }
         }
         match self.mcp.call_in(name, args, scope).await {
-            Ok(result) => text_of(&result),
+            Ok(result) => {
+                without_unseen_causes(text_of(&result), |n| scope.allows_node_in(&self.alerts, n))
+            }
             // The tool refused the arguments or failed. The message is already written for a model
             // (it lists the valid vocabulary where there is one), so it is handed back rather than
             // ending the turn.
@@ -216,6 +220,48 @@ fn text_of(result: &CallToolResult) -> String {
         .concat()
 }
 
+/// `text` without the ids of causes the caller may not see (ADR-172 increment 2).
+///
+/// The alert tools keep them: there the id groups one outage's alerts and leads to nothing. A model
+/// writes what it reads into an answer that says only that the cause is outside the folders.
+fn without_unseen_causes(text: String, visible: impl Fn(NodeId) -> bool) -> String {
+    fn walk(v: &mut Value, visible: &dyn Fn(NodeId) -> bool) -> bool {
+        match v {
+            Value::Object(fields) => {
+                let mut changed = false;
+                for (key, field) in fields.iter_mut() {
+                    let hidden = matches!(key.as_str(), "root_cause" | "grouped_under")
+                        && field
+                            .as_str()
+                            .and_then(|s| s.parse::<uuid::Uuid>().ok())
+                            .is_some_and(|id| !visible(NodeId::from(id)));
+                    if hidden {
+                        *field = Value::Null;
+                    }
+                    changed |= hidden || walk(field, visible);
+                }
+                changed
+            }
+            Value::Array(items) => {
+                let mut changed = false;
+                for item in items {
+                    changed |= walk(item, visible);
+                }
+                changed
+            }
+            Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => false,
+        }
+    }
+    let Ok(mut v) = serde_json::from_str::<Value>(&text) else {
+        return text;
+    };
+    if walk(&mut v, &visible) {
+        v.to_string()
+    } else {
+        text
+    }
+}
+
 /// A refusal shaped like a tool result, so the model reads it as an answer rather than a fault.
 fn refusal(reason: &str) -> String {
     serde_json::json!({ "available": false, "reason": reason }).to_string()
@@ -225,6 +271,27 @@ fn refusal(reason: &str) -> String {
 mod tests {
     use super::*;
     use std::collections::BTreeSet;
+
+    #[test]
+    fn a_cause_outside_the_folders_is_dropped_from_what_the_model_reads() {
+        let (mine, theirs) = (uuid::Uuid::from_u128(1), uuid::Uuid::from_u128(2));
+        let text = serde_json::json!({"alerts": [
+            {"node_id": mine, "root_cause": theirs},
+            {"node_id": mine, "root_cause": mine, "grouped_under": theirs},
+            {"node_id": mine, "root_cause": null},
+        ]})
+        .to_string();
+        let sees_mine = |n: NodeId| n.0 == mine;
+        let got = without_unseen_causes(text.clone(), sees_mine);
+        assert!(!got.contains(&theirs.to_string()), "{got}");
+        let got: Value = serde_json::from_str(&got).expect("still JSON");
+        assert_eq!(got["alerts"][1]["root_cause"], mine.to_string());
+        assert_eq!(without_unseen_causes(text.clone(), |_| true), text);
+        assert_eq!(
+            without_unseen_causes("not json".to_owned(), sees_mine),
+            "not json"
+        );
+    }
 
     /// Every name here is a tool that exists. A rename would otherwise drop a tool out of the
     /// agent's reach with nothing failing — the agent would simply stop being able to ask.

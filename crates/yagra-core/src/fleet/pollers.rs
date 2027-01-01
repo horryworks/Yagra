@@ -107,7 +107,7 @@ pub struct PollerRegistration {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PollerAuth {
     /// This poller has its own token; only `hex(sha256(token))` matching this admits it.
-    Token(String),
+    TokenHash(String),
     /// Registered but with no token yet — the deployment-wide bootstrap secret still admits it.
     Bootstrap,
 }
@@ -337,7 +337,7 @@ impl PollerRepo {
         {
             Ok(Some(row)) => {
                 let auth = match row.try_get::<Option<String>, _>("token_hash") {
-                    Ok(Some(hash)) => PollerAuth::Token(hash),
+                    Ok(Some(hash)) => PollerAuth::TokenHash(hash),
                     Ok(None) => PollerAuth::Bootstrap,
                     Err(_) => return None,
                 };

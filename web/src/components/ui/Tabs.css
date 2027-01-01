@@ -96,8 +96,11 @@
 }
 
 .ui-tab-warn {
-  color: var(--status-warning);
-  font-size: var(--font-2xs);
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--status-warning);
 }
 
 /* On a phone the bar scrolls sideways rather than wrapping or crushing its labels. */

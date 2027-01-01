@@ -31,7 +31,7 @@ import { summaryIsActive } from '../../lib/filterSummary';
 import { useViewportMode } from '../../lib/viewport';
 import { AnchoredPopover } from './AnchoredPopover';
 import { focusPopoverTrigger } from './focusPopoverTrigger';
-import { FunnelIcon } from './icons';
+import { DotIcon, FunnelIcon } from './icons';
 import './MobileFilterSheet.css';
 
 interface Props<T> {
@@ -109,7 +109,7 @@ export function FilterSections<T>({
               {label}
               {summaryIsActive(c.filter, value) && (
                 <span className="mfilt-on" aria-hidden="true">
-                  ●
+                  <DotIcon className="glyph" />
                 </span>
               )}
             </h3>

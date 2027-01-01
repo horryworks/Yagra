@@ -76,7 +76,7 @@ for (const path of SUBJECTS) {
     const headings = sheet.locator('.mfilt-h');
     expect(await headings.count(), 'the sheet lists no columns').toBeGreaterThan(0);
     for (const text of await headings.allInnerTexts()) {
-      const label = text.replace('●', '').trim();
+      const label = text.trim();
       expect(label, 'a column with no label').not.toBe('');
       expect(label, `"${label}" is a key, not a label`).not.toMatch(/^[a-z_]+$/);
     }

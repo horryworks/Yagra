@@ -12,6 +12,7 @@ import { SearchField } from '../ui/SearchField';
 import { useNodeSearch } from '../../lib/useNodeSearch';
 import { isImeComposing } from '../../lib/ime';
 import type { NodeKind } from '../../types/api';
+import { ChevronDownIcon, CloseIcon } from '../ui/icons';
 import './NodePicker.css';
 
 /** Server search cap: request (and show) at most this many hits — keep typing to narrow. */
@@ -183,11 +184,11 @@ export function NodePicker({
         </button>
         {value ? (
           <button type="button" className="nodepick-clear" onClick={clear} aria-label={t('nodePicker.clear')}>
-            ×
+            <CloseIcon className="glyph" />
           </button>
         ) : (
           <span className="nodepick-caret" aria-hidden="true">
-            ▾
+            <ChevronDownIcon className="glyph" />
           </span>
         )}
       </div>

@@ -29,7 +29,7 @@ use yagra_auth::audit::{AuditAction, AuditFilter, AuditStatusClass};
 /// `AUDIT_STATUS_CLASSES` runtime arrays equal `components['schemas']['AuditAction']` /
 /// `['AuditStatusClass']`, which is what stops the WebUI's option list from drifting from the
 /// vocabulary the backend accepts. Dropping these two lines because "nothing points at them" would
-/// delete that check silently — the arrays would still compile, and a seventh action would appear
+/// delete that check silently — the arrays would still compile, and a new action would appear
 /// in Rust and never in the filter row.
 #[derive(utoipa::OpenApi)]
 #[openapi(
@@ -286,7 +286,7 @@ pub(crate) async fn audit_page(
         q: normalize_search(input.q),
         // Same set spelling as events and alert history (ADR-053): comma-separated, empty means
         // unfiltered, unknown token is a 400. The allowed-values message is read off the enum so a
-        // seventh action cannot be accepted here but missing from the error text.
+        // new action cannot be accepted here but missing from the error text.
         action: super::util::parse_set(
             "action",
             input.action,

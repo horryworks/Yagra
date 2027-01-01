@@ -76,6 +76,7 @@ import {
   UPGRADE_PROGRESS_STEPS,
   upgrades,
 } from './upgradeStatus';
+import { StepMark, type StepIs } from '../components/ui/StepMark';
 import './UpgradePage.css';
 
 /** How often to re-read the status while a run is in flight.
@@ -161,7 +162,7 @@ function Progress({
               aria-current={now ? 'step' : undefined}
             >
               <span className="upgrade-step-mark" aria-hidden="true">
-                {done ? '✓' : now ? '▸' : '·'}
+                <StepMark is={done ? 'done' : now ? 'now' : 'waiting'} />
               </span>
               <span className={done || now ? undefined : 'muted'}>{t(`runStep.${s}`)}</span>
             </li>
@@ -195,14 +196,11 @@ function ConvergeProgress({
   phase: Extract<ConvergePhase, { kind: 'running' | 'done' }>;
   t: (k: string, o?: Record<string, unknown>) => string;
 }) {
-  const mark: Record<string, string> = {
-    waiting: '·',
-    prefetching: '·',
-    applying: '▸',
-    returned: '✓',
-    failed: '✗',
-    skipped: '·',
-    not_connected: '✗',
+  const mark: Record<string, StepIs> = {
+    applying: 'now',
+    returned: 'done',
+    failed: 'failed',
+    not_connected: 'failed',
   };
   return (
     <Stack gap={12}>
@@ -228,7 +226,7 @@ function ConvergeProgress({
           return (
             <li key={s.id} className={cls}>
               <span className="upgrade-site-mark" aria-hidden="true">
-                {(st && mark[st]) ?? '·'}
+                <StepMark is={(st && mark[st]) ?? 'waiting'} />
               </span>
               <span className="mono">{s.id}</span>
               <span className="upgrade-site-pool muted">{s.pool}</span>

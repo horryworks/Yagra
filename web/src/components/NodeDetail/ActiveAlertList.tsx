@@ -12,6 +12,7 @@ import { AlertWhatText } from '../../widgets/AlertWhatText';
 import { EntityName } from '../ui/EntityName';
 import { Stack } from '../ui/Page';
 import { useEntityNames } from '../ui/entityNames';
+import { ArrowLeftIcon } from '../ui/icons';
 
 export type NodeAlert = NodeStatus['alerts'][number];
 
@@ -71,7 +72,7 @@ function AlertCause({ alert }: { alert: HasSubject & { root_cause?: string | nul
   }
   return (
     <span className="nd-muted nd-alert-cause">
-      ← <EntityName name={nodeName(cause.nodeId)} id={cause.nodeId} />
+      <ArrowLeftIcon className="glyph" /> <EntityName name={nodeName(cause.nodeId)} id={cause.nodeId} />
     </span>
   );
 }

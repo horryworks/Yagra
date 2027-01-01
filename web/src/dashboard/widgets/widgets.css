@@ -300,7 +300,6 @@ html[data-viewport='mobile'] .iftraffic-actions select {
   background: none;
   border: none;
   color: var(--text-tertiary);
-  font-size: var(--font-xs);
   cursor: pointer;
 }
 
@@ -483,7 +482,6 @@ html[data-viewport='mobile'] .vpnsess-actions select {
   background: none;
   border: none;
   color: var(--text-tertiary);
-  font-size: var(--font-xs);
   cursor: pointer;
 }
 

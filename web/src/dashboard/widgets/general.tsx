@@ -27,6 +27,7 @@ import {
   type ClockSettings,
   type ClockZone,
 } from './worldClock';
+import { CloseIcon } from '../../components/ui/icons';
 
 /** The current instant, re-read on each second boundary so every card on the board turns over
  *  together rather than whenever it happened to mount. */
@@ -252,7 +253,7 @@ export function WorldClockSettings({ instance, setSettings }: WidgetProps) {
                 danger
                 onClick={() => save(zones.filter((_, j) => j !== i))}
               >
-                ✕
+                <CloseIcon className="glyph" />
               </IconButton>
             </SortableItem>
           ))}

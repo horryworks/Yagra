@@ -12,6 +12,7 @@ import { AnchoredPopover } from './AnchoredPopover';
 import { SearchField } from './SearchField';
 import { knownTimeZones, utcOffsetText, zoneAbbreviation } from '../../lib/timeZone';
 import { matchZones } from '../../lib/maintenanceTime';
+import { ChevronDownIcon } from './icons';
 import './ZonePicker.css';
 
 interface Props {
@@ -98,7 +99,7 @@ export function ZonePicker({ zone, onChange, at, mine, site, recent }: Props) {
         title={zone}
         onClick={() => (open ? close() : setOpen(true))}
       >
-        {zoneAbbreviation(zone, at)} <span aria-hidden="true">▾</span>
+        {zoneAbbreviation(zone, at)} <ChevronDownIcon className="glyph" />
       </button>
       <AnchoredPopover
         open={open}

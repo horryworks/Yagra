@@ -135,6 +135,7 @@ import { nodeHref } from '../lib/entityHref';
 import { CheckList } from '../components/ui/CheckList';
 import { SelectAllBox } from '../components/ui/SelectAllBox';
 import { rowPressClass, useRowPress } from '../components/ui/useRowPress';
+import { ArrowRightIcon, CheckIcon } from '../components/ui/icons';
 import './DiscoveryPage.css';
 
 /** A stable empty list, so `candidates` keeps its identity between renders when there is no scan
@@ -1148,7 +1149,7 @@ export function DiscoveryPage() {
                       disabled={inFlight}
                     />
                     <Link className="field-link" to="/nodes/credentials">
-                      {t('discovery.manageCreds')}
+                      {t('discovery.manageCreds')} <ArrowRightIcon className="glyph" />
                     </Link>
                   </FieldGroup>
                 </Fields>
@@ -1508,7 +1509,7 @@ export function DiscoveryPage() {
           )}
           {canConfig && (
             <Inline gap={12} justify="end">
-              {importNote && <span className="disco-import-ok">✓ {importNote}</span>}
+              {importNote && <span className="disco-import-ok"><CheckIcon className="glyph" /> {importNote}</span>}
               {unmodelled.length > 0 && (
                 <Button onClick={() => setPickingModels(true)}>
                   {t('discovery.backup.pickModels', { count: unmodelled.length })}
@@ -1669,7 +1670,7 @@ function SeenOnNetworkCard({
           >
             <CredentialPicker options={snmpCreds} selected={probeCredIds} onChange={onProbeCredsChange} />
             <Link className="field-link" to="/nodes/credentials">
-              {t('discovery.manageCreds')}
+              {t('discovery.manageCreds')} <ArrowRightIcon className="glyph" />
             </Link>
           </FieldGroup>
           <EndpointDestination
@@ -1825,7 +1826,7 @@ function SeenOnNetworkCard({
         <PermissionHint permission="manage_config" />
       )}
       {setup.error && <p className="form-error">{setup.error}</p>}
-      {note && <p className="disco-import-ok">✓ {note}</p>}
+      {note && <p className="disco-import-ok"><CheckIcon className="glyph" /> {note}</p>}
       {page?.next && (
         <Inline justify="center">
           <Button onClick={loadMore} disabled={loadingMore}>

@@ -327,6 +327,29 @@ mod tests {
     use super::*;
 
     #[test]
+    fn printing_a_destination_secret_shows_its_kind_alone() {
+        let canary = || "CANARY".to_owned();
+        for (secret, kind) in [
+            (
+                DestSecret::SnmpCommunity {
+                    community: canary(),
+                },
+                "SnmpCommunity",
+            ),
+            (
+                DestSecret::GcpServiceAccount { json: canary() },
+                "GcpServiceAccount",
+            ),
+        ] {
+            let shown = format!("{secret:?}");
+            assert!(
+                shown.starts_with(kind) && !shown.contains("CANARY"),
+                "{shown}"
+            );
+        }
+    }
+
+    #[test]
     fn public_columns_never_select_a_sealed_field() {
         // The API serializes whatever `row_to_dest` builds, so the guard belongs on the projection:
         // a secret column must only ever be read by `list_open`, which adds them explicitly.

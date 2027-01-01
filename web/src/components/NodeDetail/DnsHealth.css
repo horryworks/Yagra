@@ -70,11 +70,6 @@
   white-space: nowrap;
 }
 
-.dns-edge-arrow {
-  font-size: var(--font-sm);
-  line-height: 1;
-}
-
 .dns-ttl {
   color: var(--text-tertiary);
   font-size: var(--font-xs);

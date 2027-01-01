@@ -36,7 +36,7 @@ import {
 } from '../lib/format';
 import { DISPLAY_ORDER } from '../lib/nodeState';
 import { formatCount } from '../lib/format';
-import { SeverityDot, StateMark, SvgPlug } from '../components/ui/StatusDot';
+import { SeverityDot, StateMark, SvgPlugDisc } from '../components/ui/StatusDot';
 import { stateMark } from '../components/ui/statusMark';
 import { api } from '../services/api';
 import { sortedAlerts, useAlertStore, useMapPaneStore } from '../store';
@@ -98,7 +98,7 @@ import {
   type NodePlace,
 } from './geoPinAlerts';
 import { clusterPins, splitsAt, type PinCluster } from './geoCluster';
-import { MinusIcon, PlusIcon } from '../components/ui/icons';
+import { CloseIcon, MinusIcon, PlusIcon } from '../components/ui/icons';
 import './GeoMapPage.css';
 
 /** The legend's day/night swatches: how many of the four shades lie over a place with that sky. */
@@ -970,10 +970,7 @@ export function GeoMapPage() {
                           )}
                           {/* On the rim: the disc holds the number of sites. */}
                           {look !== 'empty' && stateMark(look) === 'plug' && (
-                            <>
-                              <circle className="geopage-pin-dot plug-disc" cx={r * 1.7} cy={-r * 1.7} r={r * 1.3} />
-                              <SvgPlug cx={r * 1.7} cy={-r * 1.7} size={r * 2} />
-                            </>
+                            <SvgPlugDisc className="geopage-pin-dot" cx={r * 1.7} cy={-r * 1.7} r={r * 1.3} />
                           )}
                           <text
                             className="geopage-cluster-count"
@@ -1039,10 +1036,7 @@ export function GeoMapPage() {
                         {look === 'empty' ? (
                           <circle className="geopage-pin-dot geopage-pin-empty" r={r} />
                         ) : stateMark(look) === 'plug' ? (
-                          <>
-                            <circle className="geopage-pin-dot plug-disc" r={r * 1.7} />
-                            <SvgPlug cx={0} cy={0} size={r * 2.6} />
-                          </>
+                          <SvgPlugDisc className="geopage-pin-dot" cx={0} cy={0} r={r * 1.7} />
                         ) : (
                           <circle
                             className="geopage-pin-dot"
@@ -1271,7 +1265,7 @@ function PinBubble({
           aria-label={t('common:actions.close')}
           onClick={onClose}
         >
-          ✕
+          <CloseIcon className="glyph" />
         </button>
       </div>
       <div className="geopage-bubble-sum">
@@ -1380,7 +1374,7 @@ function ClusterBubble({
           aria-label={t('common:actions.close')}
           onClick={onClose}
         >
-          ✕
+          <CloseIcon className="glyph" />
         </button>
       </div>
       <div className="geopage-bubble-list geopage-cluster-list">

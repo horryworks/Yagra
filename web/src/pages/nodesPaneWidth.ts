@@ -20,7 +20,7 @@
 /**
  * Smallest usable inventory pane.
  *
- * Derived, not chosen: the pane head carries the INVENTORY label, the « collapse button, the +
+ * Derived, not chosen: the pane head carries the INVENTORY label, the collapse button (two chevrons), the +
  * menu and a 150px search box. Below ~220px the search box is the first thing to be squeezed out
  * of the row, and a tree you cannot search is not a narrower tree — it is a broken one.
  *
@@ -39,7 +39,7 @@ export const TREE_MIN_PX = 220;
  * let them have it right up to there.
  *
  * There is no equivalent floor for "the detail is unusable, give up": the pane is never hidden by
- * this handle, and the « rail is the control for wanting it full-width.
+ * this handle, and the collapse rail is the control for wanting it full-width.
  */
 export const DETAIL_MIN_PX = 420;
 
@@ -68,7 +68,7 @@ export const DEFAULT_TREE_PX = 312;
  * ⚠️ The floor is the OUTER bound on purpose. On a container too narrow to satisfy both floors the
  * ceiling falls below `TREE_MIN_PX`, and applying it last would shrink the tree to nothing — the
  * ordering trap `mapPaneHeight.ts` learned first. A squeezed detail pane is recoverable (drag back,
- * or press «); a tree you cannot select a node in is not.
+ * or press the collapse button); a tree you cannot select a node in is not.
  */
 export function clampTreeWidth(px: number, containerPx: number): number {
   // A zero/garbage container (first render, before the split is measured) must not collapse the

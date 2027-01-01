@@ -25,6 +25,7 @@ import { ResultCount, TableSpacer, TableToolbar } from './TableToolbar';
 import { filterChips, resultCount, type ToolbarFilters } from '../../lib/listToolbar';
 import { clearFilter, type FilterableColumn } from '../../lib/columnFilter';
 import { filterSummaryText } from '../../lib/filterWords';
+import { CloseIcon } from './icons';
 import './FilterChips.css';
 import './Section.css';
 
@@ -126,7 +127,7 @@ function Chip({ name, value, onClear }: ExtraChip) {
         aria-label={t('filter.clearAria', { column: name })}
         onClick={onClear}
       >
-        ✕
+        <CloseIcon className="glyph" />
       </button>
     </span>
   );

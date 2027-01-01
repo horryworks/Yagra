@@ -249,7 +249,7 @@ async fn walk_simple_optical(
     let limits = WalkLimits::per_round_trip(timeout);
     let rows = match walker.walk(transport, job.target, &columns, limits).await {
         Ok(walk) => {
-            walk_log::answered(job, dialect.rx_oid, !walk.rows.is_empty());
+            walk_log::walked(job, dialect.rx_oid, &walk);
             walk.rows
         }
         Err(err) => {
@@ -349,7 +349,7 @@ async fn walk_entity_sensor_optical(
     let limits = WalkLimits::per_round_trip(timeout);
     let rows = match walker.walk(transport, job.target, &columns, limits).await {
         Ok(walk) => {
-            walk_log::answered(job, dialect.value_oid, !walk.rows.is_empty());
+            walk_log::walked(job, dialect.value_oid, &walk);
             walk.rows
         }
         Err(err) => {
@@ -464,7 +464,7 @@ async fn walk_entity_text(
         .await
     {
         Ok(walk) => {
-            walk_log::answered(job, "entity_text", !walk.rows.is_empty());
+            walk_log::walked(job, "entity_text", &walk);
             for row in walk.rows {
                 // Device-supplied text: kept only to classify, never rendered or used as a label.
                 if optical::reading_from_text(&row.value).is_some() {
@@ -545,13 +545,16 @@ pub(super) async fn execute_mau(
         // Three `portType` values name a capability rather than a rate; see `cisco_media_by_ifindex`.
         yagra_common::OID_IF_HIGH_SPEED.to_owned(),
     ];
+    // Whether every read behind the rows below was whole, so that "no port has a medium" is known.
+    let mut whole;
     let rows = match walker
-        .walk_instances(transport, job.target, &columns, timeout, MAU_MAX_ROWS)
+        .walk_instance_columns(transport, job.target, &columns, timeout, MAU_MAX_ROWS)
         .await
     {
-        Ok(rows) => {
-            walk_log::answered(job, "media", !rows.is_empty());
-            rows
+        Ok(walk) => {
+            walk_log::walked(job, "media", &walk);
+            whole = walk.every_column_answered && !walk.broke_off;
+            walk.rows
         }
         Err(err) => {
             // `TransportError::Silent` lands here, and returning on it is the point: the two ENTITY
@@ -593,10 +596,12 @@ pub(super) async fn execute_mau(
     if entity_fallback {
         let speed = crate::mau::speed_by_ifindex(&rows, yagra_common::OID_IF_HIGH_SPEED);
         let entity = walk_entity_media_text(job, transport, walker, timeout).await;
+        whole &= entity.whole;
         if !entity.text.is_empty() || !entity.copper_ports.is_empty() || !entity.models.is_empty() {
             // Only what the index FOUND is used here — a part attached to a port — so a partial
             // index is safe (see `EntityIndexWalk`).
             let walk = walk_entity_index(job, transport, walker, timeout).await;
+            whole &= walk.complete;
             crate::mau::merge_entity_fallback(&mut media, &entity.text, &speed, |ent| {
                 walk.index.ifindex_for(ent)
             });
@@ -633,7 +638,9 @@ pub(super) async fn execute_mau(
         .collect();
 
     // Apart from the walks above: each can answer with rows and still say nothing about a medium.
-    walk_log::answered(job, "port_media", !interfaces.is_empty());
+    if whole || !interfaces.is_empty() {
+        walk_log::answered(job, "port_media", !interfaces.is_empty());
+    }
     mau_result(job, at_unix_ms, interfaces)
 }
 
@@ -659,6 +666,8 @@ struct EntityMedia {
     copper_ports: std::collections::BTreeSet<u32>,
     /// Part numbers of field-replaceable entities, for ports MAU answered (ADR-273).
     models: BTreeMap<u32, String>,
+    /// Every column was read to its end.
+    whole: bool,
 }
 
 /// Walk the ENTITY-MIB text columns that can name a pluggable.
@@ -686,7 +695,7 @@ async fn walk_entity_media_text(
         yagra_common::OID_ENT_PHYSICAL_VENDOR_TYPE.to_owned(),
     ];
     match walker
-        .walk_instances(
+        .walk_instance_columns(
             transport,
             job.target,
             &columns,
@@ -695,9 +704,11 @@ async fn walk_entity_media_text(
         )
         .await
     {
-        Ok(rows) => {
-            walk_log::answered(job, "entity_media_text", !rows.is_empty());
+        Ok(walk) => {
+            walk_log::walked(job, "entity_media_text", &walk);
+            let rows = walk.rows;
             EntityMedia {
+                whole: walk.every_column_answered && !walk.broke_off,
                 text: crate::mau::entity_text(
                     &rows,
                     optical::ENT_PHYSICAL_NAME,
@@ -720,6 +731,7 @@ async fn walk_entity_media_text(
         Err(err) => {
             walk_log::failed(job, "entity_media_text", &err);
             EntityMedia {
+                whole: false,
                 text: BTreeMap::new(),
                 copper_ports: std::collections::BTreeSet::new(),
                 models: BTreeMap::new(),
@@ -785,7 +797,7 @@ async fn walk_entity_index(
         .await
     {
         Ok(walk) => {
-            walk_log::answered(job, "entity_index", !walk.rows.is_empty());
+            walk_log::walked(job, "entity_index", &walk);
             // A column the row budget cut still ends as answered — the walker stops asking, it
             // does not fail — so a table that reached the cap is judged by its size.
             let complete = walk.every_column_answered && walk.rows.len() < OPTICAL_ENTITY_MAX_ROWS;
@@ -823,6 +835,43 @@ mod tests {
     use uuid::Uuid;
     use yagra_common::NodeId;
     use yagra_transport::FakeTransport;
+
+    /// "No rows" is logged only for a device that answered to the end: not for a silent one, whose
+    /// table walk comes back as `Ok`, and not for a walk that was cut short.
+    #[tokio::test]
+    async fn no_rows_is_logged_only_when_the_device_said_so() {
+        use walk_log::Ended;
+        let d = optical::simple_dialect(yagra_common::OpticalFlavor::Huawei).expect("huawei");
+        let fake = || FakeTransport::reachable(1.0);
+        let walker = SnmpWalker::V2c("public".to_owned());
+        for (transport, want) in [
+            (fake(), Some(Ended::Empty)),
+            (
+                fake().with_truncated_walks(yagra_transport::Truncation::Silent),
+                None,
+            ),
+        ] {
+            let mut job = mau_job();
+            job.node_id = NodeId::from(Uuid::new_v4());
+            walk_simple_optical(&job, &transport, &walker, Duration::from_secs(1), &d).await;
+            assert_eq!(walk_log::recorded(job.node_id, d.rx_oid), want);
+        }
+        for (transport, media, ports) in [
+            (fake(), Some(Ended::Empty), Some(Ended::Empty)),
+            (
+                fake().with_unanswered_instance_columns(),
+                Some(Ended::Partial),
+                None,
+            ),
+            (fake().with_silent_instance_walks(), None, None),
+        ] {
+            let mut job = mau_job();
+            job.node_id = NodeId::from(Uuid::new_v4());
+            execute(&job, &transport, 0).await;
+            assert_eq!(walk_log::recorded(job.node_id, "media"), media);
+            assert_eq!(walk_log::recorded(job.node_id, "port_media"), ports);
+        }
+    }
 
     /// A dark port answers the walk with the vendor's placeholder on every column. It must produce
     /// no reading and no band — while a real row on the same walk still comes through, which is the

@@ -43,6 +43,7 @@ pub use cloud::{
     CloudApi, CloudCollectSpec, CloudCollected, CloudFetchError, CloudHealth, CloudInventory,
     CloudListedDevice, CloudOrgInfo, CloudRadio, CloudReading, CloudSiteInfo, CloudUsage,
 };
+pub use http::loggable_url;
 pub use icmp::LiveTransport;
 pub use meraki::{
     fetch_device_neighbors, fetch_ha_roles, fetch_inventory, fetch_network_lans,

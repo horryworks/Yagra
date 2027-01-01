@@ -82,6 +82,17 @@ export function SvgPlug({ cx, cy, size }: { cx: number; cy: number; size: number
   );
 }
 
+/** The plug on a plain disc, for a mark on land or on another mark's rim: `r` is the disc's radius.
+ *  `className` is the disc's own (a pin's outline). */
+export function SvgPlugDisc({ cx, cy, r, className }: { cx: number; cy: number; r: number; className?: string }) {
+  return (
+    <>
+      <circle className={className ? `${className} plug-disc` : 'plug-disc'} cx={cx} cy={cy} r={r} />
+      <SvgPlug cx={cx} cy={cy} size={r * 1.5} />
+    </>
+  );
+}
+
 /** The plug and a count: how many nodes of a set do not answer. Draws nothing at zero. `label` is
  *  the caller's sentence for the count, since only the caller knows what the set is. */
 export function UnreachableChip({ count, label }: { count: number; label: string }) {

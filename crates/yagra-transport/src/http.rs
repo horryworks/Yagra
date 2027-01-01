@@ -16,6 +16,22 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use yagra_common::{is_ssrf_blocked, HttpAuth, HttpMethod};
 
+/// `url` without the user name and password a monitor saved before they were refused may carry.
+#[must_use]
+pub fn loggable_url(url: &str) -> String {
+    let Ok(mut parsed) = reqwest::Url::parse(url) else {
+        return "(unreadable url)".to_owned();
+    };
+    // `a:b@c` parses as the scheme `a` with no host, and keeps everything after it as the path.
+    if !parsed.has_host() {
+        return "(unreadable url)".to_owned();
+    }
+    // Both fail only on a URL with no host.
+    let _ = parsed.set_username("");
+    let _ = parsed.set_password(None);
+    parsed.into()
+}
+
 /// Run one HTTP(S) probe. See the module docs for the reachable-vs-error contract.
 pub(crate) async fn probe_http(
     spec: &HttpProbeSpec,
@@ -113,7 +129,7 @@ pub(crate) async fn probe_http(
         Err(e) => {
             // Timeout / connect / DNS failure → a real outage, reported as unreachable so the
             // poller emits http_up = 0 (not an error that would drop the sample).
-            tracing::debug!(error = %e, url = %spec.url, "http probe did not complete");
+            tracing::debug!(error = %e, url = %loggable_url(&spec.url), "http probe did not complete");
             Ok(HttpProbe {
                 reachable: false,
                 status_code: None,
@@ -301,6 +317,16 @@ fn cert_days_to_expiry(der: &[u8]) -> Option<f64> {
 mod tests {
     use super::*;
     use std::net::IpAddr;
+
+    #[test]
+    fn a_logged_url_carries_no_user_name_or_password() {
+        assert_eq!(
+            loggable_url("https://ops:hunter2@example.com:8443/up?x=1"),
+            "https://example.com:8443/up?x=1"
+        );
+        assert_eq!(loggable_url("https://example.com/"), "https://example.com/");
+        assert!(!loggable_url("ops:hunter2@ not a url").contains("hunter2"));
+    }
 
     #[tokio::test]
     async fn rejects_non_http_scheme() {

@@ -1,0 +1,23 @@
+/* An icon that stands where a character would, in a line of text or alone in a small button. Its
+   middle sits on the middle of a capital letter, which no font's own arrow or cross does. In a flex
+   or grid box the container centres it and `vertical-align` is not used. */
+.glyph {
+  display: inline-block;
+  flex: none;
+  width: 12px;
+  height: 12px;
+  vertical-align: calc(0.36em - 6px);
+}
+
+/* In a box of its own, where the character was set larger than the text. */
+.glyph-lg {
+  width: 16px;
+  height: 16px;
+  vertical-align: calc(0.36em - 8px);
+}
+
+/* A small button that holds only an icon and keeps its own look (IconButton is the usual one). */
+.glyph-btn {
+  display: inline-grid;
+  place-items: center;
+}

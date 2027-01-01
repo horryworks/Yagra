@@ -398,10 +398,10 @@
       "choose": "Choose devices"
     },
     "mostErrors": {
-      "empty": "No interface errors. 🎉"
+      "empty": "No interface errors."
     },
     "mostDiscards": {
-      "empty": "No interface discards. 🎉"
+      "empty": "No interface discards."
     },
     "trafficSpikes": {
       "empty": "No traffic spikes."
@@ -441,7 +441,7 @@
       "nodes": "{{fresh}}/{{total}} nodes"
     },
     "staleData": {
-      "empty": "All nodes are reporting fresh data. 🎉",
+      "empty": "All nodes are reporting fresh data.",
       "noRecent": "no recent data"
     },
     "pollerHealth": {

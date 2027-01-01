@@ -20,7 +20,7 @@ import { getDefinition } from './registry';
 import { useResizeHandle } from './useResizeHandle';
 import type { WidgetDefinition, WidgetInstance, WidgetSettings } from './types';
 import { isImeComposing } from '../lib/ime';
-import { GripIcon } from '../components/ui/icons';
+import { CloseIcon, GearIcon, GripIcon, ResizeCornerIcon } from '../components/ui/icons';
 import '../components/ui/Sortable.css';
 import './WidgetFrame.css';
 
@@ -86,7 +86,7 @@ export function WidgetFrame({ instance, editing }: { instance: WidgetInstance; e
             title={t('widgetFrame.settings', { name })}
             onClick={() => setSettingsOpen((v) => !v)}
           >
-            ⚙
+            <GearIcon className="glyph" />
           </button>
           <AnchoredPopover
             open={settingsOpen}
@@ -113,7 +113,7 @@ export function WidgetFrame({ instance, editing }: { instance: WidgetInstance; e
         aria-label={t('widgetFrame.remove', { name })}
         title={t('common:actions.remove')}
       >
-        ×
+        <CloseIcon className="glyph" />
       </button>
     </span>
   ) : Actions ? (
@@ -201,7 +201,7 @@ export function WidgetFrame({ instance, editing }: { instance: WidgetInstance; e
           onBlur={() => setGripFocused(false)}
           {...handleProps}
         >
-          <span aria-hidden="true">⤡</span>
+          <ResizeCornerIcon className="glyph" />
         </button>
       )}
       {preview && (

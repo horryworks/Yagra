@@ -39,6 +39,7 @@ import { gapCount, gapSignature, gapSource, ruleGapColumns, ruleGapFilters } fro
 import { sourceColor as srcColor } from '../findingTone';
 import type { ReportBodyProps } from '../types';
 import type { AnalysisFinding } from '../../../types/api';
+import { ArrowRightIcon } from '../../../components/ui/icons';
 
 // The accessors live in `reportFilters.ts` beside the specs that read them: a local copy is one
 // edit away from a filter that disagrees with the cell above it.
@@ -139,7 +140,7 @@ export function RuleGapBody({ findings }: ReportBodyProps) {
         width: '120px',
         render: () => (
           <Link className="ts-linkbtn" to={alertRuleTabPath('events')}>
-            {t('report.rule_gap.writeRule')}
+            {t('report.rule_gap.writeRule')} <ArrowRightIcon className="glyph" />
           </Link>
         ),
       },
@@ -206,7 +207,7 @@ export function RuleGapBody({ findings }: ReportBodyProps) {
             </div>
             <div className="mono tsr-card-sig">{sigOf(f)}</div>
             <Link className="ts-linkbtn" to={alertRuleTabPath('events')}>
-              {t('report.rule_gap.writeRule')}
+              {t('report.rule_gap.writeRule')} <ArrowRightIcon className="glyph" />
             </Link>
           </div>
         )}

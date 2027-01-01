@@ -8,9 +8,11 @@ import { stateColorVar, stateLabel } from '../../lib/format';
 import type { NodeState } from '../../types/api';
 import { AnchoredPopover } from '../ui/AnchoredPopover';
 import { focusPopoverTrigger } from '../ui/focusPopoverTrigger';
+import { StateMark } from '../ui/StatusDot';
 import { ActiveAlertList, type NodeAlert } from './ActiveAlertList';
 import { alertJumpOf, offersJump, type AlertJump } from './alertJump';
 import { NODE_DETAIL_TAB_META, type NodeDetailTab } from './tabs';
+import { ChevronDownIcon, ChevronRightIcon } from '../ui/icons';
 
 export function StateAlertsButton({
   state,
@@ -41,7 +43,7 @@ export function StateAlertsButton({
   if (alerts.length === 0) {
     return (
       <span className="nd-statepill" style={color}>
-        <span className="nd-statepill-dot" />
+        <StateMark state={state} className="nd-statepill-dot" />
         <span className="nd-statepill-label">{stateLabel(state)}</span>
       </span>
     );
@@ -57,11 +59,11 @@ export function StateAlertsButton({
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
       >
-        <span className="nd-statepill-dot" />
+        <StateMark state={state} className="nd-statepill-dot" />
         <span className="nd-statepill-label">{stateLabel(state)}</span>
         <span className="nd-statepill-n">{alerts.length}</span>
         <span className="nd-statepill-chev" aria-hidden>
-          ▾
+          <ChevronDownIcon className="glyph" />
         </span>
       </button>
       <AnchoredPopover
@@ -87,7 +89,7 @@ export function StateAlertsButton({
                   onJump(jump);
                 }}
               >
-                {t(NODE_DETAIL_TAB_META[jump.tab].labelKey)} ›
+                {t(NODE_DETAIL_TAB_META[jump.tab].labelKey)} <ChevronRightIcon className="glyph" />
               </button>
             );
           }}

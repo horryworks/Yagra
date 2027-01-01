@@ -837,8 +837,8 @@ impl EmailChannel {
         let port = std::env::var("YAGRA_SMTP_PORT")
             .ok()
             .and_then(|p| p.parse::<u16>().ok());
-        let user = std::env::var("YAGRA_SMTP_USER").ok();
-        let pass = std::env::var("YAGRA_SMTP_PASS").ok();
+        let user = yagra_common::env::nonempty("YAGRA_SMTP_USER");
+        let pass = yagra_common::env::secret("YAGRA_SMTP_PASS");
         Self::new(&host, port, &from, &to, user.as_deref(), pass.as_deref())
     }
 }

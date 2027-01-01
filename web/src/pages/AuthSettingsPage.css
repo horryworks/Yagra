@@ -55,21 +55,14 @@
   padding: 0;
 }
 /* Never colour alone: the marker carries the same answer for a colour-blind operator. */
-.auth-stages li::before {
+.auth-stages li > svg {
   margin-right: var(--space-2);
-  font-weight: var(--weight-semibold);
 }
 .auth-stages li.ok {
   color: var(--status-ok);
 }
-.auth-stages li.ok::before {
-  content: '✓';
-}
 .auth-stages li.bad {
   color: var(--status-critical);
-}
-.auth-stages li.bad::before {
-  content: '✗';
 }
 
 /* Where the public board's contents are edited: a link, not a sentence. */

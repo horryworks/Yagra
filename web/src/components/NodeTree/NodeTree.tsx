@@ -79,7 +79,17 @@ import { AnchoredPopover } from '../ui/AnchoredPopover';
 import { useMenuGesture } from '../ui/menuGesture';
 import { menuPointBelow } from '../../lib/longPress';
 import { useNoHover } from '../../lib/viewport';
-import { WrenchIcon, PinIcon, ConfigFileIcon, LooseIcon, PlusIcon } from '../ui/icons';
+import {
+  ArrowUpRightIcon,
+  ChevronRightIcon,
+  ConfigFileIcon,
+  EditIcon,
+  LooseIcon,
+  PinIcon,
+  PlusIcon,
+  TrashIcon,
+  WrenchIcon,
+} from '../ui/icons';
 import { unreachableCount } from '../ui/statusMark';
 import { focusEmptyReason, nothingPinned, type PinnedView } from '../../lib/pins';
 import type { BackupMark } from '../../lib/configBackupMarks';
@@ -1295,7 +1305,7 @@ export function NodeTree({
           aria-label={isOpen ? t('nav:shell.collapse') : t('nav:shell.expand')}
           disabled={!hasChildren}
         >
-          ▶
+          <ChevronRightIcon className="glyph" />
         </button>
         <span className="ntree-icon">
           <GroupIcon type={asGroupType(group.group_type)} />
@@ -1393,7 +1403,7 @@ export function NodeTree({
                 <button
                   {...p}
                   type="button"
-                  className="ntree-act"
+                  className="ntree-act glyph-btn"
                   title={t('addMenu.trigger')}
                   aria-label={t('addMenu.trigger')}
                 >
@@ -1403,25 +1413,25 @@ export function NodeTree({
             />
             <button
               type="button"
-              className="ntree-act"
+              className="ntree-act glyph-btn"
               title={t('tree.editMoveGroup')}
               onClick={(e) => {
                 e.stopPropagation();
                 onEditGroup(group);
               }}
             >
-              ✎
+              <EditIcon className="glyph" />
             </button>
             <button
               type="button"
-              className="ntree-act"
+              className="ntree-act glyph-btn"
               title={t('group.delete')}
               onClick={(e) => {
                 e.stopPropagation();
                 onDeleteGroup(group);
               }}
             >
-              🗑
+              <TrashIcon className="glyph" />
             </button>
           </span>
         )}
@@ -1543,7 +1553,7 @@ export function NodeTree({
           <span className="ntree-actions">
             <button
               type="button"
-              className="ntree-act"
+              className="ntree-act glyph-btn"
               title={
                 move.scope === 'selection' && onMoveChecked
                   ? t('tree.moveSelected', { count: move.count })
@@ -1555,7 +1565,7 @@ export function NodeTree({
                 else onRequestMoveNode(node);
               }}
             >
-              ↗
+              <ArrowUpRightIcon className="glyph" />
             </button>
           </span>
         )}
@@ -1757,7 +1767,9 @@ export function NodeTree({
           onSelectGroup(row.group);
         }}
       >
-        <span className="ntree-twisty ntree-twisty-spacer open">▶</span>
+        <span className="ntree-twisty ntree-twisty-spacer open">
+          <ChevronRightIcon className="glyph" />
+        </span>
         {row.kind === 'group' ? (
           <>
             <span className="ntree-icon">
@@ -2279,7 +2291,7 @@ export function NodeTree({
       {showToolbar && canEdit && (
         <div className="ntree-toolbar">
           <Button variant="outline" onClick={() => onAddGroup(null)}>
-            ＋ {t('group.add')}
+            + {t('group.add')}
           </Button>
           <span className="muted ntree-hint">{t('tree.dragHint')}</span>
         </div>
