@@ -28,7 +28,7 @@ polling**. Users access it through the WebUI.
 > smaller the deployment the worse it is, so a first installation is hit hardest. v0.2.6 fixed it;
 > see [RELEASE_NOTES.md](RELEASE_NOTES.md) for the full explanation.
 
-> Status: **v0.3.119 — SNMP devices that answer slowly are read to the end, deleting a Meraki or Juniper Mist organization keeps other devices, and the menu shows only the screens your role can open**
+> Status: **v0.3.120 — AI explanations keep to the folders and the audit permission you have, a URL monitor refuses a password in its URL, and marks on the screens are drawn as icons**
 > A functional stack (ICMP / SNMP v2c+v3 / URL monitoring / DNS monitoring / Cisco Meraki via
 > the read-only Dashboard API, Juniper Mist via its read-only API (Beta: not yet confirmed against a real
 > Mist organization), a folder tree pulled read-only from NetBox or Yagra Census, passive event

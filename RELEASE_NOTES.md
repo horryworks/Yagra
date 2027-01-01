@@ -10,11 +10,13 @@
 
 ## Unreleased
 
+## v0.3.120 — AI explanations keep to the folders and the audit permission you have, a URL monitor refuses a password in its URL, and marks on the screens are drawn as icons
+
 ### Breaking changes
 - **A URL monitor no longer accepts a user name or password inside the URL** (`https://user:password@host/`).
   Everyone who can see the node could read it. Choose the sign-in details under the monitor's credential
-  instead. Monitors that already have one go on working. To save
-  a change to one, take it out of the URL.
+  instead. Monitors that already have one go on working.
+  To save a change to one, take it out of the URL.
   - API: such a `url` is refused with the code `url_has_credentials`.
 
 ### Improvements
