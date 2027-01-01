@@ -359,6 +359,8 @@ pub(crate) struct Page {
     entries: Vec<(ObjectIdentifier, ObjectValue)>,
     /// The agent signalled end-of-MIB: nothing follows this page.
     end_of_mib: bool,
+    /// The late reply to a request that had been sent again: the device is slow.
+    late: bool,
 }
 
 /// What a GET on a column's base returned, once `noSuchObject` / `noSuchInstance` have been taken
@@ -408,6 +410,7 @@ impl BulkPager for Snmp2cClient {
         Ok(Page {
             entries: result.values.into_iter().collect(),
             end_of_mib: result.end_of_mib_view,
+            late: result.late,
         })
     }
 
@@ -461,7 +464,7 @@ struct Column<'a> {
 /// - **An unanswered request is sent again** when [`RetryAllowance::claim`] allows it — never for a
 ///   device that has not answered anything in this walk, so a silent device still costs one
 ///   timeout per column. The second wait is long, and the late reply to the first sending ends it
-///   (ADR-110 Increment 13).
+///   (ADR-110 Increment 13) — and from then on that device is asked once and waited for.
 /// - **A request ceiling**: an agent whose pages do not advance, or a column longer than
 ///   `MAX_REQUESTS × WALK_MAX_REPETITIONS` rows, ends as answered rather than spinning.
 /// - **A cut at the caller's deadline** before any page after the first, when the budget names one
@@ -504,12 +507,18 @@ async fn walk_column_v2c<P: BulkPager>(
             return ColumnStop::Cut(resume_after);
         }
         requests += 1;
-        let page = match pager.bulk(cursor.clone(), attempt(retried, budget)).await {
+        let page = match pager
+            .bulk(cursor.clone(), attempt(retried, retries, budget))
+            .await
+        {
             Ok(page) => {
                 retries.heard();
                 if retried > 0 {
                     retries.recovered();
                     note_retry(true);
+                }
+                if page.late {
+                    retries.note_late();
                 }
                 retried = 0;
                 page
@@ -525,6 +534,9 @@ async fn walk_column_v2c<P: BulkPager>(
                 if retries.claim(outcome, retried, budget) {
                     retried += 1;
                     continue;
+                }
+                if outcome == ColumnOutcome::Failed {
+                    retries.slow_page_lost();
                 }
                 if retried > 0 {
                     note_retry(false);
@@ -561,7 +573,10 @@ async fn walk_column_v2c<P: BulkPager>(
     // walkers that used it keep doing so: a device is then asked exactly what it was asked before.
     let mut retried = 0u32;
     loop {
-        match pager.get_base(base.clone(), attempt(retried, budget)).await {
+        match pager
+            .get_base(base.clone(), attempt(retried, retries, budget))
+            .await
+        {
             Ok(_) => {
                 retries.heard();
                 if retried > 0 {
@@ -584,6 +599,9 @@ async fn walk_column_v2c<P: BulkPager>(
                     retried += 1;
                     continue;
                 }
+                if outcome == ColumnOutcome::Failed {
+                    retries.slow_page_lost();
+                }
                 if retried > 0 {
                     note_retry(false);
                 }
@@ -594,14 +612,16 @@ async fn walk_column_v2c<P: BulkPager>(
     }
 }
 
-/// How the next request goes out: for the first time, or again with what is left of the walk.
-fn attempt(retried: u32, budget: &WalkBudget) -> Attempt {
-    if retried == 0 {
-        Attempt::First
+/// How the next request goes out: again, once and patiently to a device known to be slow, or for
+/// the first time.
+fn attempt(retried: u32, retries: &RetryAllowance, budget: &WalkBudget) -> Attempt {
+    let left = budget.remaining();
+    if retried > 0 {
+        Attempt::Again { left }
+    } else if retries.is_slow() {
+        Attempt::Patient { left }
     } else {
-        Attempt::Again {
-            left: budget.remaining(),
-        }
+        Attempt::First
     }
 }
 
@@ -841,6 +861,16 @@ mod tests {
         /// a column is being paged. A real sleep: the budget reads `std::time::Instant`, which
         /// Tokio's paused clock does not move.
         Late(Duration, &'static [&'static str]),
+        /// A GETBULK page that answers the first sending of a request the walk had sent twice.
+        ToTheFirst(&'static [&'static str]),
+    }
+
+    fn letter(attempt: Attempt) -> char {
+        match attempt {
+            Attempt::First => 'F',
+            Attempt::Again { .. } => 'A',
+            Attempt::Patient { .. } => 'P',
+        }
     }
 
     #[derive(Debug, PartialEq, Eq)]
@@ -852,8 +882,8 @@ mod tests {
     struct ScriptedAgent {
         replies: Mutex<VecDeque<Reply>>,
         asked: Mutex<Vec<Asked>>,
-        /// For each request, whether the walk said it was sending it again.
-        again: Mutex<Vec<bool>>,
+        /// How each request was sent, one [`letter`] each.
+        sent: Mutex<String>,
     }
 
     impl ScriptedAgent {
@@ -861,7 +891,7 @@ mod tests {
             Self {
                 replies: Mutex::new(replies.into()),
                 asked: Mutex::new(Vec::new()),
-                again: Mutex::new(Vec::new()),
+                sent: Mutex::new(String::new()),
             }
         }
 
@@ -892,10 +922,7 @@ mod tests {
             cursor: ObjectIdentifier,
             attempt: Attempt,
         ) -> Result<Page, SnmpClientError> {
-            self.again
-                .lock()
-                .unwrap()
-                .push(matches!(attempt, Attempt::Again { .. }));
+            self.sent.lock().unwrap().push(letter(attempt));
             self.asked
                 .lock()
                 .unwrap()
@@ -904,12 +931,19 @@ mod tests {
                 Reply::Page(oids) => Ok(Page {
                     entries: page(oids),
                     end_of_mib: false,
+                    late: false,
+                }),
+                Reply::ToTheFirst(oids) => Ok(Page {
+                    entries: page(oids),
+                    end_of_mib: false,
+                    late: true,
                 }),
                 Reply::Late(delay, oids) => {
                     tokio::time::sleep(delay).await;
                     Ok(Page {
                         entries: page(oids),
                         end_of_mib: false,
+                        late: false,
                     })
                 }
                 Reply::Timeout => Err(SnmpClientError::TimedOut),
@@ -924,10 +958,7 @@ mod tests {
             base: ObjectIdentifier,
             attempt: Attempt,
         ) -> Result<BaseAnswer, SnmpClientError> {
-            self.again
-                .lock()
-                .unwrap()
-                .push(matches!(attempt, Attempt::Again { .. }));
+            self.sent.lock().unwrap().push(letter(attempt));
             self.asked
                 .lock()
                 .unwrap()
@@ -937,7 +968,9 @@ mod tests {
                 Reply::Timeout => Err(SnmpClientError::TimedOut),
                 Reply::ErrorPdu => Err(error_pdu(base)),
                 Reply::Status(s) => Err(SnmpClientError::ErrorStatus(s)),
-                Reply::Page(_) | Reply::Late(..) => panic!("a base GET was answered with a page"),
+                Reply::Page(_) | Reply::ToTheFirst(_) | Reply::Late(..) => {
+                    panic!("a base GET was answered with a page")
+                }
             }
         }
     }
@@ -1074,10 +1107,33 @@ mod tests {
         let (outcome, kept) = walk_one(&agent).await;
         assert_eq!(outcome, ColumnOutcome::Answered);
         assert_eq!(kept.len(), 6);
-        let again = agent.again.lock().unwrap().clone();
-        let mut expected = vec![false];
-        expected.extend([false, true].repeat(6));
-        assert_eq!(again, expected, "only the second sending says it is one");
+        assert_eq!(
+            *agent.sent.lock().unwrap(),
+            format!("F{}", "FA".repeat(6)),
+            "each page was answered on its second sending, so the first was lost, not late"
+        );
+    }
+
+    /// Once a late reply has shown the device to be slow, each page is asked for once. A page that
+    /// then never comes ends its column, and the walk goes back to asking twice.
+    #[tokio::test]
+    async fn a_slow_device_is_asked_once_until_a_page_is_lost() {
+        let agent = ScriptedAgent::new(vec![
+            Reply::Page(&["1.3.6.1.2.1.2.2.1.8.1"]),
+            Reply::Timeout,
+            Reply::ToTheFirst(&["1.3.6.1.2.1.2.2.1.8.2"]),
+            Reply::Page(&["1.3.6.1.2.1.2.2.1.8.3"]),
+            Reply::Timeout,
+            Reply::Timeout,
+            Reply::Page(&["1.3.6.1.2.1.2.2.1.8.1", NEXT_COL]),
+        ]);
+        let budget = WalkBudget::with_remaining(Duration::from_secs(150));
+        let mut retries = RetryAllowance::new();
+        let (outcome, kept) = walk_with(&agent, &budget, &mut retries).await;
+        assert_eq!((outcome, kept.len()), (ColumnOutcome::Failed, 3));
+        let (outcome, _) = walk_with(&agent, &budget, &mut retries).await;
+        assert_eq!(outcome, ColumnOutcome::Answered);
+        assert_eq!(*agent.sent.lock().unwrap(), "FFAPPFA");
     }
 
     /// 🚨 **A device that has not answered anything is never asked twice.** This is what keeps a

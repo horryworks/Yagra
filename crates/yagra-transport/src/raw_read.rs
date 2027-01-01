@@ -314,6 +314,7 @@ mod tests {
     fn every_value_keeps_its_wire_type() {
         let oid = |s: &[u32]| ObjectIdentifier::try_from(s).unwrap();
         let page = BulkResult {
+            late: false,
             values: [
                 (oid(&[1, 3, 1]), ObjectValue::Integer(-3)),
                 (oid(&[1, 3, 2]), ObjectValue::Counter32(7)),

@@ -176,7 +176,12 @@ pub(crate) struct BulkResult {
     pub(crate) values: BTreeMap<ObjectIdentifier, ObjectValue>,
     /// The agent signalled `endOfMibView` somewhere in this page.
     pub(crate) end_of_mib_view: bool,
+    /// This is the reply to the first sending of a request that had been sent again.
+    pub(crate) late: bool,
 }
+
+/// What one reply carried: each name with what the agent said about it.
+type Bindings = Vec<(ObjectIdentifier, Binding)>;
 
 /// Whether a request is being sent for the first time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -186,6 +191,11 @@ pub(crate) enum Attempt {
     /// may still be on the way, and either reply is the answer (ADR-110 Increment 13). `left` is
     /// what remains of the walk's budget.
     Again {
+        left: Duration,
+    },
+    /// For the first time and the only one: the device is known to be slow, so the whole patience
+    /// is spent on this sending.
+    Patient {
         left: Duration,
     },
 }
@@ -240,7 +250,7 @@ impl Snmp2cClient {
         oid: &ObjectIdentifier,
         attempt: Attempt,
     ) -> Result<ObjectValue, SnmpClientError> {
-        let mut bindings = self.exchange(snmp::MSG_GET, oid, 0, attempt).await?;
+        let (mut bindings, _) = self.exchange(snmp::MSG_GET, oid, 0, attempt).await?;
         if bindings.len() != 1 {
             return Err(SnmpClientError::UnexpectedBindings);
         }
@@ -261,10 +271,13 @@ impl Snmp2cClient {
         max_repetitions: u32,
         attempt: Attempt,
     ) -> Result<BulkResult, SnmpClientError> {
-        let bindings = self
+        let (bindings, late) = self
             .exchange(snmp::MSG_GET_BULK, cursor, max_repetitions, attempt)
             .await?;
-        bulk_result(cursor, bindings)
+        Ok(BulkResult {
+            late,
+            ..bulk_result(cursor, bindings)?
+        })
     }
 
     /// [`Self::get_bulk`] for a reader of a whole device, which also asks where nothing is left.
@@ -273,20 +286,20 @@ impl Snmp2cClient {
         cursor: &ObjectIdentifier,
         max_repetitions: u32,
     ) -> Result<BulkResult, SnmpClientError> {
-        let bindings = self
+        let (bindings, _) = self
             .exchange(snmp::MSG_GET_BULK, cursor, max_repetitions, Attempt::First)
             .await?;
         bulk_result_or_end(cursor, bindings)
     }
 
-    /// Send one request and wait for its reply.
+    /// Send one request and wait for its reply. The flag is [`BulkResult::late`].
     async fn exchange(
         &self,
         ident: u8,
         oid: &ObjectIdentifier,
         max_repetitions: u32,
         attempt: Attempt,
-    ) -> Result<Vec<(ObjectIdentifier, Binding)>, SnmpClientError> {
+    ) -> Result<(Bindings, bool), SnmpClientError> {
         let request_id = self.next_request_id.fetch_add(1, Ordering::Relaxed);
         let (wait, oldest_id) = match attempt {
             Attempt::First => (self.timeout, request_id),
@@ -294,6 +307,7 @@ impl Snmp2cClient {
                 patience(self.timeout, self.timeout, left),
                 request_id.wrapping_sub(1),
             ),
+            Attempt::Patient { left } => (patience(self.timeout, Duration::ZERO, left), request_id),
         };
         let wire_oid = oid.to_wire().ok_or(SnmpClientError::Encoding)?;
         let mut request = Box::<pdu::Buf>::default();
@@ -326,7 +340,7 @@ impl Snmp2cClient {
             // past: that is csnmp's judgement, and the walk budget's silence rule rests on it — a
             // device sending malformed replies is there, and must not be scored as one that is not.
             match decode_reply(&buf[..len], oldest_id, request_id)? {
-                Some(bindings) => return Ok(bindings),
+                Some((id, bindings)) => return Ok((bindings, id != request_id)),
                 // A reply to an earlier request — read past it, as csnmp did.
                 None => continue,
             }
@@ -334,13 +348,13 @@ impl Snmp2cClient {
     }
 }
 
-/// Decode one datagram. `Ok(None)` when it answers neither of the two request-ids, which are the
-/// same one unless the request was sent again.
+/// Decode one datagram into the request-id it answers and its bindings. `Ok(None)` when it answers
+/// neither of the two request-ids, which are the same one unless the request was sent again.
 fn decode_reply(
     bytes: &[u8],
     oldest_id: i32,
     request_id: i32,
-) -> Result<Option<Vec<(ObjectIdentifier, Binding)>>, SnmpClientError> {
+) -> Result<Option<(i32, Bindings)>, SnmpClientError> {
     let reply = Pdu::from_bytes(bytes).map_err(|_| SnmpClientError::Decoding)?;
     if reply.req_id != request_id && reply.req_id != oldest_id {
         return Ok(None);
@@ -356,7 +370,7 @@ fn decode_reply(
         let name = ObjectIdentifier::from_wire(&name).ok_or(SnmpClientError::Decoding)?;
         bindings.push((name, binding_of(&value)?));
     }
-    Ok(Some(bindings))
+    Ok(Some((reply.req_id, bindings)))
 }
 
 /// One binding's value, owned. A type a v2c agent never answers a GET with is a decode failure.
@@ -573,7 +587,7 @@ mod tests {
                 ),
             ],
         );
-        let got = decode_reply(&bytes, 7, 7).unwrap().unwrap();
+        let (_, got) = decode_reply(&bytes, 7, 7).unwrap().unwrap();
         let values: Vec<Binding> = got.iter().map(|(_, b)| b.clone()).collect();
         assert_eq!(
             values,
@@ -733,6 +747,38 @@ mod tests {
             page.values.into_values().collect::<Vec<_>>(),
             vec![ObjectValue::Counter64(99)]
         );
+        assert!(page.late, "the walk has to learn that this device is slow");
+        script.await.unwrap();
+    }
+
+    /// A slow device's next page: one request, and a reply far past the timeout still answers it.
+    #[tokio::test]
+    async fn a_patient_request_is_sent_once_and_outwaits_the_timeout() {
+        let agent = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let addr = agent.local_addr().unwrap();
+        let script = tokio::spawn(async move {
+            let mut buf = vec![0u8; RECV_BUFFER];
+            let (len, from) = agent.recv_from(&mut buf).await.unwrap();
+            let id = Pdu::from_bytes(&buf[..len]).unwrap().req_id;
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            let row = vec![("1.3.6.1.2.1.31.1.1.1.6.42", Value::Counter64(99))];
+            agent.send_to(&response(id, 0, row), from).await.unwrap();
+            assert!(agent.try_recv(&mut buf).is_err(), "asked only once");
+        });
+        let client = Snmp2cClient::new(addr, b"public".to_vec(), Duration::from_millis(100))
+            .await
+            .unwrap();
+        let left = Duration::from_secs(10);
+        let page = client
+            .get_bulk(
+                &oid("1.3.6.1.2.1.31.1.1.1.6.41"),
+                20,
+                Attempt::Patient { left },
+            )
+            .await
+            .unwrap();
+        assert_eq!(page.values.len(), 1);
+        assert!(!page.late);
         script.await.unwrap();
     }
 

@@ -328,6 +328,8 @@ pub(crate) const MAX_RETRIES_PER_WALK: u32 = 4;
 pub(crate) struct RetryAllowance {
     spent: u32,
     heard: bool,
+    /// See [`Self::note_late`].
+    slow: bool,
 }
 
 impl RetryAllowance {
@@ -336,6 +338,7 @@ impl RetryAllowance {
         Self {
             spent: 0,
             heard: false,
+            slow: false,
         }
     }
 
@@ -351,8 +354,8 @@ impl RetryAllowance {
     ///
     /// Every condition is a reason to say no, and each is tested on its own:
     /// the outcome was an answer (never re-ask a device that replied), the device has not been
-    /// heard from in this walk, this request has had its retry, the walk's allowance is spent, or
-    /// the budget has run out.
+    /// heard from in this walk, this request has had its retry, the walk's allowance is spent, the
+    /// device is known to be slow, or the budget has run out.
     pub(crate) fn claim(
         &mut self,
         outcome: ColumnOutcome,
@@ -361,6 +364,7 @@ impl RetryAllowance {
     ) -> bool {
         let worth_it = outcome == ColumnOutcome::Failed
             && self.heard
+            && !self.slow
             && retries_on_this_request < PAGE_RETRIES
             && self.spent < MAX_RETRIES_PER_WALK
             && budget.spent().is_none();
@@ -373,6 +377,30 @@ impl RetryAllowance {
     /// The request [`Self::claim`] allowed again was answered, so it costs the allowance nothing.
     pub(crate) fn recovered(&mut self) {
         self.spent = self.spent.saturating_sub(1);
+    }
+
+    /// A page came back as the late reply to its **first** sending: the device is slow, not lossy.
+    ///
+    /// From here on a page is asked for once and waited for ([`Self::is_slow`]). Asking again does
+    /// not hurry such a device: it answers one request at a time, so the second one costs it the
+    /// same work again and the walk waits for both. Measured on a lab deployment: with two pages
+    /// of five seconds each, asking twice spent twenty seconds and the walk met its deadline.
+    pub(crate) fn note_late(&mut self) {
+        self.slow = true;
+    }
+
+    /// Whether the next page is asked for once, with the whole of [`PAGE_PATIENCE`].
+    pub(crate) fn is_slow(&self) -> bool {
+        self.slow
+    }
+
+    /// A page asked for once because the device is slow never came. It counts as a wait in vain,
+    /// and the next page is asked for twice again: this one may have been lost.
+    pub(crate) fn slow_page_lost(&mut self) {
+        if self.slow {
+            self.slow = false;
+            self.waited_in_vain();
+        }
     }
 
     /// How long a walker that cannot send a page again should wait for it: the v3 walk, whose
@@ -1053,6 +1081,26 @@ mod tests {
         assert!(!retries.claim(ColumnOutcome::Failed, 0, &budget));
         retries.recovered();
         assert!(retries.claim(ColumnOutcome::Failed, 0, &budget));
+    }
+
+    /// A slow device is not asked twice, until a page it was asked for once does not come.
+    #[test]
+    fn a_slow_device_is_not_asked_twice_until_a_page_is_lost() {
+        let budget = WalkBudget::with_remaining(Duration::from_secs(150));
+        let mut retries = RetryAllowance::new();
+        retries.heard();
+        retries.note_late();
+        assert!(retries.is_slow());
+        assert!(!retries.claim(ColumnOutcome::Failed, 0, &budget));
+        retries.slow_page_lost();
+        assert!(!retries.is_slow());
+        for _ in 1..MAX_RETRIES_PER_WALK {
+            assert!(retries.claim(ColumnOutcome::Failed, 0, &budget));
+        }
+        assert!(
+            !retries.claim(ColumnOutcome::Failed, 0, &budget),
+            "the lost page took one place of the allowance"
+        );
     }
 
     // ── RetryAllowance (ADR-110 Increment 9) ──────────────────────────────────
