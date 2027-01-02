@@ -6,6 +6,7 @@
   "/nodes": { "needs": [], "reads": "/api/v1/nodes" },
   "/nodes/discovery": { "needs": [], "reads": "/api/v1/discovered-endpoints" },
   "/nodes/config-backups": { "needs": [], "reads": "/api/v1/config-backups" },
+  "/nodes/config-search": { "needs": ["manage_config"], "reads": "/api/v1/config-backups/search" },
   "/nodes/credentials": { "needs": ["manage_credentials"], "reads": "/api/v1/credentials" },
   "/nodes/tags": { "needs": ["manage_system"], "reads": "/api/v1/node-tags" },
   "/nodes/duplicates": { "needs": ["manage_config"], "reads": "/api/v1/nodes/duplicates" },

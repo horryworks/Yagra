@@ -1361,6 +1361,20 @@
       "apply": "名前を変えられませんでした。"
     }
   },
+  "configSearch": {
+    "cols": {
+      "node": "ノード",
+      "folder": "フォルダ",
+      "lines": "当たった行"
+    },
+    "counts": "当たり {{matched}} 台 · 検索 {{searched}} 台 · 検索していない {{notSearched}} 台",
+    "truncated": "先頭の {{shown}} 台を表示",
+    "moreLines_other": "ほか {{count}} 行",
+    "secret": "秘密の値は検索できません。",
+    "none": "この文字を含む config はありません。",
+    "nothingBackedUp": "バックアップしている機器がありません。",
+    "failed": "config を検索できませんでした。"
+  },
   "config": {
     "scanMode": "試す速さ",
     "wait": {

@@ -1,0 +1,54 @@
+/* Nodes > Config search (ADR-301): a wide search box, and matching lines with their numbers in a
+   column of their own. */
+.cfgs-form {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: 1;
+  min-width: 0;
+}
+
+/* A Japanese label would fold onto two lines rather than hold its width on a phone. */
+.cfgs-form > button {
+  flex: none;
+}
+
+.cfgs-box {
+  flex: 1;
+  max-width: 480px;
+}
+
+.cfgs-counts {
+  margin: 0;
+}
+
+.cfgs-lines {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-0-5);
+  /* Puts the first line level with the name beside it. */
+  padding-block: var(--space-1-5);
+  width: 100%;
+  min-width: 0;
+}
+
+.cfgs-line {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr);
+  gap: var(--space-2);
+  align-items: baseline;
+  font-size: var(--font-sm);
+  line-height: 20px;
+}
+
+.cfgs-n {
+  text-align: right;
+  font-family: var(--font-family);
+  color: var(--text-tertiary);
+}
+
+.cfgs-text {
+  font-family: var(--font-family);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

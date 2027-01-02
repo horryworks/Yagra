@@ -1372,6 +1372,21 @@
       "apply": "Could not rename the nodes."
     }
   },
+  "configSearch": {
+    "cols": {
+      "node": "Node",
+      "folder": "Folder",
+      "lines": "Matching lines"
+    },
+    "counts": "{{matched}} matched · {{searched}} searched · {{notSearched}} not searched",
+    "truncated": "showing the first {{shown}}",
+    "moreLines_one": "{{count}} more line",
+    "moreLines_other": "{{count}} more lines",
+    "secret": "Secret values can't be searched.",
+    "none": "No config contains this text.",
+    "nothingBackedUp": "No device is backed up.",
+    "failed": "Could not search the configs."
+  },
   "config": {
     "scanMode": "Speed",
     "wait": {

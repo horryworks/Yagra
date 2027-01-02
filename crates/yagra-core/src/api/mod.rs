@@ -48,6 +48,7 @@ pub(crate) mod config_backup;
 mod config_bundle;
 pub(crate) mod config_remote;
 pub(crate) mod config_save;
+pub(crate) mod config_search;
 pub(crate) mod credentials;
 mod dashboard;
 pub(crate) mod delivery_hours;
@@ -561,6 +562,7 @@ pub fn router(state: ApiState) -> Router {
         .merge(rediscover::routes())
         // Config backup through the bundled oxidized (ADR-210 stage 2), and oxidized's source.
         .merge(config_backup::routes())
+        .merge(config_search::routes())
         .merge(config_save::routes())
         .merge(config_remote::routes())
         // The generated OpenAPI document itself (ADR-035) — unauthenticated, see `api/openapi.rs`.
@@ -852,6 +854,8 @@ fn changes_monitoring_config(path: &str) -> bool {
         // ...and nodes sent on past the login limit (ADR-240 decision 18): the rotation reads it.
         || path == "/api/v1/config-backups/try-now"
         || path == "/api/v1/config-backups/save"
+        // The search over every configuration (ADR-301) is a read sent as a POST.
+        || path == "/api/v1/config-backups/search"
         || path == "/api/v1/config-backups/auto-save/test"
         // Cutting that fetch (ADR-210 stage 5 decision 54): it records an attempt and closes a relay
         // connection, neither of which a rebuild reads.
@@ -2288,6 +2292,7 @@ mod tests {
             "/api/v1/config-backups/fetch",
             "/api/v1/config-backups/try-now",
             "/api/v1/config-backups/save",
+            "/api/v1/config-backups/search",
             "/api/v1/config-backups/auto-save/test",
         ] {
             assert!(!changes_monitoring_config(path) && !changes_what_the_tree_draws(path));

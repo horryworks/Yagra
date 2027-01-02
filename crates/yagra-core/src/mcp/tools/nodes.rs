@@ -254,6 +254,38 @@ pub(super) struct PrefixGapsParams {
     group_id: Uuid,
 }
 
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub(super) struct SearchNodeConfigsParams {
+    /// The words to find in one line, 2 to 200 characters, upper and lower case alike. Taken
+    /// literally: no wildcards and no regular expression.
+    query: String,
+    /// Nodes to return (1-500, default 50). `matched_nodes` says how many match in all.
+    limit: Option<u32>,
+}
+
+/// The refusal, with the status its audit row records, while configuration text is switched off for
+/// AI clients (ADR-210 decision 84); `None` while it is on.
+async fn config_text_refused(
+    admin: &crate::api::AdminState,
+    tool: &'static str,
+) -> Option<(Result<CallToolResult, McpError>, u16)> {
+    match admin.config_saves.mcp_config_text().await {
+        Ok(s) if s.enabled => None,
+        Ok(_) => Some((
+            tool_unavailable(
+                tool,
+                "configuration text is switched off for AI clients on this deployment; an Admin \
+                 can switch it on under Config backups",
+            ),
+            403,
+        )),
+        Err(e) => Some((
+            tool_error(tool, "read the MCP config-text setting", &e),
+            500,
+        )),
+    }
+}
+
 /// The answer for a node with no stored version.
 fn no_versions() -> Result<CallToolResult, McpError> {
     tool_unavailable(
@@ -1267,6 +1299,68 @@ impl YagraMcp {
         result
     }
 
+    #[tool(
+        description = "Find the devices whose newest backed-up configuration holds some words in \
+                       one line, across the whole fleet, for example `transport input telnet`. \
+                       Each node comes with how many lines match and the first five, numbered. \
+                       Secrets were replaced by `<redacted>` before the search, so a secret's \
+                       value is never found: `asks_for_secret` true means the words look for one \
+                       and finding nothing proves nothing. Blanking also removes what follows a \
+                       secret word on its line. `not_searched` counts nodes backed up with no \
+                       configuration stored yet; they are not nodes without a match, and a node \
+                       that is not backed up is in neither count. Needs manage-config, is audited, \
+                       and answers only when an Admin has switched configuration text for AI \
+                       clients on (shown as `mcp_config_text` in \
+                       get_system_health(section=config_schedule)). Read one device's whole \
+                       configuration with get_node_config."
+    )]
+    async fn search_node_configs(
+        &self,
+        Parameters(p): Parameters<SearchNodeConfigsParams>,
+        ctx: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, McpError> {
+        const TOOL: &str = "search_node_configs";
+        let identity = identity_of(&ctx);
+        let Some(authed) = authed_for(identity.clone(), Permission::ManageConfig) else {
+            if let Some(id) = identity.as_ref() {
+                record_audit(&self.state, id, "mcp.search_node_configs", 403).await;
+            }
+            return tool_forbidden(TOOL, "this token lacks manage-config permission");
+        };
+        let scope = match self.scope_for(identity).await {
+            Ok(scope) => scope,
+            Err(e) => return tool_api_error(TOOL, &e),
+        };
+        let (result, status) = self.search_node_configs_in(&scope, p).await;
+        // The words are left out of the row: they may be a secret somebody was looking for.
+        record_audit(&self.state, &authed, "mcp.search_node_configs", status).await;
+        result
+    }
+
+    /// The body of `search_node_configs`, with the status its audit row records. Not reachable
+    /// through `call_in`, for `node_config_in`'s reason.
+    pub(super) async fn search_node_configs_in(
+        &self,
+        scope: &NodeScope,
+        p: SearchNodeConfigsParams,
+    ) -> (Result<CallToolResult, McpError>, u16) {
+        const TOOL: &str = "search_node_configs";
+        let Some(admin) = self.state.admin.as_ref() else {
+            return (
+                tool_unavailable(TOOL, "config backup requires live mode"),
+                503,
+            );
+        };
+        if let Some(off) = config_text_refused(admin, TOOL).await {
+            return off;
+        }
+        let limit = crate::api::util::page_limit(p.limit, 50, 500);
+        match crate::api::config_search::search(admin, scope, &p.query, limit).await {
+            Ok(found) => (ok_json(TOOL, &found), 200),
+            Err(e) => (tool_api_error(TOOL, &e), e.status().as_u16()),
+        }
+    }
+
     /// One audit row per read of configuration text, refusals included (ADR-210 stage 10
     /// decision 86). `/mcp` does not pass through `audit_mw`, so the tool writes it.
     async fn audit_config_read(
@@ -1342,24 +1436,8 @@ impl YagraMcp {
             };
         }
         // Decision 84: the text views answer only while an Admin has switched them on.
-        match admin.config_saves.mcp_config_text().await {
-            Ok(s) if s.enabled => {}
-            Ok(_) => {
-                return (
-                    tool_unavailable(
-                        TOOL,
-                        "configuration text is switched off for AI clients on this deployment; \
-                         an Admin can switch it on under Config backups",
-                    ),
-                    403,
-                )
-            }
-            Err(e) => {
-                return (
-                    tool_error(TOOL, "read the MCP config-text setting", &e),
-                    500,
-                )
-            }
+        if let Some(off) = config_text_refused(admin, TOOL).await {
+            return off;
         }
         let pattern = match p.pattern.as_deref().map(config_text::compile_match) {
             None => None,
@@ -1769,6 +1847,36 @@ mod tests {
         let (_, status) = mcp.node_config_in(params("text"), ConfigView::Text).await;
         assert_eq!(status, 502, "on: the request reaches oxidized");
         std::fs::remove_dir_all(&home).ok();
+    }
+
+    /// The search is behind the same switch, and a limit shortens the list and not the count.
+    #[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn the_config_search_answers_only_while_the_switch_is_on(pool: sqlx::PgPool) {
+        use crate::api::config_search::tests::backed_up;
+        use yagra_base::config_save::McpConfigText;
+        let st = crate::api::tests_support::live_state(pool.clone()).await;
+        backed_up(&pool, "sw-01", 1, None, Some("ntp server 192.0.2.1")).await;
+        backed_up(&pool, "sw-02", 2, None, Some("ntp server 192.0.2.1")).await;
+        let admin = st.admin.clone().expect("live mode");
+        let mcp = YagraMcp::new(st);
+        let p = || SearchNodeConfigsParams {
+            query: "ntp server".to_owned(),
+            limit: Some(1),
+        };
+        let (r, status) = mcp.search_node_configs_in(&NodeScope::All, p()).await;
+        assert_eq!(status, 403);
+        assert!(text_of(&r.expect("answered")).contains("switched off"));
+        admin
+            .config_saves
+            .set_mcp_config_text(McpConfigText { enabled: true })
+            .await
+            .expect("switched on");
+        let (r, status) = mcp.search_node_configs_in(&NodeScope::All, p()).await;
+        assert_eq!(status, 200);
+        let body = json_of(&r.expect("answered"));
+        assert_eq!(body["matched_nodes"], 2);
+        assert_eq!(body["nodes"].as_array().map(Vec::len), Some(1));
     }
 
     /// With no write side there is no config backup to read, and no text leaves.

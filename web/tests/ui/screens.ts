@@ -189,6 +189,8 @@ export const SCREEN_EXPECT: Record<string, Expect> = {
   // rather than this list's, so no `ymock-` name reaches it. The state word is drawn from the row
   // the mock served, and an empty list draws none.
   '/nodes/config-backups': { kind: 'locator', sel: '.cfgbl-mark' },
+  // Draws a search box and nothing else until words are entered; `configSearch.spec.ts` has the rest.
+  '/nodes/config-search': { kind: 'locator', sel: '.cfgs-box' },
   '/nodes/collection': MARKER,
   '/nodes/collection/rules': MARKER,
   '/nodes/collection/reclassify': MARKER,

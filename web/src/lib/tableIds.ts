@@ -47,6 +47,7 @@ export const TABLE_IDS = [
   'nodes.classification',
   'nodes.collectionTemplates',
   'nodes.configBackups',
+  'nodes.configSearch',
   'nodes.duplicates',
   'nodes.mib',
   'nodes.missingPrefixes',

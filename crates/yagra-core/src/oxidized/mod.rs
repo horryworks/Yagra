@@ -37,6 +37,7 @@
 pub(crate) mod asked;
 pub(crate) mod client;
 pub(crate) mod config;
+pub(crate) mod copies;
 pub(crate) mod push;
 pub(crate) mod relay;
 pub(crate) mod rotation;

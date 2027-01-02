@@ -4818,6 +4818,7 @@ dependencies = [
  "chrono",
  "data-encoding",
  "ed25519-dalek",
+ "futures",
  "jiff",
  "metrics",
  "rand 0.8.6",

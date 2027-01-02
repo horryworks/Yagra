@@ -623,6 +623,11 @@ impl ConfigBackupRepo {
         Self { pool }
     }
 
+    /// For `config_copy.rs`, which adds the search over the newest configurations.
+    pub(crate) fn pool(&self) -> &PgPool {
+        &self.pool
+    }
+
     /// Move a node to another address (ADR-281), and say what that did to its config backup.
     ///
     /// The address is written here rather than in `NodeRepo` because the one decision that makes

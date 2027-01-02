@@ -1898,6 +1898,23 @@ mod tests {
             }],
         };
         assert_no_forbidden_keys(&serde_json::to_value(&text).unwrap(), "NodeConfigText");
+        let found = crate::api::config_search::ConfigSearchResult {
+            nodes: vec![crate::api::config_search::ConfigSearchNode {
+                node_id: node.id.0,
+                name: "sw-01".to_owned(),
+                group_id: Some(node.id.0),
+                matched_lines: 1,
+                lines: vec![crate::api::config_search::ConfigSearchLine {
+                    n: 2,
+                    text: "snmp-server community <redacted>".to_owned(),
+                }],
+            }],
+            matched_nodes: 1,
+            searched: 1,
+            not_searched: 0,
+            asks_for_secret: false,
+        };
+        assert_no_forbidden_keys(&serde_json::to_value(&found).unwrap(), "ConfigSearchResult");
     }
 
     /// **Every DTO in this module is covered by the canary above.**
@@ -1989,6 +2006,7 @@ mod tests {
         ("get_node_config", "NodeConfigVersions"),
         ("get_node_config", "NodeConfigText"),
         ("get_node_config", "NodeConfigAttempts"),
+        ("search_node_configs", "ConfigSearchResult"),
     ];
 
     /// Tools whose result is a `serde_json::json!` object built in the tool body. There is no

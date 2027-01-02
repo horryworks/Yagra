@@ -645,6 +645,7 @@ mod tests {
         // Device configuration text: the in-process caller is the RCA agent, whose LLM may be a
         // hosted service, and ADR-210 stage 10 decision 88 does not hand it configurations.
         "get_node_config",
+        "search_node_configs",
     ];
 
     #[tokio::test]

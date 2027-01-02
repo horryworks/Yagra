@@ -10,6 +10,20 @@
 
 ## Unreleased
 
+### New Features
+- **Search the configurations of every device at once**, under Nodes ▸ Config search. Enter some text and
+  it lists the devices whose latest backed-up configuration contains it, with the matching lines.
+  - It needs the permission that reading a configuration needs (ManageConfig), and covers the folders you can
+    see. Upper and lower case count as the same, and there are no wildcards.
+  - Passwords and other secrets are blanked before the search, so they cannot be found. Text that follows a
+    secret word on the same line is blanked with it.
+  - Devices that are backed up but have no stored configuration yet are counted as "not searched". After this
+    upgrade the count starts high and falls as Yagra reads the stored configurations, and a new version
+    can take about a minute to appear in the search.
+  - Yagra keeps a blanked copy of each device's latest configuration in PostgreSQL for this.
+  - API: `POST /api/v1/config-backups/search`. MCP: `search_node_configs`, which answers only where an Admin
+    has switched on configuration text for AI clients, and is written to the audit log.
+
 ### Improvements
 - **A request sent from the Support screen shows whether it is open or closed.** It can be up to about six
   minutes behind. A closed request no longer says that it waits for an answer.

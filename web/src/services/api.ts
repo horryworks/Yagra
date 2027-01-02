@@ -58,6 +58,7 @@ import type {
   ConfigAutoSaveSwitchResult,
   ConfigBackupScheduleBody,
   ConfigBackupScheduleView,
+  ConfigSearchResult,
   GitAuth,
   PushStatusView,
   RemoteTestResult,
@@ -1562,6 +1563,11 @@ export const api = {
   /** Try the next login of nodes still looking for one, without waiting for the lockout limits
    *  (ADR-240 decision 18). */
   tryConfigLogins: (body: { node_ids: string[] }) => apiPost('/api/v1/config-backups/try-now', { body }),
+
+  /** The nodes whose newest configuration holds the words in one line (ADR-301). Changes nothing;
+   *  a POST so the words stay out of the web server's log. */
+  searchConfigs: (body: { query: string }): Promise<ConfigSearchResult> =>
+    apiPost('/api/v1/config-backups/search', { body }),
 
   /** When config backups are fetched, and where the latest run stands (ADR-210 stage 6). */
   getConfigBackupSchedule: (): Promise<ConfigBackupScheduleView> =>

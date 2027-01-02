@@ -1824,6 +1824,12 @@ pub(crate) const ROUTES: &[(&str, &str, Scoping, Mcp)] = &[
     ),
     (
         "POST",
+        "/api/v1/config-backups/search",
+        GroupFiltered,
+        Tool("search_node_configs"),
+    ),
+    (
+        "POST",
         "/api/v1/config-backups/try-now",
         Global(
             "it spends failures of a CLI login every folder shares, so it is refused to a caller \
@@ -3685,9 +3691,15 @@ mod tests {
                 );
                 continue;
             };
-            let handler = doc["paths"][read]["get"]["operationId"]
+            // A search is a read sent as a POST, so its words stay out of the web server's log.
+            let verb = if read.ends_with("/search") {
+                "post"
+            } else {
+                "get"
+            };
+            let handler = doc["paths"][read][verb]["operationId"]
                 .as_str()
-                .unwrap_or_else(|| panic!("{screen} reads {read}, which no GET answers"));
+                .unwrap_or_else(|| panic!("{screen} reads {read}, which no {verb} answers"));
             // A fleet-wide flow handler is written by a macro, so its name is not in front of its
             // arguments; the macro's own signature is what it takes.
             let args = handler_args(&sources, handler)

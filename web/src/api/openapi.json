@@ -5455,6 +5455,76 @@
         }
       }
     },
+    "/api/v1/config-backups/search": {
+      "post": {
+        "tags": [
+          "nodes"
+        ],
+        "operationId": "search_configs",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfigSearchBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The nodes the caller can see whose newest backed-up configuration holds the words in one line. Secrets are blanked before the search, so a secret's value is never found. It changes nothing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigSearchResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Fewer than 2 or more than 200 characters, or more than one line (`invalid_config_search`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role lacks ManageConfig",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "This deployment has no write side (skeleton mode)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/config-backups/switch": {
       "post": {
         "tags": [
@@ -37999,6 +38069,115 @@
               "null"
             ],
             "description": "The word the device's `sysDescr` must contain, ignoring case; `null` when the profile\nalone is enough."
+          }
+        }
+      },
+      "ConfigSearchBody": {
+        "type": "object",
+        "description": "What to look for.",
+        "required": [
+          "query"
+        ],
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "The words to find in one line, 2 to 200 characters, upper and lower case alike. Taken\nliterally: no wildcards and no regular expression."
+          }
+        }
+      },
+      "ConfigSearchLine": {
+        "type": "object",
+        "description": "One matching line.",
+        "required": [
+          "n",
+          "text"
+        ],
+        "properties": {
+          "n": {
+            "type": "integer",
+            "description": "The line's position in the configuration, from 1.",
+            "minimum": 0
+          },
+          "text": {
+            "type": "string",
+            "description": "The line, with secrets replaced by `<redacted>`."
+          }
+        }
+      },
+      "ConfigSearchNode": {
+        "type": "object",
+        "description": "One node whose newest configuration matches.",
+        "required": [
+          "node_id",
+          "name",
+          "matched_lines",
+          "lines"
+        ],
+        "properties": {
+          "group_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The folder it is in; `null` at the root."
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConfigSearchLine"
+            },
+            "description": "The first five of them."
+          },
+          "matched_lines": {
+            "type": "integer",
+            "description": "How many of its lines match.",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string"
+          },
+          "node_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "ConfigSearchResult": {
+        "type": "object",
+        "description": "What a search over the newest configurations found.",
+        "required": [
+          "nodes",
+          "matched_nodes",
+          "searched",
+          "not_searched",
+          "asks_for_secret"
+        ],
+        "properties": {
+          "asks_for_secret": {
+            "type": "boolean",
+            "description": "The words look for a secret's value. Secrets are blanked before the search, so finding\nnothing does not mean the value is not in use."
+          },
+          "matched_nodes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "nodes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConfigSearchNode"
+            },
+            "description": "The matching nodes, by name. At most 500: `matched_nodes` says how many there are."
+          },
+          "not_searched": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Nodes backed up that were not searched, because no configuration of theirs is stored yet.\nThey are not nodes without a match."
+          },
+          "searched": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Nodes backed up whose newest configuration was searched."
           }
         }
       },

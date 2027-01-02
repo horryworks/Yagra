@@ -541,6 +541,8 @@ export type ConfigBackupPlanNode = components['schemas']['PlanNode'];
 export type ConfigBackupFetchResult = components['schemas']['FetchResult'];
 export type ConfigBackupSwitchResult = components['schemas']['SwitchResult'];
 export type ConfigAutoSaveSwitchResult = components['schemas']['AutoSaveSwitchResult'];
+export type ConfigSearchNode = components['schemas']['ConfigSearchNode'];
+export type ConfigSearchResult = components['schemas']['ConfigSearchResult'];
 export type ConfigBackupScheduleView = components['schemas']['ConfigBackupScheduleView'];
 export type ConfigBackupScheduleBody = components['schemas']['ConfigBackupScheduleBody'];
 

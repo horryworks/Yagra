@@ -89,8 +89,9 @@ const INSTRUCTIONS: &str = "Yagra network-monitoring MCP. Read tools query live 
     trusting any of the above, check get_system_health — if a poller is offline or a store is \
     unreachable, missing data means missing collection rather than a healthy quiet, and its \
     monitoring_gaps section names the windows where that was true. get_audit says who changed \
-    what. A device's backed-up configuration, with secrets blanked, is get_node_config; its text \
-    answers only where an Admin has switched that on. To see how Yagra itself is set up — thresholds, event_rules, \
+    what. A device's backed-up configuration, with secrets blanked, is get_node_config, and \
+    search_node_configs finds the devices whose configuration holds some words; both answer with \
+    text only where an Admin has switched that on. To see how Yagra itself is set up — thresholds, event_rules, \
     notification_channels, routing_rules, notification_default_route, delivery_hours, profiles, \
     node_collection, forward_destinations, \
     report_definitions and the deployment settings — use get_config; its `kind` argument selects \

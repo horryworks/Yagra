@@ -26,6 +26,7 @@
 pub mod atomic_file;
 pub mod change_feed;
 pub mod config_backup;
+pub mod config_copy;
 pub mod config_gen;
 pub mod config_remote;
 pub mod config_save;

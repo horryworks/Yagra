@@ -24,6 +24,12 @@
 use regex::{Regex, RegexBuilder};
 use yagra_common::secret_scan::{looks_encrypted, url_userinfo};
 
+/// The revision of the blanking rules, stored with every searchable copy of a configuration
+/// (ADR-301). A copy written under another revision is not searched until it is written again, so a
+/// rule added for a spelling that used to leak takes the old copies out of the search at once.
+/// `the_rules_revision_moves_with_the_rules` fails until this is bumped.
+pub(crate) const RULES_REVISION: i32 = 1;
+
 /// What a blanked value reads as.
 pub(crate) const REDACTED: &str = "<redacted>";
 
@@ -541,6 +547,41 @@ const CASES: &[(&str, &str)] = &[
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The rules are pinned by a digest of the code that makes them (comments aside), and the digest
+    /// by [`RULES_REVISION`]: change one and this names the other.
+    #[test]
+    fn the_rules_revision_moves_with_the_rules() {
+        use sha2::Digest;
+        let this = crate::module_source::code_no_comments("src/mcp", "config_text");
+        let shared = yagra_common::srcread::code_no_comments_in(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../yagra-common"),
+            "src",
+            "secret_scan",
+        );
+        let from = this.find("const SECRET_WORDS").expect("the first rule");
+        let to = this
+            .find("pub(crate) fn compile_match")
+            .expect("after the last rule");
+        assert!(shared.contains("fn "), "secret_scan.rs was not read");
+        let code: String = this[from..to]
+            .lines()
+            .chain(shared.lines())
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n");
+        let digest = sha2::Sha256::digest(code.as_bytes());
+        let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
+        assert_eq!(
+            (RULES_REVISION, hex.as_str()),
+            (
+                1,
+                "08ee98afe1aaff6465493efa395fcb5dd6a95c5528cdab126a6380a6cadf6007"
+            ),
+            "the blanking rules changed: bump RULES_REVISION, then pin the new digest here"
+        );
+    }
 
     #[test]
     fn every_case_reads_as_written() {

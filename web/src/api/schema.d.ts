@@ -1122,6 +1122,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/config-backups/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["search_configs"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/config-backups/switch": {
         parameters: {
             query?: never;
@@ -9178,6 +9194,59 @@ export interface components {
              *     alone is enough.
              */
             sys_descr_word?: string | null;
+        };
+        /** @description What to look for. */
+        ConfigSearchBody: {
+            /**
+             * @description The words to find in one line, 2 to 200 characters, upper and lower case alike. Taken
+             *     literally: no wildcards and no regular expression.
+             */
+            query: string;
+        };
+        /** @description One matching line. */
+        ConfigSearchLine: {
+            /** @description The line's position in the configuration, from 1. */
+            n: number;
+            /** @description The line, with secrets replaced by `<redacted>`. */
+            text: string;
+        };
+        /** @description One node whose newest configuration matches. */
+        ConfigSearchNode: {
+            /**
+             * Format: uuid
+             * @description The folder it is in; `null` at the root.
+             */
+            group_id?: string | null;
+            /** @description The first five of them. */
+            lines: components["schemas"]["ConfigSearchLine"][];
+            /** @description How many of its lines match. */
+            matched_lines: number;
+            name: string;
+            /** Format: uuid */
+            node_id: string;
+        };
+        /** @description What a search over the newest configurations found. */
+        ConfigSearchResult: {
+            /**
+             * @description The words look for a secret's value. Secrets are blanked before the search, so finding
+             *     nothing does not mean the value is not in use.
+             */
+            asks_for_secret: boolean;
+            /** Format: int64 */
+            matched_nodes: number;
+            /** @description The matching nodes, by name. At most 500: `matched_nodes` says how many there are. */
+            nodes: components["schemas"]["ConfigSearchNode"][];
+            /**
+             * Format: int64
+             * @description Nodes backed up that were not searched, because no configuration of theirs is stored yet.
+             *     They are not nodes without a match.
+             */
+            not_searched: number;
+            /**
+             * Format: int64
+             * @description Nodes backed up whose newest configuration was searched.
+             */
+            searched: number;
         };
         /** @description One version's text. */
         ConfigText: {
@@ -24329,6 +24398,66 @@ export interface operations {
                 };
             };
             /** @description This deployment has no config backup (`config_backup_unavailable`) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    search_configs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfigSearchBody"];
+            };
+        };
+        responses: {
+            /** @description The nodes the caller can see whose newest backed-up configuration holds the words in one line. Secrets are blanked before the search, so a secret's value is never found. It changes nothing */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfigSearchResult"];
+                };
+            };
+            /** @description Fewer than 2 or more than 200 characters, or more than one line (`invalid_config_search`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description No valid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Role lacks ManageConfig */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description This deployment has no write side (skeleton mode) */
             503: {
                 headers: {
                     [name: string]: unknown;

@@ -23,6 +23,8 @@ uuid = { workspace = true }
 chrono = { workspace = true }
 jiff = { workspace = true }
 tokio = { workspace = true }
+# Rows read one at a time (`config_copy.rs`).
+futures = { workspace = true }
 metrics = { workspace = true }
 async-trait = { workspace = true }
 rand = { workspace = true }
