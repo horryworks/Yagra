@@ -33,7 +33,7 @@
   - 「判定不可」は、行の続きが秘密として伏せられている場合です。秘密の値を探すルールは作れません。
   - 変更が結果に出るまで、最大で 2 分ほどかかります。読むのはバックアップだけで、機器には何も書きません。
   - ルールは設定の書き出し（config bundle）に入ります。使うには ManageConfig 権限が要り、対象は見えるフォルダの
-    機器です。
+    機器です。フォルダで絞られたアカウントは、結果は見えますが、ルールは変えられません。
   - API：`/api/v1/config-rules` と `GET /api/v1/nodes/{node_id}/config-rules`。MCP：
     `get_config(kind=config_rules)` と `list_config_violations`（読み取りだけ）。
 

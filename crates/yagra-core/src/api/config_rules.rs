@@ -18,11 +18,16 @@ use yagra_common::Severity;
 use super::config_search::ConfigSearchLine;
 use super::error::{ApiError, ApiResult};
 use super::extract::{Admin, RequireManageConfig, Scoped, VisibleNode};
-use super::scope::NodeScope;
+use super::scope::{require_fleet_wide, NodeScope};
 use super::util::CreatedId;
 use super::{AdminState, ApiState};
 use crate::mcp::config_text::RULES_REVISION;
 use crate::oxidized::rules::{self, LineMatch, LineProblem, Matcher, Reach};
+
+/// An Operator holds ManageConfig and can be restricted to folders; a rule reaches past them, and
+/// can raise alerts there.
+const SCOPED_WRITE: &str =
+    "a config rule applies across folders, so an account restricted to folders cannot change one";
 
 /// This domain's slice of the OpenAPI document (ADR-035), merged by [`super::openapi::document`].
 #[derive(utoipa::OpenApi)]
@@ -341,15 +346,17 @@ async fn list_config_rules(
         (status = 201, description = "Rule created. It is checked within a minute", body = CreatedId),
         (status = 400, description = "A field is outside its accepted range (`invalid_config_rule`), the line names a secret's value (`config_rule_names_secret`), or the folder does not exist (`unknown_target`)", body = super::error::ErrorBody),
         (status = 401, description = "No valid bearer token", body = super::error::ErrorBody),
-        (status = 403, description = "Role lacks ManageConfig", body = super::error::ErrorBody),
+        (status = 403, description = "Role lacks ManageConfig, or the account is restricted to folders (`scope_unsupported`)", body = super::error::ErrorBody),
         (status = 503, description = "This deployment has no write side (skeleton mode)", body = super::error::ErrorBody),
     ),
 )]
 async fn create_config_rule(
     _perm: RequireManageConfig,
+    Scoped(scope): Scoped,
     admin: Admin,
     Json(body): Json<ConfigRuleSpec>,
 ) -> ApiResult<(StatusCode, Json<CreatedId>)> {
+    require_fleet_wide(&scope, SCOPED_WRITE)?;
     let id = admin
         .config_rules
         .create(&checked(body)?)
@@ -367,17 +374,19 @@ async fn create_config_rule(
         (status = 204, description = "Rule updated. When what it looks for changed, its nodes read as not checked until the next check, within a minute"),
         (status = 400, description = "A field is outside its accepted range (`invalid_config_rule`), the line names a secret's value (`config_rule_names_secret`), or the folder does not exist (`unknown_target`)", body = super::error::ErrorBody),
         (status = 401, description = "No valid bearer token", body = super::error::ErrorBody),
-        (status = 403, description = "Role lacks ManageConfig", body = super::error::ErrorBody),
+        (status = 403, description = "Role lacks ManageConfig, or the account is restricted to folders (`scope_unsupported`)", body = super::error::ErrorBody),
         (status = 404, description = "No such config rule", body = super::error::ErrorBody),
         (status = 503, description = "This deployment has no write side (skeleton mode)", body = super::error::ErrorBody),
     ),
 )]
 async fn update_config_rule(
     _perm: RequireManageConfig,
+    Scoped(scope): Scoped,
     admin: Admin,
     Path(id): Path<Uuid>,
     Json(body): Json<ConfigRuleSpec>,
 ) -> ApiResult<StatusCode> {
+    require_fleet_wide(&scope, SCOPED_WRITE)?;
     let found = admin
         .config_rules
         .update(id, &checked(body)?)
@@ -396,16 +405,18 @@ async fn update_config_rule(
     responses(
         (status = 204, description = "Rule deleted. Its open alerts close within a minute"),
         (status = 401, description = "No valid bearer token", body = super::error::ErrorBody),
-        (status = 403, description = "Role lacks ManageConfig", body = super::error::ErrorBody),
+        (status = 403, description = "Role lacks ManageConfig, or the account is restricted to folders (`scope_unsupported`)", body = super::error::ErrorBody),
         (status = 404, description = "No such config rule", body = super::error::ErrorBody),
         (status = 503, description = "This deployment has no write side (skeleton mode)", body = super::error::ErrorBody),
     ),
 )]
 async fn delete_config_rule(
     _perm: RequireManageConfig,
+    Scoped(scope): Scoped,
     admin: Admin,
     Path(id): Path<Uuid>,
 ) -> ApiResult<StatusCode> {
+    require_fleet_wide(&scope, SCOPED_WRITE)?;
     let found = admin
         .config_rules
         .delete(id)
@@ -698,5 +709,21 @@ pub(crate) mod tests {
         let path = format!("/api/v1/nodes/{hidden}/config-rules");
         let (status, _) = send(&st, "GET", &path, &me, None).await;
         assert_eq!(status, StatusCode::NOT_FOUND);
+
+        // A rule reaches past the folder, so changing one is not theirs, even for their own folder.
+        let mut in_mine = no_telnet();
+        in_mine["group_id"] = json!(mine);
+        let one = format!("{PATH}/{id}");
+        for (method, path, body) in [
+            ("POST", PATH, Some(in_mine.clone())),
+            ("PUT", one.as_str(), Some(in_mine)),
+            ("DELETE", one.as_str(), None),
+        ] {
+            let (status, body) = send(&st, method, path, &me, body).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{method}: {body}");
+            assert_eq!(body["error"]["code"], format!("{}_unsupported", "scope"));
+        }
+        let (_, body) = send(&st, "GET", PATH, &op, None).await;
+        assert_eq!(body.as_array().map(Vec::len), Some(1), "nothing changed");
     }
 }

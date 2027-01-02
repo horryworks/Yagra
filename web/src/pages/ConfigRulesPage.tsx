@@ -34,7 +34,7 @@ import { rowActionsWidth } from '../lib/rowActions';
 import { useClientFilters } from '../lib/useClientFilters';
 import { useClientSort } from '../lib/useClientSort';
 import { useLoad } from '../lib/useLoad';
-import { useCan } from '../store';
+import { useCan, useScope } from '../store';
 import { ConfigRuleModal } from './ConfigRuleModal';
 import { configRuleFilters, notifyLabel, notifyOf, ruleInput } from './configRules';
 
@@ -96,6 +96,8 @@ function RuleList({
   reload: () => void;
 }) {
   const { t } = useTranslation('nodes');
+  // A rule reaches past the folders an account is restricted to, so the server refuses it a change.
+  const mayWrite = useScope() === 'All';
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<ConfigRuleView | null>(null);
   const [deleting, setDeleting] = useState<ConfigRuleView | null>(null);
@@ -125,6 +127,32 @@ function RuleList({
       sortValue: (r) => r[key],
       render: (r) => <span className={r[key] === 0 ? 'muted' : undefined}>{r[key]}</span>,
     });
+    const actions: Column<ConfigRuleView> = {
+      key: 'actions',
+      header: t('configRules.cols.actions'),
+      width: rowActionsWidth(3),
+      align: 'right',
+      render: (r) => (
+        <span className="ytable-actions">
+          <OverflowMenu
+            actions={[
+              {
+                label: t(r.enabled ? 'configRules.disable' : 'configRules.enable'),
+                icon: <PowerIcon />,
+                onClick: () => toggle(r),
+              },
+              { label: t('common:actions.edit'), icon: <EditIcon />, onClick: () => setEditing(r) },
+              {
+                label: t('common:actions.delete'),
+                icon: <TrashIcon />,
+                danger: true,
+                onClick: () => setDeleting(r),
+              },
+            ]}
+          />
+        </span>
+      ),
+    };
     const cols: Column<ConfigRuleView>[] = [
       {
         key: 'name',
@@ -151,37 +179,12 @@ function RuleList({
         sortValue: (r) => notifyOf(r),
         render: (r) => <NotifyBadge rule={r} />,
       },
-      {
-        key: 'actions',
-        header: t('configRules.cols.actions'),
-        width: rowActionsWidth(3),
-        align: 'right',
-        render: (r) => (
-          <span className="ytable-actions">
-            <OverflowMenu
-              actions={[
-                {
-                  label: t(r.enabled ? 'configRules.disable' : 'configRules.enable'),
-                  icon: <PowerIcon />,
-                  onClick: () => toggle(r),
-                },
-                { label: t('common:actions.edit'), icon: <EditIcon />, onClick: () => setEditing(r) },
-                {
-                  label: t('common:actions.delete'),
-                  icon: <TrashIcon />,
-                  danger: true,
-                  onClick: () => setDeleting(r),
-                },
-              ]}
-            />
-          </span>
-        ),
-      },
+      ...(mayWrite ? [actions] : []),
     ];
     const specs = configRuleFilters(t);
     for (const c of cols) c.filter = specs[c.key];
     return cols;
-  }, [t, toggle]);
+  }, [t, toggle, mayWrite]);
   const filtering = useClientFilters(columns, rules);
   const sorting = useClientSort(columns, filtering.shown);
   const closeThen = (close: () => void) => () => {
@@ -200,9 +203,11 @@ function RuleList({
           noun: (n) => t('common:noun.rule', { count: n }),
         }}
       >
-        <Button variant="primary" onClick={() => setAdding(true)}>
-          {t('configRules.add')}
-        </Button>
+        {mayWrite && (
+          <Button variant="primary" onClick={() => setAdding(true)}>
+            {t('configRules.add')}
+          </Button>
+        )}
       </ListToolbar>
       {error && <p className="form-error">{error}</p>}
       <DataTable

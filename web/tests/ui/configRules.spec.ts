@@ -87,6 +87,27 @@ test('a new rule says what it will find before it is saved', async ({ page, erro
   expect(errors.uncaught).toEqual([]);
 });
 
+test.describe('an account restricted to folders', () => {
+  test.use({
+    mockConfig: {
+      overrides: {
+        ...BOOTSTRAP_OVERRIDES,
+        '/api/v1/auth/me': {
+          ...(BOOTSTRAP_OVERRIDES['/api/v1/auth/me'] as object),
+          scope: { Groups: [ID] },
+        } as unknown as Json,
+        [RULES]: [rule] as unknown as Json,
+      },
+    },
+  });
+  test('reads the results and is offered no change', async ({ page }) => {
+    await page.goto('/nodes/config-rules');
+    await expect(page.getByRole('link', { name: 'ymock-no-telnet' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Add rule' })).toHaveCount(0);
+    await expect(page.locator('.ytable-actions')).toHaveCount(0);
+  });
+});
+
 test('a rule opens the devices that break it, with their lines', async ({ page, errors }) => {
   await page.goto('/nodes/config-rules');
   await page.getByRole('link', { name: 'ymock-no-telnet' }).click();

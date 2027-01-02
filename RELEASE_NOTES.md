@@ -35,7 +35,8 @@
   - "Undecided" means that the rest of the line is blanked as a secret. A rule cannot look for a secret's value.
   - A change reaches the results within about two minutes. Yagra only reads the backups: it changes nothing on
     a device.
-  - The rules travel in the configuration bundle. It needs ManageConfig and covers the folders you can see.
+  - The rules travel in the configuration bundle. The screen needs ManageConfig and covers the folders you can
+    see. An account restricted to folders sees the results but cannot change a rule.
   - API: `/api/v1/config-rules` and `GET /api/v1/nodes/{node_id}/config-rules`. MCP:
     `get_config(kind=config_rules)` and `list_config_violations`, read only.
 

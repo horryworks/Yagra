@@ -197,6 +197,13 @@ const GAP_MARK_WRITE: Scoping = Refused(
      caller is refused, as for subnet-overlap marks",
 );
 
+/// A **config rule write** (ADR-301). Refused to a group-scoped caller - see
+/// `api/config_rules.rs`.
+const CONFIG_RULE_WRITE: Scoping = Refused(
+    "a config rule is checked on devices in every folder and can raise alerts there, so a scoped \
+     caller is refused",
+);
+
 /// A **Meraki write**. Refused to a group-scoped caller (ADR-164) — see
 /// `api/meraki.rs::meraki_is_deployment_wide`.
 ///
@@ -1834,12 +1841,12 @@ pub(crate) const ROUTES: &[(&str, &str, Scoping, Mcp)] = &[
         GroupFiltered,
         Tool("get_config"),
     ),
-    ("POST", "/api/v1/config-rules", ADMIN_CFG, NO_MCP_WRITE),
-    ("PUT", "/api/v1/config-rules/:id", ADMIN_CFG, NO_MCP_WRITE),
+    ("POST", "/api/v1/config-rules", CONFIG_RULE_WRITE, NO_MCP_WRITE),
+    ("PUT", "/api/v1/config-rules/:id", CONFIG_RULE_WRITE, NO_MCP_WRITE),
     (
         "DELETE",
         "/api/v1/config-rules/:id",
-        ADMIN_CFG,
+        CONFIG_RULE_WRITE,
         NO_MCP_WRITE,
     ),
     (
