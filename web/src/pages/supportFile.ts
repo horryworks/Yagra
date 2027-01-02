@@ -340,6 +340,10 @@ export function gained(
 export const answered = (c: Pick<SupportConversation, 'messages'>): boolean =>
   c.messages.at(-1)?.sender === 'developer';
 
+/** Whose turn it is. Nobody waits for an answer to a closed request. */
+export const wordOf = (c: Pick<SupportConversation, 'messages' | 'state'>): 'answered' | 'waiting' | null =>
+  answered(c) ? 'answered' : c.state === 'closed' ? null : 'waiting';
+
 /** How many of the newest messages are shown before the rest folds. */
 const NEWEST = 3;
 

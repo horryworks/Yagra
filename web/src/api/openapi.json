@@ -56780,7 +56780,7 @@
       },
       "SupportConversation": {
         "type": "object",
-        "description": "What was said about a request, and whether everyone can read it.",
+        "description": "What was said about a request, where it stands, and whether everyone can read it.",
         "required": [
           "public",
           "messages"
@@ -56802,6 +56802,17 @@
               "null"
             ],
             "description": "Where everyone reads it. Present when `public` is `published`."
+          },
+          "state": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SupportTicketState",
+                "description": "Absent when the developers' server did not say."
+              }
+            ]
           }
         }
       },
@@ -57465,6 +57476,14 @@
             "type": "string"
           }
         }
+      },
+      "SupportTicketState": {
+        "type": "string",
+        "description": "Where a request stands with the developers, as of the last few minutes. Requests for the same\ndevice stand together, so a closed one can open again.",
+        "enum": [
+          "open",
+          "closed"
+        ]
       },
       "SwitchBody": {
         "type": "object",

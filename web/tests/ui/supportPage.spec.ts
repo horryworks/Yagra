@@ -393,6 +393,30 @@ test.describe('the requests that were sent', () => {
     },
   });
 
+  test.describe('and open or closed', () => {
+    test.use(config([1, 2, 3, 4, 5].map((n) => row(n)), talk));
+
+    test('say so, and wait for an answer only while open', async ({ page }) => {
+      const reply = talk.messages;
+      const told: [string | null, typeof reply, string[]][] = [
+        ['open', [], ['Open', 'Waiting for an answer']],
+        ['open', reply, ['Open', 'Answered']],
+        ['closed', reply, ['Closed', 'Answered']],
+        ['closed', [], ['Closed']],
+        [null, [], ['Waiting for an answer']],
+      ];
+      for (const [i, [state, messages]] of told.entries()) {
+        const id = row(i + 1).id;
+        await page.route(`**${LIST}/${id}`, (route) => route.fulfill({ json: { ...talk, state, messages } }));
+      }
+      await page.goto(PATH);
+      for (const [i, [, , marks]] of told.entries()) {
+        const one = page.locator('.sup-row', { hasText: `request ${i + 1}` });
+        await expect(one.locator('summary .badge')).toHaveText(marks);
+      }
+    });
+  });
+
   test.describe('and answered', () => {
     test.use(config([row(1, { file_sent: false })], talk));
 

@@ -493,6 +493,10 @@
     "requests": {
       "title": "Requests sent",
       "all": "Show all {{n}}",
+      "state": {
+        "open": "Open",
+        "closed": "Closed"
+      },
       "answered": "Answered",
       "waiting": "Waiting for an answer",
       "unknown": "Could not check",

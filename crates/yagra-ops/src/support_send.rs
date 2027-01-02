@@ -335,14 +335,25 @@ pub enum SupportSendFailure {
     Internal,
 }
 
-/// What was said about a request, and whether everyone can read it.
+/// What was said about a request, where it stands, and whether everyone can read it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
 pub struct SupportConversation {
+    /// Absent when the developers' server did not say.
+    pub state: Option<SupportTicketState>,
     pub public: SupportPublic,
     /// Where everyone reads it. Present when `public` is `published`.
     pub public_url: Option<String>,
     /// Oldest first.
     pub messages: Vec<SupportMessage>,
+}
+
+/// Where a request stands with the developers, as of the last few minutes. Requests for the same
+/// device stand together, so a closed one can open again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SupportTicketState {
+    Open,
+    Closed,
 }
 
 /// Whether everyone can read a request.
@@ -391,6 +402,7 @@ pub enum AskFailure {
 /// The conversation as the intake writes it. A word this build does not know came from a newer one.
 #[derive(Deserialize)]
 struct Thread {
+    state: Option<String>,
     public: String,
     public_url: Option<String>,
     messages: Vec<Said>,
@@ -422,6 +434,11 @@ impl From<Thread> for SupportConversation {
             })
         };
         Self {
+            state: match t.state.as_deref() {
+                Some("open") => Some(SupportTicketState::Open),
+                Some("closed") => Some(SupportTicketState::Closed),
+                _ => None,
+            },
             public: match t.public.as_str() {
                 "published" => SupportPublic::Published,
                 "waiting" => SupportPublic::Waiting,
@@ -837,6 +854,21 @@ mod tests {
         for s in seen.iter() {
             assert!(s.head.contains(&format!("Bearer {}", token.expose())));
         }
+    }
+
+    #[test]
+    fn a_state_that_is_missing_or_not_known_is_none() {
+        let state = |json: &str| {
+            let t = format!(r#"{{{json}"public":"no","public_url":null,"messages":[]}}"#);
+            SupportConversation::from(serde_json::from_str::<Thread>(&t).unwrap()).state
+        };
+        assert_eq!(state(r#""state":"open","#), Some(SupportTicketState::Open));
+        assert_eq!(
+            state(r#""state":"closed","#),
+            Some(SupportTicketState::Closed)
+        );
+        assert_eq!(state(r#""state":"planned","#), None);
+        assert_eq!(state(""), None);
     }
 
     #[tokio::test]

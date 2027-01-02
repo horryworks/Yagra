@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { unixToLocalInput } from '../lib/format';
 import {
   answered,
+  wordOf,
   talkFailure,
   addressOk,
   deviceErrors,
@@ -267,6 +268,13 @@ describe('what was said about a request', () => {
     expect(answered(said())).toBe(false);
     expect(answered(said('developer'))).toBe(true);
     expect(answered(said('developer', 'user'))).toBe(false);
+  });
+
+  it('waits for an answer only while the request is not closed', () => {
+    const word = (state: 'open' | 'closed' | null, ...senders: ('developer' | 'user')[]) => wordOf({ ...said(...senders), state });
+    expect([word('open'), word(null), word('closed')]).toEqual(['waiting', 'waiting', null]);
+    expect([word('open', 'developer'), word('closed', 'developer')]).toEqual(['answered', 'answered']);
+    expect(word('closed', 'developer', 'user')).toBe(null);
   });
 
   it('names the failures it knows and calls every other one internal', () => {

@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Card } from '../components/ui/Card';
-import { Stack } from '../components/ui/Page';
+import { Inline, Stack } from '../components/ui/Page';
 import { Field, TextArea } from '../components/ui/Field';
 import { Button } from '../components/ui/Button';
 import { ClippedText } from '../components/ui/ClippedText';
@@ -21,7 +21,7 @@ import { api } from '../services/api';
 import { formatScheduleTime } from '../lib/format';
 import { createReadGate, pollWhileVisible } from '../lib/sharedPoll';
 import type { SupportConversation, SupportMessage, SupportRequestRow } from '../types/api';
-import { answered, gained, isPosted, talkFailure, threadOf, WHAT_MAX, type TalkFailure } from './supportFile';
+import { gained, isPosted, talkFailure, threadOf, WHAT_MAX, wordOf, type TalkFailure } from './supportFile';
 
 const FIRST = 10;
 
@@ -114,18 +114,22 @@ function Request({ request }: { request: SupportRequestRow }) {
   // One its sender published is not known to the developers' server.
   const url = request.issue_url ?? talk?.public_url;
   const trouble = unsent ?? unread;
+  const word = talk && wordOf(talk);
   const last = talk && (talk.messages.at(-1)?.at ?? request.created_at);
   return (
     <details className="sup-row sup-ticket">
       <summary>
         <ChevronDownIcon />
         <ClippedText className="sup-title" text={request.title} />
-        {talk && (
-          <Badge tone={answered(talk) ? 'info' : 'neutral'}>
-            {t(answered(talk) ? 'support.requests.answered' : 'support.requests.waiting')}
-          </Badge>
-        )}
-        {!talk && unread && <Badge tone="warning">{t('support.requests.unknown')}</Badge>}
+        <Inline as="span">
+          {talk?.state && (
+            <Badge>{t(`support.requests.state.${talk.state}`)}</Badge>
+          )}
+          {word && (
+            <Badge tone={word === 'answered' ? 'info' : 'neutral'}>{t(`support.requests.${word}`)}</Badge>
+          )}
+          {!talk && unread && <Badge tone="warning">{t('support.requests.unknown')}</Badge>}
+        </Inline>
         <span className="sup-under">
           {request.receipt} · {t(`support.kind.${request.kind}`)}
           {last && (

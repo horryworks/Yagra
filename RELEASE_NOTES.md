@@ -10,6 +10,14 @@
 
 ## Unreleased
 
+### Improvements
+- **A request sent from the Support screen shows whether it is open or closed.** It can be up to about six
+  minutes behind. A closed request no longer says that it waits for an answer.
+  - Requests for the same device model are handled together, so a closed one opens again when somebody else
+    asks for that model.
+  - API: `GET /api/v1/system/support-requests/{id}` answers with `state`, `open` or `closed`. It is `null`
+    when the developers' server did not say.
+
 ## v0.3.120 — AI explanations keep to the folders and the audit permission you have, a URL monitor refuses a password in its URL, and marks on the screens are drawn as icons
 
 ### Breaking changes

@@ -18242,13 +18242,14 @@ export interface components {
              */
             group_id?: string | null;
         };
-        /** @description What was said about a request, and whether everyone can read it. */
+        /** @description What was said about a request, where it stands, and whether everyone can read it. */
         SupportConversation: {
             /** @description Oldest first. */
             messages: components["schemas"]["SupportMessage"][];
             public: components["schemas"]["SupportPublic"];
             /** @description Where everyone reads it. Present when `public` is `published`. */
             public_url?: string | null;
+            state?: null | components["schemas"]["SupportTicketState"];
         };
         /** @description One line about a request, as a name and a value. */
         SupportFact: {
@@ -18462,6 +18463,12 @@ export interface components {
             facts: components["schemas"]["SupportFact"][];
             title: string;
         };
+        /**
+         * @description Where a request stands with the developers, as of the last few minutes. Requests for the same
+         *     device stand together, so a closed one can open again.
+         * @enum {string}
+         */
+        SupportTicketState: "open" | "closed";
         /** @description Many nodes switched on or off at once (ADR-224 decision 4). */
         SwitchBody: {
             /**

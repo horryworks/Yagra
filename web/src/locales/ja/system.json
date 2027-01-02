@@ -485,6 +485,10 @@
     "requests": {
       "title": "送った依頼",
       "all": "{{n}} 件すべてを表示",
+      "state": {
+        "open": "開いている",
+        "closed": "閉じた"
+      },
       "answered": "返事あり",
       "waiting": "返事待ち",
       "unknown": "確認できません",

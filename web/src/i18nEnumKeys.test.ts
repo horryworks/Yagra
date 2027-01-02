@@ -1115,6 +1115,8 @@ describe('i18n coverage for enum-driven dynamic keys', () => {
     }
     expectKeys('support talk failure', locales, 'support.requests.failure.', [...Object.values(TALK_FAILURES), 'internal']);
     expectKeys('support message sender', locales, 'support.requests.from.', ['developer', 'user']);
+    expectKeys('support ticket state', locales, 'support.requests.state.', ['open', 'closed']);
+    expectKeys('support request turn', locales, 'support.requests.', ['answered', 'waiting']);
     expectKeys('support topic', locales, 'support.topic.', SUPPORT_TOPICS);
     expectKeys('problem area', locales, 'support.problem.areas.', PROBLEM_AREAS);
     expectKeys('support wizard step', locales, 'support.steps.', ['input', 'check', 'send', 'download']);
