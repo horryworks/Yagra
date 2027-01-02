@@ -1059,6 +1059,7 @@
       "forward_destinations": "Forwarding destinations",
       "event_sources": "Event sources",
       "event_rules": "Event rules",
+      "config_rules": "Config rules",
       "report_definitions": "Report templates",
       "report_schedules": "Report schedules",
       "analysis_schedules": "Analysis schedules"

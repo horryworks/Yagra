@@ -66,6 +66,8 @@
 //!   deployment (its disks, its compliance window), and lowering one deletes data. An import is not
 //!   where an operator expects a deletion policy to change under them. `default_poll_interval_secs`
 //!   and `meraki_polling_enabled` are carried; the retention columns are not.
+//! * **What the config rules found** (`config_rule_results`, `config_rule_checks`) — observed from the
+//!   target's own backups. The rules themselves are carried.
 //! * **Metrics, events, flows, alert history** — the time-series and event tiers. Out of scope by
 //!   the ADR: those stores have their own migration tools and are sized in gigabytes.
 //!
@@ -95,7 +97,7 @@
 //! * [`import_inventory`] — **what is monitored** (profiles, templates, classification rules,
 //!   groups, nodes). It produces the four id sets that outlive their own block.
 //! * [`import_attached`] — **how it is monitored** (thresholds, check configs, forwarding,
-//!   events, reports, schedules, deployment settings). It consumes those four and produces none.
+//!   events, config rules, reports, schedules, deployment settings). It consumes those four and produces none.
 //! * [`types`] — the document both directions speak.
 //!
 //! The inventory/attached line is not a matter of taste: exactly four values cross it
@@ -142,7 +144,7 @@ pub const MAX_ROWS_PER_TABLE: usize = 10_000;
 
 /// Every table the bundle carries, in dependency order. The importer walks this order, the report
 /// is keyed by it, and a test pins each name to both an export and an import statement.
-pub const BUNDLE_TABLES: [&str; 16] = [
+pub const BUNDLE_TABLES: [&str; 17] = [
     "profiles",
     "collection_templates",
     "collection_template_items",
@@ -156,6 +158,7 @@ pub const BUNDLE_TABLES: [&str; 16] = [
     "forward_destinations",
     "event_sources",
     "event_rules",
+    "config_rules",
     "report_definitions",
     "report_schedules",
     "analysis_schedules",
@@ -259,7 +262,7 @@ mod tests {
     fn the_format_marker_and_version_are_stable() {
         assert_eq!(BUNDLE_FORMAT, "yagra.config-bundle");
         assert_eq!(BUNDLE_VERSION, 1);
-        assert_eq!(BUNDLE_TABLES.len(), 16);
+        assert_eq!(BUNDLE_TABLES.len(), 17);
         let mut sorted = BUNDLE_TABLES;
         sorted.sort_unstable();
         let mut deduped = sorted.to_vec();

@@ -191,6 +191,7 @@ export const SCREEN_EXPECT: Record<string, Expect> = {
   '/nodes/config-backups': { kind: 'locator', sel: '.cfgbl-mark' },
   // Draws a search box and nothing else until words are entered; `configSearch.spec.ts` has the rest.
   '/nodes/config-search': { kind: 'locator', sel: '.cfgs-box' },
+  '/nodes/config-rules': MARKER,
   '/nodes/collection': MARKER,
   '/nodes/collection/rules': MARKER,
   '/nodes/collection/reclassify': MARKER,

@@ -181,6 +181,7 @@ const TABLE_OWNERSHIP: &[(&str, &[&str])] = &[
         &[
             "analysis_schedules",
             "app_settings",
+            "config_rules",
             "dns_checks",
             "event_rules",
             "event_sources",

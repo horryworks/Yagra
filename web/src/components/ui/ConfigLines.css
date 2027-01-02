@@ -1,0 +1,31 @@
+/* Lines of a device configuration: the line number in a column of its own, the text beside it. */
+.cfg-lines {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-0-5);
+  /* Puts the first line level with the name beside it in a table row. */
+  padding-block: var(--space-1-5);
+  width: 100%;
+  min-width: 0;
+}
+
+.cfg-line {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr);
+  gap: var(--space-2);
+  align-items: baseline;
+  font-size: var(--font-sm);
+  line-height: 20px;
+}
+
+.cfg-line-n {
+  text-align: right;
+  font-family: var(--font-family);
+  color: var(--text-tertiary);
+}
+
+.cfg-line-text {
+  font-family: var(--font-family);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

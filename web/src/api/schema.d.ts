@@ -1186,6 +1186,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/config-rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_config_rules"];
+        put?: never;
+        post: operations["create_config_rule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/config-rules/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["try_config_rule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/config-rules/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["update_config_rule"];
+        post?: never;
+        delete: operations["delete_config_rule"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/config-rules/{id}/violations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["config_rule_violations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/config/bundle": {
         parameters: {
             query?: never;
@@ -3816,6 +3880,22 @@ export interface paths {
             cookie?: never;
         };
         get: operations["get_version"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/nodes/{node_id}/config-rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["node_config_rules"];
         put?: never;
         post?: never;
         delete?: never;
@@ -9146,6 +9226,7 @@ export interface components {
             classification_rules?: components["schemas"]["ClassificationRuleRow"][];
             collection_template_items?: components["schemas"]["CollectionTemplateItemRow"][];
             collection_templates?: components["schemas"]["CollectionTemplateRow"][];
+            config_rules?: components["schemas"]["ConfigRuleRow"][];
             dns_checks?: components["schemas"]["DnsCheckRow"][];
             event_rules?: components["schemas"]["EventRuleRow"][];
             event_sources?: components["schemas"]["EventSourceRow"][];
@@ -9194,6 +9275,106 @@ export interface components {
              *     alone is enough.
              */
             sys_descr_word?: string | null;
+        };
+        /** @description A saved rule. */
+        ConfigRule: components["schemas"]["ConfigRuleSpec"] & {
+            /** Format: uuid */
+            id: string;
+        };
+        /** @description How many nodes each answer holds for. A node that is not backed up is in none of them. */
+        ConfigRuleCounts: {
+            /**
+             * Format: int64
+             * @description Nodes the rule is about with no answer yet: nothing of theirs is stored, or the check has not
+             *     come round since the rule changed.
+             */
+            not_checked: number;
+            /** Format: int64 */
+            passed: number;
+            /**
+             * Format: int64
+             * @description Nodes whose answer is hidden behind a blanked secret: neither a pass nor a violation.
+             */
+            undecided: number;
+            /** Format: int64 */
+            violations: number;
+        };
+        /** @description A node that does not meet a rule. */
+        ConfigRuleNode: {
+            /**
+             * Format: uuid
+             * @description The folder it is in; `null` at the root.
+             */
+            group_id?: string | null;
+            /** @description The first five lines the answer comes from. Empty when a line is missing. */
+            lines: components["schemas"]["ConfigSearchLine"][];
+            name: string;
+            /** Format: uuid */
+            node_id: string;
+            /** @description `true`: the answer is hidden behind a blanked secret. `false`: a violation. */
+            undecided: boolean;
+        };
+        /** @description A saved check over device configurations (ADR-301 stage 2). What it found is not carried. */
+        ConfigRuleRow: {
+            enabled: boolean;
+            from_line_start: boolean;
+            /** Format: uuid */
+            group_id?: string | null;
+            /** Format: uuid */
+            id: string;
+            line: string;
+            models?: string[];
+            must_exist: boolean;
+            name: string;
+            severity?: string | null;
+        };
+        /** @description What a rule looks for and where. The part a person writes. */
+        ConfigRuleSpec: {
+            /** @description A rule switched off checks nothing and closes its alerts. */
+            enabled?: boolean;
+            /**
+             * @description `true`: the line starts with these words (indentation aside) and they end where a word ends,
+             *     so `vlan 1` is not `vlan 10` and `ip http server` is not `no ip http server`.
+             *     `false`: the words may stand anywhere in the line.
+             */
+            from_line_start?: boolean;
+            /**
+             * Format: uuid
+             * @description The folder to check, with every folder below it. `null`: every node.
+             */
+            group_id?: string | null;
+            /** @description The words of one line, taken literally, upper and lower case alike. */
+            line: string;
+            /** @description The models to check, as oxidized names them (`ios`, `vrp`). Empty: every model. */
+            models?: string[];
+            /** @description `true`: a configuration without the line is a violation. `false`: one with it is. */
+            must_exist: boolean;
+            name: string;
+            severity?: null | components["schemas"]["Severity"];
+        };
+        /** @description A rule to try before it is saved. */
+        ConfigRuleTry: {
+            from_line_start: boolean;
+            /** Format: uuid */
+            group_id?: string | null;
+            /** @description The words of one line, 2 to 200 characters. */
+            line: string;
+            models?: string[];
+            must_exist: boolean;
+        };
+        /** @description A saved rule and how the nodes the caller can see stand. */
+        ConfigRuleView: components["schemas"]["ConfigRule"] & components["schemas"]["ConfigRuleCounts"];
+        /** @description The nodes that do not meet one rule. */
+        ConfigRuleViolations: {
+            /**
+             * @description Violations first, then the undecided, each by name. At most 500: the counts say how many
+             *     there are.
+             */
+            nodes: components["schemas"]["ConfigRuleNode"][];
+            /** Format: int64 */
+            undecided: number;
+            /** Format: int64 */
+            violations: number;
         };
         /** @description What to look for. */
         ConfigSearchBody: {
@@ -14486,6 +14667,13 @@ export interface components {
          *     item ids and scope; the resolved view is the poller's effective set and has neither.
          */
         NodeCollection: components["schemas"]["StoredCollectionItem"][] | components["schemas"]["CollectionItem"][];
+        /** @description A rule one node does not meet. */
+        NodeConfigRule: components["schemas"]["ConfigRule"] & {
+            /** @description The first five lines the answer comes from. Empty when a line is missing. */
+            lines: components["schemas"]["ConfigSearchLine"][];
+            /** @description `true`: the answer is hidden behind a blanked secret. `false`: a violation. */
+            undecided: boolean;
+        };
         /**
          * @description One node's configuration detail, including its bindings (profile and credential) so the
          *     node-detail page can show and edit them. Live mode only (PostgreSQL inventory).
@@ -24630,6 +24818,359 @@ export interface operations {
             };
         };
     };
+    list_config_rules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The saved checks over device configurations, by name, each with how many of the nodes the caller can see passed, violate it, could not be decided, and were not checked */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfigRuleView"][];
+                };
+            };
+            /** @description No valid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Role lacks ManageConfig */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description This deployment has no write side (skeleton mode) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    create_config_rule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfigRuleSpec"];
+            };
+        };
+        responses: {
+            /** @description Rule created. It is checked within a minute */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatedId"];
+                };
+            };
+            /** @description A field is outside its accepted range (`invalid_config_rule`), the line names a secret's value (`config_rule_names_secret`), or the folder does not exist (`unknown_target`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description No valid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Role lacks ManageConfig */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description This deployment has no write side (skeleton mode) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    try_config_rule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfigRuleTry"];
+            };
+        };
+        responses: {
+            /** @description How the nodes the caller can see would stand under this rule. It saves nothing and raises nothing */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfigRuleCounts"];
+                };
+            };
+            /** @description A field is outside its accepted range (`invalid_config_rule`), or the line names a secret's value (`config_rule_names_secret`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description No valid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Role lacks ManageConfig */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description This deployment has no write side (skeleton mode) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    update_config_rule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Config rule id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfigRuleSpec"];
+            };
+        };
+        responses: {
+            /** @description Rule updated. When what it looks for changed, its nodes read as not checked until the next check, within a minute */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description A field is outside its accepted range (`invalid_config_rule`), the line names a secret's value (`config_rule_names_secret`), or the folder does not exist (`unknown_target`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description No valid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Role lacks ManageConfig */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description No such config rule */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description This deployment has no write side (skeleton mode) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    delete_config_rule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Config rule id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Rule deleted. Its open alerts close within a minute */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No valid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Role lacks ManageConfig */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description No such config rule */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description This deployment has no write side (skeleton mode) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    config_rule_violations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Config rule id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The nodes the caller can see that do not meet the rule, with the lines the answer comes from, secrets blanked */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfigRuleViolations"];
+                };
+            };
+            /** @description No valid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Role lacks ManageConfig */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description No such config rule */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description This deployment has no write side (skeleton mode) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
     export_bundle: {
         parameters: {
             query?: never;
@@ -34543,6 +35084,65 @@ export interface operations {
                 };
             };
             /** @description This deployment has no config backup (`config_backup_unavailable`) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+        };
+    };
+    node_config_rules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Node id */
+                node_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The config rules this node does not meet, violations first. Empty when it meets every rule, or none was checked */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeConfigRule"][];
+                };
+            };
+            /** @description No valid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description Role lacks ManageConfig */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description No such node, or it is outside the caller's folders */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorBody"];
+                };
+            };
+            /** @description This deployment has no write side (skeleton mode) */
             503: {
                 headers: {
                     [name: string]: unknown;

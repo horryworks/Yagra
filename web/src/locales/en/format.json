@@ -51,6 +51,7 @@
   "alertOnPort": "port {{ifindex}}",
   "alertOnPortName": "on {{name}}",
   "alertEventRule": "Event rule: {{name}}",
+  "alertConfigRule": "Config rule: {{name}}",
   "alertOnRow": "on {{name}}",
   "alertOnRowKey": "row {{row}}",
   "scalar": {

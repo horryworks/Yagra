@@ -142,6 +142,13 @@ export const NAV: NavSection[] = [
             path: '/nodes/config-search',
             implemented: true,
           },
+          // The same question asked all the time: saved checks over those configurations.
+          {
+            labelKey: 'nodes.configRules',
+            descKey: 'descriptions.nodesConfigRules',
+            path: '/nodes/config-rules',
+            implemented: true,
+          },
           // The keys for reaching monitored devices — the one thing besides the node itself that
           // monitoring needs (ADR-231 decision 4). Not under Settings ▸ Access, which is how a
           // person signs in to Yagra (ADR-055 R8).

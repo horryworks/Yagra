@@ -10,7 +10,7 @@
 
 use axum::{routing::post, Json, Router};
 use serde::{Deserialize, Serialize};
-use tokio::sync::Semaphore;
+use tokio::sync::{Semaphore, SemaphorePermit};
 use uuid::Uuid;
 
 use super::error::{ApiError, ApiResult};
@@ -38,6 +38,18 @@ const LINES_PER_NODE: usize = 5;
 /// Searches running at once in this process. Each reads every stored configuration, so a third
 /// waits rather than taking another database connection and another CPU for seconds.
 static RUNNING: Semaphore = Semaphore::const_new(2);
+
+/// Wait for a turn to read every stored configuration: one limit for the search and for trying a
+/// config rule.
+pub(super) async fn turn() -> Result<SemaphorePermit<'static>, ApiError> {
+    RUNNING.acquire().await.map_err(|e| {
+        ApiError::from_internal(
+            &e,
+            "wait to read device configurations",
+            "failed to search the configurations",
+        )
+    })
+}
 
 /// What to look for.
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
@@ -121,7 +133,7 @@ pub(crate) async fn search(
             "failed to search the configurations",
         )
     };
-    let _turn = RUNNING.acquire().await.map_err(|e| failed(e.into()))?;
+    let _turn = turn().await?;
     let groups = scope.group_filter();
     let coverage = admin
         .config_backup

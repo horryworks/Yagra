@@ -23,6 +23,21 @@
   - Yagra keeps a blanked copy of each device's latest configuration in PostgreSQL for this.
   - API: `POST /api/v1/config-backups/search`. MCP: `search_node_configs`, which answers only where an Admin
     has switched on configuration text for AI clients, and is written to the audit log.
+- **Check every device's configuration against rules you save**, under Nodes ▸ Config rules. A rule names
+  one line that must be there, or must not be, such as `transport input telnet`. Yagra checks the latest
+  backed-up configurations again whenever one changes, and lists the devices that break the rule with the
+  lines.
+  - A rule can cover certain models and one folder. The dialog shows how many devices break it before you save.
+  - Each rule either only lists, or also raises a Warning or Critical alert per device. The alert closes when
+    a newer configuration passes, or when the rule stops covering the device.
+  - It reads lines one at a time, so it cannot say in which block a line stands. A default that the device
+    does not print in its configuration reads as missing.
+  - "Undecided" means that the rest of the line is blanked as a secret. A rule cannot look for a secret's value.
+  - A change reaches the results within about two minutes. Yagra only reads the backups: it changes nothing on
+    a device.
+  - The rules travel in the configuration bundle. It needs ManageConfig and covers the folders you can see.
+  - API: `/api/v1/config-rules` and `GET /api/v1/nodes/{node_id}/config-rules`. MCP:
+    `get_config(kind=config_rules)` and `list_config_violations`, read only.
 
 ### Improvements
 - **A request sent from the Support screen shows whether it is open or closed.** It can be up to about six
@@ -31,6 +46,11 @@
     asks for that model.
   - API: `GET /api/v1/system/support-requests/{id}` answers with `state`, `open` or `closed`. It is `null`
     when the developers' server did not say.
+
+### Bug Fixes
+- **An alert that a device was replaced, or that its configuration backup fails, shows again after an outage.**
+  When the device went down with others and the outage was grouped, such an alert stayed hidden in the group
+  after the device came back.
 
 ## v0.3.120 — AI explanations keep to the folders and the audit permission you have, a URL monitor refuses a password in its URL, and marks on the screens are drawn as icons
 

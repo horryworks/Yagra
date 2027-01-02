@@ -1829,6 +1829,41 @@ pub(crate) const ROUTES: &[(&str, &str, Scoping, Mcp)] = &[
         Tool("search_node_configs"),
     ),
     (
+        "GET",
+        "/api/v1/config-rules",
+        GroupFiltered,
+        Tool("get_config"),
+    ),
+    ("POST", "/api/v1/config-rules", ADMIN_CFG, NO_MCP_WRITE),
+    ("PUT", "/api/v1/config-rules/:id", ADMIN_CFG, NO_MCP_WRITE),
+    (
+        "DELETE",
+        "/api/v1/config-rules/:id",
+        ADMIN_CFG,
+        NO_MCP_WRITE,
+    ),
+    (
+        "POST",
+        "/api/v1/config-rules/test",
+        GroupFiltered,
+        Exempt(
+            "a check of a rule being typed into the dialog; search_node_configs finds the same \
+             line across the fleet",
+        ),
+    ),
+    (
+        "GET",
+        "/api/v1/config-rules/:id/violations",
+        GroupFiltered,
+        Tool("list_config_violations"),
+    ),
+    (
+        "GET",
+        "/api/v1/nodes/:node_id/config-rules",
+        NodeScoped,
+        Tool("list_config_violations"),
+    ),
+    (
         "POST",
         "/api/v1/config-backups/try-now",
         Global(

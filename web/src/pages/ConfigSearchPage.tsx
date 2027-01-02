@@ -15,12 +15,12 @@ import type { ConfigSearchNode, ConfigSearchResult } from '../types/api';
 import { Page } from '../components/ui/Page';
 import { PageHeader } from '../components/ui/PageHeader';
 import { Button } from '../components/ui/Button';
+import { ConfigLines } from '../components/ui/ConfigLines';
 import { Callout } from '../components/ui/Section';
 import { DataTable, type Column } from '../components/ui/DataTable';
 import { EmptyState } from '../components/ui/EmptyState';
 import { EntityName } from '../components/ui/EntityName';
 import { LoadGate } from '../components/ui/LoadGate';
-import { Marked } from '../components/ui/Marked';
 import { SearchField } from '../components/ui/SearchField';
 import { TableToolbar } from '../components/ui/TableToolbar';
 import { FolderCell } from '../components/ui/tableCells';
@@ -109,29 +109,14 @@ function Results({ words }: { words: string }) {
         header: t('configSearch.cols.lines'),
         width: '1fr',
         render: (r) => (
-          <div className="cfgs-lines">
-            {r.lines.map((l) => (
-              <div className="cfgs-line" key={l.n}>
-                <span className="cfgs-n">{l.n}</span>
-                <span className="cfgs-text">
-                  <Marked
-                    text={l.text}
-                    highlight={{
-                      cond: { term: words, mode: 'contains', not: false },
-                      semantics: 'substring',
-                      widened: false,
-                    }}
-                  />
-                </span>
-              </div>
-            ))}
-            {r.matched_lines > r.lines.length && (
-              <div className="cfgs-line muted">
-                <span />
-                {t('configSearch.moreLines', { count: r.matched_lines - r.lines.length })}
-              </div>
-            )}
-          </div>
+          <ConfigLines
+            lines={r.lines}
+            mark={words}
+            more={
+              r.matched_lines > r.lines.length &&
+              t('configSearch.moreLines', { count: r.matched_lines - r.lines.length })
+            }
+          />
         ),
       },
     ],

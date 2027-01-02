@@ -263,6 +263,16 @@ pub(super) struct SearchNodeConfigsParams {
     limit: Option<u32>,
 }
 
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub(super) struct ConfigViolationsParams {
+    /// The rule to ask about, from get_config(kind=config_rules). Give this or `node_id`.
+    rule_id: Option<Uuid>,
+    /// The node to ask about: every rule it does not meet. Give this or `rule_id`.
+    node_id: Option<Uuid>,
+    /// With `rule_id`: nodes to return (1-500, default 50). The counts say how many there are.
+    limit: Option<u32>,
+}
+
 /// The refusal, with the status its audit row records, while configuration text is switched off for
 /// AI clients (ADR-210 decision 84); `None` while it is on.
 async fn config_text_refused(
@@ -1361,6 +1371,94 @@ impl YagraMcp {
         }
     }
 
+    #[tool(
+        description = "Which devices break the saved checks over backed-up configurations: with \
+                       `rule_id`, the nodes that do not meet that rule; with `node_id`, the rules \
+                       that node does not meet. Exactly one of the two. The rules themselves, \
+                       with their counts, are get_config(kind=config_rules). `undecided` true is \
+                       neither a pass nor a violation: the line goes on behind a blanked secret. \
+                       An empty answer does not mean every node passed: see `not_checked` in \
+                       get_config. A rule reads single lines, so it cannot say where in the \
+                       configuration a line stands, and a default the device does not print \
+                       reads as missing. `lines` holds the lines the answer comes from, secrets \
+                       blanked, and is empty when a required line is missing or while an Admin \
+                       has not switched configuration text for AI clients on (shown as \
+                       `mcp_config_text` in get_system_health(section=config_schedule)). Needs \
+                       manage-config and is audited."
+    )]
+    async fn list_config_violations(
+        &self,
+        Parameters(p): Parameters<ConfigViolationsParams>,
+        ctx: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, McpError> {
+        const TOOL: &str = "list_config_violations";
+        let identity = identity_of(&ctx);
+        let Some(authed) = authed_for(identity.clone(), Permission::ManageConfig) else {
+            if let Some(id) = identity.as_ref() {
+                record_audit(&self.state, id, "mcp.list_config_violations", 403).await;
+            }
+            return tool_forbidden(TOOL, "this token lacks manage-config permission");
+        };
+        let scope = match self.scope_for(identity).await {
+            Ok(scope) => scope,
+            Err(e) => return tool_api_error(TOOL, &e),
+        };
+        let (result, status) = self.list_config_violations_in(&scope, p).await;
+        record_audit(&self.state, &authed, "mcp.list_config_violations", status).await;
+        result
+    }
+
+    /// The body of `list_config_violations`, with the status its audit row records. Not reachable
+    /// through `call_in`, for `node_config_in`'s reason.
+    pub(super) async fn list_config_violations_in(
+        &self,
+        scope: &NodeScope,
+        p: ConfigViolationsParams,
+    ) -> (Result<CallToolResult, McpError>, u16) {
+        const TOOL: &str = "list_config_violations";
+        let fail = |e: &crate::api::ApiError| (tool_api_error(TOOL, e), e.status().as_u16());
+        if let (None, Some(node)) = (p.rule_id, p.node_id) {
+            if let Some(deny) = deny_invisible_node(&self.state, scope, TOOL, node) {
+                return (deny, 404);
+            }
+        }
+        let Some(admin) = self.state.admin.as_ref() else {
+            return (
+                tool_unavailable(TOOL, "config backup requires live mode"),
+                503,
+            );
+        };
+        // Which nodes break a rule is not configuration text; the lines are.
+        let hide_lines = config_text_refused(admin, TOOL).await.is_some();
+        match (p.rule_id, p.node_id) {
+            (Some(rule), None) => {
+                let limit = crate::api::util::page_limit(p.limit, 50, 500);
+                match crate::api::config_rules::violations(admin, scope, rule, limit).await {
+                    Ok(mut found) => {
+                        if hide_lines {
+                            found.nodes.iter_mut().for_each(|n| n.lines.clear());
+                        }
+                        (ok_json(TOOL, &found), 200)
+                    }
+                    Err(e) => fail(&e),
+                }
+            }
+            (None, Some(node)) => match crate::api::config_rules::node_rules(admin, node).await {
+                Ok(mut found) => {
+                    if hide_lines {
+                        found.iter_mut().for_each(|r| r.lines.clear());
+                    }
+                    (ok_json(TOOL, &found), 200)
+                }
+                Err(e) => fail(&e),
+            },
+            (Some(_), Some(_)) | (None, None) => (
+                tool_bad_params(TOOL, "give exactly one of `rule_id` and `node_id`"),
+                400,
+            ),
+        }
+    }
+
     /// One audit row per read of configuration text, refusals included (ADR-210 stage 10
     /// decision 86). `/mcp` does not pass through `audit_mw`, so the tool writes it.
     async fn audit_config_read(
@@ -1877,6 +1975,66 @@ mod tests {
         let body = json_of(&r.expect("answered"));
         assert_eq!(body["matched_nodes"], 2);
         assert_eq!(body["nodes"].as_array().map(Vec::len), Some(1));
+    }
+
+    /// Which nodes break a rule is told either way; their lines only while the switch is on.
+    #[sqlx::test(migrator = "yagra_base::repo::MIGRATIONS")]
+    #[ignore = "needs DATABASE_URL"]
+    async fn config_violations_show_lines_only_while_the_switch_is_on(pool: sqlx::PgPool) {
+        use crate::api::config_search::tests::backed_up;
+        use yagra_base::config_save::McpConfigText;
+        let st = crate::api::tests_support::live_state(pool.clone()).await;
+        let node = backed_up(&pool, "sw-01", 1, None, Some("ip http server")).await;
+        let admin = st.admin.clone().expect("live mode");
+        let spec = serde_json::json!({
+            "name": "no plain HTTP", "line": "ip http server", "must_exist": false
+        });
+        let spec = serde_json::from_value(spec).expect("spec");
+        let rule = admin.config_rules.create(&spec).await.expect("rule");
+        crate::api::config_rules::tests::check(&st).await;
+        let mcp = YagraMcp::new(st);
+        for on in [false, true] {
+            admin
+                .config_saves
+                .set_mcp_config_text(McpConfigText { enabled: on })
+                .await
+                .expect("switch");
+            let lines = usize::from(on);
+            let (r, status) = mcp
+                .list_config_violations_in(&NodeScope::All, violations_of(Some(rule), None))
+                .await;
+            assert_eq!(status, 200);
+            let body = json_of(&r.expect("answered"));
+            assert_eq!(body["violations"], 1);
+            assert_eq!(
+                body["nodes"][0]["lines"].as_array().map(Vec::len),
+                Some(lines)
+            );
+            let (r, status) = mcp
+                .list_config_violations_in(&NodeScope::All, violations_of(None, Some(node)))
+                .await;
+            assert_eq!(status, 200);
+            let body = json_of(&r.expect("answered"));
+            assert_eq!(body[0]["lines"].as_array().map(Vec::len), Some(lines));
+        }
+        for p in [
+            violations_of(None, None),
+            violations_of(Some(rule), Some(node)),
+        ] {
+            let (_, status) = mcp.list_config_violations_in(&NodeScope::All, p).await;
+            assert_eq!(status, 400);
+        }
+    }
+
+    fn violations_of(
+        rule_id: Option<uuid::Uuid>,
+        node_id: Option<uuid::Uuid>,
+    ) -> ConfigViolationsParams {
+        ConfigViolationsParams {
+            rule_id,
+            node_id,
+            limit: None,
+        }
     }
 
     /// With no write side there is no config backup to read, and no text leaves.

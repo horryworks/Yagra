@@ -32,6 +32,7 @@ const SCREENS: Record<string, string> = {
   'pages/ApiTokensPage.tsx': '/settings/api-tokens',
   'pages/AuthSettingsPage.tsx': '/settings/auth',
   'pages/ClassificationRulesPage.tsx': '/nodes/collection/rules',
+  'pages/ConfigRulesPage.tsx': '/nodes/config-rules',
   'pages/CredentialsPage.tsx': '/nodes/credentials',
   'pages/EventRulesPage.tsx': '/alerts/rules/events',
   'pages/EventSourcesPage.tsx': '/events/webhooks',

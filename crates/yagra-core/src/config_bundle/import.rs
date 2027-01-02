@@ -276,7 +276,7 @@ mod tests {
     /// every collection is non-empty, and a table that quietly lost its row would still satisfy a
     /// count derived from the same value.
     #[cfg(test)]
-    const EXPECTED_ROWS: [(&str, i64); 16] = [
+    const EXPECTED_ROWS: [(&str, i64); 17] = [
         ("profiles", 2),
         ("collection_templates", 1),
         ("collection_template_items", 1),
@@ -290,6 +290,7 @@ mod tests {
         ("forward_destinations", 1),
         ("event_sources", 1),
         ("event_rules", 1),
+        ("config_rules", 1),
         ("report_definitions", 1),
         ("report_schedules", 1),
         ("analysis_schedules", 1),

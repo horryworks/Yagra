@@ -29,6 +29,7 @@ pub mod config_backup;
 pub mod config_copy;
 pub mod config_gen;
 pub mod config_remote;
+pub mod config_rule;
 pub mod config_save;
 /// What every integration that imports devices from a cloud service decides the same way (ADR-299).
 pub mod device_import;

@@ -9,9 +9,12 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use yagra_alert::action::AlertSink;
 use yagra_base::config_backup::ConfigBackupRepo;
+use yagra_base::config_rule::ConfigRuleRepo;
 
 use super::client::OxidizedClient;
+use crate::alerts::AlertManager;
 use crate::mcp::config_text::{redact_lines, RULES_REVISION};
 
 const TICK: Duration = Duration::from_secs(60);
@@ -66,15 +69,32 @@ pub(crate) async fn tick(client: &OxidizedClient, repo: &ConfigBackupRepo) -> an
     Ok(())
 }
 
-/// Runs until cancelled.
-pub(crate) async fn run_copy_loop(client: Arc<OxidizedClient>, repo: Arc<ConfigBackupRepo>) {
+/// Runs until cancelled: the copies, then the saved rules over them ([`super::rules`]). One loop, so a
+/// new version is checked as soon as it is copied. A changed rule is checked without waiting for the
+/// minute, and a failure to copy does not hold the rules back.
+pub(crate) async fn run_copy_loop(
+    client: Arc<OxidizedClient>,
+    repo: Arc<ConfigBackupRepo>,
+    rules: Arc<ConfigRuleRepo>,
+    alerts: Arc<AlertManager>,
+    sink: Arc<dyn AlertSink>,
+) {
     let mut every = tokio::time::interval(TICK);
     every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
-        every.tick().await;
-        if let Err(e) = tick(&client, &repo).await {
-            tracing::warn!(error = %e, "config search: the newest configurations could not be copied");
-            metrics::counter!("yagra_oxidized_errors_total", "op" => "copy").increment(1);
+        let copy = tokio::select! {
+            _ = every.tick() => true,
+            () = super::rules::changed() => false,
+        };
+        if copy {
+            if let Err(e) = tick(&client, &repo).await {
+                tracing::warn!(error = %e, "config search: the newest configurations could not be copied");
+                metrics::counter!("yagra_oxidized_errors_total", "op" => "copy").increment(1);
+            }
+        }
+        if let Err(e) = super::rules::tick(&rules, &alerts, sink.as_ref()).await {
+            tracing::warn!(error = %e, "config rules: the configurations could not be checked");
+            metrics::counter!("yagra_oxidized_errors_total", "op" => "rules").increment(1);
         }
     }
 }

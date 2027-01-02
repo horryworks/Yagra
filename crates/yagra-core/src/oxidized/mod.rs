@@ -41,6 +41,7 @@ pub(crate) mod copies;
 pub(crate) mod push;
 pub(crate) mod relay;
 pub(crate) mod rotation;
+pub(crate) mod rules;
 pub(crate) mod save;
 pub(crate) mod save_test;
 pub(crate) mod schedule;

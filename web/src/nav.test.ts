@@ -61,6 +61,7 @@ describe('the menu offers only what the account can open (ADR-304)', () => {
       '/alerts/rules',
       '/events/forwarding',
       '/events/webhooks',
+      '/nodes/config-rules',
       '/nodes/config-search',
       '/nodes/credentials',
       '/nodes/duplicates',
@@ -211,6 +212,7 @@ describe('nav IA', () => {
       '/nodes/discovery',
       '/nodes/config-backups',
       '/nodes/config-search',
+      '/nodes/config-rules',
       '/nodes/credentials',
       '/nodes/tags',
     ]);

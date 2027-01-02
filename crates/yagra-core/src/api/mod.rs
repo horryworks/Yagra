@@ -47,6 +47,7 @@ pub(crate) mod collection;
 pub(crate) mod config_backup;
 mod config_bundle;
 pub(crate) mod config_remote;
+pub(crate) mod config_rules;
 pub(crate) mod config_save;
 pub(crate) mod config_search;
 pub(crate) mod credentials;
@@ -173,6 +174,8 @@ use yagra_base::secrets::CredentialStore;
 pub struct AdminState {
     /// Config backup (ADR-210 stage 2): which nodes oxidized fetches, and what it last reported.
     pub config_backup: Arc<yagra_base::config_backup::ConfigBackupRepo>,
+    /// The saved checks over those configurations, and what they said (ADR-301 stage 2).
+    pub config_rules: Arc<yagra_base::config_rule::ConfigRuleRepo>,
     /// Saves Yagra made or was asked to make to a device, and what the save script last saw about
     /// whether a device is saved (ADR-222).
     pub config_saves: Arc<yagra_base::config_save::ConfigSaveRepo>,
@@ -563,6 +566,7 @@ pub fn router(state: ApiState) -> Router {
         // Config backup through the bundled oxidized (ADR-210 stage 2), and oxidized's source.
         .merge(config_backup::routes())
         .merge(config_search::routes())
+        .merge(config_rules::routes())
         .merge(config_save::routes())
         .merge(config_remote::routes())
         // The generated OpenAPI document itself (ADR-035) — unauthenticated, see `api/openapi.rs`.
@@ -856,6 +860,8 @@ fn changes_monitoring_config(path: &str) -> bool {
         || path == "/api/v1/config-backups/save"
         // The search over every configuration (ADR-301) is a read sent as a POST.
         || path == "/api/v1/config-backups/search"
+        // Nor does trying a config rule before it is saved.
+        || path == "/api/v1/config-rules/test"
         || path == "/api/v1/config-backups/auto-save/test"
         // Cutting that fetch (ADR-210 stage 5 decision 54): it records an attempt and closes a relay
         // connection, neither of which a rebuild reads.
@@ -2293,6 +2299,7 @@ mod tests {
             "/api/v1/config-backups/try-now",
             "/api/v1/config-backups/save",
             "/api/v1/config-backups/search",
+            "/api/v1/config-rules/test",
             "/api/v1/config-backups/auto-save/test",
         ] {
             assert!(!changes_monitoring_config(path) && !changes_what_the_tree_draws(path));

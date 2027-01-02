@@ -62,6 +62,7 @@ import { pollerFilters } from '../pages/pollerFilters';
 import { siteRowFilters, SUBNET_FILTER_PREFIX, subnetRowFilters } from '../pages/missingPrefixes';
 import { overlapFilters } from '../pages/subnetOverlaps';
 import { configBackupFilters } from '../pages/configBackupFilters';
+import { configRuleFilters } from '../pages/configRules';
 import { channelFilters, routingRuleFilters } from '../pages/routingFilters';
 import { DELIVERY_FILTER_PREFIX, deliveryFilters } from '../pages/deliveryLogQuery';
 import { windowFilters } from '../pages/suppressionFilters';
@@ -176,6 +177,11 @@ const REGISTRY: readonly Entry[] = [
     module: 'pages/discoveryFilters.ts',
     name: 'endpointFilters',
     build: () => specColumns(endpointFilters(t)),
+  },
+  {
+    module: 'pages/configRules.ts',
+    name: 'configRuleFilters',
+    build: () => specColumns(configRuleFilters(t)),
   },
   {
     module: 'pages/eventConfigFilters.ts',
@@ -501,6 +507,8 @@ const ROUTES: readonly Route[] = [
   },
   { path: '/settings/pollers', own: [], tables: [{ entries: ['pollerFilters'], prefix: '' }] },
   { path: '/nodes/config-backups', own: [], tables: [{ entries: ['configBackupFilters'], prefix: '' }] },
+  // `rule` opens one rule's nodes, which have no filter of their own.
+  { path: '/nodes/config-rules', own: ['rule'], tables: [{ entries: ['configRuleFilters'], prefix: '' }] },
   { path: '/nodes/subnet-overlaps', own: [], tables: [{ entries: ['overlapFilters'], prefix: '' }] },
   {
     // Two layouts of one answer; only one table is drawn at a time, but both keep their filter.

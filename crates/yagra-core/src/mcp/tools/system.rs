@@ -152,6 +152,7 @@ impl ConfigId {
 pub(super) enum ConfigKind {
     Thresholds,
     EventRules,
+    ConfigRules,
     EventSources,
     NotificationChannels,
     RoutingRules,
@@ -203,6 +204,7 @@ pub(super) enum ConfigKind {
 yagra_base::stored_enum::token_enum!(ConfigKind, [
     Thresholds => "thresholds",
     EventRules => "event_rules",
+    ConfigRules => "config_rules",
     EventSources => "event_sources",
     NotificationChannels => "notification_channels",
     RoutingRules => "routing_rules",
@@ -275,6 +277,7 @@ impl ConfigKind {
             Self::DiscoveryScan => Some(ConfigId::Scan),
             Self::Thresholds
             | Self::EventRules
+            | Self::ConfigRules
             | Self::EventSources
             | Self::NotificationChannels
             | Self::RoutingRules
@@ -320,6 +323,7 @@ impl ConfigKind {
         match self {
             Self::Thresholds => "thresholds",
             Self::EventRules => "event_rules",
+            Self::ConfigRules => "config_rules",
             Self::EventSources => "event_sources",
             Self::NotificationChannels => "notification_channels",
             Self::RoutingRules => "routing_rules",
@@ -386,7 +390,7 @@ pub(super) fn bad_config_kind(kind: &str) -> Result<CallToolResult, McpError> {
 
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 pub(super) struct ConfigParams {
-    /// Which configuration to read. Required; see the tool description for the 48 values.
+    /// Which configuration to read. Required; see the tool description for the 49 values.
     pub(super) kind: String,
     /// The node (kind=node_collection | url_check | dns_check).
     node_id: Option<Uuid>,
@@ -970,7 +974,12 @@ impl YagraMcp {
                        `scope_level` / `direction` / `scope_id` / `scope_name` / `meaning` / \
                        `dwell_min` / `dwell_max`), event_rules (with `node_id`, only the \
                        rules that reach that node: every-node rules, rules on its folders, and \
-                       rules on the node itself), event_sources, \
+                       rules on the node itself), config_rules (the saved checks over backed-up \
+                       device configurations: a `line` that `must_exist` or must not, compared \
+                       `from_line_start` or anywhere in a line; `severity` null = listed without \
+                       an alert; each with how many nodes passed, violate it, could not be \
+                       decided because a blanked secret hides the answer, and were not checked — \
+                       list_config_violations names the nodes), event_sources, \
                        notification_channels, routing_rules (each with its `severity`, the lowest it takes \
                        (that one and every one above; null = all), the `group_ids` a node \
                        must be inside and the `tags` it must carry one of (or every one when \
@@ -1199,6 +1208,10 @@ impl YagraMcp {
                     None => ok_json(TOOL, &rules),
                 },
                 Err(e) => tool_error(TOOL, "list event rules", &e),
+            },
+            ConfigKind::ConfigRules => match crate::api::config_rules::list(a, scope).await {
+                Ok(rules) => ok_json(TOOL, &rules),
+                Err(e) => tool_api_error(TOOL, &e),
             },
             ConfigKind::EventSources => match a.events.list_sources().await {
                 Ok(sources) => ok_json(TOOL, &sources),
@@ -1923,7 +1936,7 @@ mod tests {
         }
         assert_eq!(
             ConfigKind::NAMES.len(),
-            48,
+            49,
             "the advertised kind list changed; check the description and folded.rs together"
         );
     }

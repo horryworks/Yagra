@@ -108,6 +108,23 @@ pub const CONFIG_STALE_METRIC: &str = "config_backup_stale";
 /// constant, with a test.
 pub const EVENT_METRIC_PREFIX: &str = "event:";
 
+/// The prefix of an alert raised by a saved check over device configurations (ADR-301 stage 2), in
+/// front of the rule's name. Core's leader raises and closes it (`oxidized::rules`), on a newer
+/// check or a change to the rule - never on silence.
+pub const CONFIG_RULE_METRIC_PREFIX: &str = "config_rule:";
+
+/// Whether an alert on `metric` is opened and closed by one part of core from something other than a
+/// polled value. No rule, no series and no check observation stands behind it, so no sweep over
+/// those may close it, and nothing but the node's return can take it out of an outage.
+fn has_no_check(metric: &str) -> bool {
+    metric.starts_with(EVENT_METRIC_PREFIX)
+        || metric.starts_with(CONFIG_RULE_METRIC_PREFIX)
+        // Closed when the device reads as the stored model again (ADR-208).
+        || metric == DEVICE_REPLACED_METRIC
+        // Closed by core's config-backup watch (ADR-240).
+        || metric == CONFIG_STALE_METRIC
+}
+
 /// How often core's interface-utilisation evaluator ticks, and so the cadence the engine converts a
 /// port rule's breach count by.
 ///
@@ -704,11 +721,15 @@ impl AlertManager {
     /// the alerts a restart gave back (ADR-296).
     #[must_use]
     pub fn open_event_alerts(&self) -> Vec<(CheckId, NodeId)> {
+        self.open_with_prefix(EVENT_METRIC_PREFIX)
+    }
+
+    fn open_with_prefix(&self, prefix: &str) -> Vec<(CheckId, NodeId)> {
         self.active
             .lock()
             .expect("alerts mutex poisoned")
             .values()
-            .filter(|a| a.metric.starts_with(EVENT_METRIC_PREFIX))
+            .filter(|a| a.metric.starts_with(prefix))
             .filter_map(|a| Some((a.check, a.node()?)))
             .collect()
     }
@@ -2368,11 +2389,11 @@ impl AlertManager {
             // and wrote a "fired" row minutes before the check closed on its own — measured on the
             // PoC, a device switched off every night re-fired `snmp_up` at 07:45 and closed it at
             // 07:49. [`Self::advance_release`] takes the marker off after the rule's dwell.
-            // An event alert has no check observation that could release it, so it would stay
-            // held as part of an outage that is over. It takes its marker off without paging: its
-            // incident was closed when the outage rolled it up, and it pages again when the rule
-            // raises it at another severity, or anew after its TTL.
-            if alert.metric.starts_with(EVENT_METRIC_PREFIX) && new_rc.is_none() {
+            // An alert with no check behind it (an event, a config rule) has no observation that
+            // could release it, so it would stay held as part of an outage that is over. It takes
+            // its marker off without paging: its incident was closed when the outage rolled it up,
+            // and it pages again when it is raised at another severity, or anew after it closed.
+            if has_no_check(&alert.metric) && new_rc.is_none() {
                 if alert.root_cause.is_some() {
                     let updated = {
                         let mut active = self.active.lock().expect("alerts mutex poisoned");
@@ -3207,6 +3228,7 @@ impl AlertManager {
     ///
     /// | closer | closes because | over |
     /// |---|---|---|
+    /// | `oxidized::rules` | a newer check passed, or the rule no longer asks | `config_rule:*` |
     /// | `process_check`'s `!alerting` branch | rule gone | `__liveness__` — the only check that reaches it |
     /// | [`Self::resolve_orphaned_interface_alerts`] | rule gone | derived per-port |
     /// | [`Self::resolve_orphaned_node_derived_alerts`] | rule gone | derived node-wide |
@@ -3272,21 +3294,9 @@ impl AlertManager {
         if a.metric == LIVENESS {
             return false;
         }
-        // A passive-event alert has no series and no threshold rule; `events::engine` owns its
-        // whole lifecycle, and closing one from outside permanently suppresses the rule's re-fire.
-        if a.metric.starts_with(EVENT_METRIC_PREFIX) {
-            return false;
-        }
-        // A replaced device has no series and no rule either; the result-ingest writer closes it
-        // when the device reads as the stored model again (ADR-208).
-        if a.metric == DEVICE_REPLACED_METRIC {
-            return false;
-        }
-        // Nor has a stale config backup; core's config-backup watch closes it (ADR-240).
-        if a.metric == CONFIG_STALE_METRIC {
-            return false;
-        }
-        true
+        // Whoever raised one of these owns its whole lifecycle. Closing an event alert from outside
+        // `events::engine` even suppresses the rule's re-fire permanently.
+        !has_no_check(&a.metric)
     }
 
     /// Whether this alert is about a metric a **poller collects**, as opposed to one Yagra computes.
@@ -3744,6 +3754,55 @@ impl AlertManager {
     /// Resolve a node's "config backup not fetched" alert. `None` if it was not open.
     pub fn resolve_config_stale_alert(&self, node: NodeId) -> Option<NotifyAction> {
         self.resolve_event_alert(subject_check_id(&Subject::Node(node), CONFIG_STALE_METRIC))
+    }
+
+    /// The check a config rule's alert on `node` is known by. Made from the rule's id, so renaming
+    /// the rule does not open a second alert.
+    #[must_use]
+    pub fn config_rule_check(node: NodeId, rule: Uuid) -> CheckId {
+        subject_check_id(
+            &Subject::Node(node),
+            &format!("{CONFIG_RULE_METRIC_PREFIX}{rule}"),
+        )
+    }
+
+    /// Raise a node's alert for a config rule its configuration does not meet (ADR-301 stage 2).
+    /// Nothing when it is already open at `severity`, so the check can ask every time.
+    #[must_use]
+    pub fn raise_config_rule_alert(
+        &self,
+        node: NodeId,
+        rule: Uuid,
+        name: &str,
+        severity: Severity,
+        at_unix_ms: i64,
+    ) -> Vec<NotifyAction> {
+        self.raise_event_alert(Alert {
+            subject: Subject::Node(node),
+            check: Self::config_rule_check(node, rule),
+            severity,
+            state: match severity {
+                Severity::Critical | Severity::Unreachable => NodeState::Critical,
+                Severity::Warning | Severity::Info => NodeState::Warning,
+            },
+            at_unix_ms,
+            root_cause: None,
+            flapping: false,
+            metric: format!("{CONFIG_RULE_METRIC_PREFIX}{name}"),
+            breach: None,
+            ifindex: None,
+            row: None,
+            row_name: None,
+            notify_held_until: None,
+            snmp_failure: None,
+            grouped: Vec::new(),
+        })
+    }
+
+    /// The open config-rule alerts, by check and node.
+    #[must_use]
+    pub fn open_config_rule_alerts(&self) -> Vec<(CheckId, NodeId)> {
+        self.open_with_prefix(CONFIG_RULE_METRIC_PREFIX)
     }
 
     /// Resolve a pool's coverage alert. `None` if it was not active.
@@ -6636,11 +6695,21 @@ mod tests {
     /// return it takes its marker off without paging rather than staying held for good.
     #[test]
     fn an_event_alert_rolled_into_an_outage_is_its_own_again_without_a_page() {
+        for metric in [
+            format!("{EVENT_METRIC_PREFIX}link flap"),
+            format!("{CONFIG_RULE_METRIC_PREFIX}no telnet"),
+            DEVICE_REPLACED_METRIC.to_owned(),
+            CONFIG_STALE_METRIC.to_owned(),
+        ] {
+            rolls_in_and_out_without_a_page(&metric);
+        }
+    }
+
+    fn rolls_in_and_out_without_a_page(metric: &str) {
         let node = NodeId::new();
         let mgr = AlertManager::new(untitled);
         mgr.set_config(cfg(vec![liveness_rule()], meta_for(node)));
-        let metric = format!("{EVENT_METRIC_PREFIX}link flap");
-        let event = open_alert(node, &metric, NodeState::Critical);
+        let event = open_alert(node, metric, NodeState::Critical);
         let check = event.check;
         assert!(!mgr.raise_event_alert(event).is_empty());
         let root_cause = |mgr: &AlertManager| {
@@ -9020,14 +9089,19 @@ mod tests {
         let node = NodeId::new();
         let mgr = manager();
         mgr.set_config(cfg(Vec::new(), meta_for(node)));
-        let metric = format!("{}link flap", EVENT_METRIC_PREFIX);
-        mgr.restore(vec![open_alert(node, &metric, NodeState::Critical)]);
+        let event = format!("{EVENT_METRIC_PREFIX}link flap");
+        let rule = format!("{CONFIG_RULE_METRIC_PREFIX}no telnet");
+        mgr.restore(vec![
+            open_alert(node, &event, NodeState::Critical),
+            open_alert(node, &rule, NodeState::Warning),
+        ]);
 
         assert!(
             mgr.resolve_orphaned_collected_alerts().is_empty(),
             "an event alert belongs to events::engine, whole lifecycle"
         );
-        assert_eq!(mgr.active_alerts().len(), 1);
+        assert!(mgr.freshness_candidates().is_empty());
+        assert_eq!(mgr.active_alerts().len(), 2);
     }
 
     /// A "device replaced" alert is on a node but has no rule and no series (ADR-208), so both of

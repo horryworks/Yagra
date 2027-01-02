@@ -16,6 +16,8 @@ import alertNameFlags from '../api/alertNameFlags.json';
 
 /** The prefix an event rule's alert carries in front of the rule's name (`events/mod.rs`). */
 export const EVENT_METRIC_PREFIX = 'event:';
+/** The prefix a config rule's alert carries in front of the rule's name (`yagra-alert/engine.rs`). */
+export const CONFIG_RULE_METRIC_PREFIX = 'config_rule:';
 
 const NAMED: ReadonlySet<string> = new Set(Object.keys(enAlertNames));
 // Keyed by metric; the value (which reading is the fault) is `flagRule.ts`'s concern (ADR-264).
@@ -40,6 +42,14 @@ export function alertTitle(metric: string): AlertTitle | null {
     // name stands on its own.
     return {
       text: i18n.t('format:alertEventRule', { name: metric.slice(EVENT_METRIC_PREFIX.length) }),
+      flag: true,
+    };
+  }
+  if (metric.startsWith(CONFIG_RULE_METRIC_PREFIX)) {
+    return {
+      text: i18n.t('format:alertConfigRule', {
+        name: metric.slice(CONFIG_RULE_METRIC_PREFIX.length),
+      }),
       flag: true,
     };
   }

@@ -132,6 +132,7 @@ fn fragments() -> Vec<(&'static str, utoipa::openapi::OpenApi)> {
         ("rediscover", super::rediscover::Doc::openapi()),
         ("config_backup", super::config_backup::Doc::openapi()),
         ("config_search", super::config_search::Doc::openapi()),
+        ("config_rules", super::config_rules::Doc::openapi()),
         ("config_save", super::config_save::Doc::openapi()),
         ("config_remote", super::config_remote::Doc::openapi()),
         ("discovery", super::discovery::Doc::openapi()),

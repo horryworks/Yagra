@@ -61,9 +61,9 @@ test.describe('a search', () => {
     await box.press('Enter');
     await expect(page.locator('.cfgs-counts')).toContainText('240 searched');
     await expect(page.locator('.cfgs-counts')).toContainText('5 not searched');
-    await expect(page.locator('.cfgs-line').first()).toContainText('120');
-    await expect(page.locator('.cfgs-line mark').first()).toHaveText('input telnet');
-    await expect(page.locator('.cfgs-lines')).toContainText('5 more lines');
+    await expect(page.locator('.cfg-line').first()).toContainText('120');
+    await expect(page.locator('.cfg-line mark').first()).toHaveText('input telnet');
+    await expect(page.locator('.cfg-lines')).toContainText('5 more lines');
     expect(asked).toEqual([JSON.stringify({ query: 'input telnet' })]);
     expect(page.url()).not.toContain('telnet');
 
@@ -73,7 +73,7 @@ test.describe('a search', () => {
     await expect(page.getByRole('tab', { name: 'Config', selected: true })).toBeVisible();
     await page.goBack();
     await expect(box).toHaveValue('input telnet');
-    await expect(page.locator('.cfgs-line').first()).toBeVisible();
+    await expect(page.locator('.cfg-line').first()).toBeVisible();
     expect(errors.uncaught).toEqual([]);
   });
 });

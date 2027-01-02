@@ -37,6 +37,7 @@ export const BUNDLE_TABLES = [
   'forward_destinations',
   'event_sources',
   'event_rules',
+  'config_rules',
   'report_definitions',
   'report_schedules',
   'analysis_schedules',

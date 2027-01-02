@@ -541,8 +541,16 @@ export type ConfigBackupPlanNode = components['schemas']['PlanNode'];
 export type ConfigBackupFetchResult = components['schemas']['FetchResult'];
 export type ConfigBackupSwitchResult = components['schemas']['SwitchResult'];
 export type ConfigAutoSaveSwitchResult = components['schemas']['AutoSaveSwitchResult'];
+export type ConfigSearchLine = components['schemas']['ConfigSearchLine'];
 export type ConfigSearchNode = components['schemas']['ConfigSearchNode'];
 export type ConfigSearchResult = components['schemas']['ConfigSearchResult'];
+/** `Required`: one Rust type is both the request and the answer, so its defaults read as optional. */
+export type ConfigRuleInput = Required<components['schemas']['ConfigRuleSpec']>;
+export type ConfigRuleCounts = components['schemas']['ConfigRuleCounts'];
+export type ConfigRuleView = Required<components['schemas']['ConfigRuleView']>;
+export type ConfigRuleNode = components['schemas']['ConfigRuleNode'];
+export type ConfigRuleViolations = components['schemas']['ConfigRuleViolations'];
+export type NodeConfigRule = Required<components['schemas']['NodeConfigRule']>;
 export type ConfigBackupScheduleView = components['schemas']['ConfigBackupScheduleView'];
 export type ConfigBackupScheduleBody = components['schemas']['ConfigBackupScheduleBody'];
 

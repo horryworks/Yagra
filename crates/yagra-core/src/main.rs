@@ -873,6 +873,7 @@ async fn run_live(cfg: Config, metrics: PrometheusHandle) -> anyhow::Result<()> 
     let config_backup = Arc::new(yagra_base::config_backup::ConfigBackupRepo::new(
         repo.pool(),
     ));
+    let config_rules = Arc::new(yagra_base::config_rule::ConfigRuleRepo::new(repo.pool()));
     let config_saves = Arc::new(yagra_base::config_save::ConfigSaveRepo::new(repo.pool()));
     // What the save script last saw about each device it can compare (ADR-222 decision 4). One
     // instance: the result pipeline reads it, and the save report writes a confirmed save into it.
@@ -890,6 +891,7 @@ async fn run_live(cfg: Config, metrics: PrometheusHandle) -> anyhow::Result<()> 
             .as_ref()
             .and_then(|s| oxidized::relay::host_of(&s.url)),
         config_backup: config_backup.clone(),
+        config_rules: config_rules.clone(),
         config_saves: config_saves.clone(),
         config_unsaved: config_unsaved.clone(),
         oxidized: oxidized_client.clone(),
@@ -976,6 +978,7 @@ async fn run_live(cfg: Config, metrics: PrometheusHandle) -> anyhow::Result<()> 
 
     let admin = Some(Arc::new(AdminState {
         config_backup,
+        config_rules,
         config_saves: config_saves.clone(),
         config_unsaved,
         oxidized: oxidized_settings
@@ -1329,6 +1332,7 @@ struct LeaderTasks {
     deliveries: Arc<alerts::notification_log::DeliveryLogRepo>,
     /// Config backup (ADR-210 stage 2): where the status loop records what oxidized reported.
     config_backup: Arc<yagra_base::config_backup::ConfigBackupRepo>,
+    config_rules: Arc<yagra_base::config_rule::ConfigRuleRepo>,
     config_saves: Arc<yagra_base::config_save::ConfigSaveRepo>,
     /// Shared with `AdminState`: the refresh loop and the save report both write it.
     config_unsaved: Arc<tsdb::config_unsaved::UnsavedCache>,
@@ -1443,10 +1447,17 @@ impl LeaderTasks {
                     turns,
                 ),
             );
-            // The newest configurations, secrets blanked, for the search (ADR-301).
+            // The newest configurations, secrets blanked, for the search, and the saved rules over
+            // them (ADR-301).
             spawn_cancellable(
                 &self.shutdown,
-                oxidized::copies::run_copy_loop(copy_client, self.config_backup.clone()),
+                oxidized::copies::run_copy_loop(
+                    copy_client,
+                    self.config_backup.clone(),
+                    self.config_rules.clone(),
+                    self.alerts.clone(),
+                    self.alert_sink(&delivery, "a config-rule transition"),
+                ),
             );
             // A node switched on and not fetched for two days (ADR-240). Only where oxidized runs:
             // without it nothing fetches, and every node switched on would page.

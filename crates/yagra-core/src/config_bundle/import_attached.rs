@@ -441,6 +441,57 @@ pub(super) async fn write<'a>(
         bump(c, &mut seen, r.id);
     }
 
+    let mut seen = id_set(&mut tx, "SELECT id FROM config_rules").await?;
+    let c = counter(counts, "config_rules");
+    for r in &bundle.config_rules {
+        // The API refuses both with a 400: such a line can never be found, and the column's CHECK
+        // would fail the whole import on such a severity.
+        let invalid = if crate::oxidized::rules::line_problem(&r.line).is_some() {
+            Some("line")
+        } else if r
+            .severity
+            .as_deref()
+            .is_some_and(|s| !matches!(s, "warning" | "critical"))
+        {
+            Some("severity")
+        } else {
+            None
+        };
+        if let Some(field) = invalid {
+            notes.add("config_rules", NoteCode::SkippedInvalidValue, Some(field));
+            c.skipped += 1;
+            continue;
+        }
+        // The folder narrows the rule; without it the rule would check the whole fleet.
+        if r.group_id.is_some_and(|id| !group_ids.contains(&id)) {
+            notes.add("config_rules", NoteCode::SkippedMissingReference, None);
+            c.skipped += 1;
+            continue;
+        }
+        sqlx::query(
+            "INSERT INTO config_rules (id, name, enabled, line, must_exist, from_line_start, \
+                                       models, group_id, severity) \
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) \
+                 ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, enabled = EXCLUDED.enabled, \
+                     line = EXCLUDED.line, must_exist = EXCLUDED.must_exist, \
+                     from_line_start = EXCLUDED.from_line_start, models = EXCLUDED.models, \
+                     group_id = EXCLUDED.group_id, severity = EXCLUDED.severity, \
+                     updated_at = now()",
+        )
+        .bind(r.id)
+        .bind(&r.name)
+        .bind(r.enabled)
+        .bind(&r.line)
+        .bind(r.must_exist)
+        .bind(r.from_line_start)
+        .bind(&r.models)
+        .bind(r.group_id)
+        .bind(&r.severity)
+        .execute(&mut *tx)
+        .await?;
+        bump(c, &mut seen, r.id);
+    }
+
     // ── reports ───────────────────────────────────────────────────────────────────────
     let mut seen = id_set(&mut tx, "SELECT id FROM report_definitions").await?;
     let c = counter(counts, "report_definitions");

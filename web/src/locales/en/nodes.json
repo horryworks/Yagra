@@ -1372,6 +1372,57 @@
       "apply": "Could not rename the nodes."
     }
   },
+  "configRules": {
+    "add": "Add rule",
+    "edit": "Edit rule",
+    "enable": "Enable",
+    "disable": "Disable",
+    "cols": {
+      "name": "Rule",
+      "line": "Line",
+      "violations": "Violation",
+      "undecided": "Undecided",
+      "passed": "Pass",
+      "notChecked": "Not checked",
+      "notify": "Notify",
+      "node": "Node",
+      "result": "Result",
+      "lines": "Matching lines",
+      "actions": "Actions"
+    },
+    "absent": "Must be absent",
+    "present": "Must be present",
+    "compare": "Match",
+    "fromStart": "From line start",
+    "anywhere": "Anywhere in line",
+    "models": "Models",
+    "modelsAll": "Models: all",
+    "folder": "Folder",
+    "allFolders": "All folders",
+    "notify": {
+      "list": "List only",
+      "off": "Off",
+      "all": "All"
+    },
+    "trying": "Checking the configs…",
+    "trial": "Violation {{violations}} · Pass {{passed}} · Undecided {{undecided}} · Not checked {{notChecked}}",
+    "opens_one": "Saving opens {{count}} alert.",
+    "opens_other": "Saving opens {{count}} alerts.",
+    "noLine": "No such line",
+    "empty": "No rules yet.",
+    "emptyMatch": "No rules match the filters.",
+    "noNodes": "No device breaks this rule.",
+    "deleteTitle": "Delete rule?",
+    "deleteBody": "Delete <strong>{{name}}</strong>? Its open alerts close.",
+    "broken": "Breaks these config rules",
+    "err": {
+      "save": "Could not save the rule.",
+      "delete": "Could not delete the rule.",
+      "try": "Could not check the configs.",
+      "violations": "Could not load the devices.",
+      "secret": "Secret values can't be checked."
+    }
+  },
   "configSearch": {
     "cols": {
       "node": "Node",

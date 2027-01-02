@@ -26,6 +26,8 @@ describe('alert names (ADR-196)', () => {
       expect(alertNameKey('vendor_x_new_gauge')).toBeNull();
       expect(alertTitle('event:Link down')).toEqual({ text: 'Event rule: Link down', flag: true });
 
+      expect(alertTitle('config_rule:no telnet')).toEqual({ text: 'Config rule: no telnet', flag: true });
+
       await i18n.changeLanguage('ja');
       expect(alertTitle('snmp_up')?.text).toBe(jaAlertNames.snmp_up);
       expect(alertTitle('snmp_up')?.text).toBe('SNMP が応答しない');

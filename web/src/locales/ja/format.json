@@ -46,6 +46,7 @@
   "alertOnPort": "ポート {{ifindex}}",
   "alertOnPortName": "ポート {{name}}",
   "alertEventRule": "イベントルール: {{name}}",
+  "alertConfigRule": "config の点検: {{name}}",
   "alertOnRow": "「{{name}}」",
   "alertOnRowKey": "行 {{row}}",
   "scalar": {

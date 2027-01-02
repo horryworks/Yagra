@@ -1034,6 +1034,7 @@
       "forward_destinations": "転送先",
       "event_sources": "イベントソース",
       "event_rules": "イベントルール",
+      "config_rules": "config の点検ルール",
       "report_definitions": "レポートテンプレート",
       "report_schedules": "レポートスケジュール",
       "analysis_schedules": "分析スケジュール"

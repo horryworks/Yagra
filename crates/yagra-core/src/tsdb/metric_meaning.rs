@@ -373,6 +373,9 @@ pub fn alert_title(metric: &str) -> String {
     if let Some(rule) = metric.strip_prefix(yagra_alert::engine::EVENT_METRIC_PREFIX) {
         return format!("Event rule: {rule}");
     }
+    if let Some(rule) = metric.strip_prefix(yagra_alert::engine::CONFIG_RULE_METRIC_PREFIX) {
+        return format!("Config rule: {rule}");
+    }
     alert_name(metric).map_or_else(|| metric.to_owned(), |n| n.text().to_owned())
 }
 
@@ -1072,6 +1075,10 @@ mod tests {
                 yagra_alert::engine::EVENT_METRIC_PREFIX
             )),
             "Event rule: BGP flap"
+        );
+        assert_eq!(
+            alert_title("config_rule:no telnet"),
+            "Config rule: no telnet"
         );
         // A metric a newer core introduced still prints something truthful.
         assert_eq!(alert_title("vendor_x_new_gauge"), "vendor_x_new_gauge");

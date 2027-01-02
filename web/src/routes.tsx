@@ -34,6 +34,7 @@ import { ClassificationRulesPage } from './pages/ClassificationRulesPage';
 import { ReclassifyPage } from './pages/ReclassifyPage';
 import { DuplicateNodesPage } from './pages/DuplicateNodesPage';
 import { ConfigBackupsPage } from './pages/ConfigBackupsPage';
+import { ConfigRulesPage } from './pages/ConfigRulesPage';
 import { ConfigSearchPage } from './pages/ConfigSearchPage';
 import { TagsPage } from './pages/TagsPage';
 import { SubnetOverlapsPage } from './pages/SubnetOverlapsPage';
@@ -126,6 +127,7 @@ export function AppRoutes() {
         <Route path="nodes/duplicates" element={<DuplicateNodesPage />} />
         <Route path="nodes/config-backups" element={<ConfigBackupsPage />} />
         <Route path="nodes/config-search" element={<ConfigSearchPage />} />
+        <Route path="nodes/config-rules" element={<ConfigRulesPage />} />
         <Route path="nodes/tags" element={<TagsPage />} />
         <Route path="nodes/subnet-overlaps" element={<SubnetOverlapsPage />} />
         <Route path="nodes/missing-prefixes" element={<MissingPrefixesPage />} />

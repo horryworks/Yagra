@@ -37,6 +37,7 @@ import { Steps } from '../ui/Steps';
 import { ScreenLink } from '../ui/ScreenLink';
 import { ConfirmDeleteModal } from '../ui/ConfirmDeleteModal';
 import { TryNowModal } from './TryNowModal';
+import { ConfigLines } from '../ui/ConfigLines';
 import { Switch } from '../ui/Switch';
 import { AutoSaveWhen } from '../../pages/AutoSaveWhen';
 import {
@@ -55,6 +56,7 @@ import {
   type ConfigBackupView,
   type ConfigDiff,
   type ConfigVersion,
+  type NodeConfigRule,
   type NodeDetail,
   type Protocol,
   type ScanMode,
@@ -157,6 +159,13 @@ export function ConfigBackupTab({ node }: { node: NodeDetail }) {
     initial: null,
     enabled: available && enabled,
   });
+  // The config rules this node breaks (ADR-301). A failure is not worth a line here: the rules have
+  // a screen of their own.
+  const broken = useLoad(
+    () => api.listNodeConfigRules(node.id).then((r) => r.filter((x) => !x.undecided)),
+    [node.id, versions.data],
+    { initial: [] as NodeConfigRule[], enabled: available && canConfig },
+  );
   // Re-read on a configuration change: the try order below decides what "every CLI login" is sent
   // as, so a login added or moved in Credentials & secrets while this tab is open must reach it.
   const creds = useLoad(() => api.listCredentials(), [], {
@@ -651,6 +660,17 @@ export function ConfigBackupTab({ node }: { node: NodeDetail }) {
           )}
           {v.enabled && v.unsaved && canConfig && v.unsaved.has_output && diffOpenFor === v.unsaved.since && (
             <UnsavedDiff nodeId={node.id} checkedAt={v.unsaved.checked_at} />
+          )}
+          {broken.data.length > 0 && (
+            <Callout tone="warning">
+              {t('configRules.broken')}
+              {broken.data.map((r) => (
+                <div key={r.id}>
+                  <Link to={`/nodes/config-rules?rule=${r.id}`}>{r.name}</Link>
+                  {r.lines.length > 0 && <ConfigLines lines={r.lines} mark={r.line} />}
+                </div>
+              ))}
+            </Callout>
           )}
           {error && (
             <p className="form-error" role="alert">

@@ -390,6 +390,29 @@ impl ConfigBundleRepo {
         }
         cap("event_rules", event_rules.len())?;
 
+        let mut config_rules = Vec::new();
+        for row in sqlx::query(
+            "SELECT id, name, enabled, line, must_exist, from_line_start, models, group_id, \
+                    severity \
+             FROM config_rules ORDER BY name, id",
+        )
+        .fetch_all(&mut *conn)
+        .await?
+        {
+            config_rules.push(ConfigRuleRow {
+                id: row.try_get("id")?,
+                name: row.try_get("name")?,
+                enabled: row.try_get("enabled")?,
+                line: row.try_get("line")?,
+                must_exist: row.try_get("must_exist")?,
+                from_line_start: row.try_get("from_line_start")?,
+                models: row.try_get("models")?,
+                group_id: row.try_get("group_id")?,
+                severity: row.try_get("severity")?,
+            });
+        }
+        cap("config_rules", config_rules.len())?;
+
         let mut report_definitions = Vec::new();
         for row in
             sqlx::query("SELECT id, name, description, spec FROM report_definitions ORDER BY name")
@@ -492,6 +515,7 @@ impl ConfigBundleRepo {
             forward_destinations,
             event_sources,
             event_rules,
+            config_rules,
             report_definitions,
             report_schedules,
             analysis_schedules,

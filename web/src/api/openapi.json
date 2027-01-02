@@ -5715,6 +5715,417 @@
         }
       }
     },
+    "/api/v1/config-rules": {
+      "get": {
+        "tags": [
+          "nodes"
+        ],
+        "operationId": "list_config_rules",
+        "responses": {
+          "200": {
+            "description": "The saved checks over device configurations, by name, each with how many of the nodes the caller can see passed, violate it, could not be decided, and were not checked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ConfigRuleView"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role lacks ManageConfig",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "This deployment has no write side (skeleton mode)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "nodes"
+        ],
+        "operationId": "create_config_rule",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfigRuleSpec"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Rule created. It is checked within a minute",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedId"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A field is outside its accepted range (`invalid_config_rule`), the line names a secret's value (`config_rule_names_secret`), or the folder does not exist (`unknown_target`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role lacks ManageConfig",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "This deployment has no write side (skeleton mode)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/config-rules/test": {
+      "post": {
+        "tags": [
+          "nodes"
+        ],
+        "operationId": "try_config_rule",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfigRuleTry"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "How the nodes the caller can see would stand under this rule. It saves nothing and raises nothing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigRuleCounts"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A field is outside its accepted range (`invalid_config_rule`), or the line names a secret's value (`config_rule_names_secret`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role lacks ManageConfig",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "This deployment has no write side (skeleton mode)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/config-rules/{id}": {
+      "put": {
+        "tags": [
+          "nodes"
+        ],
+        "operationId": "update_config_rule",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Config rule id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfigRuleSpec"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Rule updated. When what it looks for changed, its nodes read as not checked until the next check, within a minute"
+          },
+          "400": {
+            "description": "A field is outside its accepted range (`invalid_config_rule`), the line names a secret's value (`config_rule_names_secret`), or the folder does not exist (`unknown_target`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role lacks ManageConfig",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such config rule",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "This deployment has no write side (skeleton mode)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "nodes"
+        ],
+        "operationId": "delete_config_rule",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Config rule id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Rule deleted. Its open alerts close within a minute"
+          },
+          "401": {
+            "description": "No valid bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role lacks ManageConfig",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such config rule",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "This deployment has no write side (skeleton mode)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/config-rules/{id}/violations": {
+      "get": {
+        "tags": [
+          "nodes"
+        ],
+        "operationId": "config_rule_violations",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Config rule id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The nodes the caller can see that do not meet the rule, with the lines the answer comes from, secrets blanked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigRuleViolations"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role lacks ManageConfig",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such config rule",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "This deployment has no write side (skeleton mode)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/config/bundle": {
       "get": {
         "tags": [
@@ -18313,6 +18724,81 @@
           },
           "503": {
             "description": "This deployment has no config backup (`config_backup_unavailable`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/nodes/{node_id}/config-rules": {
+      "get": {
+        "tags": [
+          "nodes"
+        ],
+        "operationId": "node_config_rules",
+        "parameters": [
+          {
+            "name": "node_id",
+            "in": "path",
+            "description": "Node id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The config rules this node does not meet, violations first. Empty when it meets every rule, or none was checked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/NodeConfigRule"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role lacks ManageConfig",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such node, or it is outside the caller's folders",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "This deployment has no write side (skeleton mode)",
             "content": {
               "application/json": {
                 "schema": {
@@ -37920,6 +38406,12 @@
               "$ref": "#/components/schemas/CollectionTemplateRow"
             }
           },
+          "config_rules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConfigRuleRow"
+            }
+          },
           "dns_checks": {
             "type": "array",
             "items": {
@@ -38069,6 +38561,273 @@
               "null"
             ],
             "description": "The word the device's `sysDescr` must contain, ignoring case; `null` when the profile\nalone is enough."
+          }
+        }
+      },
+      "ConfigRule": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ConfigRuleSpec"
+          },
+          {
+            "type": "object",
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
+          }
+        ],
+        "description": "A saved rule."
+      },
+      "ConfigRuleCounts": {
+        "type": "object",
+        "description": "How many nodes each answer holds for. A node that is not backed up is in none of them.",
+        "required": [
+          "passed",
+          "violations",
+          "undecided",
+          "not_checked"
+        ],
+        "properties": {
+          "not_checked": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Nodes the rule is about with no answer yet: nothing of theirs is stored, or the check has not\ncome round since the rule changed."
+          },
+          "passed": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "undecided": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Nodes whose answer is hidden behind a blanked secret: neither a pass nor a violation."
+          },
+          "violations": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "ConfigRuleNode": {
+        "type": "object",
+        "description": "A node that does not meet a rule.",
+        "required": [
+          "node_id",
+          "name",
+          "undecided",
+          "lines"
+        ],
+        "properties": {
+          "group_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The folder it is in; `null` at the root."
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConfigSearchLine"
+            },
+            "description": "The first five lines the answer comes from. Empty when a line is missing."
+          },
+          "name": {
+            "type": "string"
+          },
+          "node_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "undecided": {
+            "type": "boolean",
+            "description": "`true`: the answer is hidden behind a blanked secret. `false`: a violation."
+          }
+        }
+      },
+      "ConfigRuleRow": {
+        "type": "object",
+        "description": "A saved check over device configurations (ADR-301 stage 2). What it found is not carried.",
+        "required": [
+          "id",
+          "name",
+          "enabled",
+          "line",
+          "must_exist",
+          "from_line_start"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "from_line_start": {
+            "type": "boolean"
+          },
+          "group_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "line": {
+            "type": "string"
+          },
+          "models": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "must_exist": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "severity": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "ConfigRuleSpec": {
+        "type": "object",
+        "description": "What a rule looks for and where. The part a person writes.",
+        "required": [
+          "name",
+          "line",
+          "must_exist"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "A rule switched off checks nothing and closes its alerts."
+          },
+          "from_line_start": {
+            "type": "boolean",
+            "description": "`true`: the line starts with these words (indentation aside) and they end where a word ends,\nso `vlan 1` is not `vlan 10` and `ip http server` is not `no ip http server`.\n`false`: the words may stand anywhere in the line."
+          },
+          "group_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The folder to check, with every folder below it. `null`: every node."
+          },
+          "line": {
+            "type": "string",
+            "description": "The words of one line, taken literally, upper and lower case alike."
+          },
+          "models": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The models to check, as oxidized names them (`ios`, `vrp`). Empty: every model."
+          },
+          "must_exist": {
+            "type": "boolean",
+            "description": "`true`: a configuration without the line is a violation. `false`: one with it is."
+          },
+          "name": {
+            "type": "string"
+          },
+          "severity": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Severity",
+                "description": "`warning` or `critical` raises an alert for each node in violation. `null`: only listed."
+              }
+            ]
+          }
+        }
+      },
+      "ConfigRuleTry": {
+        "type": "object",
+        "description": "A rule to try before it is saved.",
+        "required": [
+          "line",
+          "must_exist",
+          "from_line_start"
+        ],
+        "properties": {
+          "from_line_start": {
+            "type": "boolean"
+          },
+          "group_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "line": {
+            "type": "string",
+            "description": "The words of one line, 2 to 200 characters."
+          },
+          "models": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "must_exist": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ConfigRuleView": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ConfigRule"
+          },
+          {
+            "$ref": "#/components/schemas/ConfigRuleCounts"
+          }
+        ],
+        "description": "A saved rule and how the nodes the caller can see stand."
+      },
+      "ConfigRuleViolations": {
+        "type": "object",
+        "description": "The nodes that do not meet one rule.",
+        "required": [
+          "nodes",
+          "violations",
+          "undecided"
+        ],
+        "properties": {
+          "nodes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConfigRuleNode"
+            },
+            "description": "Violations first, then the undecided, each by name. At most 500: the counts say how many\nthere are."
+          },
+          "undecided": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "violations": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -48902,6 +49661,34 @@
           }
         ],
         "description": "The two shapes `GET /nodes/:id/collection` answers with, as one type.\n\n`#[serde(untagged)]`, so the bytes are the same bare array either arm always sent — the union\nexists because the response shape depends on a *query parameter*, which OpenAPI cannot express,\nand an undescribed body pushed the difference onto the client to guess. The stored view carries\nitem ids and scope; the resolved view is the poller's effective set and has neither."
+      },
+      "NodeConfigRule": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ConfigRule"
+          },
+          {
+            "type": "object",
+            "required": [
+              "undecided",
+              "lines"
+            ],
+            "properties": {
+              "lines": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ConfigSearchLine"
+                },
+                "description": "The first five lines the answer comes from. Empty when a line is missing."
+              },
+              "undecided": {
+                "type": "boolean",
+                "description": "`true`: the answer is hidden behind a blanked secret. `false`: a violation."
+              }
+            }
+          }
+        ],
+        "description": "A rule one node does not meet."
       },
       "NodeDetail": {
         "type": "object",

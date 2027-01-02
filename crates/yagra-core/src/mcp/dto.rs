@@ -1915,6 +1915,40 @@ mod tests {
             asks_for_secret: false,
         };
         assert_no_forbidden_keys(&serde_json::to_value(&found).unwrap(), "ConfigSearchResult");
+        let lines = found.nodes[0].lines.clone();
+        let broken = crate::api::config_rules::ConfigRuleViolations {
+            nodes: vec![crate::api::config_rules::ConfigRuleNode {
+                node_id: node.id.0,
+                name: "sw-01".to_owned(),
+                group_id: Some(node.id.0),
+                undecided: true,
+                lines: lines.clone(),
+            }],
+            violations: 0,
+            undecided: 1,
+        };
+        assert_no_forbidden_keys(
+            &serde_json::to_value(&broken).unwrap(),
+            "ConfigRuleViolations",
+        );
+        let rule = crate::api::config_rules::NodeConfigRule {
+            rule: yagra_base::config_rule::ConfigRule {
+                id: node.id.0,
+                spec: yagra_base::config_rule::ConfigRuleSpec {
+                    name: "no telnet".to_owned(),
+                    enabled: true,
+                    line: "transport input telnet".to_owned(),
+                    must_exist: false,
+                    from_line_start: true,
+                    models: vec!["ios".to_owned()],
+                    group_id: Some(node.id.0),
+                    severity: Some(yagra_common::Severity::Warning),
+                },
+            },
+            undecided: false,
+            lines,
+        };
+        assert_no_forbidden_keys(&serde_json::to_value(&rule).unwrap(), "NodeConfigRule");
     }
 
     /// **Every DTO in this module is covered by the canary above.**
@@ -2007,6 +2041,8 @@ mod tests {
         ("get_node_config", "NodeConfigText"),
         ("get_node_config", "NodeConfigAttempts"),
         ("search_node_configs", "ConfigSearchResult"),
+        ("list_config_violations", "ConfigRuleViolations"),
+        ("list_config_violations", "NodeConfigRule"),
     ];
 
     /// Tools whose result is a `serde_json::json!` object built in the tool body. There is no

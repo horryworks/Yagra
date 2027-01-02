@@ -59,6 +59,11 @@ import type {
   ConfigBackupScheduleBody,
   ConfigBackupScheduleView,
   ConfigSearchResult,
+  ConfigRuleCounts,
+  ConfigRuleInput,
+  ConfigRuleView,
+  ConfigRuleViolations,
+  NodeConfigRule,
   GitAuth,
   PushStatusView,
   RemoteTestResult,
@@ -1568,6 +1573,34 @@ export const api = {
    *  a POST so the words stay out of the web server's log. */
   searchConfigs: (body: { query: string }): Promise<ConfigSearchResult> =>
     apiPost('/api/v1/config-backups/search', { body }),
+
+  /** The saved checks over every backed-up configuration, each with its counts (ADR-301). */
+  listConfigRules: (): Promise<ConfigRuleView[]> =>
+    apiGet('/api/v1/config-rules') as Promise<ConfigRuleView[]>,
+
+  createConfigRule: (body: ConfigRuleInput): Promise<{ id: string }> =>
+    apiPost('/api/v1/config-rules', { body }),
+
+  updateConfigRule: (id: string, body: ConfigRuleInput): Promise<void> =>
+    apiPut('/api/v1/config-rules/{id}', { path: { id }, body }),
+
+  deleteConfigRule: (id: string): Promise<void> =>
+    apiDelete('/api/v1/config-rules/{id}', { path: { id } }),
+
+  /** How the fleet would stand under a rule not saved yet. Changes nothing. */
+  tryConfigRule: (
+    body: Omit<ConfigRuleInput, 'name' | 'enabled' | 'severity'>,
+  ): Promise<ConfigRuleCounts> => apiPost('/api/v1/config-rules/test', { body }),
+
+  /** The nodes that do not meet one rule, with the lines. */
+  listConfigRuleViolations: (id: string): Promise<ConfigRuleViolations> =>
+    apiGet('/api/v1/config-rules/{id}/violations', { path: { id } }),
+
+  /** The rules one node does not meet. */
+  listNodeConfigRules: (nodeId: string): Promise<NodeConfigRule[]> =>
+    apiGet('/api/v1/nodes/{node_id}/config-rules', {
+      path: { node_id: nodeId },
+    }) as Promise<NodeConfigRule[]>,
 
   /** When config backups are fetched, and where the latest run stands (ADR-210 stage 6). */
   getConfigBackupSchedule: (): Promise<ConfigBackupScheduleView> =>

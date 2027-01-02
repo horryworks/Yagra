@@ -1361,6 +1361,56 @@
       "apply": "名前を変えられませんでした。"
     }
   },
+  "configRules": {
+    "add": "ルールを追加",
+    "edit": "ルールを編集",
+    "enable": "有効にする",
+    "disable": "無効にする",
+    "cols": {
+      "name": "ルール",
+      "line": "行",
+      "violations": "違反",
+      "undecided": "判定不可",
+      "passed": "合格",
+      "notChecked": "未点検",
+      "notify": "知らせ方",
+      "node": "ノード",
+      "result": "結果",
+      "lines": "当たった行",
+      "actions": "操作"
+    },
+    "absent": "無いこと",
+    "present": "在ること",
+    "compare": "比べ方",
+    "fromStart": "行の頭から",
+    "anywhere": "行のどこか",
+    "models": "機種",
+    "modelsAll": "機種: すべて",
+    "folder": "フォルダ",
+    "allFolders": "すべてのフォルダ",
+    "notify": {
+      "list": "一覧だけ",
+      "off": "無効",
+      "all": "すべて"
+    },
+    "trying": "config を点検しています…",
+    "trial": "違反 {{violations}} 台 · 合格 {{passed}} 台 · 判定不可 {{undecided}} 台 · 未点検 {{notChecked}} 台",
+    "opens_other": "保存すると {{count}} 件鳴ります。",
+    "noLine": "この行がありません",
+    "empty": "ルールはまだありません。",
+    "emptyMatch": "条件に合うルールはありません。",
+    "noNodes": "このルールに違反した機器はありません。",
+    "deleteTitle": "ルールを削除しますか？",
+    "deleteBody": "<strong>{{name}}</strong> を削除しますか？ 開いているアラートは閉じます。",
+    "broken": "違反している点検ルール",
+    "err": {
+      "save": "ルールを保存できませんでした。",
+      "delete": "ルールを削除できませんでした。",
+      "try": "config を点検できませんでした。",
+      "violations": "機器を読み込めませんでした。",
+      "secret": "秘密の値は点検できません。"
+    }
+  },
   "configSearch": {
     "cols": {
       "node": "ノード",

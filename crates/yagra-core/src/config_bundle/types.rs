@@ -403,6 +403,23 @@ pub struct EventRuleRow {
     pub window_secs: i32,
 }
 
+/// A saved check over device configurations (ADR-301 stage 2). What it found is not carried.
+#[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct ConfigRuleRow {
+    pub id: Uuid,
+    pub name: String,
+    pub enabled: bool,
+    pub line: String,
+    pub must_exist: bool,
+    pub from_line_start: bool,
+    #[serde(default)]
+    pub models: Vec<String>,
+    #[serde(default)]
+    pub group_id: Option<Uuid>,
+    #[serde(default)]
+    pub severity: Option<String>,
+}
+
 /// A saved report template.
 #[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct ReportDefinitionRow {
@@ -517,6 +534,8 @@ pub struct ConfigBundle {
     pub event_sources: Vec<EventSourceRow>,
     #[serde(default)]
     pub event_rules: Vec<EventRuleRow>,
+    #[serde(default)]
+    pub config_rules: Vec<ConfigRuleRow>,
     #[serde(default)]
     pub report_definitions: Vec<ReportDefinitionRow>,
     #[serde(default)]

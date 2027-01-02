@@ -646,6 +646,7 @@ mod tests {
         // hosted service, and ADR-210 stage 10 decision 88 does not hand it configurations.
         "get_node_config",
         "search_node_configs",
+        "list_config_violations",
     ];
 
     #[tokio::test]

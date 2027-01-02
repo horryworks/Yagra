@@ -288,8 +288,8 @@
       "why": "before ADR-246"
     },
     "pages/ConfigSearchPage.css": {
-      "lines": 54,
-      "why": "matching configuration lines with their line numbers in a gutter, and the one wide search box"
+      "lines": 22,
+      "why": "the one wide search box"
     },
     "pages/ConfigBundlePage.css": {
       "lines": 40,
